@@ -1,14 +1,12 @@
 // Build-time dependency preparation. All codec libraries are static; the
 // installed application needs no compiler, package manager or system FFmpeg.
 import fs from 'node:fs/promises';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 
 const sourceCatalog = [
   { id: 'ffmpeg', file: 'ffmpeg-7.1.5.tar.xz', url: 'https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz', sha256: 'de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f' },
@@ -29,11 +27,17 @@ async function download(source, directory) {
   const target = path.join(directory, source.file);
   if (await exists(target) && await hash(target) === source.sha256) return target;
   console.log(`Downloading FFmpeg source dependency: ${source.file}`);
-  const response = await fetch(source.url, { signal: AbortSignal.timeout(300_000) });
-  if (!response.ok || !response.body) throw new Error(`Cannot download ${source.file}: HTTP ${response.status}`);
   const partial = `${target}.partial`;
   try {
-    await pipeline(Readable.fromWeb(response.body), createWriteStream(partial));
+    // Some source servers trigger an uncaught assertion in Node 22's fetch
+    // parser on Windows. Use the host's curl, retaining pinned hash checks and
+    // atomic promotion so an interrupted transfer can never become a cache hit.
+    await run(process.platform === 'win32' ? 'curl.exe' : 'curl', [
+      '--disable', '--fail', '--location', '--silent', '--show-error',
+      '--proto', '=https', '--proto-redir', '=https',
+      '--retry', '2', '--retry-max-time', '300', '--connect-timeout', '30', '--max-time', '300',
+      '--output', partial, source.url,
+    ]);
     if (await hash(partial) !== source.sha256) throw new Error(`Source SHA-256 mismatch: ${source.file}`);
     await fs.rename(partial, target);
   } catch (error) { await fs.rm(partial, { force: true }); throw error; }
