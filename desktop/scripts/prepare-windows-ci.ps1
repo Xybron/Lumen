@@ -26,8 +26,11 @@ foreach ($kit in $kits) {
 }
 choco install nsis --yes --no-progress --limit-output
 if ($LASTEXITCODE -ne 0) { throw 'NSIS installation failed' }
-$tools = @("$vs\MSBuild\Current\Bin", "${env:ProgramFiles(x86)}\NSIS")
+$msbuildDirectory = "$vs\MSBuild\Current\Bin\amd64"
+$tools = @($msbuildDirectory, "${env:ProgramFiles(x86)}\NSIS")
 foreach ($directory in $tools) { $directory | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
-if (!(Test-Path "$vs\MSBuild\Current\Bin\MSBuild.exe")) { throw 'MSBuild was not found' }
+if (!(Test-Path "$msbuildDirectory\MSBuild.exe")) { throw '64-bit MSBuild was not found' }
+# The WDK's INF verification task must load its x64 DLL in an x64 host.
+"LUMEN_MSBUILD=$msbuildDirectory\MSBuild.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { throw 'NSIS was not found' }
 if (!(Test-Path "${env:ProgramFiles(x86)}\Windows Kits\10\build\10.0.26100.0\WindowsDriver.Common.targets")) { throw 'The VS2022-compatible Windows Driver Kit was not found' }

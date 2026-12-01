@@ -1,10 +1,11 @@
 #include "../Loopback.hpp"
 #include <cassert>
+#include <cstdint>
 #include <cstring>
 #include <iostream>
 int main() {
     lumen::Loopback ring{};
-    uint64_t first = lumen::Loopback::noReader, second = first;
+    lumen::Loopback::Position first = lumen::Loopback::noReader, second = first;
     unsigned char input[] = {0, 64, 0, 128, 255, 127, 0, 0}, output[16];
     ring.read(output, 2, first, 1);
     for (auto b : output) assert(b == 0);

@@ -34,7 +34,7 @@ export async function prepareWindowsVirtualDevices() {
   await run('ctest', ['--test-dir', path.join(build, 'camera'), '-C', 'Release', '--output-on-failure']);
   const driverBuild = path.join(build, 'driver');
   await fs.mkdir(driverBuild, { recursive: true });
-  await run('MSBuild.exe', [path.join(source, 'vendor/simple-audio/SimpleAudioSample.sln'), '/m', '/t:Build',
+  await run(process.env.LUMEN_MSBUILD || 'MSBuild.exe', [path.join(source, 'vendor/simple-audio/SimpleAudioSample.sln'), '/m', '/t:Build', '/p:PreferredToolArchitecture=x64',
     '/p:Configuration=Release', '/p:Platform=x64', '/p:SignMode=Off', '/p:KMDF_VERSION_MAJOR=1', '/p:KMDF_VERSION_MINOR=31',
     `/p:OutDir=${driverBuild}${path.sep}`, `/p:LumenBuildRoot=${build}`]);
   for (const file of ['LumenCamera.dll', 'LumenDeviceBridge.exe'])
