@@ -39,12 +39,13 @@ approved, short-lived licenses as described in `DISTRIBUTION.md`. Store only the
 `LUMEN_SMOKE_ACCOUNTS_JSON`; never store a database service key in this workflow.
 Remove the diagnostic accounts/licenses and the Actions secret after testing.
 
-The workflow builds native Windows dependencies and the NSIS installer, then
-checks the packaged app's activation, Notes, recording and output using isolated
+The workflow builds native Windows dependencies and the NSIS installer, installs
+the EXE into a temporary directory on the disposable runner, then checks the
+installed app's activation, Notes, recording and output using isolated
 stations. Only successful runs upload the EXE, checksums and source-revision
 provenance. No station data, credentials or test screenshots are uploaded.
-Download the candidate within one day, test its install/launch on Windows, then
-upload the verified EXE to the private `lumen-releases` R2 bucket and enable its
+Download the candidate within one day, upload it to the private `lumen-releases`
+R2 bucket, verify the complete hosted download, then enable its
 entry in `downloads-site/content/releases.json`. CI does not publish to R2 or
 change download buttons automatically. Unsigned builds remain early access;
 the virtual audio driver needs Microsoft's production signing before general use.

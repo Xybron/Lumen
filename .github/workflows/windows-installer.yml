@@ -86,7 +86,16 @@ jobs:
           npm.cmd run desktop:package
           if ($LASTEXITCODE -ne 0) { throw 'Native Windows packaging failed' }
 
-      - name: Test the packaged application with isolated stations
+      - name: Install the EXE on the disposable Windows runner
+        run: |
+          $version = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
+          $installer = (Resolve-Path "desktop/dist/Lumen-$version-win-x64-setup.exe").Path
+          $installDir = Join-Path $env:RUNNER_TEMP 'lumen-installed'
+          $process = Start-Process $installer -ArgumentList "/S /D=$installDir" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installer failed: $($process.ExitCode)" }
+          if (!(Test-Path (Join-Path $installDir 'Lumen.exe'))) { throw 'The installer did not produce Lumen.exe' }
+
+      - name: Test the installed application with isolated stations
         env:
           SMOKE_ACCOUNTS: ${{ secrets.LUMEN_SMOKE_ACCOUNTS_JSON }}
         run: |
@@ -95,7 +104,7 @@ jobs:
             [IO.File]::WriteAllText($accountsFile, $env:SMOKE_ACCOUNTS)
             $env:SMOKE_ACCOUNTS = $null
             $env:LUMEN_SMOKE_ACCOUNTS_FILE = $accountsFile
-            node desktop/scripts/smoke.mjs --app desktop/dist/win-unpacked/Lumen.exe
+            node desktop/scripts/smoke.mjs --app (Join-Path $env:RUNNER_TEMP 'lumen-installed/Lumen.exe')
             if ($LASTEXITCODE -ne 0) { throw 'Packaged Windows checks failed; do not distribute this installer' }
           } finally {
             Remove-Item $accountsFile -ErrorAction SilentlyContinue
@@ -105,7 +114,7 @@ jobs:
         run: |
           $version = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
           $installer = Get-Item "desktop/dist/Lumen-$version-win-x64-setup.exe"
-          @{ version=$version; sourceCommit=$env:GITHUB_SHA; runId=$env:GITHUB_RUN_ID; platform='win32'; arch='x64'; sha256=(Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower(); sizeBytes=$installer.Length; packagedSmoke='passed'; status='candidate-awaiting-install-test'; signing='unsigned-early-access' } | ConvertTo-Json | Set-Content desktop/dist/windows-candidate.json
+          @{ version=$version; sourceCommit=$env:GITHUB_SHA; runId=$env:GITHUB_RUN_ID; platform='win32'; arch='x64'; sha256=(Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower(); sizeBytes=$installer.Length; installedSmoke='passed'; status='candidate-awaiting-hosted-checksum-verification'; signing='unsigned-early-access' } | ConvertTo-Json | Set-Content desktop/dist/windows-candidate.json
 
       - name: Keep only the tested installer and checksums for one day
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
