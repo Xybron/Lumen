@@ -16,6 +16,29 @@ const distributions = {
 async function hash(file) { const digest = createHash('sha256'); for await (const chunk of createReadStream(file)) digest.update(chunk); return digest.digest('hex'); }
 function run(executable, args) { return new Promise((resolve, reject) => { const child = spawn(executable, args, { stdio: 'inherit', windowsHide: true }); child.once('error', reject); child.once('exit', code => code === 0 ? resolve() : reject(new Error(`${path.basename(executable)} exited with ${code}`))); }); }
 
+export async function findWindowsOfficeDirectory(extracted) {
+  const candidates = [];
+  const isFile = file => fs.lstat(file).then(info => info.isFile(), () => false);
+  async function visit(directory, depth) {
+    const entries = await fs.readdir(directory, { withFileTypes: true });
+    // Administrative MSI images can put program/ directly in TARGETDIR or
+    // under a product directory. Identify the runtime by its files, not a name.
+    if (entries.some(entry => entry.name === 'program' && entry.isDirectory()) &&
+        entries.some(entry => entry.name === 'share' && entry.isDirectory()) &&
+        await isFile(path.join(directory, 'program/soffice.com')) &&
+        await isFile(path.join(directory, 'program/soffice.bin'))) {
+      candidates.push(directory);
+      return;
+    }
+    if (depth < 3) for (const entry of entries) {
+      if (entry.isDirectory()) await visit(path.join(directory, entry.name), depth + 1);
+    }
+  }
+  await visit(extracted, 0);
+  if (candidates.length !== 1) throw new Error(`Expected one complete LibreOffice runtime in the MSI image; found ${candidates.length}.`);
+  return candidates[0];
+}
+
 /** Stage only the document converter. Existing station data and other runtime
  * folders are never read or replaced. Release checksums are pinned from the
  * Document Foundation's official *.sha256 files. */
@@ -53,10 +76,11 @@ export async function prepareDocuments(resources, cache) {
       // Administrative extraction writes a private runtime; it does not install
       // Office, add shortcuts, or change the operator's file associations.
       await run('msiexec.exe', ['/a', archive, '/qn', `TARGETDIR=${extracted}`]);
-      const entries = await fs.readdir(extracted, { withFileTypes: true });
-      let folder = entries.find(entry => entry.isDirectory() && /^LibreOffice/i.test(entry.name));
-      if (!folder) throw new Error('The LibreOffice archive has an unexpected layout.');
-      await fs.rename(path.join(extracted, folder.name), path.join(staging, 'LibreOffice'));
+      const folder = await findWindowsOfficeDirectory(extracted);
+      await fs.rename(folder, path.join(staging, 'LibreOffice'));
+      // MSI also copies its installation database into TARGETDIR. It is not
+      // part of the converter runtime and need not be duplicated in the app.
+      await fs.rm(path.join(staging, 'LibreOffice', target.file), { force: true });
       await fs.rm(extracted, { recursive: true, force: true });
     }
     await fs.writeFile(path.join(staging, 'converter.json'), JSON.stringify({ version, platform: process.platform, arch: process.arch, sha256: target.sha256, source: `https://download.documentfoundation.org/libreoffice/stable/${version}/${target.folder}/${target.file}` }, null, 2));

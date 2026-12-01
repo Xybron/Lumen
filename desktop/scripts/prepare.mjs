@@ -90,6 +90,13 @@ await prepareWindowsCrt(resources);
 const runtimeIdentity = JSON.parse(await capture(nodeBinary, ['-p', 'JSON.stringify({version:process.version,platform:process.platform,arch:process.arch})']));
 if (runtimeIdentity.version !== `v${nodeVersion}` || runtimeIdentity.platform !== process.platform || runtimeIdentity.arch !== process.arch) throw new Error('Downloaded Node runtime does not match this build target.');
 
+// Check platform-specific extraction and driver toolchains before spending
+// time compiling codecs. These stages do not depend on the backend bundle.
+const { prepareDocuments } = await import('./prepare-documents.mjs');
+const documents = await prepareDocuments(resources, cache);
+const { prepareVirtualDevices } = await import('./prepare-virtual-devices.mjs');
+await prepareVirtualDevices();
+
 const lumen = path.join(resources, 'lumen');
 const backend = path.join(lumen, 'backend');
 await fs.mkdir(backend, { recursive: true });
@@ -136,10 +143,6 @@ if (!chromium.startsWith(chromiumDir + path.sep)) throw new Error('Chromium inst
 
 const { prepareListening } = await import('./prepare-listening.mjs');
 const listening = await prepareListening(resources, cache);
-const { prepareDocuments } = await import('./prepare-documents.mjs');
-const documents = await prepareDocuments(resources, cache);
-const { prepareVirtualDevices } = await import('./prepare-virtual-devices.mjs');
-await prepareVirtualDevices();
 const manifest = {
   schemaVersion: 1, platform: process.platform, arch: process.arch, nodeVersion,
   nodeRelativePath: relative(nodeBinary), chromiumRelativePath: relative(chromium), ffmpegRelativePath: relative(ffmpeg),
