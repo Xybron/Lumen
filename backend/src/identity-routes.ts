@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { changeAccountPassword } from './account-settings.js';
 import {
   login,
   logout,
@@ -16,6 +17,10 @@ import {
 
 // Identity endpoints. Mounted under /api alongside the content router.
 export const identityRouter = Router();
+identityRouter.use('/users', (_req, res, next) => {
+  if (process.env.LUMEN_DISTRIBUTION === '1') return res.status(403).json({ error: 'This workspace uses one account. Remote devices pair without another account.' });
+  next();
+});
 
 identityRouter.post('/auth/login', (req, res) => {
   const { username, password } = (req.body ?? {}) as { username?: unknown; password?: unknown };
@@ -67,16 +72,7 @@ identityRouter.post('/users', requireAdmin, (req, res) => {
 });
 
 // Change your own password (any signed-in user).
-identityRouter.post('/auth/password', (req, res) => {
-  const user = readSession(req);
-  if (!user) return res.status(401).json({ error: 'unauthenticated' });
-  const { password } = (req.body ?? {}) as Record<string, unknown>;
-  if (typeof password !== 'string' || password.length < 4) {
-    return res.status(400).json({ error: 'password (≥4) required' });
-  }
-  updatePassword(user.id, password);
-  res.json({ ok: true });
-});
+identityRouter.post('/auth/password', changeAccountPassword);
 
 // Admin: reset any user's password.
 identityRouter.post('/users/:id/password', requireAdmin, (req, res) => {

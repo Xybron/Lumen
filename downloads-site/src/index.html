@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#11140f" />
+    <title>Download Lumen — Church production, in a new light</title>
+    <meta
+      name="description"
+      content="Get Lumen for your church’s production computer. Projection, scripture, streaming and recording in one focused workspace. Download, installation and release notes."
+    />
+    <meta
+      property="og:title"
+      content="Lumen — Your next service. In a new light."
+    />
+    <meta
+      property="og:description"
+      content="A focused production workspace for the people behind the service. Find your download and get ready for what’s next."
+    />
+    <meta property="og:type" content="website" />
+    {{SOCIAL_META}}
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link
+      rel="preload"
+      href="/fonts/InterVariable.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/vendor/gsap.min.js" defer></script>
+    <script src="/vendor/ScrollTrigger.min.js" defer></script>
+    <script src="/vendor/lenis.min.js" defer></script>
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#downloads">Skip to downloads</a>
+    <header class="site-header wrap">
+      <a class="wordmark" href="#top" aria-label="Lumen home"
+        >{{MARK}}<span>lumen</span></a
+      >
+      <nav aria-label="Main navigation">
+        <a href="#downloads">Downloads</a><a href="#whats-new">What’s new</a
+        ><a href="#install">Installation</a>
+      </nav>
+      <span class="edition">{{CHANNEL}}</span>
+    </header>
+    <main>
+      <section class="hero" id="top" aria-labelledby="hero-title">
+        <div class="hero-art" aria-hidden="true">
+          <picture
+            ><source
+              media="(max-width: 700px)"
+              srcset="/images/lumen-glass-small.webp" />
+            <img
+              src="/images/lumen-glass.webp"
+              alt=""
+              width="1586"
+              height="990"
+              fetchpriority="high"
+          /></picture>
+        </div>
+        <div class="hero-shade" aria-hidden="true"></div>
+        <div class="hero-content wrap">
+          <p class="eyebrow hero-intro">THE SPACE BEHIND THE SERVICE</p>
+          <h1 id="hero-title">
+            <span class="hero-line">Your next service.</span><br /><span
+              class="hero-line hero-accent"
+              >In a new light.</span
+            >
+          </h1>
+          <p class="hero-description">
+            Screens, sound and scripture.<br />One focused workspace. Your hands
+            on the controls.
+          </p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#downloads"
+              >{{ICON:download-minimalistic-linear}}Get Lumen</a
+            ><a class="quiet-link" href="#whats-new"
+              >Explore version {{VERSION}}</a
+            >
+          </div>
+        </div>
+        <div class="hero-foot wrap">
+          <span>Built for the people behind the service.</span>
+          <div>
+            <span>macOS</span><span aria-hidden="true">/</span
+            ><span>Windows</span>
+          </div>
+        </div>
+      </section>
+
+      <section
+        class="downloads section wrap"
+        id="downloads"
+        aria-labelledby="downloads-title"
+      >
+        <div class="section-top reveal">
+          <div>
+            <p class="eyebrow">MAKE ROOM FOR YOUR MESSAGE</p>
+            <h2 id="downloads-title">Your studio starts here.</h2>
+          </div>
+          <p>
+            Install Lumen on the computer that runs<br class="desktop-break" />
+            your screens, stream and recording.
+          </p>
+        </div>
+        <div class="download-layout reveal">
+          <aside class="download-sidebar">
+            <p class="section-label">Choose your computer</p>
+            <div
+              class="platform-tabs"
+              role="tablist"
+              aria-label="Operating system"
+              hidden
+            >
+              <button
+                type="button"
+                role="tab"
+                id="tab-mac"
+                aria-controls="panel-mac"
+                aria-selected="true"
+                data-platform="mac"
+              >
+                {{ICON:laptop-linear}}macOS
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-windows"
+                aria-controls="panel-windows"
+                aria-selected="false"
+                tabindex="-1"
+                data-platform="windows"
+              >
+                {{ICON:monitor-linear}}Windows
+              </button>
+            </div>
+            <p class="platform-hint" id="platform-hint">
+              Choose the installer that matches your production computer.
+            </p>
+            <a class="text-link" href="#which-computer"
+              >Not sure which one you need?</a
+            >
+            <div class="license-note">
+              {{ICON:key-minimalistic-linear}}
+              <p>
+                <strong>One church. One production computer.</strong>A confirmed
+                account and an approved workspace license are required.
+              </p>
+            </div>
+          </aside>
+          <div class="download-panels">
+            <div
+              id="panel-mac"
+              class="platform-panel"
+              data-panel="mac"
+              aria-labelledby="tab-mac"
+            >
+              <h3 class="fallback-heading">Lumen for macOS</h3>
+              {{MAC_DOWNLOADS}}
+            </div>
+            <div
+              id="panel-windows"
+              class="platform-panel"
+              data-panel="windows"
+              aria-labelledby="tab-windows"
+            >
+              <h3 class="fallback-heading">Lumen for Windows</h3>
+              {{WINDOWS_DOWNLOADS}}
+            </div>
+            <p class="availability-note">{{AVAILABILITY_NOTE}}</p>
+          </div>
+        </div>
+        <div class="download-assurances reveal">
+          <span
+            >{{ICON:shield-check-linear}}Your content stays on your
+            computer</span
+          ><span
+            >{{ICON:wi-fi-router-minimalistic-linear}}Up to 30 days offline
+            after activation</span
+          ><span
+            >{{ICON:refresh-linear}}Install updates after your service</span
+          >
+        </div>
+      </section>
+
+      <section
+        class="release-section"
+        id="whats-new"
+        aria-labelledby="release-title"
+      >
+        <div class="release-art" aria-hidden="true">
+          <img
+            src="/images/lumen-prism.webp"
+            width="1200"
+            height="400"
+            alt=""
+            loading="lazy"
+            decoding="async"
+          />
+        </div>
+        <div class="wrap release-layout">
+          <div class="release-intro reveal">
+            <p class="eyebrow">THE LATEST BUILD · {{VERSION}}</p>
+            <h2 id="release-title">{{RELEASE_TITLE}}</h2>
+            <p>{{RELEASE_SUMMARY}}</p>
+            <span class="release-date">{{RELEASE_DATE}}</span>
+          </div>
+          <div class="release-notes reveal">{{RELEASE_NOTES}}</div>
+        </div>
+      </section>
+
+      <section
+        class="install section wrap"
+        id="install"
+        aria-labelledby="install-title"
+      >
+        <div class="section-top reveal">
+          <div>
+            <p class="eyebrow">FROM DOWNLOAD TO FIRST SERVICE</p>
+            <h2 id="install-title">Settle into your studio.</h2>
+          </div>
+          <p>A little preparation now.<br />A more focused service later.</p>
+        </div>
+        <ol class="setup-steps reveal">
+          <li>
+            <span class="step-icon">{{ICON:download-minimalistic-linear}}</span>
+            <h3>Make it yours.</h3>
+            <p>
+              On Mac, open the downloaded disk image and drag Lumen into
+              Applications. On Windows, run the installer and follow the setup
+              steps.
+            </p>
+            <a class="text-link" href="#installer-help"
+              >About early-access installers</a
+            >
+          </li>
+          <li>
+            <span class="step-icon">{{ICON:key-minimalistic-linear}}</span>
+            <h3>A home for your church.</h3>
+            <p>
+              Create an account, confirm your email and name your church
+              workspace. Once your license is approved, activate this computer.
+            </p>
+            <a class="text-link" href="#activation-help"
+              >How activation works</a
+            >
+          </li>
+          <li>
+            <span class="step-icon">{{ICON:play-circle-linear}}</span>
+            <h3>Get ready for the room.</h3>
+            <p>
+              Add your media and scenes, connect your screens and audio, then
+              rehearse projection, streaming and recording before your service.
+            </p>
+            <span class="step-footnote"
+              >Your workspace starts with a blank Main scene.</span
+            >
+          </li>
+        </ol>
+        <div class="updating-note reveal">
+          {{ICON:refresh-linear}}
+          <div>
+            <h3>Already using Lumen?</h3>
+            <p>
+              Finish your service, stop recording and streaming, then quit Lumen
+              before installing the new version. Your notes, media and settings
+              stay in place. A station export gives you an extra backup.
+            </p>
+          </div>
+          <a class="text-link" href="#update-help">Updating your app</a>
+        </div>
+      </section>
+
+      <section class="questions section wrap" aria-labelledby="questions-title">
+        <div class="questions-intro reveal">
+          <p class="eyebrow">A FEW THINGS TO KNOW</p>
+          <h2 id="questions-title">Before you <br />take the controls.</h2>
+          <p>Clear answers, so you can <br />get on with the service.</p>
+        </div>
+        <div class="faq-list reveal">
+          <details id="which-computer">
+            <summary>
+              Which download is right for my
+              computer?{{ICON:alt-arrow-down-linear}}
+            </summary>
+            <div class="faq-answer">
+              <p>
+                On your Mac, open the Apple menu and choose
+                <strong>About This Mac</strong>. If it shows an Apple M-series
+                chip, choose <strong>Apple silicon</strong>. If it shows an
+                Intel processor, choose <strong>Intel</strong>.
+              </p>
+              <p>
+                For a Windows PC with a 64-bit Intel or AMD processor, choose
+                <strong>Windows</strong>. A Windows ARM installer is not
+                currently offered. Choose the computer where you will install
+                Lumen, even if you’re browsing from your phone.
+              </p>
+            </div>
+          </details>
+          <details id="activation-help">
+            <summary>
+              Do I need an account or a license?{{ICON:alt-arrow-down-linear}}
+            </summary>
+            <div class="faq-answer">
+              <p>
+                Yes. One church account owns one workspace and activates one
+                production computer. Create your account in Lumen, confirm your
+                email, and submit your workspace for approval. Early-access
+                licenses are approved manually.
+              </p>
+              <p>
+                Downloading the installer does not approve a license or start a
+                free trial. Remote helpers can pair with the active station
+                without another license.
+              </p>
+            </div>
+          </details>
+          <details id="offline-help">
+            <summary>
+              Can I use Lumen without internet?{{ICON:alt-arrow-down-linear}}
+            </summary>
+            <div class="faq-answer">
+              <p>
+                After signing in online and activating your workspace, local
+                features can work offline for up to <strong>30 days</strong>. A
+                shorter license end date may reduce that allowance. Open Lumen
+                online to renew it.
+              </p>
+              <p>
+                Internet streaming, online speech recognition and other cloud
+                services still require a connection. Keep the media and
+                resources you need saved on your production computer.
+              </p>
+            </div>
+          </details>
+          <details id="update-help">
+            <summary>
+              Will an update interrupt a live
+              service?{{ICON:alt-arrow-down-linear}}
+            </summary>
+            <div class="faq-answer">
+              <p>
+                An update notification does not stop a running production
+                session. Finish the service and install afterward. If a required
+                update is waiting when you next open Lumen, you’ll need to
+                install it before starting production.
+              </p>
+              <p>
+                On an activated station with a valid offline allowance, notes
+                and media remain available while that required update is
+                waiting. Installing a new version preserves the local workspace.
+              </p>
+            </div>
+          </details>
+          <details id="transfer-help">
+            <summary>
+              What if I move to another computer?{{ICON:alt-arrow-down-linear}}
+            </summary>
+            <div class="faq-answer">
+              <p>
+                On the current computer, stop production and listening, then go
+                to
+                <strong
+                  >Settings → Workspace license → Sign out &amp; release this
+                  computer</strong
+                >. You’ll need internet to confirm the release. Then sign in and
+                activate Lumen on the new computer.
+              </p>
+              <p>
+                Your content stays on the old computer. Export a
+                <strong>.lumen</strong> station backup and import it on the new
+                one to bring it with you. Signing out alone does not release the
+                activation.
+              </p>
+            </div>
+          </details>
+          <details id="installer-help">
+            <summary>
+              Why might my computer show a security
+              prompt?{{ICON:alt-arrow-down-linear}}
+            </summary>
+            <div class="faq-answer">
+              <p>
+                Lumen is in early access, and production signing and
+                notarization are still being prepared. macOS or Windows may show
+                an unrecognized-publisher prompt.
+              </p>
+              <p>
+                Install only a build supplied by Lumen. Check its published
+                SHA-256 checksum if you need to verify the file, and keep your
+                computer’s security protections enabled.
+              </p>
+            </div>
+          </details>
+        </div>
+      </section>
+    </main>
+    <footer class="site-footer wrap">
+      <div>
+        <a class="wordmark" href="#top" aria-label="Lumen, back to top"
+          >{{MARK}}<span>lumen</span></a
+        >
+        <p>Made for the people behind the service.</p>
+      </div>
+      <div class="footer-links">
+        <a href="#downloads">Downloads</a><a href="#install">Installation</a
+        ><a href="/credits.txt">Credits</a><span>© {{YEAR}} Lumen</span>
+      </div>
+    </footer>
+    <div class="toast" role="status" aria-live="polite" hidden></div>
+  </body>
+</html>

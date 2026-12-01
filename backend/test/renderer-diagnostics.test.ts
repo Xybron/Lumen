@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRendererDiagnosticsSampler } from '../src/renderer-diagnostics.js';
+import { createRendererDiagnosticsSampler, retainCurrentRendererDiagnostics } from '../src/renderer-diagnostics.js';
 
 test('a nonresponding renderer returns bounded partial diagnostics without accumulating evaluations', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -52,4 +52,28 @@ test('missing diagnostics and reader errors are explicit and do not prevent late
   assert.deepEqual(await sample(renderer), { details: null, state: 'unavailable' });
   assert.deepEqual(await sample(renderer), { details: null, state: 'unavailable' });
   assert.deepEqual(await sample(renderer), { details: { fps: 30 }, state: 'available' });
+});
+
+test('a diagnostic read finishing after restart cannot attach the previous renderer to current backend health', async () => {
+  const previous = {}, replacement = {};
+  const sampled = { target: previous, generation: 1 };
+  let settle!: (details: unknown) => void;
+  const read = createRendererDiagnosticsSampler(async () => new Promise(resolve => { settle = resolve; }));
+  const pending = read(previous);
+  await Promise.resolve();
+  const current = { target: replacement, generation: 2 };
+  settle({ peers: [{ codec: 'old-codec' }], timing: { longestPauseMs: 17000 } });
+  const result = retainCurrentRendererDiagnostics(await pending, sampled, current);
+  assert.deepEqual(result, { details: null, state: 'unavailable', discarded: 'renderer-replaced' });
+});
+
+test('replacement page, new launch generation, and closed page each invalidate an outstanding sample', () => {
+  const previous = {}, replacement = {};
+  const result = { details: { fps: 30 }, state: 'available' as const };
+  const sampled = { target: previous, generation: 1 };
+  for (const current of [{ target: replacement, generation: 1 }, { target: previous, generation: 2 }, { target: null, generation: 1 }]) {
+    assert.equal(retainCurrentRendererDiagnostics(result, sampled, current).details, null);
+  }
+  assert.equal(retainCurrentRendererDiagnostics(result, sampled, { ...sampled }), result, 'A stable read preserves the existing result exactly');
+  assert.deepEqual(retainCurrentRendererDiagnostics({ details: null, state: 'timeout' }, sampled, sampled), { details: null, state: 'timeout' });
 });

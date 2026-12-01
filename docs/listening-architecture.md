@@ -8,8 +8,9 @@ Lumen must recognise speech, retrieve the intended passage, and decide whether t
 - Local Whisper runs without a list of Bible names in its prompt: the prior prompt produced invented words on synthetic noise. Installed Silero VAD accepts or rejects a whole window before decoding. Padding covers the full 12-second window and extra overlap is disabled: ordinary VAD trimming removed real speech in the supplied sermon, so speech-containing windows retain their original audio. Existing installations without the detector remain usable and can install it using `npm run setup:ai -- --vad-only`, then restart the station.
 - Decoder evidence travels separately from scripture scores. Missing, uncertain, rejected, malformed or truncated recognition evidence prevents automatic publication and voice commands. The thresholds are operating rules, not a calibrated percentage accuracy or a promise of accent support.
 - Fresh adjacent partial citations can be joined when the continuation explicitly supplies a chapter or verse. Gaps, uncertainty, corrections, conflicts, unrelated speech and workspace changes invalidate that context.
-- Exact references and distinctive quotations resolve against the installed Bible edition. Shared-word paraphrases can produce review suggestions; they cannot publish automatically. This is lexical retrieval, not a general semantic model.
+- Exact references resolve against the selected Bible edition. Distinctive quotations can also be recognised in another installed edition of the same language, then resolved to the same available passage in the selected edition. Missing or incompatible verse ranges are not substituted. Shared-word paraphrases, English inflection recovery and quotations recovered from separate sentences remain review suggestions; they cannot publish automatically. Unresolved English speech also gets a bounded indexed passage search across neighboring verses, using document frequency, word order, spoken numbers and surrounding sentence evidence. Numeric details and capitalized actors remain attached when a shorter speech window is examined. This is lexical retrieval, not a general semantic model.
 - Local corpus preparation, draft transcription, human review, evaluation and training export are distinct steps. Reports identify model/runtime/audio hashes and preserve source/speaker splits. See [the evaluation workflow](listening-evaluation.md).
+- [Transcript replay](listening-transcript-replay.md) isolates matching from audio recognition using an in-memory copy of the installed library. Reports distinguish missed suggestions, wrong passages, correct-but-disallowed publications and matching-only timing. Text labels and synthetic provider turns do not establish live-service accuracy or audio-to-screen latency.
 
 ## First corpus
 
@@ -37,28 +38,156 @@ Retain a stable audio/result contract while recognisers change. Version the corp
 
 The five-year asset is the reviewed corpus, repeatable evaluation, canonical scripture library and replaceable pipeline. No particular model can be promised to remain the best choice for five years.
 
-## Shared Lyrics suggestions
+## Lumen Listen: one audio session, explicit channel links
 
-Lyrics can start the existing AssemblyAI shared listener or consume a session
-already started from Scripture or Notes. This uses one microphone/provider
-stream. Suggestions match recognized sung words against the indexed song
-library, including songs beyond the 500-song browsing page, and include the
-current setlist in the scoring candidates. It does not identify instrumental
-music by melody or audio fingerprint.
+The operator-facing feature is **Lumen Listen**. The connection choices are
+**Cloud** and **Local**; cloud processing is disclosed without provider
+branding. Provider configuration and identifiers remain internal implementation
+and station-administration details.
 
-Shared Lyrics is suggestion-only. **Prepare song** loads the suggested section
-for operator review; **Send live** is still an explicit action. Neither repeated
-matches nor a Scripture producer's Auto publish mode arms Lyrics. Manual
-publication from the Lyrics producer preserves the shared stream and linked
-Notes. The existing local setlist listener remains available separately.
+The controls live in header popovers at Find a passage, Find a song and the Notes
+workspace. The first channel configures the method and audio input. Subsequent
+channels see the existing source and choose their own Prepare only / Auto publish
+mode before linking; they do not repeat microphone configuration.
+The same mode selector remains available while linked. A mode-only update keeps
+the capture, recognition session, channel links and Follow reading preference.
+Enabling Auto publish requires confirmation; Prepare only applies immediately.
+Neither change replays a cached match or publishes an old Notes phrase.
+Scripture's Cloud Follow reading switch also remains editable while linked.
+It preserves the channel's Prepare only / Auto publish mode and the shared
+audio session. Changing it clears accumulated reading progress; re-enabling
+follows new speech rather than completing a verse from stale progress.
 
-The shared-result endpoint checks author access to both the source and target,
-target ownership, and the current session ID. It does not persist transcript or
-change either channel's live cue. Stopped/replaced sessions reject stale lookups.
+Starting listening links only the channel that started it. Both Cloud and Local
+use one capture and recognition session. Opening a
+Scripture, Lyrics or Notes workspace does not subscribe it. Other channels join
+with **Link channel**; individual Notes join with **Link this note** and receive
+only speech after the link. The shared header lists linked channels and their
+actions. It offers **Stop listening for all**; channel controls unlink only that
+channel. Unlinking the last destination stops the source. Leaving a workspace
+or unlinking the originating channel does not stop audio needed by another
+linked destination.
 
-`shared-lyrics.test.ts` exercises simulated provider turns, permissions, full
-library lookup, one-stream Notes fan-out and manual publication boundaries.
-`shared-lyrics-browser.mjs` checks suggestions, Prepare, navigation, no extra
-microphone acquisition and the selected-control appearance using simulated
-transcript events. These checks do not measure recognition accuracy with a band;
-use a clear vocal feed and review suggestions during a rehearsal.
+Each linked Scripture channel has its own selected Bible edition, matching
+context and explicit Prepare only / Auto publish mode. Auto publish still
+requires confirmed final evidence; interim, uncertain, stale and draining turns
+cannot authorize it. Manual Scripture controls disarm that channel without
+ending the shared audio. Lyrics defaults to Prepare only; its optional Auto
+publish requires two finalized matching turns and retains the publication
+cooldown. Notes defaults to private transcript capture; its optional Auto publish
+sends completed, clear phrases as transient live cues without overwriting the
+written draft. Manual Notes slide controls restore the written slide and disarm
+Auto publish. Ordinary viewer synchronization does not disarm it. A channel's
+Auto publish mode never arms another channel.
+
+The station matches linked targets once per distinct transcript update and
+caches their results. The frontend keeps one result request in flight per
+linked destination and coalesces newer work rather than building an unbounded
+queue or repeatedly postponing a debounce. Stale sessions and unlinked
+requests cannot update the workspace. Notes fetch persisted phrases after
+finalized turns rather than every interim word. Device discovery watches the
+session identity instead of a newly constructed view object on every update.
+
+Scripture retains its last suggestion and Prepared preview while subsequent
+utterances contain no match; the live transcript continues updating. A newer
+match replaces the suggestion. A correction within the matching turn can
+withdraw its preview, and older transport results cannot restore it. Dismissal
+blocks repeat delivery of the current turn. Manual preparation, edition changes,
+unlinking and session replacement respect preview ownership. Retention is local
+display state only: it adds no recognition request, timer or automatic publication.
+
+Recognition processing time is measured around matching; it is not session
+age and does not include microphone, network or provider finalization latency.
+Duplicate/obsolete provider updates are bounded before repeated expensive
+matching. These safeguards improve workload stability but do not establish
+real-world, end-to-end sermon recognition speed or accuracy.
+
+Shared Lyrics matches sung words against the indexed song library, including
+songs beyond the 500-song browsing page, and includes the current setlist in
+scoring candidates. It does not identify instrumental music by melody or audio
+fingerprint. Local recognition shares the same source across linked destinations
+and uses the local matching/evidence rules. Closing the Notes editor preserves
+the capture, and expired producer leases stop abandoned sessions.
+
+Link and result endpoints check author access to source and destination,
+channel control, session identity and explicit membership. Stopped or replaced
+sessions reject stale requests. Source audio capture and channel subscription
+are separate; unlinking the source disables its matching/publication while
+remaining linked channels continue.
+
+`listening-links.test.ts` covers the station subscription and publication
+boundaries. `listening-links-browser.mjs` uses isolated temporary data, synthetic
+audio and simulated provider updates to verify explicit links, navigation,
+provider-neutral controls, desktop/mobile session controls, bounded result
+requests during a rapid update burst, and last-unlink microphone release.
+Related shared-listening, Lyrics, Notes and publication tests retain the
+existing safety gates. These are simulated regressions, not a whole-service
+provider benchmark; rehearse with the actual clear preacher/vocal feed before
+relying on automatic publication during a service.
+
+
+## Scripture Follow reading
+
+Online Scripture listening has one **Follow reading** option. It follows the
+currently displayed passage and recognises self-contained verse/chapter
+directions, corrections and installed translation names. Prepare only returns
+candidates; Auto publish applies them. Manual channel commands disarm Auto
+publish and reset reading progress without stopping linked Notes.
+
+The per-channel follower matches words in order against the installed passage,
+retaining progress only from finalized turns. Completing at least 85% of the
+passage, including its final words, can advance once; a short verse requires a
+complete finalized reading. High-confidence live words must remain complete
+for at least 200 ms (duplicate transport updates are throttled to 300 ms).
+Commands and numbered corrections require trusted finalized speech. No extra
+recognition connection or language-model request is made. Transcript revisions,
+duplicate finals and a redundant “next” immediately after automatic advancement
+cannot skip another verse. Passage ranges advance from their end; chapter
+changes begin at verse 1, and translation changes retain the current passage.
+Conversational directions such as “let’s move to chapter 25”, “let us turn to
+verse two” and “could you take us to chapter four” use the current book and
+translation. A subsequent verse direction uses the newly selected chapter.
+“Next chapter” and “previous chapter”, including conversational movement
+wrappers, step one chapter within the current book and translation and start
+at verse 1. Missing chapters and book boundaries leave the live passage unchanged.
+Translation requests such as “give me this in the NIV”, “put that in KJV” and
+“let’s read this in the New International Version” preserve the displayed
+passage and range. Spaced and dotted initials are accepted as version aliases.
+Self-contained named chapter requests default to verse 1 in Follow reading,
+including the first utterance with an existing saved live cue. The normal
+finalization and publication gates still apply. Incidental weak quotation
+matches outside an explicitly named chapter cannot replace its candidate or
+create a false conflict. Strong conflicting quotations still require review.
+
+Direction recognition deliberately accepts bounded natural phrasing, not
+arbitrary semantic interpretations. Missing editions and invalid passages stay
+for review. Simulated transcript tests cover progression, corrections, ordinary
+speech, confidence, manual takeover, linking and stop/drain. They do not measure
+real microphone transcription accuracy or end-to-end service latency; rehearse
+with the actual speaker and feed before relying on automatic publication.
+
+Named chapter requests may include bounded reading cues or audience acknowledgements
+(such as “in closing” or “you all know the story”). A complete numbered direction
+between reading sentences can use the displayed passage context. Reported,
+hypothetical, future, cancelled and conflicting directions remain ineligible;
+numbered commands still require trusted final speech.
+
+Quotation matching excludes generic introductions such as “haven't you read in
+your Bible” from distinctive evidence. A matched prefix ending before a negative
+statement's predicate cannot authorize publication. Independent quotations and
+competing cross-edition references require review. Candidate work stays indexed
+and bounded, but additional retrieval has a measurable CPU cost; compare the
+matching timing report before a full production rehearsal.
+
+### Changing the shared input while listening
+
+The originating renderer owns a replaceable audio input, independent of the
+shared session and recognition connection. Each Listen panel exposes **Change**
+beside the shared input; the same input picker is used in Scripture, Lyrics and
+Notes. A replacement microphone is opened before releasing the current device.
+An unavailable device or rejected metadata update leaves the current input active.
+Local audio windows and Cloud packet buffers reset at the device boundary, while
+the session, transport, channel links, publication modes and Follow reading remain.
+Stopping during device acquisition releases late-arriving tracks. Input changes
+are available on the renderer that started listening; remote operators see the
+current label without controls that would accidentally open their own microphone.

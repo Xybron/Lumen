@@ -8,6 +8,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { api, type AdminUser } from '@/lib/api';
@@ -42,6 +43,7 @@ watch(
   () => props.open,
   (open) => {
     if (open) void refresh();
+    else { draft.value = { username: '', displayName: '', password: '', isAdmin: false }; pwDrafts.value = {}; }
   },
 );
 
@@ -49,8 +51,8 @@ watch(
 const draft = ref({ username: '', displayName: '', password: '', isAdmin: false });
 const creating = ref(false);
 async function createUser() {
-  if (!draft.value.username.trim() || draft.value.password.length < 4) {
-    toast.error('Username and a password of at least 4 characters are required.');
+  if (!draft.value.username.trim() || draft.value.password.length < 8) {
+    toast.error('Username and a password of at least 8 characters are required.');
     return;
   }
   creating.value = true;
@@ -94,7 +96,7 @@ async function assignGrant(userId: string) {
 const pwDrafts = ref<Record<string, string>>({});
 async function resetPassword(userId: string) {
   const pw = pwDrafts.value[userId];
-  if (!pw || pw.length < 4) return toast.error('Password must be at least 4 characters');
+  if (!pw || pw.length < 8) return toast.error('Password must be at least 8 characters');
   try {
     await api.setUserPassword(userId, pw);
     pwDrafts.value[userId] = '';
@@ -111,118 +113,41 @@ function channelName(id: string) {
 
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="sm:max-w-2xl">
-      <DialogHeader>
-        <DialogTitle class="flex items-center gap-2">
-          <Shield :size="16" class="text-accent" /> Team &amp; roles
-        </DialogTitle>
-      </DialogHeader>
-
-      <div class="flex flex-col gap-4 max-h-[70vh] overflow-y-auto -mx-1 px-1">
-        <!-- create -->
-        <form class="panel-soft p-3 grid grid-cols-2 gap-2" @submit.prevent="createUser">
-          <div class="col-span-2 text-[11px] uppercase tracking-[0.12em] text-white/40 font-medium">
-            Add teammate
+    <DialogContent class="people-settings-dialog sm:max-w-[720px]">
+      <DialogHeader><DialogTitle class="people-title"><Shield :size="18" />People &amp; access</DialogTitle><DialogDescription>Individual accounts on this station. Each person keeps their own channel permissions.</DialogDescription></DialogHeader>
+      <div class="people-content">
+        <form class="people-section" @submit.prevent="createUser">
+          <div class="people-section-heading"><h3>Add an operator</h3><span>Works offline on this station</span></div>
+          <div class="people-fields">
+            <label>Username<input v-model="draft.username" placeholder="e.g. ama" autocomplete="off" aria-label="New operator username" minlength="2" maxlength="60" required :disabled="creating" /></label>
+            <label>Display name<input v-model="draft.displayName" placeholder="e.g. Ama Mensah" aria-label="New operator display name" maxlength="60" :disabled="creating" /></label>
+            <label>Initial password<input v-model="draft.password" type="password" autocomplete="new-password" aria-label="New operator password" minlength="8" maxlength="1024" required :disabled="creating" /><small>At least 8 characters. Share it privately.</small></label>
+            <div class="people-admin"><label><input v-model="draft.isAdmin" type="checkbox" :disabled="creating" />Administrator</label><p>Administrators manage people, settings and all channels.</p></div>
           </div>
-          <input
-            v-model="draft.username"
-            placeholder="Username"
-            autocomplete="off"
-            class="h-9 rounded-lg bg-white/[0.05] border border-hair px-2.5 text-sm text-white outline-none focus:border-accent/60"
-          />
-          <input
-            v-model="draft.displayName"
-            placeholder="Display name (optional)"
-            class="h-9 rounded-lg bg-white/[0.05] border border-hair px-2.5 text-sm text-white outline-none focus:border-accent/60"
-          />
-          <input
-            v-model="draft.password"
-            type="password"
-            placeholder="Password"
-            autocomplete="new-password"
-            class="h-9 rounded-lg bg-white/[0.05] border border-hair px-2.5 text-sm text-white outline-none focus:border-accent/60"
-          />
-          <div class="flex items-center gap-3">
-            <label class="flex items-center gap-1.5 text-xs text-white/65 select-none">
-              <input v-model="draft.isAdmin" type="checkbox" class="accent-accent" /> Admin
-            </label>
-            <Button type="submit" variant="accent" size="md" :disabled="creating" class="ml-auto">
-              <SkeletonIndicator v-if="creating" />
-              <UserPlus v-else :size="13" />
-              Add
-            </Button>
-          </div>
+          <div class="people-form-actions"><Button type="submit" variant="accent" size="md" :disabled="creating"><SkeletonIndicator v-if="creating" /><UserPlus v-else :size="14" />{{ creating ? 'Adding…' : 'Add operator' }}</Button></div>
         </form>
-
-        <!-- list -->
-        <LoadingSkeleton v-if="loading && !users.length" class="flex flex-col gap-2" label="Loading team members">
-          <div v-for="n in 3" :key="n" class="panel-soft p-3 flex flex-col gap-3" aria-hidden="true">
-            <div class="flex items-center gap-2"><Skeleton :width="28" :height="28" radius="50%" /><div class="flex-1 flex flex-col gap-2"><Skeleton :width="n % 2 ? '38%' : '52%'" :height="12" /><Skeleton width="28%" :height="9" /></div></div>
-            <Skeleton width="48%" :height="9" /><div class="flex gap-2"><Skeleton width="38%" :height="30" /><Skeleton width="26%" :height="30" /><Skeleton :width="60" :height="30" /></div>
-          </div>
-        </LoadingSkeleton>
-        <ul v-else class="flex flex-col gap-2" :aria-busy="loading">
-          <li v-for="u in users" :key="u.id" class="panel-soft p-3 flex flex-col gap-2">
-            <div class="flex items-center gap-2">
-              <span class="h-7 w-7 rounded-full bg-accent/15 text-accent text-xs font-semibold flex items-center justify-center uppercase">
-                {{ u.displayName.charAt(0) }}
-              </span>
-              <div class="min-w-0">
-                <div class="text-sm font-medium text-white truncate">
-                  {{ u.displayName }}
-                  <span v-if="u.isAdmin" class="ml-1 text-[10px] uppercase tracking-wide text-accent">admin</span>
-                </div>
-                <div class="text-xs text-white/45">@{{ u.username }}</div>
-              </div>
-            </div>
-
-            <div v-if="!u.isAdmin" class="flex flex-wrap items-center gap-1.5">
-              <span
-                v-for="g in u.grants"
-                :key="g.channelId + g.role"
-                class="text-[11px] px-2 py-0.5 rounded-full bg-white/[0.06] text-white/70 border border-hair"
-              >
-                {{ channelName(g.channelId) }}: <span class="text-accent">{{ g.role }}</span>
-              </span>
-              <span v-if="u.grants.length === 0" class="text-[11px] text-white/35">no roles yet</span>
-            </div>
-            <div v-else class="text-[11px] text-white/35">Full access (admin)</div>
-
-            <!-- grant editor -->
-            <div v-if="!u.isAdmin" class="flex items-center gap-1.5">
-              <select
-                :value="grantDraftFor(u.id).channelId"
-                class="h-8 rounded-lg bg-white/[0.05] border border-hair px-2 text-xs text-white outline-none focus:border-accent/60"
-                @change="grantDraftFor(u.id).channelId = ($event.target as HTMLSelectElement).value"
-              >
-                <option v-for="c in channelOptions" :key="c.id" :value="c.id" class="bg-base">{{ c.name }}</option>
-              </select>
-              <select
-                :value="grantDraftFor(u.id).role"
-                class="h-8 rounded-lg bg-white/[0.05] border border-hair px-2 text-xs text-white outline-none focus:border-accent/60"
-                @change="grantDraftFor(u.id).role = ($event.target as HTMLSelectElement).value as Role"
-              >
-                <option value="owner" class="bg-base">owner</option>
-                <option value="author" class="bg-base">author</option>
-                <option value="viewer" class="bg-base">viewer</option>
-              </select>
-              <Button variant="default" size="md" @click="assignGrant(u.id)">Assign</Button>
-            </div>
-
-            <!-- password reset (admin) -->
-            <div class="flex items-center gap-1.5">
-              <input
-                :value="pwDrafts[u.id] ?? ''"
-                type="password"
-                placeholder="New password…"
-                class="flex-1 h-8 rounded-lg bg-white/[0.05] border border-hair px-2 text-xs text-white outline-none focus:border-accent/60"
-                @input="pwDrafts[u.id] = ($event.target as HTMLInputElement).value"
-              />
-              <Button variant="ghost" size="md" @click="resetPassword(u.id)">Reset password</Button>
-            </div>
-          </li>
-        </ul>
+        <section class="people-section" aria-labelledby="people-accounts-heading">
+          <div class="people-section-heading"><h3 id="people-accounts-heading">Station accounts</h3><span>{{ users.length }} {{ users.length === 1 ? 'person' : 'people' }}</span></div>
+          <LoadingSkeleton v-if="loading && !users.length" class="people-loading" label="Loading people"><div v-for="n in 3" :key="n" class="people-loading-row"><Skeleton :width="32" :height="32" radius="50%" /><div><Skeleton width="50%" :height="12" /><Skeleton width="32%" :height="10" /></div></div></LoadingSkeleton>
+          <ul v-else class="people-list" :aria-busy="loading">
+            <li v-for="u in users" :key="u.id" class="people-person">
+              <div class="people-person-heading"><span class="people-avatar">{{ u.displayName.charAt(0) }}</span><div><strong>{{ u.displayName }}</strong><small>@{{ u.username }}</small></div><span class="people-role">{{ u.isAdmin ? 'Administrator' : 'Operator' }}</span></div>
+              <p v-if="u.isAdmin" class="people-access-description">Full access to this station and its channels.</p>
+              <div v-else class="people-grants"><span v-for="g in u.grants" :key="g.channelId + g.role">{{ channelName(g.channelId) }} <b>{{ g.role === 'owner' ? 'Manage' : g.role === 'author' ? 'Operate' : 'View' }}</b></span><p v-if="!u.grants.length">No channels assigned yet.</p></div>
+              <form v-if="!u.isAdmin" class="people-grant-form" @submit.prevent="assignGrant(u.id)">
+                <label>Channel<select :value="grantDraftFor(u.id).channelId" :aria-label="'Channel access for '+u.displayName" @change="grantDraftFor(u.id).channelId = ($event.target as HTMLSelectElement).value"><option v-for="c in channelOptions" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
+                <label>Permission<select :value="grantDraftFor(u.id).role" :aria-label="'Permission for '+u.displayName" @change="grantDraftFor(u.id).role = ($event.target as HTMLSelectElement).value as Role"><option value="viewer">View only</option><option value="author">Operate channel</option><option value="owner">Manage channel</option></select></label>
+                <Button type="submit" variant="default" size="md">Assign</Button>
+              </form>
+              <details class="people-password"><summary>Reset password</summary><form class="people-password-form" @submit.prevent="resetPassword(u.id)"><label>New password<input :value="pwDrafts[u.id] ?? ''" type="password" autocomplete="new-password" :aria-label="'Reset password for '+u.displayName" minlength="8" maxlength="1024" required @input="pwDrafts[u.id] = ($event.target as HTMLInputElement).value" /></label><Button type="submit" variant="default" size="md">Reset password</Button></form></details>
+            </li>
+          </ul>
+        </section>
       </div>
     </DialogContent>
   </Dialog>
 </template>
+
+<style scoped>
+.people-title{display:flex;align-items:center;gap:9px}.people-content{max-height:70vh;overflow-y:auto;display:grid;gap:26px;padding:2px 2px 8px}.people-section{display:grid;gap:18px}.people-section+.people-section{border-top:1px solid var(--border-hair);padding-top:24px}.people-section-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.people-section-heading h3{font-size:13px;font-weight:500;margin:0}.people-section-heading>span,.people-access-description{font-size:12px;color:var(--text-muted)}.people-fields{display:grid;grid-template-columns:1fr 1fr;gap:18px}.people-content label{display:flex;flex-direction:column;gap:8px;min-width:0;font-size:12px;color:var(--text-primary)}.people-content input:not([type="checkbox"]),.people-content select{min-width:0;width:100%;min-height:var(--field-height);padding:var(--field-padding-y) var(--field-padding-x);border:1px solid var(--border-glow);border-radius:var(--field-radius);background-color:var(--surface-2);color:var(--text-primary);font-family:inherit;font-size:var(--field-font-size);line-height:var(--field-line-height);color-scheme:dark}.people-content input:focus-visible,.people-content select:focus-visible{outline:none;border-color:var(--field-focus-border);box-shadow:var(--field-focus-ring)}.people-content option{background:var(--surface-2);color:var(--text-primary)}.people-content small,.people-admin p{font-size:12px;color:var(--text-muted);line-height:1.6;margin:0}.people-content input[type="checkbox"]{accent-color:var(--accent);width:15px;height:15px}.people-admin{display:flex;flex-direction:column;gap:9px;padding-top:25px}.people-admin>label{flex-direction:row;align-items:center;gap:9px}.people-form-actions{display:flex;justify-content:flex-end}.people-content button{min-height:36px}.people-list{list-style:none;padding:0;margin:0;display:grid}.people-person{padding:22px 0;border-top:1px solid var(--border-hair);display:grid;gap:16px}.people-person:first-child{border-top:0;padding-top:0}.people-person-heading{display:flex;align-items:center;gap:11px;min-width:0}.people-person-heading>div{display:grid;gap:4px;min-width:0}.people-person-heading strong{font-size:13px;font-weight:500;overflow-wrap:anywhere}.people-avatar{width:34px;height:34px;flex-shrink:0;display:grid;place-items:center;border-radius:50%;background:var(--surface-3);color:var(--text-primary);text-transform:uppercase;font-size:13px}.people-role{margin-left:auto;font-size:11px;color:var(--text-muted);white-space:nowrap}.people-grants{display:flex;flex-wrap:wrap;gap:7px}.people-grants>span{display:flex;gap:8px;padding:5px 9px;background:var(--surface-2);border-radius:5px;font-size:11px;color:var(--text-muted)}.people-grants b{font-weight:400;color:var(--text-primary)}.people-grants p{color:var(--text-muted);font-size:12px;margin:0}.people-grant-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:12px;align-items:end}.people-password{border-top:1px solid var(--border-hair);padding-top:14px}.people-password summary{font-size:12px;color:var(--text-muted);cursor:pointer}.people-password-form{display:flex;align-items:end;gap:12px;padding-top:14px}.people-password-form label{flex:1}.people-loading{display:grid;gap:22px}.people-loading-row{display:flex;gap:12px;align-items:center}.people-loading-row>div{flex:1;display:grid;gap:9px}@media(max-width:560px){.people-fields{grid-template-columns:1fr}.people-admin{padding-top:0}.people-grant-form{grid-template-columns:1fr}.people-grant-form button{justify-self:start}.people-password-form{flex-wrap:wrap}.people-password-form label{flex-basis:100%}.people-role{white-space:normal;text-align:right}}@media(pointer:coarse){.people-content button,.people-content input:not([type="checkbox"]),.people-content select{min-height:44px}.people-content input:not([type="checkbox"]),.people-content select{font-size:16px}}
+</style>

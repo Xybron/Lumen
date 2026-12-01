@@ -7,22 +7,23 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import BroadcastButton from '@/components/broadcast/BroadcastButton.vue';
 import MobileControlButton from '@/components/mobile/MobileControlButton.vue';
-import TeamButton from '@/components/team/TeamButton.vue';
+import { useAccessStore } from '@/stores/access';
 import { useStudioStore } from '@/stores/studio';
 import { useBroadcastStore } from '@/stores/broadcast';
 import { useIdentityStore } from '@/stores/identity';
 import { useOutputsStore } from '@/stores/outputs';
 import { useAppFullscreen } from '@/composables/useAppFullscreen';
-import { studioApi } from '@/lib/studio/api';
 
 const route = useRoute(), studio = useStudioStore(), identity = useIdentityStore();
+const access = useAccessStore();
+const productionBlocked = computed(() => access.status?.managed && !access.status.productionAllowed);
 const broadcast = useBroadcastStore(), outputs = useOutputsStore();
 const mobile = ref<InstanceType<typeof MobileControlButton> | null>(null);
 const busy = ref(false), menu = ref(false), about = ref(false);
-const canOperate = computed(() => identity.isAuthenticated && identity.can('*', 'author'));
+const canOperate = computed(() => identity.ready && identity.isAuthenticated && identity.can('*', 'author'));
 const recording = computed(() => studio.status.recording);
 const { isFullscreen, isSupported, toggle } = useAppFullscreen();
-onMounted(() => { if (!studio.state) void studio.load(); });
+onMounted(() => { if (canOperate.value) void studio.ensureLoaded(); });
 function dismiss() { menu.value = false; about.value = false; }
 watch(() => route.fullPath, dismiss);
 onDeactivated(dismiss);
@@ -34,14 +35,16 @@ async function run(work: () => Promise<void>) {
 }
 function record() {
   void run(async () => {
+    if (!studio.statusLoaded) throw new Error('Wait for this station to confirm its recording status.');
     if (!recording.value) {
       if (!studio.state?.program) throw new Error('Send a presentation to Program, or choose a scene in Studio first.');
-      if (studio.status.state !== 'running') studio.status = await studioApi.start();
+      if (studio.status.state !== 'running') await studio.toggleEngine();
+      if (studio.status.state !== 'running') return;
     }
     await studio.toggleRecord();
   });
 }
-function toggleEngine() { menu.value = false; void run(async () => { await studio.toggleEngine(); }); }
+function toggleEngine() { menu.value = false; if (studio.statusLoaded) void run(async () => { await studio.toggleEngine(); }); }
 async function toggleFullscreen() {
   menu.value = false;
   try { await toggle(); } catch { toast.error('Fullscreen is unavailable in this window.'); }
@@ -53,15 +56,15 @@ function openMobile() { menu.value = false; mobile.value?.show(); }
   <div v-if="canOperate" class="program-controls" role="group" aria-label="Shared Program controls">
     <button type="button" class="program-button outputs-button" aria-label="Open Outputs" aria-haspopup="dialog" :aria-expanded="outputs.open" @click="outputs.show()"><MonitorUp :size="15" /><span>Outputs</span><ChevronDown :size="13" /></button>
     <span class="program-actions-divider" aria-hidden="true" />
-    <button type="button" class="program-button record-button" :class="{ recording: !!recording }" :disabled="busy || studio.recordingBusy || (!recording && !studio.state?.program) || recording?.status === 'stopping'" :aria-label="recording ? 'Stop recording Program' : 'Record Program'" :aria-pressed="!!recording" :title="recording?.status === 'stopping' ? 'Finishing recording…' : recording ? 'Recording Program · Click to stop' : 'Record Program and Main audio'" @click="record"><span v-if="recording" class="record-dot" aria-hidden="true" /><Circle v-else :size="12" /><span aria-live="polite">{{ recording?.status === 'stopping' ? 'Finishing…' : recording ? 'Recording' : 'Record' }}</span></button>
+    <button type="button" class="program-button record-button" :class="{ recording: !!recording }" :disabled="(productionBlocked && studio.status.state !== 'running') || !studio.statusLoaded || busy || studio.engineBusy || studio.recordingBusy || studio.status.state === 'starting' || (!recording && !studio.state?.program) || recording?.status === 'stopping'" :aria-label="recording ? 'Stop recording Program' : 'Record Program'" :aria-pressed="!!recording" :title="productionBlocked ? 'Update Lumen or finish releasing this computer before starting production.' : !studio.statusLoaded ? 'Waiting for this station to confirm its recording status.' : recording?.status === 'stopping' ? 'Finishing recording…' : recording ? 'Recording Program · Click to stop' : 'Record Program and Main audio'" @click="record"><span v-if="recording" class="record-dot" aria-hidden="true" /><Circle v-else :size="12" /><span aria-live="polite">{{ recording?.status === 'stopping' ? 'Finishing…' : recording ? 'Recording' : 'Record' }}</span></button>
     <BroadcastButton compact />
-    <button type="button" class="program-button engine-button engine-control" :class="{ running: studio.status.state === 'running' }" :disabled="busy || studio.engineBusy || studio.status.state === 'starting' || !!recording || broadcast.active" :aria-label="studio.status.state === 'running' ? 'Stop engine' : 'Start engine'" :title="recording || broadcast.active ? 'Stop recording and broadcasting before stopping the engine.' : 'Runs the live Program picture and audio. Starts automatically when needed.'" @click="toggleEngine"><Power :size="15" /><span>{{ studio.engineBusy ? studio.status.state === 'running' ? 'Stopping…' : 'Starting…' : studio.status.state === 'starting' ? 'Starting…' : studio.status.state === 'running' ? 'Stop engine' : 'Start engine' }}</span></button>
+    <button type="button" class="program-button engine-button engine-control" :class="{ running: studio.statusLoaded && studio.status.state === 'running' }" :disabled="(productionBlocked && studio.status.state !== 'running') || !studio.statusLoaded || busy || studio.engineBusy || studio.status.state === 'starting' || !!recording || broadcast.active" :aria-label="!studio.statusLoaded ? 'Checking engine status' : studio.status.state === 'running' ? 'Stop engine' : 'Start engine'" :title="productionBlocked ? 'Update Lumen or finish releasing this computer before starting production.' : !studio.statusLoaded ? 'Waiting for this station to confirm its engine status.' : recording || broadcast.active ? 'Stop recording and broadcasting before stopping the engine.' : 'Runs the live Program picture and audio. Starts automatically when needed.'" @click="toggleEngine"><Power :size="15" /><span>{{ !studio.statusLoaded ? 'Checking engine…' : studio.engineBusy ? studio.status.state === 'running' ? 'Stopping…' : 'Starting…' : studio.status.state === 'starting' ? 'Starting…' : studio.status.state === 'running' ? 'Stop engine' : 'Start engine' }}</span></button>
     <Popover v-model:open="menu"><PopoverTrigger as-child><button type="button" class="program-button program-more" aria-label="More Program controls"><MoreHorizontal :size="17" /></button></PopoverTrigger><PopoverContent align="end" class="program-menu !p-2 w-56">
       <span class="program-menu-label">Workspace</span>
-      <button type="button" @click="openMobile"><Smartphone :size="15" />Mobile control</button>
+      <button type="button" @click="openMobile"><Smartphone :size="15" />Remote control</button>
       <button type="button" @click="menu = false; $router.push('/recordings')"><FolderOpen :size="15" />Recordings</button>
       <button v-if="isSupported" type="button" :aria-label="isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'" @click="toggleFullscreen"><Minimize2 v-if="isFullscreen" :size="15" /><Maximize2 v-else :size="15" />{{ isFullscreen ? 'Exit fullscreen' : 'Fullscreen' }}<kbd>F</kbd></button>
-      <TeamButton @click="menu = false" />
+
       <div class="program-menu-divider" />
       <button type="button" @click="menu = false; about = true"><Info :size="15" />About Lumen</button>
     </PopoverContent></Popover>

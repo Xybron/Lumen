@@ -1,0 +1,261 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { Router, type Request, type Response, type NextFunction } from 'express';
+import { z } from 'zod';
+import { distribution, type AccessStatus, type LicenseGrant, type SignedDocument } from '../../shared/distribution.js';
+import { readSigned, releasePolicy, verifyLicense } from './distribution-policy.js';
+import { createUser, login, readSession, parseCookie, SESSION_COOKIE, SESSION_TTL_MS, updatePassword } from './auth.js';
+import { WorkspaceSettingsStore } from './workspace-settings.js';
+import type { StationWorkspace } from '../../shared/workspace.js';
+import { getDb } from './db.js';
+import { ProductionError } from './production-store.js';
+
+const credentials = z.object({ email: z.string().trim().email().max(254).transform(v => v.toLowerCase()), password: z.string().min(8).max(256) });
+const signedSchema = z.object({ payload: z.string().max(16000), signature: z.string().max(200) });
+const savedSchema = z.object({
+  deviceId: z.string().uuid(), secret: z.string().regex(/^[a-f0-9]{64}$/), ownerId: z.string().uuid().optional(), email: z.string().email().optional(),
+  releasePending: z.boolean().optional(), released: z.boolean().optional(),
+  localUserId: z.string().optional(), lease: signedSchema.optional(), release: signedSchema.optional(), complete: z.boolean(), lastSeen: z.number().finite().nonnegative(),
+});
+type Saved = z.infer<typeof savedSchema>;
+export class AccessError extends ProductionError { constructor(message: string, status = 400) { super(status, message); } }
+
+export class DistributionAccess {
+  readonly managed = process.env.LUMEN_DISTRIBUTION === '1';
+  readonly router = Router();
+  admitted = false;
+  private productionAdmitted = false;
+  private operations = 0;
+  private timer?: NodeJS.Timeout;
+  private activity: () => string | null = () => null;
+  private released: () => void = () => {};
+  setStationGuards(activity: () => string | null, released: () => void) { this.activity = activity; this.released = released; }
+  get releasing() { return !!this.state?.releasePending; }
+  get productionAllowed() { return !this.managed || (this.admitted && this.productionAdmitted && !this.state?.releasePending); }
+  assertProduction = () => { if (!this.productionAllowed) throw new AccessError(this.state?.releasePending ? 'Finish releasing this computer before starting production.' : 'Install the required update before starting production.', 402); };
+  private canRelease() { return !!this.state && !this.state.released && !!(this.state.complete || this.state.lease || this.state.releasePending); }
+  private releaseReason() { return this.activity() || (this.operations ? 'Wait for the current operation to finish.' : null); }
+  private admit() { this.admitted = true; if (this.ready()) this.productionAdmitted = true; }
+  close() { clearInterval(this.timer); }
+  private state!: Saved;
+  private issue: string | null = null;
+  private updateError: string | null = null;
+  private denied = false;
+  private otherComputer: string | null = null;
+  private pendingWorkspace: AccessStatus['workspace'] = null;
+  private tokens = new Map<string, string>();
+  private checking: Promise<void> | null = null;
+  private queue: Promise<unknown> = Promise.resolve();
+  private writes: Promise<void> = Promise.resolve();
+  private attempts: number[] = [];
+  private readonly filename: string;
+  private readonly version = process.env.LUMEN_APP_VERSION || distribution.version;
+  private readonly target = { ...distribution, version: this.version, platform: process.platform, arch: process.arch };
+  constructor(private directory: string, private workspace: StationWorkspace) {
+    this.filename = path.join(directory, 'activation.json');
+    this.router.use('/access', (req, res, next) => {
+      res.set('Cache-Control', 'no-store');
+      const host = req.headers.host || '';
+      if (!/^(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(host)) return res.status(403).json({ error: 'Open setup on the production computer.' });
+      if (req.headers.origin && req.headers.origin !== `http://${host}`) return res.status(403).json({ error: 'Open setup in Lumen.' });
+      next();
+    });
+    this.router.get('/access/status', async (req, res) => {
+      try {
+        if (this.managed && this.state?.complete && readSession(req)?.id === this.state.localUserId && !this.checking && (this.grant() || this.state.releasePending)) this.admit();
+        res.json(this.status(req));
+      } catch { res.status(503).json({ error: 'Could not read activation. Restart Lumen.' }); }
+    });
+    this.router.post('/access/:action', (req, res) => {
+      const task = this.queue.then(() => this.action(req, res));
+      this.queue = task.catch(() => {});
+      void task.catch(error => res.status(error instanceof AccessError ? error.status : 400).json({ error: error instanceof z.ZodError ? 'Check the details you entered.' : error.message || 'Please try again.' }));
+    });
+  }
+  async init() {
+    if (!this.managed) { this.admitted = true; return; }
+    try {
+      const stat = await fs.lstat(this.filename);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 32000) throw new Error('Invalid activation file.');
+      this.state = savedSchema.parse(JSON.parse(await fs.readFile(this.filename, 'utf8')));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('The saved activation could not be read. Preserve the station and contact Lumen.');
+      this.state = { deviceId: randomUUID(), secret: randomBytes(32).toString('hex'), complete: false, lastSeen: 0 };
+      await this.save();
+    }
+    this.timer = setInterval(() => {
+      const task = this.queue.then(async () => { await this.checking; if (!this.state.releasePending) await this.check(); });
+      this.queue = task.catch(() => {});
+    }, 10 * 60 * 1000);
+    this.timer.unref();
+    this.checking = this.check().catch(() => { this.denied = true; this.issue = 'Could not save activation on this computer. Check available disk space and restart Lumen.'; }).finally(() => { this.checking = null; });
+  }
+  private save() {
+    const next = this.writes.then(() => this.write());
+    this.writes = next.catch(() => {});
+    return next;
+  }
+  private async write() {
+    const tmp = `${this.filename}.${randomBytes(6).toString('hex')}.tmp`;
+    try { await fs.writeFile(tmp, JSON.stringify(this.state), { mode: 0o600, flag: 'wx' }); await fs.rename(tmp, this.filename); }
+    finally { await fs.rm(tmp, { force: true }); }
+  }
+  private grant(): LicenseGrant | null {
+    if (!this.state?.lease || !this.state.ownerId || this.denied) return null;
+    try { return verifyLicense(this.state.lease, distribution.publicKey, { issuer: distribution.issuer, deviceId: this.state.deviceId, ownerId: this.state.ownerId }, Date.now(), this.state.lastSeen); }
+    catch (e) { this.issue = (e as Error).message; return null; }
+  }
+  private update() {
+    if (!this.state?.release) return null;
+    try { return releasePolicy(this.state.release, distribution.publicKey, this.target); } catch { return null; }
+  }
+  private ready() { return !!this.grant() && !this.state.releasePending && !this.update()?.required; }
+  status(req: Request): AccessStatus {
+    const grant = this.grant(), user = readSession(req), sid = parseCookie(req.headers.cookie, SESSION_COOKIE);
+    return { canRelease: this.canRelease(), productionAllowed: this.productionAllowed, releasePending: !!this.state?.releasePending, released: !!this.state?.released,
+      releaseBlockedReason: this.releaseReason(), otherComputer: this.otherComputer,
+      managed: this.managed, checking: !!this.checking, admitted: this.admitted, ready: this.ready(), complete: this.state?.complete ?? false,
+      account: this.state?.email ? { email: this.state.email, signedIn: !!user && user.id === this.state.localUserId } : null,
+      workspace: this.pendingWorkspace ?? (grant ? { id: grant.workspaceId, name: grant.name, location: grant.location, license_status: 'approved' } : null),
+      offlineUntil: grant ? new Date(grant.expiresAt * 1000).toISOString() : null, issue: this.issue,
+      cloudSession: !!sid && this.tokens.has(sid), version: this.version, update: this.update(), updateError: this.updateError };
+  }
+  middleware = (req: Request, res: Response, next: NextFunction) => {
+    if (this.managed && !this.admitted) return res.status(402).json({ error: 'Complete activation before opening your workspace.' });
+    const mutation = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+    if (this.managed && mutation) {
+      if (this.state.releasePending) return res.status(409).json({ error: 'This computer is being released. Finish the release before making changes.' });
+      // Preparation, notes and file export remain available. These endpoints drive
+      // outputs or start listeners that can publish; enforce at the server boundary.
+      const production = /^\/(studio\/(engine\/start|command|output-delivery)|broadcast\/(start|destinations)|recordings$|streams|egress|worship\/.*(command|listening)|notes\/.*listening|timers.*(start|command|present)|mobile)/.test(req.path);
+      if (production && !this.productionAllowed) return res.status(426).json({ error: 'Install the required update before starting production. Notes and media remain available.' });
+      this.operations++;
+      let finished = false;
+      const done = () => { if (!finished) { finished = true; this.operations--; } };
+      res.once('finish', done); res.once('close', done);
+    }
+    next();
+  };
+  private async remote(endpoint: string, body?: unknown, token?: string, auth = false): Promise<any> {
+    let response: globalThis.Response;
+    try { response = await fetch(`${distribution.url}/${auth ? 'auth/v1/' : 'functions/v1/lumen-distribution/'}${endpoint}`, {
+      method: body === undefined ? 'GET' : 'POST', headers: { apikey: distribution.publishableKey, 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(6000),
+    }); } catch { throw new AccessError('Could not connect. Check your internet connection and try again.', 503); }
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new AccessError(result.error_description || result.msg || result.message || result.error || 'The service is temporarily unavailable.', response.status);
+    return result;
+  }
+  private async check() {
+    await Promise.allSettled([this.checkRelease(), ...(this.state.releasePending ? [] : [this.renew()])]);
+    if (this.grant()) { this.state.lastSeen = Math.max(this.state.lastSeen, Date.now()); await this.save(); }
+  }
+  private async checkRelease() {
+    try {
+      const doc = await this.remote(`releases?platform=${this.target.platform}&arch=${this.target.arch}&channel=${distribution.channel}`);
+      releasePolicy(doc, distribution.publicKey, this.target);
+      const checked = readSigned(doc, distribution.publicKey).checkedAt;
+      const previous = this.state.release ? readSigned(this.state.release, distribution.publicKey).checkedAt : 0;
+      if (checked >= previous) this.state.release = doc;
+      this.updateError = null; await this.save();
+    } catch { this.updateError = 'Updates could not be checked. Your saved offline allowance still applies.'; }
+  }
+  private async renew() {
+    if (!this.state.lease) return;
+    try {
+      const { lease } = await this.remote('renew', { deviceId: this.state.deviceId, secret: this.state.secret, appVersion: this.version, platform: this.target.platform, arch: this.target.arch });
+      verifyLicense(lease, distribution.publicKey, { issuer: distribution.issuer, deviceId: this.state.deviceId, ownerId: this.state.ownerId! });
+      this.state.released = false; this.otherComputer = null;
+      this.state.lease = lease; this.state.lastSeen = Date.now(); this.denied = false; this.issue = null; await this.save();
+    } catch (e) {
+      if (e instanceof AccessError && [401,403].includes(e.status)) { this.denied = true; this.state.lease = undefined; await this.save(); }
+      if (!this.grant()) this.issue = (e as Error).message;
+    }
+  }
+  private async releaseComputer(_req: Request, res: Response) {
+    const reason = this.releaseReason();
+    if (reason) throw new AccessError(`${reason} Your computer has not been released.`, 409);
+    if (!this.canRelease()) throw new AccessError('This computer is not activated.', 409);
+    // Persist intent BEFORE the network request. A lost response or crash must
+    // never restore an offline grant that may already have been revoked remotely.
+    this.state.releasePending = true;
+    await this.save();
+    try {
+      const result = await this.remote('release', { deviceId: this.state.deviceId, secret: this.state.secret });
+      if (result.released !== true) throw new Error('Release was not confirmed.');
+    } catch {
+      throw new AccessError('Release is awaiting confirmation. Connect to the internet and choose “Finish release”. Production stays paused until the server confirms. Your notes and media are safe.', 503);
+    }
+    const previous = this.state;
+    this.state = { ...previous, deviceId: randomUUID(), secret: randomBytes(32).toString('hex'),
+      lease: undefined, releasePending: false, released: true, complete: false };
+    try { await this.save(); } catch (error) { this.state = previous; throw error; }
+    getDb().prepare('DELETE FROM sessions WHERE user_id = ?').run(this.state.localUserId);
+    this.tokens.clear(); this.admitted = false; this.productionAdmitted = false; this.denied = false; this.issue = null;
+    this.released();
+    res.clearCookie(SESSION_COOKIE, { httpOnly: true, sameSite: 'strict', path: '/' });
+    return res.json({ released: true });
+  }
+  private async action(req: Request, res: Response) {
+    if (!this.managed) throw new AccessError('This development station does not use online activation.');
+    await this.checking;
+    const action = String(req.params.action);
+    if (action === 'signup' || action === 'signin') {
+      this.attempts = this.attempts.filter(t => t > Date.now() - 60000);
+      if (this.attempts.length >= 6) throw new AccessError('Please wait a minute before trying again.', 429);
+      this.attempts.push(Date.now());
+      const { email, password } = credentials.parse(req.body);
+      if (this.state.email && this.state.email !== email) throw new AccessError('Sign in with this workspace’s account. Contact Lumen to transfer ownership.', 409);
+      if (action === 'signup') {
+        await this.remote('signup', { email, password }, undefined, true);
+        return res.json({ verifyEmail: true });
+      }
+      const auth = await this.remote('token?grant_type=password', { email, password }, undefined, true);
+      if (!auth.user?.email_confirmed_at || !auth.access_token) throw new AccessError('Confirm your email before signing in.', 401);
+      if (this.state.ownerId && this.state.ownerId !== auth.user.id) throw new AccessError('This computer belongs to another account.', 409);
+      const { workspace, otherComputer } = await this.remote('workspace', { deviceId: this.state.deviceId }, auth.access_token);
+      this.otherComputer = otherComputer || null;
+      let local = getDb().prepare('SELECT id FROM users WHERE username = ?').get(email) as { id: string } | undefined;
+      if (!local) local = createUser(email, email.split('@')[0], password, true) ?? undefined;
+      if (!local) throw new AccessError('Could not create the local account.', 500);
+      updatePassword(local.id, password);
+      const session = login(email,password)!;
+      this.state.ownerId = auth.user.id; this.state.email = email; this.state.localUserId = local.id;
+      this.pendingWorkspace = workspace; this.tokens.clear(); this.tokens.set(session.sessionId, auth.access_token);
+      await this.save();
+      res.cookie(SESSION_COOKIE, session.sessionId, { httpOnly: true, sameSite: 'strict', maxAge: SESSION_TTL_MS, path: '/' });
+      return res.json({ ok: true });
+    }
+    const user = readSession(req), sid = parseCookie(req.headers.cookie, SESSION_COOKIE);
+    if (!user || user.id !== this.state.localUserId) throw new AccessError('Sign in to continue.', 401);
+    if (action === 'release') return this.releaseComputer(req, res);
+    if (this.state.releasePending && action !== 'check') throw new AccessError('Finish releasing this computer before activating it again.', 409);
+    if (action === 'check') { await this.check(); return res.json(this.status(req)); }
+    if (action === 'enter') {
+      if (!this.ready()) throw new AccessError(this.update()?.required ? 'Install the required update before starting a session.' : this.issue || 'Activate this computer to continue.', 402);
+      this.state.complete = true; this.state.lastSeen = Math.max(Date.now(), this.state.lastSeen); await this.save(); this.admit();
+      return res.json(this.status(req));
+    }
+    const token = sid ? this.tokens.get(sid) : undefined;
+    if (!token) throw new AccessError('Sign in online again to continue.', 401);
+    if (action === 'workspace') {
+      const details = z.object({ name: z.string().trim().min(1).max(80), location: z.string().trim().max(120).default('') }).parse(req.body);
+      const result = await this.remote('workspace', details, token); this.pendingWorkspace = result.workspace;
+      return res.json(this.status(req));
+    }
+    if (action === 'activate') {
+      const { workspace, otherComputer } = await this.remote('workspace', { deviceId: this.state.deviceId }, token); this.pendingWorkspace = workspace; this.otherComputer = otherComputer || null;
+      if (!workspace || workspace.license_status !== 'approved') throw new AccessError('Your request is saved. Lumen will need to approve your workspace before you can activate this computer.', 409);
+      const { lease } = await this.remote('activate', { deviceId: this.state.deviceId, secret: this.state.secret, appVersion: this.version, platform: this.target.platform, arch: this.target.arch, label: os.hostname().slice(0,80) || 'Production computer' }, token);
+      const grant = verifyLicense(lease, distribution.publicKey, { issuer: distribution.issuer, deviceId: this.state.deviceId, ownerId: this.state.ownerId! });
+      this.state.released = false; this.otherComputer = null;
+      this.state.lease = lease; this.state.lastSeen = Date.now(); this.denied = false; this.issue = null;
+      const settings = new WorkspaceSettingsStore(this.directory, this.workspace), current = await settings.read();
+      await settings.update({ revision: current.workspace.revision, name: grant.name, location: grant.location });
+      await this.save(); return res.json(this.status(req));
+    }
+    throw new AccessError('Unknown setup action.', 404);
+  }
+}

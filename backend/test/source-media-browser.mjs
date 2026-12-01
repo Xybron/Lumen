@@ -91,6 +91,28 @@ try {
     await page.getByRole('button', { name: 'Add production source', exact: true }).click();
     await dialog.waitFor(); await kind(label).click();
   };
+  const verifyLibraryLayout = async () => {
+    const layout = await dialog.locator('.source-library').evaluate(library => {
+      const toolbar = library.querySelector('.source-library-tools').getBoundingClientRect();
+      const grid = library.querySelector('.source-media-grid').getBoundingClientRect();
+      const bounds = library.getBoundingClientRect();
+      const actions = [...library.querySelectorAll('.source-library-actions button')].map(el => el.getBoundingClientRect().toJSON());
+      const cards = [...library.querySelectorAll('.source-asset')].map(el => ({
+        card: el.getBoundingClientRect().toJSON(), caption: el.querySelector('.source-asset-caption').getBoundingClientRect().toJSON(),
+      }));
+      return { gap: grid.top - toolbar.bottom, overflow: library.scrollWidth - library.clientWidth, bounds: bounds.toJSON(), actions, cards };
+    });
+    assert.ok(layout.gap >= 12, `Toolbar leaves space above media cards: ${JSON.stringify(layout)}`);
+    assert.ok(layout.overflow <= 1, 'Media browser has no horizontal overflow');
+    for (const action of layout.actions) assert.ok(action.left >= layout.bounds.left && action.right <= layout.bounds.right, 'Library actions fit inside their panel');
+    for (let i = 0; i < layout.cards.length; i++) {
+      const { card, caption } = layout.cards[i];
+      assert.ok(caption.bottom <= card.bottom + 1, 'Every card keeps its filename and details inside its bounds');
+      const above = layout.cards.slice(0, i).filter(other => Math.abs(other.card.left - card.left) < 1).at(-1);
+      if (above) assert.ok(card.top >= above.card.bottom + 8, 'Populated galleries retain spacing between complete rows');
+    }
+    assert.equal(await dialog.locator('.source-library-tools').getByRole('button', { name: 'Browse library', exact: true }).count(), 1, 'Browse belongs to the toolbar');
+  };
   const verifyOriginalImage = async (suffix, color) => {
     await until(async () => preview().locator('img').evaluate((image, expected) => image.complete && image.naturalWidth === 640 && image.src.endsWith(expected), suffix), `full-resolution ${suffix} preview`);
     const pixel = await preview().locator('img').evaluate(image => {
@@ -113,6 +135,7 @@ try {
   };
 
   await open('Image'); await asset('library-blue.png').waitFor();
+  await verifyLibraryLayout();
   await until(async () => asset('library-blue.png').locator('img').evaluate(image => image.complete && image.naturalWidth > 0), 'library tile thumbnail decoded');
   await search().fill('a search that has no match'); assert.equal(await assets().count(), 0);
   assert.equal(await add().isEnabled(), false);
@@ -274,12 +297,15 @@ try {
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
   checks.push('Delayed library reads cannot overwrite a newer type, its gallery or its selected audio preview');
 
+  // A full library must scroll rather than compress its rows into the panel.
+  for (let i = 0; i < 28; i++) await upload('backgrounds', `gallery-artwork-${i + 1}.png`, 'image/png', greenImage);
   await open('Image'); await asset('library-blue.png').click();
   for (const width of [1512, 768, 390, 320]) {
     await page.setViewportSize({ width, height: width < 500 ? 740 : 982 });
     await dialog.waitFor();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await dialog.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished.catch(() => {}))));
+    await verifyLibraryLayout();
     const bounds = await dialog.boundingBox();
     assert.ok(bounds.x >= -1 && bounds.x + bounds.width <= width + 1, `Dialog fits ${width}px viewport: ${JSON.stringify(bounds)}`);
     assert.ok(bounds.y >= -1 && bounds.y + bounds.height <= (width < 500 ? 740 : 982) + 1, `Dialog height fits ${width}px viewport`);
@@ -296,7 +322,23 @@ try {
     assert.ok(addBounds.x >= 0 && addBounds.x + addBounds.width <= width + 1, `Action remains reachable at ${width}px`);
     await page.screenshot({ path: path.join(dir, `source-responsive-${width}.png`), fullPage: true });
   }
+  for (const label of ['Video', 'Audio file']) {
+    await kind(label).click(); await assets().first().waitFor();
+    for (const [width, height] of [[1512, 982], [768, 982], [390, 740], [320, 740], [844, 390]]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await verifyLibraryLayout();
+      await dialog.getByRole('button', { name: 'Browse library', exact: true }).click({ trial: true });
+      await dialog.getByRole('button', { name: 'Upload', exact: true }).click({ trial: true });
+    }
+  }
+  await kind('Image').click(); await asset('library-blue.png').waitFor();
   await page.setViewportSize({ width: 1512, height: 982 });
+  await dialog.getByRole('button', { name: 'Browse library', exact: true }).click();
+  const nestedPicker = page.getByRole('dialog', { name: 'Choose an image', exact: true });
+  await nestedPicker.waitFor(); await page.keyboard.press('Escape'); await nestedPicker.waitFor({ state: 'hidden' });
+  await until(() => dialog.getByRole('button', { name: 'Browse library', exact: true }).evaluate(el => document.activeElement === el), 'Nested library closes back to its toolbar action');
+  checks.push('Image, video and audio toolbars keep a clear gallery gap at desktop, tablet, phone and short landscape sizes; nested library restores keyboard focus');
   await search().focus();
   for (let step = 0; step < 20; step++) {
     await page.keyboard.press('Tab');

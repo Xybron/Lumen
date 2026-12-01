@@ -91,8 +91,8 @@ test('Notes shares streaming scripture detection, commits only final turns, and 
   saveOwner('channel',author.id);streams.at(-1)!.turn(turn(0,'John 3:16',true));await wait(()=>owned.messages.some(m=>m.type==='error'),'control changed');assert.equal((await get()).segments.length,3);assert(!notes.hasActive());saveOwner('channel',adminLogin.user.id);
 
   const deletedLease=await(await post()).json(),deleted=connect(deletedLease.id);await wait(()=>deleted.messages.some(m=>m.type==='ready'),'deletion stream');
-  content.playlists[0].items=[];await fs.writeFile(CONTENT_FILE,JSON.stringify(content));streams.at(-1)!.turn(turn(0,'John 3:16',true));await wait(()=>deleted.messages.some(m=>m.type==='result'),'deleted optional item');assert(notes.hasActive(),'Deleting the optional Note must not stop the preacher stream');
-  assert.equal((await fetch(`${url}/listening?session=${deletedLease.id}`,{method:'DELETE',headers:admin})).status,200,'The producer can still be stopped after its launching Note is deleted');await fs.writeFile(CONTENT_FILE,original);
+  content.playlists[0].items=[];await fs.writeFile(CONTENT_FILE,JSON.stringify(content));streams.at(-1)!.turn(turn(0,'John 3:16',true));await wait(()=>deleted.messages.some(m=>m.type==='result'),'deleted optional item');await wait(()=>!notes.hasActive(),'deleting the only linked Note stops unused listening');
+  await fs.writeFile(CONTENT_FILE,original);
   assert.equal((await get()).segments.length,3);
 
   const stoppedLease=await(await post()).json(),stopped=connect(stoppedLease.id);await wait(()=>stopped.messages.some(m=>m.type==='ready'),'delete session');

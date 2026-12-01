@@ -9,16 +9,17 @@ import {readFileSync,statSync} from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { DATA_DIR, ROOT, CONTENT_FILE } from './paths.js';
-import { requireSession, readSession, userCan, grantsFor } from './auth.js';
+import { requireSession, readSession, userCan, grantsFor, userFromCookieHeader } from './auth.js';
 import { loadOwners } from './presence.js';
 import type { RelayHandle } from './ws.js';
 import { WorshipLibrary, SelectionSchema, WorshipCommandSchema } from './worship-library.js';
 import { ProductionError } from './production-store.js';
 import { LocalListener } from './local-listener.js';
-import { suggestSharedLyrics } from './shared-lyrics.js';
+import { StreamingEvidenceGate, cloudRecognition } from './streaming-scripture.js';
+import { StreamingQuoteContext } from './streaming-quote-context.js';
 import { ListeningSessions } from './listening-session.js';
 import type { SharedListeningHub } from './shared-listening.js';
-import type { WorshipWorkspace, ListeningSession } from '../../shared/worship.js';
+import type { WorshipWorkspace, ListeningSession, ListeningResult } from '../../shared/worship.js';
 
 const route=(fn:(req:Request,res:Response)=>Promise<unknown>|unknown)=>(req:Request,res:Response,next:NextFunction)=>{Promise.resolve().then(()=>fn(req,res)).catch(next);};
 export async function createWorship(relay:RelayHandle,shared?:SharedListeningHub,cloudOptions:Pick<AssemblyBridgeOptions,'key'|'createStream'>={}) {
@@ -53,16 +54,51 @@ export async function createWorship(relay:RelayHandle,shared?:SharedListeningHub
     }
     return cloudChannels.kinds.get(id);
   }
-  const cloud=createAssemblyBridge({...cloudOptions,sessions,library,examples,drainOnStop:true,kind:id=>cloudChannelExists(id)??'scripture',
+  interface LinkedTarget {sessionId:string;leaseId:string;userId:string;cookie:string|undefined;kind:'scripture'|'lyrics';sequence:number;frame:string;frameAt:number;lastFinal:number;result:ListeningResult|null;gate:StreamingEvidenceGate;context:StreamingQuoteContext}
+  const linkedTargets=new Map<string,LinkedTarget>();
+  function checkTarget(channelId:string,target:LinkedTarget){
+    const snapshot=shared?.snapshot(),user=userFromCookieHeader(target.cookie);
+    if(!snapshot?.session||snapshot.session.id!==target.sessionId||!shared?.linked(target.sessionId,channelId))throw new Error('Link ended.');
+    if(!user||user.id!==target.userId||!userCan(user,channelId,'author')||!userCan(user,snapshot.session.channelId,'author'))throw new Error('Access changed.');
+    if(cloudChannelExists(channelId)!==target.kind)throw new Error('Channel changed.');
+    const owner=loadOwners()[channelId];if(owner&&owner!==user.id)throw new Error('Control changed.');
+    return snapshot;
+  }
+  function removeTarget(channelId:string,target:LinkedTarget){linkedTargets.delete(channelId);sessions.stop(channelId);shared?.unlink(target.sessionId,channelId);}
+  const unsubscribeShared=shared?.subscribe(snapshot=>{
+    for(const [channelId,target] of linkedTargets){
+      try{
+        checkTarget(channelId,target);
+        if(!snapshot.session||!snapshot.result)continue;
+        const frame=JSON.stringify([snapshot.turn,snapshot.final,snapshot.result.transcript]);
+        const receivedAt=performance.now();
+        if(frame===target.frame&&(snapshot.final||receivedAt-target.frameAt<300))continue;target.frame=frame;target.frameAt=receivedAt;
+        const final=snapshot.final&&snapshot.turn>target.lastFinal;
+        if(snapshot.final)target.lastFinal=Math.max(snapshot.turn,target.lastFinal);
+        const workspace=library.workspace(channelId),started=performance.now(),at=Date.now()-snapshot.session.startedAt;
+        const raw=sessions.accept(channelId,target.leaseId,target.userId,target.sequence++,target.kind,snapshot.result.transcript,0,workspace.revision,snapshot.session.provider==='local'?snapshot.result.recognition:cloudRecognition,final&&snapshot.trustedFinal===true&&snapshot.session.state!=='finishing',final,{turn:snapshot.turn,final,trusted:final&&snapshot.trustedFinal===true&&snapshot.session.state!=='finishing',clear:snapshot.clearWords===true&&snapshot.session.state!=='finishing'});
+        target.result=target.kind==='lyrics'||snapshot.session.provider==='local'?raw:target.context.apply(target.gate.apply(raw,snapshot.final,snapshot.turn,at),final,at,workspace.versionId);
+        target.result.elapsedMs=Math.round(performance.now()-started);
+      }catch{removeTarget(channelId,target);}
+    }
+  });
+  const linkedTimer=setInterval(()=>{
+    const source=shared?.snapshot().session;
+    if(source?.provider==='local'&&source.source!=='notes'){
+      try{sessions.check(source.channelId,source.id,source.ownerId);}catch{invalidateListening(source.channelId);}
+    }
+    for(const [channelId,target] of linkedTargets){try{checkTarget(channelId,target);sessions.renew(channelId,target.leaseId,target.userId);}catch{removeTarget(channelId,target);}}
+  },2000);linkedTimer.unref();
+  const cloud=createAssemblyBridge({...cloudOptions,sessions,library,examples,drainOnStop:true,matchEnabled:(channel,session)=>!shared||!!shared.linked(session,channel),kind:id=>cloudChannelExists(id)??'scripture',
     onReady:(_channel,session)=>shared?.ready(session),
-    onResult:({session,result,turn})=>{shared?.publish(session,result,!!turn.end_of_turn,turn.turn_order);},
+    onResult:({session,result,turn,trustedFinal,clearWords})=>{shared?.publish(session,result,!!turn.end_of_turn,turn.turn_order,trustedFinal,clearWords);},
     onClose:(channel,session)=>{cloudOrigins.delete(session);if(cloudLeases.get(channel)===session)cloudLeases.delete(channel);shared?.end(session);},
     authorize:(request:IncomingMessage,id:string,session:string)=>{
     const user=readSession(request as Request);
     if(!user||!userCan(user,id,'author'))throw new ProductionError(403,'Sign in with permission to control this channel.');
     if(!cloudChannelExists(id))throw new ProductionError(404,'The source listening channel no longer exists.');
     const lease=sessions.check(id,session,user.id),owner=loadOwners()[id];
-    if(lease.provider!=='assemblyai'||lease.commands)throw new ProductionError(403,'This session does not use AssemblyAI shared listening.');
+    if(lease.provider!=='assemblyai'||lease.commands)throw new ProductionError(403,'This session does not use Lumen Listen.');
     if(owner&&owner!==user.id)throw new ProductionError(409,'Another operator controls this channel.');
     if(!request.headers.origin||request.headers.origin!==cloudOrigins.get(session))throw new ProductionError(403,'Streaming origin does not match the listening session.');
     return user.id;
@@ -71,7 +107,13 @@ export async function createWorship(relay:RelayHandle,shared?:SharedListeningHub
   let externalListeningActive=()=>false,listeningStarts=0;
   const listeningGeneration=new Map<string,number>();
   function invalidateListening(id:string){const session=cloudLeases.get(id);cloud.stop(id);listeningGeneration.set(id,(listeningGeneration.get(id)??0)+1);sessions.stop(id);if(session){cloudLeases.delete(id);cloudOrigins.delete(session);shared?.end(session);}}
-  function keepSharedListening(id:string){const session=shared?.snapshot().session;const keep=!!session&&['scripture','lyrics'].includes(session.source)&&session.channelId===id&&session.id===cloudLeases.get(id);if(keep){sessions.disarm(id);shared?.setMode(session!.id,'assisted');}return keep;}
+  function keepSharedListening(id:string){
+    const session=shared?.snapshot().session;if(!session)return false;
+    if(!shared?.linked(session.id,id)){if(session.channelId===id){sessions.disarm(id);return true;}return false;}
+    sessions.disarm(id);shared.link(session.id,id,cloudChannelExists(id)??'scripture','assisted',session.linkedChannels.find(link=>link.channelId===id)?.followReading);
+    if(session.channelId===id)shared.setMode(session.id,'assisted');
+    return true;
+  }
   try {const content=JSON.parse(await fs.readFile(CONTENT_FILE,'utf8'));for (const ch of content.channels??[]) if (['scripture','lyrics'].includes(ch.kind)) publish(library.workspace(ch.id));} catch { /* new station */ }
   async function channel(req:Request,write=false) {
     const id=String(req.params.channelId);
@@ -111,9 +153,8 @@ export async function createWorship(relay:RelayHandle,shared?:SharedListeningHub
   router.post('/worship/channels/:channelId/command',requireSession,route(async(req,res)=>{
     const ch=await channel(req,true),input=z.object({revision:z.number().int().nonnegative(),command:WorshipCommandSchema}).parse(req.body);
     if (input.command.type==='take' && input.command.selection.kind!==ch.kind) throw new ProductionError(422,'The content does not match this channel type.');
-    // Manual publication does not end the shared preacher audio. The cloud
-    // matcher is disarmed by manual changes while linked Notes keep receiving
-    // transcript. Local listening keeps its explicit stop/rearm rule.
+    // Manual publication disarms this channel's matcher without ending shared
+    // audio needed by the other destinations, for either recognition method.
     if(!keepSharedListening(ch.id))invalidateListening(ch.id);
     const state=library.command(ch.id,input.revision,input.command);publish(state);res.json(state);
   }));
@@ -126,21 +167,77 @@ export async function createWorship(relay:RelayHandle,shared?:SharedListeningHub
     modelChanging=true;
     try{const status=await listener.selectModel(modelId);modelGeneration++;res.json(status);}finally{modelChanging=false;}
   }));
-  router.get('/worship/channels/:channelId/listening/shared-result',requireSession,route(async(req,res)=>{
+  router.post('/worship/channels/:channelId/listening/link',requireSession,route(async(req,res)=>{
     const ch=await channel(req,true),user=readSession(req)!;
-    if(ch.kind!=='lyrics')throw new ProductionError(422,'Song suggestions require a Lyrics channel.');
+    const input=z.object({sessionId:z.string().uuid(),mode:z.enum(['assisted','automatic']).default('assisted'),followReading:z.boolean().default(false)}).strict().parse(req.body);
     const snapshot=shared?.snapshot();
-    if(!snapshot?.session||snapshot.session.id!==req.query.session)throw new ProductionError(409,'The shared listening session has ended or changed.');
+    if(!snapshot?.session||snapshot.session.id!==input.sessionId||snapshot.session.state==='finishing')throw new ProductionError(409,'Lumen Listen has ended or is stopping.');
     if(!userCan(user,snapshot.session.channelId,'author'))throw new ProductionError(403,'You do not have access to the shared audio source.');
-    res.set('Cache-Control','private, no-store').json({sessionId:snapshot.session.id,turn:snapshot.turn,
-      result:snapshot.result?suggestSharedLyrics(library,ch.id,snapshot.result.transcript,snapshot.final):null});
+    if(ch.kind==='scripture'&&!library.versions().some(version=>version.id===library.workspace(ch.id).versionId&&version.installed))throw new ProductionError(409,'Install and select a Bible version before linking Scripture.');
+    const source=snapshot.session.channelId===ch.id&&snapshot.session.source===ch.kind;
+    if(source){
+      if(snapshot.session.ownerId!==user.id)throw new ProductionError(403,'Only the listening operator can change this source link.');
+      const lease=sessions.check(ch.id,snapshot.session.id,user.id);lease.mode=input.mode;lease.commands=false;lease.followReading=ch.kind==='scripture'&&input.followReading;lease.follower.reset();
+      shared!.link(input.sessionId,ch.id,ch.kind,input.mode,ch.kind==='scripture'&&input.followReading);shared!.setMode(input.sessionId,input.mode);
+    }else{
+      const previous=linkedTargets.get(ch.id);
+      if(previous&&previous.userId!==user.id)throw new ProductionError(409,'Another operator linked this channel.');
+      if(previous){sessions.stop(ch.id);linkedTargets.delete(ch.id);}
+      const lease=sessions.start(ch.id,user.id,{provider:snapshot.session.provider,mode:input.mode,language:'en',commands:false,followReading:ch.kind==='scripture'&&input.followReading});
+      linkedTargets.set(ch.id,{sessionId:input.sessionId,leaseId:lease.id,userId:user.id,cookie:req.headers.cookie,kind:ch.kind,sequence:0,frame:JSON.stringify([snapshot.turn,snapshot.final,snapshot.result?.transcript]),frameAt:performance.now(),lastFinal:snapshot.turn,result:null,gate:new StreamingEvidenceGate(),context:new StreamingQuoteContext(library)});
+      shared!.link(input.sessionId,ch.id,ch.kind,input.mode,ch.kind==='scripture'&&input.followReading);
+    }
+    res.json(shared!.snapshot());
+  }));
+  router.patch('/worship/channels/:channelId/listening/link',requireSession,route(async(req,res)=>{
+    const ch=await channel(req,true),user=readSession(req)!;
+    const input=z.object({sessionId:z.string().uuid(),mode:z.enum(['assisted','automatic']).optional(),followReading:z.boolean().optional()}).strict().refine(value=>value.mode!==undefined||value.followReading!==undefined,'Choose a listening setting to update.').parse(req.body);
+    const snapshot=shared?.snapshot(),link=snapshot?.session?.linkedChannels.find(link=>link.channelId===ch.id);
+    if(!snapshot?.session||snapshot.session.id!==input.sessionId||snapshot.session.state==='finishing'||!link)throw new ProductionError(409,'This channel is no longer linked to that listening session.');
+    if(!userCan(user,snapshot.session.channelId,'author'))throw new ProductionError(403,'You do not have access to the shared audio source.');
+    if(input.followReading!==undefined&&(ch.kind!=='scripture'||snapshot.session.provider!=='assemblyai'))throw new ProductionError(422,'Follow reading is available for Scripture with Cloud listening.');
+    const mode=input.mode??link.mode,followReading=input.followReading??link.followReading??false;
+    const target=linkedTargets.get(ch.id);
+    if(target){
+      if(target.userId!==user.id)throw new ProductionError(403,'Only the operator who linked this channel can change its mode.');
+      checkTarget(ch.id,target);
+      // Updating metadata must not replay the currently cached transcript.
+      target.frame=JSON.stringify([snapshot.turn,snapshot.final,snapshot.result?.transcript]);target.frameAt=performance.now();
+    }else{
+      if(snapshot.session.channelId!==ch.id||snapshot.session.ownerId!==user.id)throw new ProductionError(403,'Only the listening operator can change this source mode.');
+    }
+    const leaseId=target?.leaseId??input.sessionId;
+    if(input.mode!==undefined)sessions.setMode(ch.id,leaseId,user.id,input.mode);
+    if(input.followReading!==undefined)sessions.setFollowReading(ch.id,leaseId,user.id,input.followReading);
+    shared!.link(input.sessionId,ch.id,ch.kind,mode,followReading);
+    if(!target&&input.mode!==undefined)shared!.setMode(input.sessionId,input.mode);
+    res.json(shared!.snapshot());
+  }));
+  router.delete('/worship/channels/:channelId/listening/link',requireSession,route(async(req,res)=>{
+    const ch=await channel(req,true),user=readSession(req)!,id=z.string().uuid().parse(req.query.session),snapshot=shared?.snapshot();
+    if(snapshot?.session?.id===id){
+      const target=linkedTargets.get(ch.id);
+      if(target&&target.userId!==user.id||snapshot.session.channelId===ch.id&&snapshot.session.ownerId!==user.id)throw new ProductionError(403,'Only the operator who linked this channel can disconnect it.');
+      if(target){linkedTargets.delete(ch.id);sessions.stop(ch.id);}else sessions.disarm(ch.id);
+      shared!.unlink(id,ch.id);
+    }
+    res.json(shared?.snapshot()??{session:null,result:null,final:false,turn:-1});
+  }));
+  router.get('/worship/channels/:channelId/listening/shared-result',requireSession,route(async(req,res)=>{
+    const ch=await channel(req,true),user=readSession(req)!,snapshot=shared?.snapshot();
+    if(!snapshot?.session||snapshot.session.id!==req.query.session)throw new ProductionError(409,'Lumen Listen has ended or changed.');
+    if(!userCan(user,snapshot.session.channelId,'author'))throw new ProductionError(403,'You do not have access to the shared audio source.');
+    if(!shared!.linked(snapshot.session.id,ch.id))throw new ProductionError(409,'Link this channel to Lumen Listen first.');
+    const target=linkedTargets.get(ch.id);if(target)checkTarget(ch.id,target);
+    res.set('Cache-Control','private, no-store').json({sessionId:snapshot.session.id,turn:snapshot.turn,result:target?.result??(snapshot.session.channelId===ch.id?snapshot.result:null)});
   }));
   router.post('/worship/channels/:channelId/listening',requireSession,route(async(req,res)=>{
-    const ch=await channel(req,true),options=z.object({provider:z.enum(['local','assemblyai']).default('local'),mode:z.enum(['assisted','automatic']),language:z.string().regex(/^[a-z]{2}$/).default('en'),commands:z.boolean().default(false)}).parse(req.body);
+    const ch=await channel(req,true),options=z.object({provider:z.enum(['local','assemblyai']).default('local'),mode:z.enum(['assisted','automatic']),language:z.string().regex(/^[a-z]{2}$/).default('en'),commands:z.boolean().default(false),followReading:z.boolean().default(false),inputLabel:z.string().max(200).optional()}).parse(req.body);
+    options.followReading=ch.kind==='scripture'&&options.provider==='assemblyai'&&options.followReading;
     if(modelChanging)throw new ProductionError(409,'The station speech model is changing. Try Listen again when it finishes.');
     if(shared?.snapshot().session)throw new ProductionError(409,'Shared listening is already active. Link to that transcript instead of starting another microphone.');
     if(externalListeningActive())throw new ProductionError(409,'Stop the active listener before starting another microphone.');
-    if(options.provider==='assemblyai'&&(listeningStarts>0||sessions.hasActive()))throw new ProductionError(409,'Stop the active local listener before starting shared listening.');
+    if(listeningStarts>0||sessions.hasActive())throw new ProductionError(409,'Stop the active local listener before starting shared listening.');
     if (ch.kind==='scripture' && !library.versions().find(v=>v.id===library.workspace(ch.id).versionId)?.installed) throw new ProductionError(409,'Install and select a Bible version before listening.');
     if (ch.kind==='lyrics' && options.provider==='local' && !library.workspace(ch.id).setlist.length) throw new ProductionError(409,'Add songs to the setlist before listening.');
     const generation=(listeningGeneration.get(ch.id)??0)+1,selectedModelGeneration=modelGeneration;
@@ -149,15 +246,15 @@ export async function createWorship(relay:RelayHandle,shared?:SharedListeningHub
     try {
       if(options.provider==='assemblyai'){
         if(options.commands)throw new ProductionError(422,'Voice commands are not available with shared listening.');
-        if(ch.kind==='lyrics'&&options.mode!=='assisted')throw new ProductionError(422,'Shared song listening suggests songs for review; choose Prepare only.');
         lease=sessions.start(ch.id,readSession(req)!.id,options);cloudLeases.set(ch.id,lease.id);
-        shared?.reserve({id:lease.id,channelId:ch.id,source:ch.kind,ownerId:readSession(req)!.id,provider:'assemblyai',mode:options.mode,startedAt:Date.now()},()=>{if(!cloud.finish(ch.id))invalidateListening(ch.id);});
-        if(!await (cloudOptions.key??assemblyKey)())throw new ProductionError(409,'Add ASSEMBLYAI_API_KEY to the station .env to enable streaming.');
+        shared?.reserve({id:lease.id,channelId:ch.id,source:ch.kind,ownerId:readSession(req)!.id,provider:'assemblyai',mode:options.mode,followReading:options.followReading,inputLabel:options.inputLabel,startedAt:Date.now()},()=>{if(!cloud.finish(ch.id))invalidateListening(ch.id);});
+        if(!await (cloudOptions.key??assemblyKey)())throw new ProductionError(409,'Lumen Listen is not configured. Contact your station administrator.');
       }else await listener.start(); if(res.destroyed)throw new ProductionError(409,'Listening start was cancelled.');
       await channel(req,true); if(res.destroyed)throw new ProductionError(409,'Listening start was cancelled.');
       if(modelChanging||selectedModelGeneration!==modelGeneration)throw new ProductionError(409,'The station speech model changed. Try Listen again.');
       if(listeningGeneration.get(ch.id)!==generation)throw new ProductionError(409,'This listening start was cancelled. Click Listen to start again.');
       lease??=sessions.start(ch.id,readSession(req)!.id,options);
+      if(options.provider==='local'){cloudLeases.set(ch.id,lease.id);shared?.reserve({id:lease.id,channelId:ch.id,source:ch.kind,ownerId:readSession(req)!.id,provider:'local',mode:options.mode,inputLabel:options.inputLabel,startedAt:Date.now()},()=>invalidateListening(ch.id));shared?.ready(lease.id);}
       if(options.provider==='assemblyai'){const sessionId=lease.id;cloudOrigins.set(sessionId,req.get('origin')??`${req.protocol}://${req.get('host')}`);setTimeout(()=>cloudOrigins.delete(sessionId),4*60*60*1000).unref();}
       res.json(lease);
     } catch(error){if(lease&&cloudLeases.get(ch.id)===lease.id)invalidateListening(ch.id);throw error;}
@@ -174,11 +271,13 @@ export async function createWorship(relay:RelayHandle,shared?:SharedListeningHub
     const ch=await channel(req,true),user=readSession(req)!;
     const id=z.string().uuid().parse(req.query.session),sequence=z.coerce.number().int().nonnegative().parse(req.query.sequence);
     const lease=sessions.check(ch.id,id,user.id),revision=library.workspace(ch.id).revision;
-    if(lease.provider==='assemblyai')throw new ProductionError(422,'Use the streaming connection for AssemblyAI audio.');
+    if(lease.provider==='assemblyai')throw new ProductionError(422,'Use the Lumen Listen audio connection.');
     if (!Buffer.isBuffer(req.body)) throw new ProductionError(422,'An audio/wav body is required.');
     const transcript=await listener.transcribe(req.body,lease.language,ch.kind);
     await channel(req,true);
-    res.json(sessions.accept(ch.id,id,user.id,sequence,ch.kind,transcript.text,transcript.elapsedMs,revision,transcript.recognition));
+    const result=shared&&!shared.linked(id,ch.id)?{transcript:transcript.text,elapsedMs:transcript.elapsedMs,recognition:transcript.recognition,candidate:null,match:'none' as const,score:0,switched:false,decision:'listening' as const,reason:'Shared audio',workspace:library.workspace(ch.id)}:sessions.accept(ch.id,id,user.id,sequence,ch.kind,transcript.text,transcript.elapsedMs,revision,transcript.recognition);
+    shared?.publish(id,result,true,sequence,transcript.recognition?.status==='clear');
+    res.json(result);
   }));
   router.get('/worship/listening/examples',requireSession,route(async(req,res)=>res.json(await examples.list(readSession(req)!.id,z.string().max(100).parse(req.query.channel)))));
   router.get('/worship/listening/examples/:id/audio',requireSession,route(async(req,res)=>{res.type('audio/wav').send(await examples.audio(String(req.params.id),readSession(req)!.id));}));
@@ -211,13 +310,14 @@ export async function createWorship(relay:RelayHandle,shared?:SharedListeningHub
     dataCleared(channelIds: string[]) { for (const id of channelIds) { invalidateListening(id); publish(library.workspace(id)); } },
     mobile: {
       workspace: (channelId:string) => library.workspace(channelId),
-      search: (channelId:string, query:string) => {
+      versions: () => library.versions(),
+      search: (channelId:string, query:string, versionId?:string) => {
         const workspace = library.workspace(channelId);
-        return { scripture: () => library.searchScripture(workspace.versionId,query), lyrics: () => library.searchSongs(query) };
+        return { scripture: () => library.searchScripture(versionId ?? workspace.versionId,query), lyrics: () => library.searchSongs(query) };
       },
       command: (channelId:string, revision:number, command:import('../../shared/worship.js').WorshipCommand, authorize:()=>void) => {
         authorize(); if(!keepSharedListening(channelId))invalidateListening(channelId);
         const state=library.command(channelId,revision,command);publish(state);return state;
       },
-    },close(){cloud.close();listener.close();library.close();}};
+    },close(){clearInterval(linkedTimer);unsubscribeShared?.();linkedTargets.clear();cloud.close();listener.close();library.close();}};
 }

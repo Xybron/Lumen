@@ -3,9 +3,10 @@ import FacetMark from '@/components/shell/FacetMark.vue';
 import { SkeletonIndicator } from '@/components/ui/skeleton';
 import { ref } from 'vue';
 import { ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-vue-next';
+import { useAccessStore } from '@/stores/access';
 import { useIdentityStore } from '@/stores/identity';
 
-const identity = useIdentityStore();
+const identity = useIdentityStore(), access = useAccessStore();
 
 const username = ref('');
 const password = ref('');
@@ -34,7 +35,7 @@ async function submit() {
       <form class="login-form" :aria-busy="busy" @submit.prevent="submit">
         <div class="login-heading"><h1>Sign in to your station</h1><p>Your scenes, channels, and production tools.</p></div>
       <label class="login-field">
-        <span>Username</span>
+        <span>{{ access.status?.managed ? 'Email address' : 'Username' }}</span>
         <input
           v-model="username"
           type="text"
@@ -72,7 +73,7 @@ async function submit() {
       >
         {{ busy ? 'Signing in…' : 'Sign in' }}<SkeletonIndicator v-if="busy" /><ArrowRight v-else :size="15" />
       </button>
-      <details class="login-setup"><summary>First time setting up Lumen?</summary><p>A new station starts with <code>admin</code> / <code>admin</code>. Change this password in Team &amp; roles after signing in. Existing stations use your assigned account.</p></details>
+      <details v-if="!access.status?.managed" class="login-setup"><summary>First time setting up Lumen?</summary><p>A new station starts with <code>admin</code> / <code>admin</code>. Change this password in Settings after signing in. Existing stations use your assigned account.</p></details>
       </form>
       <p class="login-note"><ShieldCheck :size="13" />Operator access · Public outputs stay separate</p>
     </div>

@@ -1,4 +1,5 @@
 import { useEventListener } from '@vueuse/core';
+import { hasKeyboardPopup, interactiveKeyboardTarget } from './keyboard-scope';
 
 export type ShortcutHandler = (e: KeyboardEvent) => void;
 
@@ -8,23 +9,16 @@ export function useShortcuts(map: Record<string, ShortcutHandler>) {
   useEventListener(document, 'keydown', (e: KeyboardEvent) => {
     // This map contains unmodified shortcuts. Dedicated commands such as
     // Cmd/Ctrl+Enter must not also advance the presentation underneath them.
-    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
     const target = e.target as HTMLElement | null;
-    if (
-      target &&
-      (target.tagName === 'INPUT' ||
-        target.tagName === 'TEXTAREA' ||
-        target.isContentEditable ||
-        target.closest('select,button,a,[role="dialog"],[role="menu"],[role="listbox"],[data-reka-popper-content-wrapper]'))
-    ) {
-      return;
-    }
-    if (document.querySelector('[role="dialog"],[role="menu"],[role="listbox"]')) return;
+    if (target?.closest(`${interactiveKeyboardTarget}, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-reka-popper-content-wrapper]`)) return;
+    if (hasKeyboardPopup()) return;
     const key = normalizeKey(e);
     const handler = map[key];
     if (handler) {
       e.preventDefault();
-      handler(e);
+      // Held Space must not repeatedly toggle playback (or scroll the page).
+      if (!e.repeat) handler(e);
     }
   });
 }

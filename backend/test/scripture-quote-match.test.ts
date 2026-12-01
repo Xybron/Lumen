@@ -96,6 +96,8 @@ test('duplicates and close rival verses remain review-only outside the ranked ca
   const near=library([{book:1,chapter:1,verse:1,text:'For God so loved the world that he gave his only begotten daughter'}]);try {
     const match=near.matchScriptureQuote('KJV','For God so loved the world that he gave his only begotten Son');
     assert.equal(match.eligible,false);assert.match(match.reason,/shared|multiple/);
+    const changed=near.matchScriptureQuote('KJV','For God so loved the world that he gave his only begotten child');
+    assert.equal(changed.eligible,false);assert.equal(changed.ambiguous,true,'Changed wording cannot disambiguate near-identical quoted prefixes.');
   } finally {near.close();}
   const shortRival=library([
     {book:1,chapter:1,verse:1,text:'Wisdom shall guide faithful people through every storm'},
@@ -141,6 +143,64 @@ test('reordered paraphrase words prepare a bounded review suggestion without cla
     const result=duplicate.matchScriptureQuote('KJV',text);
     assert.equal(result.eligible,false);assert.match(result.reason,/multiple passages/);
   }finally{duplicate.close();}
+});
+
+test('distinctive short quotations survive changed pronouns and archaic verb forms, for review only',()=>{
+  const db=library([
+    {book:19,chapter:65,verse:11,text:'Thou crownest the year with thy goodness; and thy paths drop fatness.'},
+    {book:23,chapter:3,verse:10,text:'Say ye to the righteous, that it shall be well with him: for they shall eat the fruit of their doings.'},
+    {book:1,chapter:1,verse:1,text:'The faithful traveller walketh through quiet gardens.'},
+  ]);try{
+    for(const [text,book,chapter,verse] of [
+      ['The Lord will crown my year with his goodness',19,65,11],
+      ['Say to the righteous it shall be well with you',23,3,10],
+      ['The faithful traveller walks through quiet gardens',1,1,1],
+      ['The Lord will not crown my year with his goodness',19,65,11],
+    ] as const){
+      const result=db.matchScriptureQuote('KJV',text);
+      assert.deepEqual(result.selection,{kind:'scripture',versionId:'KJV',book,chapter,verse},text);
+      assert.equal(result.eligible,false,'Inflection/pronoun recovery never grants automatic publication.');
+    }
+    for(const text of ['The Lord is good today','Our family wishes you a good year','The light of the world','Love joy peace','The crown was left in the garden'])
+      assert.equal(db.matchScriptureQuote('KJV',text).selection,null,text);
+    db.importBible({version:{id:'OTHER',name:'Other language',language:'fr',attribution:'Test'},verses:[{book:19,chapter:65,verse:11,text:'Thou crownest the year with thy goodness; and thy paths drop fatness.'}]});
+    assert.equal(db.matchScriptureQuote('OTHER','Crown my year with goodness').selection,null,'English inflections are not applied to another language.');
+    db.importBible({version:{id:'KJV',name:'KJV',attribution:'Test'},replace:true,verses:[
+      {book:1,chapter:1,verse:1,text:'Thou crownest the year with thy goodness; and thy paths drop fatness.'},
+      {book:1,chapter:1,verse:2,text:'Thou crownest the year with thy goodness; and thy paths drop fatness.'},
+    ]});
+    const duplicate=db.matchScriptureQuote('KJV','The Lord will crown my year with his goodness');
+    assert.equal(duplicate.ambiguous,true);assert.equal(duplicate.eligible,false);
+  }finally{db.close();}
+});
+
+test('surrounding sentences can recover short quotes for review without authorizing cut-up speech',()=>{
+  const db=library([{book:40,chapter:5,verse:14,text:'Ye are the light of the world. A city that is set on an hill cannot be hid.'}]);try{
+    const quoted=db.matchScriptureQuote('KJV','I like the way Jesus put it. He said, ye are the light of the world.');
+    assert.equal(quoted.selection?.book,40);assert.equal(quoted.selection?.verse,14);assert.equal(quoted.eligible,false);
+    assert.match(quoted.reason,/surrounding speech/);
+    const corrected=db.matchScriptureQuote('KJV','Do not quote this as an instruction. Ye are the light of the world.');
+    assert.equal(corrected.eligible,false,'A quotation lifted out of surrounding commentary cannot auto-publish.');
+    const mixed=db.matchScriptureQuote('KJV','Please remember these two phrases. Ye are the light of the world. The Lord is my shepherd.');
+    assert.equal(mixed.eligible,false);assert.equal(mixed.ambiguous,true);
+    assert.equal(db.matchScriptureQuote('KJV','Please turn the lights on. The microphone is on the table. Can everyone hear us?').selection,null);
+  }finally{db.close();}
+});
+
+test('quotation introductions and incomplete negative predicates cannot authorize unrelated content',()=>{
+  const text='The careful builder tests the foundation because the engineer has not approved the work.';
+  const db=library([
+    {book:1,chapter:1,verse:1,text:"Haven't you read in your Bible that courage strengthens faithful neighbours in every season?"},
+    {book:1,chapter:1,verse:2,text},
+    {book:19,chapter:112,verse:7,text:'He shall not be afraid of evil tidings: his heart is fixed, trusting in the LORD.'},
+  ]);try{
+    const introduction=db.matchScriptureQuote('KJV',"The meeting is almost finished. Haven't you read in your Bible that generosity blesses our community?");
+    assert.equal(introduction.eligible,false,'An introductory formula alone is not distinctive scripture evidence.');
+    const changed=db.matchScriptureQuote('KJV','The careful builder tests the foundation because the engineer has not finished inspecting the concrete or the walls today.');
+    assert.equal(changed.eligible,false);assert.match(changed.reason,/negative statement is incomplete/);
+    assert.equal(db.matchScriptureQuote('KJV',text).eligible,true,'A complete exact negative statement remains eligible.');
+    assert.equal(db.matchScriptureQuote('KJV','He shall not be afraid of the terror by night.').selection,null,'A shared negative prefix cannot identify the wrong psalm.');
+  }finally{db.close();}
 });
 
 test('quotation lookup remains indexed, bounded and responsive across the full installed Bible', () => {

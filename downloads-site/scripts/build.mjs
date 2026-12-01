@@ -1,0 +1,118 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  validateRelease,
+  available,
+  escapeHtml as e,
+  fileSize,
+} from "./releases.mjs";
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+export async function build({
+  output = path.join(root, "dist"),
+  configPath = path.join(root, "content/releases.json"),
+} = {}) {
+  const config = validateRelease(
+    JSON.parse(await fs.readFile(configPath, "utf8")),
+  );
+  const solar = JSON.parse(
+    await fs.readFile(
+      path.join(root, "node_modules/@iconify-json/solar/icons.json"),
+      "utf8",
+    ),
+  );
+  const icon = (name) => {
+    if (!solar.icons[name]) throw new Error(`Unknown Solar icon: ${name}`);
+    return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${solar.icons[name].body}</svg>`;
+  };
+  const card = (d) =>
+    `<article class="download-card" data-target="${e(d.id)}"><p class="target-tag">Selected for this update</p><div class="download-card-symbol">${icon(d.platform === "darwin" ? "laptop-linear" : "monitor-linear")}</div><h4>${e(d.name)}</h4><p class="download-chip">${e(d.chip)}</p><dl><div><dt>System</dt><dd>${e(d.requirements)}</dd></div><div><dt>Version</dt><dd>${d.version ? e(d.version) : "In preparation"}</dd></div><div><dt>Installer</dt><dd>${available(d) ? `${d.extension.toUpperCase()} · ${fileSize(d.sizeBytes)}` : `${d.extension.toUpperCase()} · Not published yet`}</dd></div></dl>${available(d) ? `<a class="button button-primary installer-link" href="${e(d.url)}" data-version="${e(d.version)}" aria-label="Download Lumen ${e(d.version)} for ${e(d.name)}">${icon("download-minimalistic-linear")}Download for ${d.platform === "darwin" ? "Mac" : "Windows"}</a><p class="download-card-status">Published ${e(d.publishedAt)} · ${e(config.channel)}</p><details class="download-metadata"><summary>Verify your download</summary><div class="checksum"><input aria-label="SHA-256 checksum for ${e(d.name)}" value="${e(d.sha256)}" readonly spellcheck="false"><button type="button" class="copy-checksum" data-copy="${e(d.sha256)}" aria-label="Copy SHA-256 checksum for ${e(d.name)}" hidden>${icon("copy-linear")}</button></div><p>Compare this SHA-256 value with the downloaded installer.</p></details>` : '<button type="button" class="button download-unavailable" disabled>Installer coming soon</button><p class="download-card-status">This build has not been published for download.</p>'}</article>`;
+  const mark =
+    '<svg class="mark" viewBox="0 0 62 62" fill="currentColor" aria-hidden="true" focusable="false"><path d="M0 0H28V10C28 20 20 28 10 28H0Z M34 0H40C52 0 62 10 62 22V28H34Z M0 50C0 41 7 34 16 34H28V62H12C5 62 0 57 0 50Z M34 62V58C34 45 45 34 58 34H62V62Z"/></svg>';
+  const replacements = {
+    MARK: mark,
+    CHANNEL: e(config.channel),
+    VERSION: e(config.version),
+    YEAR: String(new Date().getUTCFullYear()),
+    RELEASE_TITLE: e(config.releaseTitle),
+    RELEASE_SUMMARY: e(config.releaseSummary),
+    RELEASE_DATE: new Date(
+      config.releaseDate + "T12:00:00Z",
+    ).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    }),
+    RELEASE_NOTES: config.changes
+      .map(
+        (change) =>
+          `<article class="release-note">${icon("check-circle-linear")}<div><h3>${e(change.title)}</h3><p>${e(change.description)}</p></div></article>`,
+      )
+      .join(""),
+    MAC_DOWNLOADS: config.downloads
+      .filter((d) => d.platform === "darwin")
+      .map(card)
+      .join(""),
+    WINDOWS_DOWNLOADS: config.downloads
+      .filter((d) => d.platform === "win32")
+      .map(card)
+      .join(""),
+    AVAILABILITY_NOTE: config.downloads.some(available)
+      ? "Choose the installer for your production computer. Downloading Lumen does not activate a license."
+      : "We’re preparing the installers for this release. Download links will appear here when each build is ready. Already have Lumen? Keep using your installed version unless the app asks you to update.",
+    SOCIAL_META: config.siteUrl
+      ? `<link rel="canonical" href="${e(new URL("/", config.siteUrl).href)}"><meta property="og:url" content="${e(new URL("/", config.siteUrl).href)}"><meta property="og:image" content="${e(new URL("/images/lumen-glass.webp", config.siteUrl).href)}">`
+      : "",
+  };
+  let html = await fs.readFile(path.join(root, "src/index.html"), "utf8");
+  html = html
+    .replace(/\{\{ICON:([a-z-]+)\}\}/g, (_match, name) => icon(name))
+    .replace(/\{\{([A-Z_]+)\}\}/g, (_match, name) => {
+      if (!(name in replacements))
+        throw Error(`Unknown template field: ${name}`);
+      return replacements[name];
+    });
+  await fs.mkdir(output, { recursive: true });
+  await fs.cp(path.join(root, "public"), output, { recursive: true });
+  await fs.writeFile(path.join(output, "index.html"), html);
+  for (const file of ["styles.css", "app.js"])
+    await fs.copyFile(path.join(root, "src", file), path.join(output, file));
+  await fs.mkdir(path.join(output, "vendor"), { recursive: true });
+  for (const [from, to] of [
+    ["gsap/dist/gsap.min.js", "gsap.min.js"],
+    ["gsap/dist/ScrollTrigger.min.js", "ScrollTrigger.min.js"],
+    ["lenis/dist/lenis.min.js", "lenis.min.js"],
+  ])
+    await fs.copyFile(
+      path.join(root, "node_modules", from),
+      path.join(output, "vendor", to),
+    );
+  await fs.copyFile(configPath, path.join(output, "releases.json"));
+  await fs.copyFile(
+    path.join(root, "licenses/Lenis-LICENSE.txt"),
+    path.join(output, "vendor/Lenis-LICENSE.txt"),
+  );
+  await fs.copyFile(
+    path.join(root, "licenses/Inter-LICENSE.txt"),
+    path.join(output, "fonts/Inter-LICENSE.txt"),
+  );
+  return {
+    output,
+    published: config.downloads.filter(available).length,
+    targets: config.downloads.length,
+  };
+}
+if (
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  const result = await build();
+  console.log(
+    `Built ${result.output}. ${result.published}/${result.targets} installer links configured.`,
+  );
+  if (!result.published)
+    console.log(
+      "The page is ready. Download buttons stay unavailable until real installer URLs and checksums are configured.",
+    );
+}

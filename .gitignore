@@ -111,3 +111,13 @@ artifacts/
 data/notes.db*
 data/media/backgrounds/*
 !data/media/backgrounds/.gitkeep
+
+# Private activation and diagnostic credentials
+data/activation.json*
+*.diagnostic-accounts.json
+
+# Local operator content and development previews are not product source
+data/content.json
+data/content.json.*.tmp
+work/
+.claude/

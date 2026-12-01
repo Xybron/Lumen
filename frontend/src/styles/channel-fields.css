@@ -1,0 +1,70 @@
+/* Scripture, Lyrics and Notes share the same authoring fields, including
+   their portaled editors and listening controls. Width belongs to the layout;
+   the field owns its height, inset, type and interaction states. */
+:is(.w-workspace, .w-dialog, .notes-workspace-dialog, .notes-listen-popover, .w-listener-popover, .listening-settings-dialog)
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), select, textarea) {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--field-height);
+  padding: var(--field-padding-y) var(--field-padding-x);
+  border: 1px solid var(--border-glow);
+  border-radius: var(--field-radius);
+  background-color: var(--surface-2);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--field-font-size);
+  font-weight: 400;
+  line-height: var(--field-line-height);
+  letter-spacing: normal;
+  outline: none;
+  color-scheme: dark;
+  transition: border-color 120ms, box-shadow 120ms, background-color 120ms;
+}
+:is(.w-workspace, .w-dialog, .notes-workspace-dialog, .notes-listen-popover, .w-listener-popover, .listening-settings-dialog)
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), select, textarea):hover:not(:disabled):not(:focus) {
+  border-color: color-mix(in srgb, var(--text-muted) 35%, transparent);
+}
+:is(.w-workspace, .w-dialog, .notes-workspace-dialog, .notes-listen-popover, .w-listener-popover, .listening-settings-dialog)
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), select, textarea):focus {
+  border-color: var(--field-focus-border);
+  box-shadow: var(--field-focus-ring);
+  outline: none;
+}
+:is(.w-workspace, .w-dialog, .notes-workspace-dialog, .notes-listen-popover, .w-listener-popover, .listening-settings-dialog)
+  :is(input, textarea)::placeholder { color: var(--text-subtle); opacity: 1; }
+:is(.w-workspace, .w-dialog, .notes-workspace-dialog, .notes-listen-popover, .w-listener-popover, .listening-settings-dialog)
+  :is(input, select, textarea):disabled { opacity: .5; cursor: not-allowed; }
+:is(.w-workspace, .w-dialog, .notes-workspace-dialog) textarea {
+  --field-font-size: var(--field-textarea-font-size);
+  --field-line-height: var(--field-textarea-line-height);
+}
+
+/* A search icon and its input are one control, with one focus ring. */
+.w-workspace .w-search-box {
+  min-height: var(--field-height);
+  padding: 0 var(--field-padding-x);
+  gap: 8px;
+  border: 1px solid var(--border-glow);
+  border-radius: var(--field-radius);
+  background: var(--surface-2);
+}
+.w-workspace .w-search-box:hover:not(:focus-within) { border-color: color-mix(in srgb, var(--text-muted) 35%, transparent); }
+.w-workspace .w-search-box:focus-within { border-color: var(--field-focus-border); box-shadow: var(--field-focus-ring); }
+.w-workspace .w-search-box input,
+.w-workspace .w-search-box input:hover,
+.w-workspace .w-search-box input:focus {
+  min-height: calc(var(--field-height) - 2px);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  line-height: var(--field-line-height);
+}
+@media (pointer: coarse) {
+  :is(.w-workspace, .w-dialog, .notes-workspace-dialog, .notes-listen-popover, .w-listener-popover, .listening-settings-dialog) { --field-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.w-workspace, .w-dialog, .notes-workspace-dialog, .notes-listen-popover, .w-listener-popover, .listening-settings-dialog)
+    :is(input, select, textarea) { transition: none; }
+}

@@ -14,9 +14,10 @@ export interface AssemblyBridgeOptions {
   examples?:ListeningExamples;
   authorize:(request:IncomingMessage,channel:string,session:string)=>string;
   onReady?:(channel:string,session:string)=>void;
-  onResult?:(context:{request:IncomingMessage;channel:string;session:string;user:string;turn:AssemblyTurn;result:ListeningResult})=>Record<string,unknown>|void;
+  onResult?:(context:{request:IncomingMessage;channel:string;session:string;user:string;turn:AssemblyTurn;result:ListeningResult;trustedFinal:boolean;clearWords:boolean})=>Record<string,unknown>|void;
   onClose?:(channel:string,session:string)=>void;
   drainOnStop?:boolean;
+  matchEnabled?:(channel:string,session:string)=>boolean;
   kind?:(channel:string)=>'scripture'|'lyrics';
   key?:()=>Promise<string>;
   createStream?:(key:string,onTurn:(turn:AssemblyTurn)=>void,onError:(message:string)=>void)=>Pick<AssemblyStream,'connected'|'send'|'finish'|'close'>;
@@ -29,7 +30,7 @@ export function createAssemblyBridge(options:AssemblyBridgeOptions){
     let registered=false;let upstream:Pick<AssemblyStream,'connected'|'send'|'finish'|'close'>|undefined,closed=false,draining=false,pendingTurn=false,channel='',session='',user='',timer:ReturnType<typeof setInterval>|undefined;
     let drainDeadline:ReturnType<typeof setTimeout>|undefined,drainQuiet:ReturnType<typeof setTimeout>|undefined;
     let pcm=Buffer.alloc(0),totalBytes=0,sequence=0,lastAudio=Date.now(),lastSave=0,saving=false;
-    let finalizedTurn=-1;
+    let finalizedTurn=-1,lastTurn=-1,lastInterim='',lastInterimAt=-Infinity;
     const started=Date.now(),gate=new StreamingEvidenceGate(),quoteContext=new StreamingQuoteContext(options.library);let result:ListeningResult|null=null;
     let events:{atMs:number;audioSeconds:number;result:ListeningResult;final:boolean}[]=[];
     const send=(value:unknown)=>{if(ws.readyState===WebSocket.OPEN){if(ws.bufferedAmount>256*1024){close();return;}ws.send(JSON.stringify(value));}};
@@ -53,7 +54,7 @@ export function createAssemblyBridge(options:AssemblyBridgeOptions){
       user=options.authorize(request,channel,session);
       if(clients.has(channel))throw new Error('This channel already has a streaming connection.');
       clients.set(channel,{session,close,finish});registered=true;
-      const key=await (options.key??assemblyKey)();if(!key)throw new Error('Add ASSEMBLYAI_API_KEY to the station .env and try again.');
+      const key=await (options.key??assemblyKey)();if(!key)throw new Error('Lumen Listen is not configured. Contact your station administrator.');
       if(closed)return;
       // Recheck after asynchronous key loading; a stopped or revoked lease
       // must not open a paid provider connection.
@@ -62,16 +63,28 @@ export function createAssemblyBridge(options:AssemblyBridgeOptions){
         if(closed)return;
         try {
           options.authorize(request,channel,session);
+          if(turn.turn_order<lastTurn||!turn.end_of_turn&&turn.turn_order<=finalizedTurn)return;
+          const interimKey=JSON.stringify([turn.turn_order,turn.transcript]);
+          // Collapse repeated provider bursts, but allow a stable provisional
+          // citation through again after the 300ms evidence-settle window.
+          const receivedAt=performance.now();
+          if(!turn.end_of_turn&&interimKey===lastInterim&&receivedAt-lastInterimAt<300)return;
+          lastTurn=turn.turn_order;lastInterim=turn.end_of_turn?'':interimKey;lastInterimAt=receivedAt;
+          const processingStarted=performance.now();
           pendingTurn=!turn.end_of_turn&&!!turn.transcript.trim();
           const workspace=options.library.workspace(channel);
           const final=!!turn.end_of_turn&&turn.turn_order>finalizedTurn;
           if(turn.end_of_turn)finalizedTurn=Math.max(finalizedTurn,turn.turn_order);
           const trustedFinal=final&&!draining&&!(turn.words??[]).some(word=>!Number.isFinite(word.confidence)||word.confidence<.7);
+          const speechTokens=(text:string)=>text.toLowerCase().replace(/[’']/g,'').match(/[\p{L}\p{N}]+/gu)?.join(' ')??'';
+          const clearWords=!draining&&(!turn.end_of_turn||final)&&!!turn.words?.length&&turn.words.every(word=>Number.isFinite(word.confidence)&&word.confidence>=.85)&&speechTokens(turn.words.map(word=>word.text).join(' '))===speechTokens(turn.transcript);
           const kind=options.kind?.(channel)??'scripture';
-          const raw=options.sessions.accept(channel,session,user,sequence++,kind,turn.transcript,Date.now()-started,workspace.revision,cloudRecognition,trustedFinal,final);
-          result=kind==='lyrics'?raw:quoteContext.apply(gate.apply(raw,turn.end_of_turn,turn.turn_order,Date.now()-started),final,Date.now()-started,workspace.versionId);
+          const enabled=options.matchEnabled?.(channel,session)??true;
+          const raw:ListeningResult=enabled?options.sessions.accept(channel,session,user,sequence++,kind,turn.transcript,0,workspace.revision,cloudRecognition,trustedFinal,final,{turn:turn.turn_order,final,trusted:trustedFinal,clear:clearWords}):{transcript:turn.transcript,elapsedMs:0,candidate:null,match:'none',score:0,switched:false,decision:'listening',reason:'Lumen Listen is sharing audio with linked channels.',workspace};
+          result=!enabled||kind==='lyrics'?raw:quoteContext.apply(gate.apply(raw,turn.end_of_turn,turn.turn_order,Date.now()-started),final,Date.now()-started,workspace.versionId);
+          result.elapsedMs=Math.round(performance.now()-processingStarted);
           if(options.examples){const event={atMs:Date.now()-started,audioSeconds:totalBytes/32000,result,final:!!turn.end_of_turn,words:Array.isArray(turn.words)?turn.words.slice(0,200):[]};events.push(event);events=events.filter(e=>e.audioSeconds>=totalBytes/32000-12).slice(-150);}
-          const extra=options.onResult?.({request,channel,session,user,turn,result});
+          const extra=options.onResult?.({request,channel,session,user,turn,result,trustedFinal,clearWords});
           send({...extra,type:'result',result,final:!!turn.end_of_turn,turn:turn.turn_order});
           // Allow queued turn boundaries to settle before disconnecting. The
           // hard deadline still bounds an unresponsive provider on Stop.

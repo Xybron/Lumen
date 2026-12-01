@@ -1,22 +1,35 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { ChevronLeft, ChevronRight, LockKeyhole, Monitor, Music2 } from 'lucide-vue-next';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import ContentLayer from '@/components/live/ContentLayer.vue';
+import TextCleanupField from './TextCleanupField.vue';
 import { worshipRequest } from '@/lib/worship/api';
 import { formatSongLyrics, splitSongLyrics, type SongSplitMode } from '@/lib/worship/song-paste';
+import { useWorkspaceNavigationGuard, workspaceNavigating } from '@/composables/useWorkspaceDock';
+import { useWorkspaceDraftCache } from '@/composables/useWorkspaceDraftCache';
 import type { Item } from '@/types';
 import type { Song, SongSection } from '../../../../shared/worship';
 
-const props = defineProps<{ song: Song | null; initialSections?: SongSection[] }>();
+const props = defineProps<{ song: Song | null; initialSections?: SongSection[]; draftKey?: string }>();
 const open = defineModel<boolean>('open');
 const emit = defineEmits<{ saved: [song: Song] }>();
 const title = ref(''), author = ref(''), copyright = ref('');
+const lyricsElement = ref<HTMLTextAreaElement | null>(null);
 const lyrics = ref(''), splitMode = ref<SongSplitMode>('blank');
 const sections = ref<SongSection[]>([]), index = ref(0);
 const lastSplit = new Map<SongSplitMode, SongSection[]>();
 const showSectionLabels = ref(false), busy = ref(false), error = ref('');
 const names = ref(new Map<string, { heading: string; name: string }>());
+interface SongDraft {
+  title: string; author: string; copyright: string; lyrics: string; splitMode: SongSplitMode;
+  sections: SongSection[]; index: number; showSectionLabels: boolean; sourceRevision?: number;
+  names: [string, { heading: string; name: string }][]; lastSplit: [SongSplitMode, SongSection[]][];
+}
+const drafts = useWorkspaceDraftCache<SongDraft>('songs');
+const draftCacheKey = computed(() => JSON.stringify([props.draftKey ?? '', props.song?.id ?? 'new']));
+const sourceRevision = ref<number>();
+let restoring = false;
 const active = computed(() => sections.value[index.value]);
 const attribution = computed(() => [author.value.trim(), copyright.value.trim()].filter(Boolean).join(' · '));
 
@@ -37,9 +50,22 @@ const previewItem = computed<Item | undefined>(() => {
     reference: showSectionLabels.value ? sectionName(section).trim() : '', subtitle: attribution.value };
 });
 
-watch(open, visible => {
+watch(open, async visible => {
   if (!visible) return;
+  const saved = drafts.take(draftCacheKey.value);
+  if (saved) {
+    restoring = true;
+    title.value = saved.title; author.value = saved.author; copyright.value = saved.copyright;
+    lyrics.value = saved.lyrics; splitMode.value = saved.splitMode; sections.value = saved.sections;
+    index.value = saved.index; showSectionLabels.value = saved.showSectionLabels; sourceRevision.value = saved.sourceRevision;
+    names.value = new Map(saved.names); lastSplit.clear();
+    for (const [mode, value] of saved.lastSplit) lastSplit.set(mode, value);
+    error.value = '';
+    await nextTick(); restoring = false;
+    return;
+  }
   const song = props.song;
+  sourceRevision.value = song?.revision;
   title.value = song?.title ?? '';
   author.value = song?.author ?? '';
   copyright.value = song?.copyright ?? '';
@@ -55,7 +81,7 @@ watch(open, visible => {
 }, { immediate: true });
 
 watch([lyrics, splitMode], ([text, mode]) => {
-  if (!open.value) return;
+  if (!open.value || restoring) return;
   const previousId = active.value?.id;
   // Switching back to a split restores the names attached to its sections.
   const parsed = splitSongLyrics(text, mode, lastSplit.get(mode) ?? sections.value);
@@ -64,6 +90,23 @@ watch([lyrics, splitMode], ([text, mode]) => {
   sections.value = parsed;
   index.value = retainedIndex >= 0 ? retainedIndex : Math.max(0, Math.min(index.value, parsed.length - 1));
 });
+
+useWorkspaceNavigationGuard(() => {
+  if (!open.value) return true;
+  if (busy.value) return false;
+  drafts.save(draftCacheKey.value, {
+    title: title.value, author: author.value, copyright: copyright.value, lyrics: lyrics.value,
+    splitMode: splitMode.value, sections: sections.value, index: index.value,
+    showSectionLabels: showSectionLabels.value, sourceRevision: sourceRevision.value,
+    names: [...names.value], lastSplit: [...lastSplit],
+  });
+  return true;
+});
+function setOpen(value: boolean) {
+  if (busy.value) return;
+  if (!value && !workspaceNavigating.value) drafts.clear(draftCacheKey.value);
+  open.value = value;
+}
 
 const limitMessage = computed(() => {
   if (sections.value.length > 100) return 'A song can have up to 100 sections. Combine sections or choose Blank line.';
@@ -84,12 +127,13 @@ async function save() {
     const result = await worshipRequest<Song>('/songs', {
       method: 'POST',
       body: JSON.stringify({
-        ...(props.song ? { id: props.song.id, revision: props.song.revision } : {}),
+        ...(props.song ? { id: props.song.id, revision: sourceRevision.value ?? props.song.revision } : {}),
         title: title.value.trim(), author: author.value.trim(), copyright: copyright.value.trim(),
         showSectionLabels: showSectionLabels.value,
         sections: sections.value.map(section => ({ ...section, label: sectionName(section).trim(), text: section.text.trim() })),
       }),
     });
+    drafts.clear(draftCacheKey.value);
     emit('saved', result);
     open.value = false;
   } catch (cause) {
@@ -102,7 +146,7 @@ async function save() {
 </script>
 
 <template>
-  <Dialog :open="open" @update:open="value => { if (!busy) open = value }">
+  <Dialog :open="open" @update:open="setOpen">
     <DialogContent class="w-dialog song-dialog sm:max-w-4xl" :show-close-button="!busy">
       <DialogHeader>
         <div class="song-heading">
@@ -116,7 +160,7 @@ async function save() {
         <div class="song-grid">
           <div class="song-entry">
             <label>Song title<input v-model="title" required maxlength="160" placeholder="Song title" :disabled="busy" /></label>
-            <label>Lyrics<textarea v-model="lyrics" rows="10" placeholder="Paste the whole song here…" :disabled="busy" /></label>
+            <TextCleanupField v-model="lyrics" kind="lyrics" label="Lyrics" :target="lyricsElement" :active="!!open" :scope-key="draftCacheKey" :disabled="busy"><textarea ref="lyricsElement" v-model="lyrics" aria-label="Lyrics" rows="10" placeholder="Paste the whole song here…" :disabled="busy" /></TextCleanupField>
             <label class="song-split">New section at
               <select v-model="splitMode" aria-label="New section at" :disabled="busy"><option value="blank">Blank line</option><option value="line">Every line</option></select>
             </label>
@@ -163,8 +207,7 @@ async function save() {
 .song-eyebrow{display:block;margin-bottom:3px;text-transform:uppercase;letter-spacing:.08em;font-size:10px;font-weight:550;color:var(--text-muted)}
 .song-grid{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);gap:22px;border-top:1px solid var(--border-hair);padding-top:18px}
 .song-entry,.song-review{min-width:0;display:flex;flex-direction:column;gap:13px}
-.song-entry textarea{resize:vertical;min-height:72px;line-height:1.55}
-.song-entry textarea,.song-entry input,.song-review input,.song-entry select{font-size:13px}
+.song-entry textarea{resize:vertical;min-height:72px;line-height:var(--field-textarea-line-height)}
 .song-entry .song-split{flex-direction:row;align-items:center;justify-content:space-between;gap:10px}
 .song-split select{width:auto;max-width:62%}
 .song-credits{color:var(--text-muted);font-size:11px}

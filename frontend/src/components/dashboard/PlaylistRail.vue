@@ -18,9 +18,9 @@ const canCreate = computed(() => identity.can('*', 'author'));
 const notesMode = computed(() => content.channels.find(channel => channel.id === engines.focusedChannelId)?.kind === 'notes');
 const visiblePlaylists = computed(() => content.playlists.filter(playlist => {
   const channels = content.channels.filter(channel => channel.playlistId === playlist.id);
-  return notesMode.value ? channels.some(channel => channel.kind === 'notes') : !channels.length || channels.some(channel => !['scripture', 'lyrics', 'notes'].includes(channel.kind));
+  return notesMode.value ? channels.some(channel => channel.kind === 'notes') : !channels.length || channels.some(channel => !['scripture', 'lyrics', 'notes', 'timer'].includes(channel.kind));
 }));
-const channelFor = (playlistId: string) => content.channels.find(channel => channel.playlistId === playlistId && (notesMode.value ? channel.kind === 'notes' : !['scripture', 'lyrics', 'notes'].includes(channel.kind)));
+const channelFor = (playlistId: string) => content.channels.find(channel => channel.playlistId === playlistId && (notesMode.value ? channel.kind === 'notes' : !['scripture', 'lyrics', 'notes', 'timer'].includes(channel.kind)));
 const isSelected = (playlistId: string) => channelFor(playlistId)?.id === engines.focusedChannelId;
 const canEditPlaylist = (playlistId: string) => {
   const channel = channelFor(playlistId);

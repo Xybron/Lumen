@@ -2,8 +2,10 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import './operator.css';
+@import './dialogs.css';
 @import './selection.css';
 @import './status-controls.css';
+@import './channel-fields.css';
 
 @custom-variant dark (&:is(.dark *));
 
@@ -85,6 +87,7 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--primary-foreground);
   --color-border: var(--border);

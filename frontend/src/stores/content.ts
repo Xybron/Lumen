@@ -1,11 +1,13 @@
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
+import { useIdentityStore } from './identity';
 import { broadcast } from '@/lib/broadcast';
 import { subscribeWs } from '@/lib/ws';
 import { shortId } from '@/lib/ids';
 import { orderPresentationGroups, groupDescendants } from '@/lib/presentation-groups';
+import { defaultTimerConfig } from '../../../shared/timers.js';
 import type { BroadcastMsg, Channel, ChannelKind, Content, Item, Playlist } from '@/types';
 
 // Content is plain JSON by schema, but reactivity wraps it in Proxies that
@@ -37,7 +39,14 @@ const blank: Content = {
 
 export const useContentStore = defineStore('content', () => {
   const content = ref<Content>(snapshotContent(blank));
-  const loading = ref(false);
+  const loading = ref(false), loaded = ref(false), loadError = ref('');
+  const identity = useIdentityStore();
+  let epoch = 0, revision = 0, checkedAt = 0, pendingRead: Promise<void> | undefined;
+  watch(() => identity.me?.id, () => {
+    epoch++; revision++; checkedAt = 0; pendingRead = undefined;
+    content.value = snapshotContent(blank); loaded.value = false; loading.value = false;
+    loadError.value = ''; activePlaylistId.value = null;
+  }, { flush: 'sync' });
   const activePlaylistId = ref<string | null>(null);
   const saving = ref(false);
 
@@ -55,18 +64,27 @@ export const useContentStore = defineStore('content', () => {
     return playlists.value.find((p) => p.id === ch.playlistId) ?? null;
   }
 
-  async function load() {
-    loading.value = true;
-    try {
-      content.value = await api.getContent();
-      if (!activePlaylistId.value && playlists.value.length > 0) {
-        activePlaylistId.value = playlists.value[0].id;
-      }
-    } catch (e) {
-      toast.error(`Couldn't load content: ${(e as Error).message}`);
-    } finally {
-      loading.value = false;
-    }
+  function load(options: { force?: boolean } = {}): Promise<void> {
+    if (pendingRead) return options.force ? pendingRead.then(() => load()) : pendingRead;
+    const token = epoch, before = revision;
+    loading.value = true; loadError.value = '';
+    const request = (async () => {
+      try {
+        const value = await api.getContent();
+        // A late refresh must not overwrite a newer local edit or another account.
+        if (token !== epoch || before !== revision) return;
+        content.value = value; loaded.value = true; checkedAt = Date.now();
+        if (!activePlaylistId.value && playlists.value.length) activePlaylistId.value = playlists.value[0].id;
+      } catch (cause) {
+        if (token === epoch && before === revision) loadError.value = cause instanceof Error ? cause.message : 'Could not reach the station.';
+      } finally { if (token === epoch) loading.value = false; }
+    })().finally(() => { if (pendingRead === request) pendingRead = undefined; });
+    pendingRead = request; return request;
+  }
+  function ensureLoaded(): Promise<void> {
+    if (!loaded.value) return load();
+    if (Date.now() - checkedAt > 30000) void load();
+    return Promise.resolve();
   }
 
   // Optimistic save: mutate locally, then PUT. On failure, restore the snapshot.
@@ -77,21 +95,27 @@ export const useContentStore = defineStore('content', () => {
     pendingSaves++; saving.value = true;
     // Apply each queued edit to the latest acknowledged version, so rapid
     // slider inputs and edits from this window do not conflict with themselves.
-    const run = saveChain.then(() => saveNow(mutator));
+    const token = epoch;
+    const run = saveChain.then(() => token === epoch ? saveNow(mutator) : false);
     saveChain = run.catch(() => {});
     return run.finally(() => { pendingSaves--; saving.value = pendingSaves > 0; });
   }
 
   async function saveNow(mutator: (draft: Content) => void): Promise<boolean> {
+    const token = epoch; revision++;
     const snapshot = snapshotContent(content.value);
     mutator(content.value);
     try {
-      content.value = await api.putContent(content.value);
+      const value = await api.putContent(content.value);
+      if (token !== epoch) return false;
+      revision++; content.value = value; loaded.value = true; checkedAt = Date.now();
       broadcast({ t: 'content-updated', updatedAt: content.value.updatedAt });
       return true;
     } catch (e) {
-      content.value = snapshot;
-      if (e instanceof Error && e.message.startsWith('409 ')) await load();
+      if (token !== epoch) return false;
+      revision++; content.value = snapshot;
+      if (e instanceof ApiError && e.status === 409) await load({ force: true });
+      if (token !== epoch) return false;
       toast.error(`Save failed: ${(e as Error).message}`);
       return false;
     }
@@ -107,7 +131,8 @@ export const useContentStore = defineStore('content', () => {
   // updatedAt match (and the relay never echoes a sender its own frame).
   subscribeWs((msg: BroadcastMsg) => {
     if (msg.t === 'content-updated' && !saving.value && msg.updatedAt !== content.value.updatedAt) {
-      void load();
+      revision++;
+      void load({ force: true });
     }
   });
 
@@ -143,7 +168,7 @@ export const useContentStore = defineStore('content', () => {
     const channelId = shortId('chnl');
     const saved = await save((d) => {
       d.playlists.push({ id: playlistId, name, items: [] });
-      d.channels.push({ id: channelId, name, kind, playlistId, defaultMode: 'manual' });
+      d.channels.push({ id: channelId, name, kind, playlistId, defaultMode: 'manual', ...(kind === 'timer' ? { timer: defaultTimerConfig() } : {}) });
       d.sources.push({ id: shortId('src'), kind: 'channel', ref: channelId });
     });
     if (!saved) throw new Error('Channel could not be saved.');
@@ -293,14 +318,14 @@ export const useContentStore = defineStore('content', () => {
   }
 
   async function updateSettings(patch: Partial<Content['settings']>) {
-    await save((d) => {
+    return save((d) => {
       d.settings = { ...d.settings, ...patch };
     });
   }
 
   return {
     content,
-    loading,
+    loading, loaded, loadError, ensureLoaded,
     saving,
     playlists,
     channels,

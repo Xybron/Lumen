@@ -88,7 +88,7 @@ try{
   checks.push('A new Note remains manual until explicitly linked; only future completed phrases append, including while its dialog is closed');
 
   await openNote();await dialog().getByRole('button',{name:'Unlink transcript',exact:true}).waitFor();
-  assert.equal(await dialog().getByLabel('Private transcript text',{exact:true}).inputValue(),closedDocument.segments.map(segment=>segment.text).join('\n\n'));
+  assert.equal((await dialog().getByLabel('Private transcript text',{exact:true}).getByRole('button').allTextContents()).join('\n\n'),closedDocument.segments.map(segment=>segment.text).join('\n\n'));
   await dialog().getByRole('button',{name:'Use Emerald theme',exact:true}).click();
   await dialog().getByRole('button',{name:'Update slide',exact:true}).click();
   await until(async()=>(await content()).playlists.find(playlist=>playlist.id==='deck').items.find(item=>item.id==='note').background?.color==='#064e3b','linked Note appearance applied');

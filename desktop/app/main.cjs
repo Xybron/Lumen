@@ -200,6 +200,8 @@ async function launchBackend(runtime, port, stationDirectory) {
   const bootstrap = app.isPackaged ? path.join(process.resourcesPath, 'backend.cjs') : path.join(__dirname, 'backend.cjs');
   const env = childEnvironment(process.env, {
     LUMEN_DESKTOP_RUNTIME_ROOT: runtime.root,
+    LUMEN_DISTRIBUTION: !app.isPackaged && smokeDirectory ? '0' : '1',
+    LUMEN_APP_VERSION: app.getVersion(),
     LUMEN_DATA_DIR: stationDirectory, LUMEN_CHROME_PATH: runtime.chromium,
     LUMEN_WHISPER_SERVER: runtime.whisper, LUMEN_DESKTOP_MODEL: runtime.model,
     ...(runtime.vad?{LUMEN_DESKTOP_VAD:runtime.vad}:{}),

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
-import { Plus, Clapperboard, GripVertical, ChevronsLeft, ChevronsRight, RotateCcw, Presentation, BookOpen, Music2, Grid2X2, Scissors, Images, NotebookPen } from 'lucide-vue-next';
+import { Plus, Clapperboard, GripVertical, ChevronsLeft, ChevronsRight, RotateCcw, Presentation, BookOpen, Music2, Grid2X2, Scissors, Images, NotebookPen, Timer } from 'lucide-vue-next';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -16,11 +16,13 @@ import { useWorshipStore } from '@/stores/worship';
 import { useSharedListeningStore } from '@/stores/shared-listening';
 import ChannelChip from './ChannelChip.vue';
 import AccountMenu from './AccountMenu.vue';
+import ConnectionStatus from './ConnectionStatus.vue';
 import { openProjection } from '@/lib/tauri';
 import type { ChannelKind } from '@/types';
 import { useFloatingDock } from '@/composables/useFloatingDock';
 import { useMultiview } from '@/composables/useMultiview';
 import { useConfirmation } from '@/composables/useConfirmation';
+import { navigateWorkspace, workspaceDockTarget, workspaceDockElement } from '@/composables/useWorkspaceDock';
 import { sceneShortcutProblem } from '@/lib/studio/scene-shortcuts';
 
 const props = defineProps<{ studio?: boolean; statusHeight?: number }>();
@@ -28,13 +30,16 @@ const { element: dock, style: dockStyle, collapsed, dragging, begin, move, finis
   legacyStorageKeys: props.studio ? ['lumen.studio.toolbar.v1', 'lumen.present.toolbar.v1'] : ['lumen.present.toolbar.v1', 'lumen.studio.toolbar.v1'],
   bottomInset: () => props.studio ? (props.statusHeight ?? 44) + 12 : window.innerWidth < 768 ? 20 : 44,
 });
-watch(() => props.statusHeight, fitDock, { flush: 'post' });
+watch([() => props.statusHeight, () => props.studio], fitDock, { flush: 'post' });
+watch(dock, element => { workspaceDockElement.value = element; }, { flush: 'post' });
+onUnmounted(() => { if (workspaceDockElement.value === dock.value) workspaceDockElement.value = null; });
 
 const KINDS: { kind: ChannelKind; label: string }[] = [
   { kind: 'presentation', label: 'Presentation' },
   { kind: 'scripture', label: 'Scripture' },
   { kind: 'lyrics', label: 'Lyrics' },
   { kind: 'notes', label: 'Notes' },
+  { kind: 'timer', label: 'Timer' },
 ];
 
 // The floating operator nav, bottom-center. It IS the "now on air" view: every
@@ -44,7 +49,8 @@ const router = useRouter();
 const route = useRoute();
 const multiview = useMultiview();
 const { confirmAction } = useConfirmation();
-function focus(id: string) { engines.focusChannel(id); if(route.path !== '/') void router.push('/'); }
+function focus(id: string) { return navigateWorkspace(async () => { engines.focusChannel(id); if(route.path !== '/') await router.push('/'); }); }
+function navigate(path: string) { return navigateWorkspace(() => router.push(path)); }
 const content = useContentStore();
 const engines = useEnginesStore();
 const identity = useIdentityStore();
@@ -53,13 +59,19 @@ const worship = useWorshipStore();
 const sharedListening = useSharedListeningStore();
 const focusedChannel = computed(() => content.channels.find(ch => ch.id === engines.focusedChannelId));
 const dockLabel = computed(() => route.name === 'media' ? 'Media' : props.studio ? 'Studio' : focusedChannel.value?.name ?? 'Present');
-const dockIcon = computed(() => route.name === 'media' ? Images : props.studio ? Clapperboard : focusedChannel.value?.kind === 'scripture' ? BookOpen : focusedChannel.value?.kind === 'lyrics' ? Music2 : focusedChannel.value?.kind === 'notes' ? NotebookPen : Presentation);
+const dockIcon = computed(() => route.name === 'media' ? Images : props.studio ? Clapperboard : focusedChannel.value?.kind === 'scripture' ? BookOpen : focusedChannel.value?.kind === 'lyrics' ? Music2 : focusedChannel.value?.kind === 'notes' ? NotebookPen : focusedChannel.value?.kind === 'timer' ? Timer : Presentation);
 function toolbarKeys(event: KeyboardEvent) {
+  // Dialogs host the dock inside their focus scope; Tab must reach that scope
+  // so the last toolbar control wraps back into the dialog.
+  if (event.key === 'Tab') return;
+  if (event.key === 'Escape') {
+    if (dragging.value) { cancel(); event.preventDefault(); event.stopPropagation(); }
+    return;
+  }
   // Keep search available without letting toolbar keys advance slides or Take.
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') return;
   if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'f') return;
   if (sceneShortcutProblem(event) === null) return;
-  if (event.key === 'Escape' && dragging.value) { cancel(); event.preventDefault(); }
   event.stopPropagation();
 }
 
@@ -93,7 +105,7 @@ const channels = computed(() => {
       id: ch.id,
       name: ch.name,
       kind: ch.kind,
-      listening: worship.listening[ch.id]?.session?.mode ?? (sharedListening.session?.channelId === ch.id ? 'assisted' as const : null),
+      listening: sharedListening.session?.linkedChannels?.find(link => link.channelId === ch.id)?.mode ?? (sharedListening.isLinked(ch.id) ? 'assisted' as const : worship.listening[ch.id]?.session?.provider === 'local' ? worship.listening[ch.id]?.session?.mode ?? null : null),
       focused: route.path === '/' && ch.id === engines.focusedChannelId,
       index: e?.index.value ?? 0,
       total: e?.items.value.length ?? 0,
@@ -110,9 +122,12 @@ async function addChannel(kind: ChannelKind) {
   if (adding.value) return;
   adding.value = true;
   try {
-    const name = KINDS.find((k) => k.kind === kind)?.label ?? 'Channel';
-    const { channelId } = await content.addChannel(name, kind);
-    focus(channelId);
+    await navigateWorkspace(async () => {
+      const name = KINDS.find((k) => k.kind === kind)?.label ?? 'Channel';
+      const { channelId } = await content.addChannel(name, kind);
+      engines.focusChannel(channelId);
+      if (route.path !== '/') await router.push('/');
+    });
   } finally {
     adding.value = false;
   }
@@ -135,14 +150,16 @@ async function takeover(id: string, name: string | null) {
   // A different operator may have taken over while the dialog was open.
   if (!identity.can(id, 'author') || !content.channels.some(item => item.id === id) || presence.controllerOf(id) !== controllerId) return;
   presence.takeover(id);
-  engines.focusChannel(id);
+  await focus(id);
 }
 
 async function deleteChannel(id: string, name: string) {
   if (!identity.can(id, 'author') || presence.controlledByOther(id)) return;
   if (!await confirmAction({
     title: 'Delete channel?',
-    description: `“${name}” and its playlist and slides will be removed.`,
+    description: content.channels.find(channel => channel.id === id)?.kind === 'timer'
+      ? `“${name}” and its after-timer actions will be removed. Scenes using this timer will stop showing it.`
+      : `“${name}” and its playlist and slides will be removed.`,
     confirmLabel: 'Delete channel',
     tone: 'danger',
   })) return;
@@ -152,12 +169,14 @@ async function deleteChannel(id: string, name: string) {
 </script>
 
 <template>
+  <Teleport :to="workspaceDockTarget">
   <div
     ref="dock"
-    :style="dockStyle"
+    :style="[dockStyle, { '--studio-footer-height': `${statusHeight ?? 44}px` }]"
     :class="{ 'dock-collapsed': collapsed, 'dock-dragging': dragging, 'dock-above-status': studio }"
     role="navigation"
     aria-label="Channel toolbar"
+    aria-live="off"
     @keydown="toolbarKeys"
     class="channel-nav floating-dock"
   >
@@ -208,13 +227,13 @@ async function deleteChannel(id: string, name: string) {
       title="Production Studio — scenes, audio & recording"
       aria-label="Open Production Studio"
       :aria-current="route.path === '/studio' ? 'page' : undefined"
-      @click="router.push('/studio')"
+      @click="navigate('/studio')"
     >
       <Clapperboard :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><span class="dock-tool-label" aria-hidden="true">Studio</span>
     </button>
     <button v-if="identity.can('*', 'author')" class="dock-tool dock-utility" :class="{ 'dock-studio-current': multiview.open.value }"
       aria-label="Open Multiview" title="Multiview — Preview, Program & scenes" data-multiview-trigger :aria-expanded="multiview.open.value"
-      @click="multiview.toggle"><Grid2X2 :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><span class="dock-tool-label" aria-hidden="true">Multiview</span></button>
+      @click="multiview.toggle()"><Grid2X2 :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><span class="dock-tool-label" aria-hidden="true">Multiview</span></button>
 
     <a href="/recordings" target="_blank" rel="noopener" class="dock-tool dock-utility" aria-label="Open Recordings and Clips" title="Recordings & clips — opens in a new tab"
       :class="{ 'dock-studio-current': route.name === 'recordings' || route.name === 'clip-editor' }"
@@ -222,16 +241,17 @@ async function deleteChannel(id: string, name: string) {
       <Scissors :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><span class="dock-tool-label" aria-hidden="true">Recordings &amp; Clips</span>
     </a>
 
-    <RouterLink v-if="identity.can('*', 'author')" to="/media" class="dock-tool dock-utility"
+    <a v-if="identity.can('*', 'author')" href="/media" @click.prevent="navigate('/media')" class="dock-tool dock-utility"
       :class="{ 'dock-studio-current': route.name === 'media' }" :aria-current="route.name === 'media' ? 'page' : undefined"
       aria-label="Open Media library" title="Media library — files and where they are used">
       <Images :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><span class="dock-tool-label" aria-hidden="true">Media</span>
-    </RouterLink>
+    </a>
 
     <!-- account / admin menu -->
     <div class="w-px h-6 bg-hair mx-0.5 shrink-0" />
     <AccountMenu />
     </div>
+    <ConnectionStatus :compact="collapsed" />
     <div class="dock-divider" />
     <button class="dock-control dock-reset" aria-label="Reset toolbar position" title="Reset toolbar position" @click="reset"><RotateCcw :size="13" /></button>
     <button class="dock-control" :aria-label="collapsed ? 'Expand toolbar' : 'Collapse toolbar'" :title="collapsed ? 'Expand toolbar' : 'Collapse toolbar'"
@@ -239,11 +259,12 @@ async function deleteChannel(id: string, name: string) {
       <ChevronsRight v-if="collapsed" :size="16" /><ChevronsLeft v-else :size="16" />
     </button>
   </div>
+  </Teleport>
 </template>
 
 <style scoped>
 .dock-items { display: flex; align-items: center; gap: 3px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; }
-.floating-dock { position: fixed; left: 50%; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 4px; padding: 5px; border: 1px solid #ffffff1c; border-radius: 11px; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); width: max-content; max-width: calc(100vw - 24px); background: #1c1d20f5; box-shadow: var(--shadow-floating), inset 0 1px 0 #ffffff05; backdrop-filter: blur(12px); }
+.floating-dock { position: fixed; left: 50%; transform: translateX(-50%); z-index: 60; pointer-events: auto; display: flex; align-items: center; gap: 4px; padding: 5px; border: 1px solid var(--border-glow); border-radius: var(--radius-dialog); bottom: calc(20px + env(safe-area-inset-bottom, 0px)); width: max-content; max-width: calc(100vw - 24px); background: var(--overlay-surface); box-shadow: var(--shadow-menu); backdrop-filter: none; }
 @media (min-width: 768px) { .floating-dock { bottom: calc(44px + env(safe-area-inset-bottom, 0px)); } }
 .floating-dock.dock-above-status { bottom: calc(var(--studio-footer-height, 44px) + 12px + env(safe-area-inset-bottom, 0px)); }
 .dock-control { width: 28px; height: 38px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--text-muted); transition: color 120ms, background-color 120ms; }

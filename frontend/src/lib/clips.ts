@@ -6,6 +6,7 @@ export class ClipsRequestError extends Error {
 async function request<T>(path = '', method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch(`/api/clips${path}`, {
     method, credentials: 'include',
+    ...(method === 'GET' ? { signal: AbortSignal.timeout(10000) } : {}),
     ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
   if (!response.ok) {

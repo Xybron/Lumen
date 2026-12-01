@@ -12,10 +12,39 @@ test('only full audience feeds request the conditional HD ceiling and codec pref
   }
   assert.deepEqual(outputVideoEncoding('program', true), { scaleResolutionDownBy: 2, maxFramerate: 30 });
   assert.equal(outputVideoCodecPreference('program', true), undefined);
-  for (const output of ['preview', MULTIVIEW_OUTPUT_ID, PROGRAM_MONITOR_OUTPUT_ID]) {
+  for (const output of ['preview', PROGRAM_MONITOR_OUTPUT_ID]) {
     assert.equal(outputVideoEncoding(output), undefined);
     assert.equal(outputVideoCodecPreference(output), undefined);
     assert.equal(outputVideoEncoding(output, true), undefined, 'An irrelevant compact flag cannot expand a private feed');
+  }
+});
+
+test('only Mac full audience H264 requests resolution-preserving adaptation', () => {
+  const mac = new OutputEncodingPolicy('MacIntel'), windows = new OutputEncodingPolicy('Win32');
+  for (const output of ['program', 'screen_main', 'screen_stage']) {
+    assert.equal(mac.configuration(`audience:${output}`, output).degradationPreference, 'maintain-resolution');
+    assert.equal(windows.configuration(`audience:${output}`, output).degradationPreference, undefined);
+  }
+  for (const policy of [mac, windows]) {
+    assert.equal(policy.configuration('compact:program', 'program', true).degradationPreference, undefined);
+    for (const output of ['preview', PROGRAM_MONITOR_OUTPUT_ID]) {
+      assert.equal(policy.configuration(`monitor:${output}`, output).degradationPreference, undefined);
+    }
+    const fallback = policy.configuration('failed:program', 'program', false, true);
+    assert.equal(fallback.codec, undefined);
+    assert.equal(fallback.degradationPreference, undefined);
+  }
+});
+
+test('scene atlas preserves readable tiles with a low frame rate and bounded bitrate', () => {
+  for (const platform of ['MacIntel', 'Win32']) {
+    const policy = new OutputEncodingPolicy(platform);
+    const config = policy.configuration('phone:atlas', MULTIVIEW_OUTPUT_ID);
+    assert.deepEqual(config.encoding, { maxBitrate: 1_500_000, maxFramerate: 7.5, scaleResolutionDownBy: 1 });
+    assert.equal(config.codec, 'video/VP8'); assert.equal(config.degradationPreference, 'maintain-resolution');
+    const fallback = policy.configuration('phone:atlas', MULTIVIEW_OUTPUT_ID, false, true);
+    assert.equal(fallback.codec, undefined); assert.equal(fallback.degradationPreference, undefined);
+    assert.equal(fallback.encoding?.maxBitrate, undefined);
   }
 });
 
@@ -29,7 +58,8 @@ function report(codec: string | null, framesEncoded = 1) {
 function fixture(t: TestContext, options: {
   noH264?: boolean; noCodecAPI?: boolean; codecRejected?: boolean;
   actualCodec?: string | null; getStats?: () => Promise<unknown>;
-  parametersRejected?: boolean; connected?: boolean;
+  parametersRejected?: boolean; preferenceRejected?: boolean; connected?: boolean;
+  degradationPreference?: RTCDegradationPreference;
 } = {}) {
   const codecs = [
     { mimeType: 'video/VP8', clockRate: 90000 },
@@ -46,7 +76,7 @@ function fixture(t: TestContext, options: {
     tracks: unknown[] = [];
     codecPreferences: typeof codecs = [];
     offeredEncodings: unknown[] = [];
-    parameters = { encodings: [] as Record<string, unknown>[] };
+    parameters: { encodings: Record<string, unknown>[]; degradationPreference?: string } = { encodings: [] };
     statsCalls = 0;
     setCalls = 0;
     connectionState = options.connected === false ? 'connecting' : 'connected';
@@ -57,7 +87,7 @@ function fixture(t: TestContext, options: {
       getParameters: () => structuredClone(this.parameters),
       setParameters: async (parameters: typeof this.parameters) => {
         this.setCalls++;
-        if (options.parametersRejected) throw Error('unsupported');
+        if (options.parametersRejected || options.preferenceRejected && parameters.degradationPreference === 'maintain-resolution') throw Error('unsupported');
         this.parameters = structuredClone(parameters);
       },
     };
@@ -98,7 +128,7 @@ function fixture(t: TestContext, options: {
   return {
     peer, connection: connections[0], connections, stream, codecs, video, audio, messages,
     capabilitiesCalls: () => capabilitiesCalls,
-    offer: () => peer.offer(stream, outputVideoEncoding('program'), outputVideoCodecPreference('program')),
+    offer: () => peer.offer(stream, outputVideoEncoding('program'), outputVideoCodecPreference('program'), options.degradationPreference),
     answer: () => peer.receive({ t: 'signal', peerId: 'audience', key: 'out:program', description: { type: 'answer', sdp: 'fixture' } }),
   };
 }
@@ -117,7 +147,48 @@ test('running H264 enables the ceiling after the answer while retaining all fall
   assert.deepEqual(f.connection.parameters.encodings, [{ ...originalEncoding[0], maxBitrate: 8_000_000 }]);
   assert.equal(f.connection.setCalls, 1);
   assert.equal(f.peer.videoEncodingDiagnostic.state, 'applied');
+  assert.equal(f.connection.parameters.degradationPreference, undefined, 'Unrequested adaptation stays unchanged');
   assert.deepEqual([f.video.contentHint, f.audio.contentHint], ['', ''], 'Shared tracks retain browser adaptation');
+});
+
+test('requested resolution adaptation is applied only after actual preferred codec frames', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let frames = 0;
+  const f = fixture(t, { degradationPreference: 'maintain-resolution', getStats: async () => report('video/H264', frames) });
+  await f.offer(); await f.answer(); await flush();
+  assert.equal(f.connection.setCalls, 0);
+  frames = 1; t.mock.timers.tick(250); await flush();
+  assert.equal(f.connection.parameters.degradationPreference, 'maintain-resolution');
+  assert.deepEqual(f.connection.parameters.encodings, [{ ...originalEncoding[0], maxBitrate: 8_000_000 }]);
+  assert.equal(f.connection.setCalls, 1);
+  assert.deepEqual([f.video.contentHint, f.audio.contentHint], ['', ''], 'Shared tracks retain their original hints');
+});
+
+test('a different negotiated codec never receives the requested adaptation or HD budget', async t => {
+  const f = fixture(t, { degradationPreference: 'maintain-resolution', actualCodec: 'video/VP8' });
+  await f.offer(); await f.answer(); await flush();
+  assert.equal(f.connection.setCalls, 0);
+  assert.equal(f.connection.parameters.degradationPreference, undefined);
+  assert.deepEqual(f.connection.parameters.encodings, originalEncoding);
+});
+
+test('unsupported adaptation retries bitrate once with the previous sender policy', async t => {
+  const f = fixture(t, { degradationPreference: 'maintain-resolution', preferenceRejected: true });
+  f.connection.parameters.degradationPreference = 'balanced';
+  await f.offer(); await f.answer(); await flush();
+  assert.equal(f.connection.setCalls, 2);
+  assert.equal(f.connection.parameters.degradationPreference, 'balanced');
+  assert.deepEqual(f.connection.parameters.encodings, [{ ...originalEncoding[0], maxBitrate: 8_000_000 }]);
+  assert.equal(f.peer.videoEncodingDiagnostic.reason, 'resolution-preference-unavailable');
+});
+
+test('rejection of both adaptation and bitrate remains bounded and keeps defaults', async t => {
+  const f = fixture(t, { degradationPreference: 'maintain-resolution', parametersRejected: true });
+  await f.offer(); await f.answer(); await flush();
+  assert.equal(f.connection.setCalls, 2);
+  assert.equal(f.connection.parameters.degradationPreference, undefined);
+  assert.deepEqual(f.connection.parameters.encodings, originalEncoding);
+  assert.equal(f.peer.videoEncodingDiagnostic.reason, 'parameters-error');
 });
 
 test('compact output and input publishers retain their existing encodings without codec probes', async t => {

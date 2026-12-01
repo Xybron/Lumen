@@ -16,6 +16,15 @@ let reconnectTimer: number | null = null;
 let pingTimer: number | null = null;
 let pongTimer: number | null = null;
 let started = false;
+let barrierSequence = 0;
+const barriers = new Map<string, { socket: WebSocket; timer: number; resolve: () => void; reject: (error: Error) => void }>();
+function rejectBarriers(ws: WebSocket) {
+  for (const [id, pending] of barriers) {
+    if (pending.socket !== ws) continue;
+    clearTimeout(pending.timer); barriers.delete(id);
+    pending.reject(new Error('The channel connection closed before its slide was ready. Try presenting again.'));
+  }
+}
 
 // Topics (channel ids) this client wants the relay to forward. Re-sent on every
 // (re)connect so scoped subscriptions survive a dropped socket.
@@ -23,7 +32,8 @@ const desiredTopics = new Set<string>();
 
 function wsUrl(): string {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${location.host}/ws`;
+  const output = /^\/(live(?:\/|$)|out\/)/.test(location.pathname);
+  return `${proto}//${location.host}/ws${output ? '?surface=output' : ''}`;
 }
 
 function setStatus(next: ConnectionState) {
@@ -66,6 +76,7 @@ function open() {
   // An online event can replace a socket whose close handshake is still in
   // flight. Retire its timers before the replacement owns the connection.
   clearTimers();
+  if (socket) rejectBarriers(socket);
   socket = ws;
 
   ws.addEventListener('open', () => {
@@ -116,11 +127,20 @@ function open() {
       return;
     }
     if (!isObj(msg) || typeof msg.t !== 'string') return;
-    if (msg.t === 'pong') return;
+    if (msg.t === 'pong') {
+      if (typeof msg.nonce === 'string') {
+        const pending = barriers.get(msg.nonce);
+        if (pending?.socket === ws) {
+          clearTimeout(pending.timer); barriers.delete(msg.nonce); pending.resolve();
+        }
+      }
+      return;
+    }
     for (const fn of subscribers) fn(msg as BroadcastMsg);
   });
 
   ws.addEventListener('close', () => {
+    rejectBarriers(ws);
     if (socket !== ws) return;
     clearTimers();
     socket = null;
@@ -164,6 +184,27 @@ export function sendWs(msg: BroadcastMsg) {
   } catch {
     /* socket closed mid-send; reconnect will handle it */
   }
+}
+
+/** Wait for the relay to process earlier frames on this same connection.
+ * A nonce prevents an unrelated heartbeat reply from releasing a scene take. */
+export function flushWs(timeoutMs = 2500): Promise<void> {
+  const ws = socket;
+  if (!ws || ws.readyState !== WebSocket.OPEN)
+    return Promise.reject(new Error('The channel is disconnected. Reconnect before presenting.'));
+  const nonce = `cue-${Date.now()}-${++barrierSequence}`;
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      barriers.delete(nonce);
+      reject(new Error('The channel did not confirm the slide in time. Try presenting again.'));
+    }, timeoutMs);
+    barriers.set(nonce, { socket: ws, timer, resolve, reject });
+    try { ws.send(JSON.stringify({ t: 'ping', nonce })); }
+    catch {
+      clearTimeout(timer); barriers.delete(nonce);
+      reject(new Error('The channel disconnected before the slide was ready. Try presenting again.'));
+    }
+  });
 }
 
 export function subscribeWs(fn: (msg: BroadcastMsg) => void): () => void {

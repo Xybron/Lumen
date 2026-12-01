@@ -92,6 +92,9 @@ export class ProductionHub {
   attachMobileProgramViewer(ws: WebSocket) {
     this.connect(ws, { headers: {} } as IncomingMessage, PROGRAM_MONITOR_OUTPUT_ID, true);
   }
+  attachMobileSceneViewer(ws: WebSocket) {
+    this.connect(ws, { headers: {} } as IncomingMessage, 'multiview', true);
+  }
   private connect(ws: WebSocket, req: IncomingMessage, outputScope?: string, mobileProgram = false) {
     let frameWindow = Date.now(), frameCount = 0;
     let operator = false;

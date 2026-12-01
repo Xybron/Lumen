@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { DialogRoot, DialogPortal, DialogOverlay, DialogContent, DialogTitle, DialogDescription, DialogClose } from 'reka-ui';
-import { ArrowLeft, ArrowUpRight, Check, ChevronDown, Clapperboard, Copy, Download, Film, FolderOpen, Grid2X2, HardDrive, Link2, List, Music2, PanelLeftClose, PanelLeftOpen, Play, RefreshCw, Scissors, Search, ShieldCheck, Trash2, Users, X } from 'lucide-vue-next';
+import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose } from '@/components/ui/dialog';
+import { ArrowLeft, ArrowUpRight, Check, Clapperboard, Copy, Download, Film, FolderOpen, Grid2X2, HardDrive, Link2, List, Music2, PanelLeftClose, PanelLeftOpen, Play, RefreshCw, Scissors, Search, ShieldCheck, Trash2, Users, X } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 import { LoadingSkeleton, Skeleton, SkeletonIndicator } from '@/components/ui/skeleton';
 import WorkspaceHeader from '@/components/shell/WorkspaceHeader.vue';
@@ -18,6 +18,8 @@ import { studioApi } from '@/lib/studio/api';
 import { dataTransferApi } from '@/lib/data-transfer-api';
 import { useConfirmation } from '@/composables/useConfirmation';
 import { useIdentityStore } from '@/stores/identity';
+import { useLibraryNavigationStore } from '@/stores/library-navigation';
+import { hasKeyboardPopup, isPrimaryKey } from '@/lib/keyboard-scope';
 import type { ClipDraft, ClipExport, ClipRecording, ClipSettings, ClipWorkspace } from '../../../shared/clips';
 import type { TransferSelection } from '../../../shared/data-transfer';
 import '@/styles/clips.css';
@@ -27,17 +29,19 @@ type Collection = 'recordings' | 'mine' | 'team' | 'exports';
 const identity = useIdentityStore(), route = useRoute(), router = useRouter();
 const mediaReturn = computed(() => mediaReturnPath(route.query));
 const focusedExportId = computed(() => typeof route.query.export === 'string' ? route.query.export : null);
+const collection = computed<Collection>(() => focusedExportId.value ? 'exports' : ['mine', 'team', 'exports'].includes(String(route.query.collection)) ? route.query.collection as Collection : 'recordings');
 const { confirmAction } = useConfirmation();
-const workspace = ref<ClipWorkspace | null>(null), loading = ref(false), error = ref('');
-const search = ref(''), filter = ref<'all' | 'ready'>('all'), recovering = ref(''), copying = ref(''), cancelling = ref(''), deleting = ref(''), deletingProject = ref('');
+const navigationCache = useLibraryNavigationStore(), remembered = navigationCache.recordings(collection.value);
+let navigationToken = navigationCache.generation(), navigationCollection = collection.value;
+const workspace = ref<ClipWorkspace | null>(navigationCache.clips()), loading = ref(false), error = ref('');
+const search = ref(remembered?.search ?? ''), filter = ref<'all' | 'ready'>(remembered?.filter ?? 'all'), recovering = ref(''), copying = ref(''), cancelling = ref(''), deleting = ref(''), deletingProject = ref('');
 const selectedExportIds = ref<string[]>([]), deletingExports = ref(false);
 const storageOpen = ref(false), storageLoading = ref(false), storageError = ref(''), storagePath = ref(''), stationPath = ref(''), backupPath = ref('');
-const sidebarOpen = ref(true), view = ref<'grid' | 'list'>('grid'), order = ref<'recent' | 'name'>('recent'), searchField = ref<HTMLInputElement | null>(null);
+const sidebarOpen = ref(remembered?.sidebar ?? true), view = ref<'grid' | 'list'>(remembered?.view ?? 'grid'), order = ref<'recent' | 'name'>(remembered?.order ?? 'recent'), searchField = ref<HTMLInputElement | null>(null);
 const newProjectOpen = ref(false), newProjectSearch = ref(''), newProjectField = ref<HTMLInputElement | null>(null);
-const collection = computed<Collection>(() => focusedExportId.value ? 'exports' : ['mine', 'team', 'exports'].includes(String(route.query.collection)) ? route.query.collection as Collection : 'recordings');
 const titles: Record<Collection, string> = { recordings: 'All recordings', mine: 'My projects', team: 'Team projects', exports: 'Previous exports' };
 const descriptions: Record<Collection, string> = { recordings: 'Original recordings, ready for your next edit.', mine: 'Your saved edits. Pick up where you left off.', team: 'Browse your team’s work, or make a copy to edit.', exports: 'Earlier exports kept on this station. New exports save to your device instead.' };
-let sequence = 0, timer: ReturnType<typeof setInterval> | undefined;
+let sequence = 0, refreshing = false, mounted = true, timer: ReturnType<typeof setInterval> | undefined;
 const mine = computed(() => workspace.value?.drafts.filter(draft => draft.ownerId === identity.me?.id) ?? []);
 const team = computed(() => workspace.value?.drafts.filter(draft => draft.ownerId !== identity.me?.id) ?? []);
 const readyCount = computed(() => workspace.value?.recordings.filter(recording => recording.status === 'complete').length ?? 0);
@@ -77,10 +81,10 @@ function status(value: string) { return ({ complete: 'Ready to edit', finalizing
 function exportStatus(job: ClipExport) { return ({ complete: 'Ready to download', 'waiting-live': 'Queued', queued: 'Queued', exporting: `Exporting · ${Math.round(job.progress * 100)}%`, cancelled: 'Cancelled', error: 'Export failed', interrupted: 'Interrupted' } as Record<string, string>)[job.status]; }
 function isActive(job: ClipExport) { return ['queued', 'waiting-live', 'exporting'].includes(job.status); }
 async function load(quiet = false) {
-  const run = ++sequence; if (!quiet) loading.value = true;
-  try { const result = await clipsApi.workspace(); if (run === sequence) { workspace.value = result; error.value = ''; } }
-  catch (cause) { if (run === sequence) error.value = (cause as Error).message; }
-  finally { if (run === sequence) loading.value = false; }
+  const run = ++sequence, token = navigationCache.generation(), account = identity.me?.id; refreshing = true; if (!quiet) loading.value = true;
+  try { const result = await clipsApi.workspace(); if (run === sequence && account === identity.me?.id && token === navigationCache.generation()) { workspace.value = result; error.value = ''; navigationToken = token; navigationCache.saveClips(result, token); } }
+  catch (cause) { if (run === sequence && account === identity.me?.id && token === navigationCache.generation()) error.value = (cause as Error).message; }
+  finally { if (run === sequence) { loading.value = false; refreshing = false; } }
 }
 async function recover(id: string) {
   if (recovering.value) return; recovering.value = id;
@@ -201,10 +205,23 @@ function projectActions(draft: ClipDraft): LibraryAction[] { return [
 function exportActions(job: ClipExport): LibraryAction[] { return identity.me?.isAdmin || job.ownerId === identity.me?.id ? [
   { label: 'Delete export', icon: Trash2, disabled: deletingExports.value, run: () => { void deleteExports([job]); } },
 ] : []; }
-function keyboard(event: KeyboardEvent) { if ((event.metaKey || event.ctrlKey) && event.key.toLocaleLowerCase() === 'k' && !newProjectOpen.value && !document.querySelector('[role="dialog"][data-state="open"]')) { event.preventDefault(); searchField.value?.focus(); searchField.value?.select(); } }
+function keyboard(event: KeyboardEvent) { if (!event.repeat && isPrimaryKey(event, 'k') && !newProjectOpen.value && !hasKeyboardPopup()) { event.preventDefault(); searchField.value?.focus(); searchField.value?.select(); } }
 function libraryChanged() { if (identity.isAuthenticated) void load(true); }
 function focusProjectSearch(event: Event) { event.preventDefault(); void nextTick(() => newProjectField.value?.focus()); }
-watch(collection, () => { search.value = ''; filter.value = 'all'; selectedExportIds.value = []; });
+function saveNavigation(key: Collection) {
+  navigationCache.saveRecordings(key, { search: search.value, filter: filter.value, view: view.value, order: order.value, sidebar: sidebarOpen.value, scroll: document.querySelector<HTMLElement>('.library-scroll-area')?.scrollTop ?? 0 }, navigationToken);
+}
+function restoreNavigation(key: Collection) {
+  const state = navigationCache.recordings(key);
+  search.value = state?.search ?? ''; filter.value = state?.filter ?? 'all'; selectedExportIds.value = [];
+  if (state) { view.value = state.view; order.value = state.order; sidebarOpen.value = state.sidebar; }
+  void nextTick(() => { const list = document.querySelector<HTMLElement>('.library-scroll-area'); if (list) list.scrollTop = state?.scroll ?? 0; });
+}
+function dataCleared() {
+  sequence++; workspace.value = null; error.value = ''; search.value = ''; filter.value = 'all'; selectedExportIds.value = []; newProjectOpen.value = false; storageOpen.value = false;
+  if (identity.isAuthenticated) void load();
+}
+watch(collection, (key, previous) => { if (route.name !== 'recordings') return; saveNavigation(previous); navigationCollection = key; restoreNavigation(key); });
 let handledMediaExport: string | null = null;
 watch([focusedExportId, loading, workspace], async ([id]) => {
   if (!id) { handledMediaExport = null; return; }
@@ -219,9 +236,9 @@ watch([focusedExportId, loading, workspace], async ([id]) => {
   card?.scrollIntoView({ block: 'center' });
   card?.querySelector<HTMLElement>('button, input, a')?.focus({ preventScroll: true });
 }, { flush: 'post', immediate: true });
-watch(() => identity.ready && identity.isAuthenticated, authenticated => { if (authenticated) void load(); else { sequence++; workspace.value = null; newProjectOpen.value = false; } }, { immediate: true });
-onMounted(async () => { window.addEventListener('keydown', keyboard); window.addEventListener('lumen:library-imported', libraryChanged); if (!identity.ready) await identity.load(); timer = setInterval(() => { if (identity.isAuthenticated && !document.hidden) void load(true); }, 5000); });
-onBeforeUnmount(() => { sequence++; if (timer) clearInterval(timer); window.removeEventListener('keydown', keyboard); window.removeEventListener('lumen:library-imported', libraryChanged); });
+watch(() => identity.ready && identity.isAuthenticated ? identity.me?.id : null, (authenticated, previous) => { if (previous && previous !== authenticated) { dataCleared(); return; } if (authenticated) void load(); else { sequence++; workspace.value = null; newProjectOpen.value = false; } }, { immediate: true });
+onMounted(async () => { if (remembered && !focusedExportId.value) void nextTick(() => { const list = document.querySelector<HTMLElement>('.library-scroll-area'); if (list) list.scrollTop = remembered.scroll; }); window.addEventListener('keydown', keyboard); window.addEventListener('lumen:library-imported', libraryChanged); window.addEventListener('lumen:data-cleared', dataCleared); await identity.ensureLoaded(); if (!mounted) return; timer = setInterval(() => { if (identity.isAuthenticated && !document.hidden && !refreshing) void load(true); }, 5000); });
+onBeforeUnmount(() => { saveNavigation(navigationCollection); if (workspace.value) navigationCache.saveClips(workspace.value, navigationToken); mounted = false; sequence++; if (timer) clearInterval(timer); window.removeEventListener('keydown', keyboard); window.removeEventListener('lumen:library-imported', libraryChanged); window.removeEventListener('lumen:data-cleared', dataCleared); });
 </script>
 
 <template>
@@ -243,7 +260,7 @@ onBeforeUnmount(() => { sequence++; if (timer) clearInterval(timer); window.remo
         <div class="library-toolbar">
           <div v-if="collection === 'recordings'" class="library-tabs" aria-label="Filter recordings"><button :aria-pressed="filter === 'all'" :class="{ active: filter === 'all' }" @click="filter = 'all'">All recordings <span>{{ workspace?.recordings.length ?? 0 }}</span></button><button :aria-pressed="filter === 'ready'" :class="{ active: filter === 'ready' }" @click="filter = 'ready'">Ready to edit <span>{{ readyCount }}</span></button></div>
           <div v-else class="library-collection-count">{{ totalCount }} {{ collection === 'exports' ? 'exports' : 'projects' }}<span v-if="collection === 'exports' && activeExports">{{ activeExports }} in progress</span></div>
-          <div class="library-tool-options"><label class="library-search"><Search :size="15" /><input ref="searchField" v-model="search" :aria-label="collection === 'recordings' ? 'Search recordings' : collection === 'exports' ? 'Search exports' : 'Search projects'" :placeholder="collection === 'recordings' ? 'Search recordings…' : collection === 'exports' ? 'Search exports…' : 'Search projects or people…'" /><button v-if="search" class="library-search-clear" aria-label="Clear search" @click="search = ''"><X :size="12" /></button><kbd v-else>⌘ K</kbd></label><label class="library-sort"><span class="sr-only">Sort library</span><select v-model="order" aria-label="Sort library"><option value="recent">Recent first</option><option value="name">Name A–Z</option></select><ChevronDown :size="12" /></label><div class="library-view-options" aria-label="Library layout"><button :aria-pressed="view === 'grid'" :class="{ active: view === 'grid' }" aria-label="Grid view" title="Grid view" @click="view = 'grid'"><Grid2X2 :size="15" /></button><button :aria-pressed="view === 'list'" :class="{ active: view === 'list' }" aria-label="List view" title="List view" @click="view = 'list'"><List :size="16" /></button></div></div>
+          <div class="library-tool-options"><label class="library-search"><Search :size="15" /><input ref="searchField" v-model="search" :aria-label="collection === 'recordings' ? 'Search recordings' : collection === 'exports' ? 'Search exports' : 'Search projects'" :placeholder="collection === 'recordings' ? 'Search recordings…' : collection === 'exports' ? 'Search exports…' : 'Search projects or people…'" /><button v-if="search" class="library-search-clear" aria-label="Clear search" @click="search = ''"><X :size="12" /></button><kbd v-else>⌘ K</kbd></label><label class="library-sort"><span class="sr-only">Sort library</span><select v-model="order" aria-label="Sort library"><option value="recent">Recent first</option><option value="name">Name A–Z</option></select></label><div class="library-view-options" aria-label="Library layout"><button :aria-pressed="view === 'grid'" :class="{ active: view === 'grid' }" aria-label="Grid view" title="Grid view" @click="view = 'grid'"><Grid2X2 :size="15" /></button><button :aria-pressed="view === 'list'" :class="{ active: view === 'list' }" aria-label="List view" title="List view" @click="view = 'list'"><List :size="16" /></button></div></div>
         </div>
         <div class="library-scroll-area">
           <div v-if="error" class="clips-inline-error library-error" role="alert"><span>{{ error }}</span><button class="clip-button" @click="load()">Try again</button></div>
@@ -275,15 +292,15 @@ onBeforeUnmount(() => { sequence++; if (timer) clearInterval(timer); window.remo
         </div>
       </section>
     </div>
-    <DialogRoot v-model:open="newProjectOpen">
-      <DialogPortal><DialogOverlay class="library-picker-overlay" /><DialogContent class="library-picker" @open-auto-focus="focusProjectSearch">
+    <Dialog v-model:open="newProjectOpen">
+      <DialogContent class="library-picker" :show-close-button="false" @open-auto-focus="focusProjectSearch">
         <div class="library-picker-heading"><div><DialogTitle class="library-picker-title">Start a project</DialogTitle><DialogDescription class="library-picker-description">Choose a recording to open in the editor. Your original stays untouched.</DialogDescription></div><DialogClose class="clip-icon-button library-picker-close" aria-label="Close recording picker"><X :size="17" /></DialogClose></div>
         <label class="library-search library-picker-search"><Search :size="15" /><input ref="newProjectField" v-model="newProjectSearch" aria-label="Find a recording for your project" placeholder="Find a recording…" /></label>
         <div class="library-picker-recordings"><RouterLink v-for="recording in availableRecordings" :key="recording.id" :to="editorUrl(recording.id)" class="library-picker-recording" @click="newProjectOpen = false"><RecordingThumbnail :recording="recording" /><span><strong>{{ recording.name }}</strong><small>{{ date(recording.createdAt) }} · {{ duration(recording.durationMs) }}</small></span><ArrowUpRight :size="15" /></RouterLink><p v-if="!availableRecordings.length" class="library-picker-no-results">No matching recordings. Try another name.</p></div>
-      </DialogContent></DialogPortal>
-    </DialogRoot>
-    <DialogRoot v-model:open="storageOpen">
-      <DialogPortal><DialogOverlay class="library-picker-overlay" /><DialogContent class="library-picker library-storage-dialog">
+      </DialogContent>
+    </Dialog>
+    <Dialog v-model:open="storageOpen">
+      <DialogContent class="library-picker library-storage-dialog" :show-close-button="false">
         <div class="library-picker-heading"><div><DialogTitle class="library-picker-title">Recording storage</DialogTitle><DialogDescription class="library-picker-description">Originals are saved on this station.</DialogDescription></div><DialogClose class="clip-icon-button library-picker-close" aria-label="Close storage details"><X :size="17" /></DialogClose></div>
         <LoadingSkeleton v-if="storageLoading" label="Finding the recording folder" class="library-storage-skeleton"><Skeleton width="35%" :height="10" /><Skeleton :height="38" :radius="6" /><Skeleton width="86%" :height="10" /><Skeleton width="62%" :height="10" /></LoadingSkeleton>
         <p v-else-if="storageError" class="library-storage-message" role="alert">{{ storageError }}</p>
@@ -291,7 +308,7 @@ onBeforeUnmount(() => { sequence++; if (timer) clearInterval(timer); window.remo
           <p class="library-storage-help">To change it, close Lumen, move the entire station folder to the new location, set <code>LUMEN_DATA_DIR</code> to that folder’s full path, then reopen Lumen. Keep the folder structure together so saved projects still find their recordings.</p>
           <small class="library-storage-station">Station folder: {{ stationPath }}<br />Recovery backups: {{ backupPath }}</small>
         </template>
-      </DialogContent></DialogPortal>
-    </DialogRoot>
+      </DialogContent>
+    </Dialog>
   </main>
 </template>

@@ -36,7 +36,7 @@ async function remove(track: string) {
 
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="sm:max-w-lg" @keydown.stop>
+    <DialogContent class="sm:max-w-lg" @keydown="!['Tab', 'Escape'].includes($event.key) && $event.stopPropagation()">
       <DialogHeader><DialogTitle><span class="flex items-center gap-2"><ListMusic :size="18" />Music queue</span></DialogTitle><DialogDescription>Remove the track here to release its music references. Opening this queue does not start playback.</DialogDescription></DialogHeader>
       <p v-if="!tracks.includes(track)" class="text-sm text-white/60">This track is no longer in the music queue or current selection.</p>
       <div class="flex max-h-[55vh] flex-col gap-2 overflow-y-auto">

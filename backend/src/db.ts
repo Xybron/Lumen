@@ -120,7 +120,7 @@ export function initDb(): Database.Database {
     instance.prepare('INSERT INTO schema_version (version) VALUES (1)').run();
   }
   db = instance;
-  seedAdmin();
+  if (process.env.LUMEN_DISTRIBUTION !== '1') seedAdmin();
   return instance;
 }
 

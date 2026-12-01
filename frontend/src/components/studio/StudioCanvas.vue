@@ -256,9 +256,9 @@ onBeforeUnmount(() => { cancel(); motion.stop(); motion.setOverride(null); });
 .studio-canvas { outline: none; isolation: isolate; }
 .studio-canvas:focus-visible { box-shadow: 0 0 0 3px #ddfb7330; }
 .animation-preview { z-index: 1; pointer-events: none; }
-.animation-preview-badge { position: absolute; bottom: 8px; left: 8px; right: 8px; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #b4e6fc; font-size: 8px; letter-spacing: .7px; }
+.animation-preview-badge { position: absolute; bottom: 8px; left: 8px; right: 8px; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--accent); font-size: 8px; letter-spacing: .7px; }
 .animation-preview-badge > span { padding: 4px 6px; background: #10242ee6; border-radius: 4px; }
-.animation-preview-badge button { border: 1px solid #ddfb7333; border-radius: 5px; background: #10242eeb; color: #b4e6fc; padding: 5px 7px; font-size: 9px; letter-spacing: 0; }
+.animation-preview-badge button { border: 1px solid #ddfb7333; border-radius: 5px; background: #10242eeb; color: var(--accent); padding: 5px 7px; font-size: 9px; letter-spacing: 0; }
 .canvas-selection { position: absolute; inset: 0; touch-action: none; }
 .layer-hitbox { position: absolute; touch-action: none; cursor: move; border: 1px solid transparent; outline: none; }
 .layer-hitbox:hover { border-color: #ddfb7370; }
@@ -280,6 +280,6 @@ onBeforeUnmount(() => { cancel(); motion.stop(); motion.setOverride(null); });
 .snap-guide { position: absolute; display: block; pointer-events: none; background: #f077d0; z-index: 4; box-shadow: 0 0 3px #f077d050; }
 .guide-x { top: 0; bottom: 0; width: 1px; }
 .guide-y { left: 0; right: 0; height: 1px; }
-.selection-dimensions { position: absolute; left: 50%; bottom: -24px; transform: translateX(-50%); background: #182932; color: #b9eaff; border: 1px solid #ddfb7355; border-radius: 4px; font-size: 9px; line-height: 18px; padding: 0 5px; white-space: nowrap; pointer-events: none; }
+.selection-dimensions { position: absolute; left: 50%; bottom: -24px; transform: translateX(-50%); background: #182932; color: var(--accent); border: 1px solid #ddfb7355; border-radius: 4px; font-size: 9px; line-height: 18px; padding: 0 5px; white-space: nowrap; pointer-events: none; }
 .is-interacting, .is-interacting * { user-select: none; }
 </style>

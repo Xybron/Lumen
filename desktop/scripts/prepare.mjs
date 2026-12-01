@@ -112,6 +112,13 @@ delete installEnv.npm_config_runtime;
 delete installEnv.npm_config_target;
 delete installEnv.npm_config_arch;
 delete installEnv.npm_config_platform;
+// ffmpeg-static's postinstall downloads an upstream binary and notices that our
+// pinned source build below replaces. Reuse an existing host binary only to
+// satisfy that installer's presence check; never copy it into the app. Confine
+// the override to npm's environment so the manifest resolves the bundled path.
+const hostFfmpeg = path.join(root, 'backend/node_modules/ffmpeg-static', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+if (await fs.stat(hostFfmpeg).then(info => info.isFile(), () => false)) installEnv.FFMPEG_BIN = hostFfmpeg;
+
 await run(nodeBinary, [npmCli, 'ci', '--omit=dev', '--no-audit', '--no-fund'], { cwd: backend, env: installEnv });
 const nativeCheck = `const db = new (require('better-sqlite3'))(':memory:'); db.exec('CREATE TABLE test (id INTEGER)'); db.close(); require('sharp')({create:{width:1,height:1,channels:3,background:'black'}}).png().toBuffer().then(() => console.log('Native SQLite and image modules ready'));`;
 await run(nodeBinary, ['-e', nativeCheck], { cwd: backend });

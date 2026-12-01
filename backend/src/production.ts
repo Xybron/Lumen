@@ -21,9 +21,11 @@ import { ProductionHub } from './production-hub.js';
 import { createOutputDelivery } from './output-delivery.js';
 import { createExternalOutput } from './output-external.js';
 import { rendererFailureMessage, RendererStartupError, resolveRendererOrigin, waitForStationEngine, type RendererAttempt, type RendererOriginOptions } from './renderer-startup.js';
-import { createRendererDiagnosticsSampler } from './renderer-diagnostics.js';
+import { createRendererDiagnosticsSampler, retainCurrentRendererDiagnostics } from './renderer-diagnostics.js';
+import { RendererHealthDiagnostics } from './renderer-health.js';
 import type { ProductionState, StudioStatus } from '../../shared/production.js';
 import type { BroadcastSnapshot } from '../../shared/broadcast.js';
+import { broadcastRequiresInternet } from './connectivity.js';
 
 const ENGINE_COOKIE = 'lumen_renderer';
 const asyncRoute = (fn: (req: Request, res: Response) => Promise<unknown>) =>
@@ -38,7 +40,7 @@ function operator(req: Request, res: Response, next: NextFunction) {
 
 export async function createProduction(rendererOptions: Pick<RendererOriginOptions, 'backendUrl' | 'configuredUrl' | 'development'>,
   cueGates?: (channelIds:string[]) => Promise<NonNullable<ProductionState['programCueGates']>>,
-  dependencies: { watchRelay?: BroadcastWatchRelay | null; broadcastDirectory?: string; localWatch?: boolean; broadcastSpawn?: BroadcastSpawn; broadcastConnectTls?: (options: ConnectionOptions) => TLSSocket } = {}) {
+  dependencies: { watchRelay?: BroadcastWatchRelay | null; broadcastDirectory?: string; localWatch?: boolean; broadcastSpawn?: BroadcastSpawn; broadcastConnectTls?: (options: ConnectionOptions) => TLSSocket; assertProduction?: () => void; assertInternet?: () => Promise<void> } = {}) {
   if (dependencies.localWatch) {
     const canonical = async (directory: string) => fs.realpath(directory).catch(() => path.resolve(directory));
     if (!dependencies.broadcastDirectory || await canonical(dependencies.broadcastDirectory) === await canonical(path.join(DATA_DIR, 'broadcast'))) throw new ProductionError(422, 'Local Watch requires a separate temporary settings workspace.');
@@ -57,10 +59,14 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
   };
   let browser: Browser | null = null;
   let rendererPage: Page | null = null;
+  let rendererPageGeneration = 0;
   const sampleRendererDiagnostics = createRendererDiagnosticsSampler((page: Page) => page.evaluate(async () => {
     const inspect = (window as unknown as { __lumenDiagnostics?: () => Promise<unknown> }).__lumenDiagnostics;
     return inspect ? inspect() : null;
   }));
+  const rendererHealth = new RendererHealthDiagnostics();
+  const diagnosticsTarget = () => ({ generation: rendererHealth.generationId,
+    target: rendererPageGeneration === rendererHealth.generationId && rendererPage && !rendererPage.isClosed() ? rendererPage : null });
   let launchTask: Promise<void> | null = null;
   let stopping = false;
   let recoveryRequests = 0;
@@ -70,7 +76,7 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
   let broadcast: Awaited<ReturnType<typeof createBroadcast>> | null = null;
   let broadcastChanging = false;
   const store = new ProductionStore(DATA_DIR, state => hub.broadcast({ t: 'state', state }), cueGates,
-    () => !!browser || !!launchTask || status.state === 'starting' || status.state === 'running');
+    () => !!browser || !!launchTask || status.state === 'starting' || status.state === 'running', dependencies.assertProduction);
   const recordings = new RecordingStore(path.join(DATA_DIR, 'recordings'), () => publishStatus());
   const snapshot = (): StudioStatus => {
     const session = broadcast?.sessionStatus();
@@ -170,6 +176,7 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
   hub.onEngineGone = () => {
     if (!stopping && status.state === 'running') {
       status = { ...status, state: 'error', error: 'The renderer disconnected. Restart the engine to restore outputs.', levels: {}, fps: 0 };
+      rendererHealth.transition('engine-disconnected', 'signaling-disconnected', status.error);
       interruptRecording('Renderer disconnected. Recover the saved chunks from Recordings.');
       interruptBroadcast();
       publishStatus();
@@ -189,32 +196,42 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
     throw new RendererStartupError('Chrome/Chromium was not found. Install Chrome or set LUMEN_CHROME_PATH to its executable.');
   }
   async function start(req: Request) {
+    dependencies.assertProduction?.();
     if (status.state === 'running' && hub.hasEngine()) return;
     if (launchTask) return launchTask;
     launchTask = (async () => {
+      rendererHealth.begin();
       status = { ...status, state: 'starting', error: undefined }; publishStatus();
       await clips.pauseForLive();
       stopping = true; await browser?.close().catch(() => {}); browser = null; stopping = false;
       rendererPage = null;
       startup = { startedAt: new Date().toISOString(), phase: 'selecting', attempts: [] };
+      rendererHealth.transition('stage', startup.phase);
       try {
         startup.phase = 'launching';
+        rendererHealth.transition('stage', startup.phase);
         browser = await chromium.launch({ executablePath: await findChromium(), headless: true,
           // The managed station has no microphone permission. Obfuscating its
           // host ICE candidates with mDNS can leave same-machine/LAN outputs
           // unable to resolve any route (especially headless Chrome on macOS).
           // Only this private renderer exposes host candidates; viewer browser
           // privacy settings are unchanged and no public STUN service is used.
-          args: ['--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-features=WebRtcHideLocalIpsWithMdns'],
+          args: ['--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
+            // Keep Mac output peers on software H.264 for startup reliability.
+            // Scope the workaround to WebRTC: recording, broadcast WebCodecs,
+            // video decoding and canvas retain their existing acceleration.
+            `--disable-features=WebRtcHideLocalIpsWithMdns${process.platform === 'darwin' ? ',webrtc-hw-encoding' : ''}`],
         });
         browser.on('disconnected', () => {
           if (!stopping) {
             status = { ...status, state: 'error', error: 'The renderer stopped. Restart the engine; saved recording chunks are retained.', fps: 0, levels: {} };
+            rendererHealth.transition('browser-disconnected', 'browser-disconnected', status.error);
             interruptRecording('Renderer stopped unexpectedly.'); publishStatus();
             interruptBroadcast();
           }
         });
         startup.phase = 'selecting';
+        rendererHealth.transition('stage', startup.phase);
         const resolved = await resolveRendererOrigin({ ...rendererOptions, requestOrigin: req.get('origin'), requestReferer: req.get('referer'), requestHost: req.get('host') }, stationId, async rendererUrl => {
           startup!.origin = rendererUrl;
           const context = await browser!.newContext({ viewport: { width: 1920, height: 1080 } });
@@ -222,12 +239,16 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
             await context.addCookies([{ name: ENGINE_COOKIE, value: secret, url: rendererUrl, httpOnly: true, sameSite: 'Strict' }]);
             const page = await context.newPage();
             rendererPage = page;
+            rendererPageGeneration = rendererHealth.generationId;
             page.on('pageerror', e => console.error('[studio renderer]', e.message));
             startup!.phase = 'loading';
+            rendererHealth.transition('stage', startup!.phase);
             await page.goto(`${rendererUrl}/studio/engine`, { waitUntil: 'domcontentloaded', timeout: 20000 });
             startup!.phase = 'ready';
+            rendererHealth.transition('stage', startup!.phase);
             await page.waitForFunction(() => (window as unknown as { __lumenRendererReady?: boolean }).__lumenRendererReady === true, undefined, { timeout: 20000 });
             startup!.phase = 'signaling';
+            rendererHealth.transition('stage', startup!.phase);
             await waitForStationEngine(() => hub.hasEngine());
           } catch (error) {
             // Closing the failed context also tears down its renderer socket;
@@ -242,10 +263,12 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
         startup.attempts = resolved.attempts;
         startup.origin = resolved.origin;
         startup.phase = 'running';
+        rendererHealth.transition('running', startup.phase);
         lastHeartbeat = Date.now(); status = { ...status, state: 'running', error: undefined }; publishStatus();
       } catch (e) {
         const message = rendererFailureMessage(e, startup.phase);
         startup = { ...startup, phase: 'failed', attempts: e instanceof RendererStartupError ? e.attempts : startup.attempts, error: e instanceof Error ? e.stack ?? e.message : String(e) };
+        rendererHealth.transition('startup-failed', startup.phase, message);
         console.error('[studio] Renderer startup failed:', startup);
         stopping = true; await browser?.close().catch(() => {}); browser = null; stopping = false;
         rendererPage = null;
@@ -258,6 +281,10 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
   const watchdog = setInterval(() => {
     if (status.state === 'running' && Date.now() - lastHeartbeat > 12000) {
       status = { ...status, state: 'error', error: 'Renderer is not responding. Restart the engine.', fps: 0, levels: {} };
+      rendererHealth.transition('watchdog-timeout', 'heartbeat-timeout', status.error);
+      const health = rendererHealth.snapshot();
+      console.warn('[studio] Renderer heartbeat timeout:', { generation: health.generation, phase: startup?.phase,
+        launchAgeMs: health.launchAgeMs, heartbeat: health.heartbeat, engineConnected: hub.hasEngine() });
       interruptRecording('Renderer heartbeat lost. Saved chunks can be recovered.'); publishStatus();
       interruptBroadcast();
     }
@@ -303,6 +330,7 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
     if (!broadcastSnapshot().preflight.ready) throw new ProductionError(409, 'Complete the required Go Live checks before going live.');
     broadcastChanging = true;
     try {
+      if (broadcastRequiresInternet(broadcastSnapshot())) await dependencies.assertInternet?.();
       await start(req);
       const shouldRecord = input.record ?? service.snapshot().config.recordOnStart;
       if (shouldRecord && !recordings.active()) {
@@ -329,7 +357,10 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
   }));
   for (const action of ['retry', 'stop'] as const) router.post(`/studio/broadcast/destinations/:id/${action}`, operator, asyncRoute(async (req, res) => {
     const id = z.enum(['facebook', 'youtube', 'instagram', 'watch']).parse(req.params.id);
-    if (action === 'retry') await broadcastService().retryDestination(id);
+    if (action === 'retry') {
+      if (broadcastRequiresInternet(broadcastSnapshot(), id)) await dependencies.assertInternet?.();
+      await broadcastService().retryDestination(id);
+    }
     else await broadcastService().stopDestination(id);
     res.json(broadcastSnapshot());
   }));
@@ -346,8 +377,12 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
   router.get('/studio/status', (_req, res) => res.json(snapshot()));
   router.get('/studio/engine/probe', (_req, res) => res.set('Cache-Control', 'no-store').json({ station: stationId }));
   router.get('/studio/diagnostics', operator, asyncRoute(async (_req, res) => {
-    const sample = await sampleRendererDiagnostics(rendererPage && !rendererPage.isClosed() ? rendererPage : null);
-    res.json({ status: snapshot(), renderer: sample.details, rendererDiagnostics: { state: sample.state }, broadcast: broadcast?.diagnostics() ?? null, startup });
+    const sampled = diagnosticsTarget();
+    const result = await sampleRendererDiagnostics(sampled.target);
+    const sample = retainCurrentRendererDiagnostics(result, sampled, diagnosticsTarget());
+    res.json({ status: snapshot(), renderer: sample.details, rendererDiagnostics: { state: sample.state, ...(sample.discarded ? { discarded: sample.discarded } : {}) },
+      rendererHealth: { ...rendererHealth.snapshot(), engineConnected: hub.hasEngine(), browserConnected: browser?.isConnected() ?? false,
+        pageOpen: !!rendererPage && !rendererPage.isClosed() }, broadcast: broadcast?.diagnostics() ?? null, startup });
   }));
   router.put('/studio', operator, asyncRoute(async (req, res) => {
     const parsed = ProductionSchema.safeParse(req.body);
@@ -370,9 +405,11 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
     if (recordings.active()) throw new ProductionError(409, 'Stop the recording before stopping the engine.');
     if (broadcasting() || broadcastChanging) throw new ProductionError(409, 'Stop streaming before stopping the engine.');
     if (launchTask) throw new ProductionError(409, 'Engine is still starting.');
+    rendererHealth.transition('stop-requested', 'stopping');
     stopping = true; await browser?.close(); browser = null;
     store.releaseMediaTransitions();
     status = { state: 'offline', fps: 0, levels: {}, sources: {}, sourceErrors: {}, recording: null };
+    rendererHealth.transition('stopped', 'offline');
     stopping = false; publishStatus(); res.json(snapshot());
   }));
 
@@ -386,6 +423,7 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
   });
   router.post('/studio/engine/heartbeat', requireEngine, asyncRoute(async (req, res) => {
     const { mediaSettledRevision, ...data } = heartbeatSchema.parse(req.body); lastHeartbeat = Date.now();
+    rendererHealth.heartbeat(data.fps);
     if (mediaSettledRevision != null) store.releaseMediaTransitions(mediaSettledRevision);
     status = { ...status, ...data }; publishStatus(); res.json({ ok: true });
   }));
@@ -440,15 +478,18 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
     if (code === 500) console.error('[studio]', 'The operation could not be completed.');
     res.status(code).json({ error: error instanceof z.ZodError ? error.issues[0].message : error.message });
   });
-  return { router, wss: hub.wss, media,
+  return { router, wss: hub.wss, media, timerProduction: store,
+    busy: () => productionBusy() || broadcasting() || broadcastChanging,
     transfer: new ProductionDataTransfer(store, recordings, 'transfer' in clips ? clips.transfer : undefined, productionBusy),
     mobile: {
       get: () => store.get(), status: snapshot,
+      attachSceneViewer: (ws: import('ws').WebSocket) => hub.attachMobileSceneViewer(ws),
       attachProgramViewer: (ws: import('ws').WebSocket) => hub.attachMobileProgramViewer(ws),
       select: (revision: number, sceneId: string, authorize: () => void) => store.mobileControls(revision, { sceneId }, authorize),
-      take: (revision: number, sceneId: string, transition: 'cut' | 'fade', durationMs: number, authorize: () => void) => store.command(revision, { type: 'take', sceneId, transition, durationMs, swapPreview: true }, authorize),
+      take: (revision: number, sceneId: string, transition: 'cut' | 'fade', durationMs: number, authorize: () => void, swapPreview = true) => store.command(revision, { type: 'take', sceneId, transition, durationMs, swapPreview }, authorize),
       audio: (revision: number, patch: { muted?: boolean; volume?: number }, authorize: () => void) => store.mobileControls(revision, patch, authorize),
     }, async close() {
+    rendererHealth.transition('station-closing', 'closing');
     clearInterval(watchdog); stopping = true;
     try { await outputDelivery.close(); await broadcast?.close(); await clips.close(); }
     finally {

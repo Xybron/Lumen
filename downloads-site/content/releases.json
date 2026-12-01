@@ -1,0 +1,66 @@
+{
+  "siteUrl": null,
+  "version": "1.1.2",
+  "releaseDate": "2026-12-01",
+  "channel": "Early access",
+  "releaseTitle": "Ready for what’s next.",
+  "releaseSummary": "Clearer updates. A simpler move between computers. The same focus on your service.",
+  "changes": [
+    {
+      "title": "Updates that respect the moment.",
+      "description": "A clear banner lets you know when an update is ready. Your current projection, stream and recording keep running."
+    },
+    {
+      "title": "Your next computer, on your terms.",
+      "description": "Sign out and release your activation when you’re ready to move. Your notes, media and settings stay on the original computer."
+    },
+    {
+      "title": "Keep preparing while you update.",
+      "description": "When a required update is waiting, an activated workspace can still open notes and media. Update before starting production again."
+    }
+  ],
+  "downloads": [
+    {
+      "id": "mac-arm64",
+      "platform": "darwin",
+      "arch": "arm64",
+      "name": "Mac with Apple silicon",
+      "chip": "Apple M-series",
+      "requirements": "macOS 13 or later",
+      "extension": "dmg",
+      "version": "1.1.2",
+      "url": null,
+      "sha256": null,
+      "sizeBytes": null,
+      "publishedAt": null
+    },
+    {
+      "id": "mac-x64",
+      "platform": "darwin",
+      "arch": "x64",
+      "name": "Mac with Intel",
+      "chip": "Intel processor",
+      "requirements": "64-bit Intel Mac",
+      "extension": "dmg",
+      "version": null,
+      "url": null,
+      "sha256": null,
+      "sizeBytes": null,
+      "publishedAt": null
+    },
+    {
+      "id": "windows-x64",
+      "platform": "win32",
+      "arch": "x64",
+      "name": "Windows",
+      "chip": "Intel or AMD · 64-bit",
+      "requirements": "Windows 10 or 11",
+      "extension": "exe",
+      "version": null,
+      "url": null,
+      "sha256": null,
+      "sizeBytes": null,
+      "publishedAt": null
+    }
+  ]
+}

@@ -65,6 +65,7 @@ try {
   await page.getByRole('heading', { name: 'Production Studio' }).waitFor();
   await page.evaluate(() => document.fonts.ready);
   const dialog = title => page.getByRole('dialog', { name: title, exact: true });
+  const accountTrigger = page.getByRole('navigation', { name: 'Channel toolbar', exact: true }).getByRole('button', { name: /^Account menu for / });
   const focusIs = locator => locator.evaluate(element => element === document.activeElement);
   const settled = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const dismissVia = async (title, action) => {
@@ -75,6 +76,37 @@ try {
     assert.equal((await get()).revision, revision, 'Cancelling a confirmation must not edit Studio');
     assert.equal(studioTakes.length, takes, 'Dialog keyboard input must not Cut or Fade underneath');
   };
+
+  const toolbar = page.getByRole('navigation', { name: 'Channel toolbar', exact: true, includeHidden: true });
+  await toolbar.getByRole('button', { name: 'Open Multiview', exact: true }).click();
+  const floating = page.getByTestId('floating-multiview'); await floating.waitFor();
+  await floating.getByRole('button', { name: 'Move Multiview', exact: true }).focus();
+  await page.keyboard.press('ArrowRight'); await settled();
+  const floatingElement = await floating.elementHandle(), boardElement = await floating.getByTestId('studio-multiview').elementHandle();
+  const toolbarElement = await toolbar.elementHandle(), floatingBounds = await floating.boundingBox();
+  const floatingPreference = await page.evaluate(() => localStorage.getItem('lumen.multiview.v1'));
+  assert.equal(JSON.parse(floatingPreference).open, true, 'Multiview begins open');
+  await accountTrigger.click();
+  await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
+  const utilityConfirmation = dialog('Sign out?'); await utilityConfirmation.waitFor(); await settled();
+  assert.equal(await floating.isVisible(), false, 'A blocking confirmation hides floating Multiview');
+  assert.equal(await toolbar.isVisible(), false, 'A blocking confirmation hides the workspace toolbar');
+  assert.equal(await floatingElement.evaluate(element => element.isConnected), true, 'Hiding a utility preserves its mounted overlay');
+  assert.equal(await boardElement.evaluate(element => element.isConnected), true, 'Hiding Multiview preserves its mounted monitors');
+  assert.equal(await toolbarElement.evaluate(element => element.isConnected), true, 'The toolbar stays mounted while hidden');
+  assert.equal(await page.evaluate(() => localStorage.getItem('lumen.multiview.v1')), floatingPreference, 'A confirmation cannot persistently collapse or move Multiview');
+  await page.screenshot({ path: path.join(dir, 'confirmation-floating-hidden.png') });
+  await dismissVia('Sign out?', modal => modal.getByRole('button', { name: 'Cancel', exact: true }).click());
+  await floating.waitFor(); await toolbar.waitFor(); await settled();
+  assert.equal(await floatingElement.evaluate(element => element === document.querySelector('[data-testid="floating-multiview"]')), true, 'Cancel restores the same floating window');
+  assert.equal(await boardElement.evaluate(element => element === document.querySelector('[data-testid="floating-multiview"] [data-testid="studio-multiview"]')), true, 'Cancel restores the same mounted monitors');
+  assert.equal(await toolbarElement.evaluate(element => element === document.querySelector('.channel-nav')), true, 'Cancel restores the same toolbar');
+  assert.deepEqual(await floating.boundingBox(), floatingBounds, 'Cancel preserves Multiview position and size');
+  assert.equal(await toolbar.getByRole('button', { name: 'Open Multiview', exact: true }).getAttribute('aria-expanded'), 'true');
+  await page.screenshot({ path: path.join(dir, 'confirmation-floating-restored.png') });
+  await floating.getByRole('button', { name: 'Collapse Multiview', exact: true }).click(); await floating.waitFor({ state: 'hidden' });
+  checks.push('blocking confirmations hide the dock and floating Multiview without unmounting, changing saved layout, or preventing Cancel; dismissal restores identical utility instances');
+  console.log('PASS: confirmation hides mounted Multiview and toolbar; Cancel restores the same instances and layout.');
 
   const sceneTrigger = page.getByRole('button', { name: 'Delete scene', exact: true });
   await sceneTrigger.click();
@@ -103,12 +135,18 @@ try {
   await sourceTrigger.click();
   await dialog('Remove source?').getByRole('button', { name: 'Remove source', exact: true }).click();
   await until(async () => !(await get()).sources.some(source => source.id === 'confirm_source'), 'confirmed source removal');
-  const outputTrigger = page.getByRole('button', { name: 'Remove Rehearsal screen', exact: true });
-  await outputTrigger.click();
+  await page.getByRole('button', { name: 'Open Outputs', exact: true }).click();
+  const outputsDialog = dialog('Outputs'); await outputsDialog.waitFor();
+  const outputTrigger = async () => {
+    await outputsDialog.getByRole('button', { name: 'More options for Rehearsal screen', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Remove Rehearsal screen', exact: true }).click();
+  };
+  await outputTrigger();
   await dismissVia('Remove output?', modal => modal.getByRole('button', { name: 'Cancel', exact: true }).click());
-  await outputTrigger.click();
+  await outputTrigger();
   await dialog('Remove output?').getByRole('button', { name: 'Remove output', exact: true }).click();
   await until(async () => !(await get()).outputs.some(output => output.id === 'confirm_output'), 'confirmed output removal');
+  await page.keyboard.press('Escape'); await outputsDialog.waitFor({ state: 'hidden' });
   checks.push('source/output removal requires explicit action-specific confirmation; cancellation preserves state');
 
   const sourceForReset = { id: 'reset_source', name: 'Reset camera', kind: 'camera', loop: false,
@@ -145,19 +183,38 @@ try {
   await until(async () => { const state = await get(); return !state.sources.some(source => source.id === sourceForReset.id) && !state.program; }, 'source and final live picture removed together');
   checks.push('empty draft scenes explain why Program stays live; clearing Program and removing a live source both use explicit confirmation');
 
-  await page.getByRole('button', { name: /^Account menu for / }).click();
-  await page.getByRole('menuitem', { name: 'Capture agents', exact: true }).click();
+  await accountTrigger.click();
+  await page.getByRole('menu').waitFor();
+  const legacyAgentItem = page.getByRole('menuitem', { name: 'Capture agents', exact: true });
+  const managerViaSettings = !await legacyAgentItem.isVisible();
+  if (managerViaSettings) {
+    await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Settings sections', exact: true }).getByRole('button', { name: 'Data & defaults', exact: true }).click();
+    await page.getByRole('button', { name: 'Manage devices', exact: true }).click();
+  } else await legacyAgentItem.click();
   const manager = dialog('Capture agents'); await manager.waitFor();
+  const managerElement = await manager.elementHandle();
   const agentTrigger = manager.getByRole('button', { name: 'Remove Rehearsal capture', exact: true });
+  const agentTriggerElement = await agentTrigger.elementHandle();
   await agentTrigger.click();
-  const nested = dialog('Remove capture agent?'); await nested.waitFor();
+  const nested = dialog('Remove capture agent?'); await nested.waitFor(); await settled();
   assert.equal(await page.getByRole('dialog', { includeHidden: true }).count(), 2, 'Confirmation layers above the still-mounted manager');
   assert.equal(await page.getByRole('dialog').count(), 1, 'Only the top confirmation remains exposed to accessibility tools');
+  const accessibility = await context.newCDPSession(page);
+  const exposedDialogs = async () => (await accessibility.send('Accessibility.getFullAXTree')).nodes
+    .filter(node => !node.ignored && node.role?.value === 'dialog').map(node => node.name?.value);
+  assert.deepEqual(await exposedDialogs(), ['Remove capture agent?'], 'The browser accessibility tree exposes only the active confirmation');
+  assert.equal(await managerElement.evaluate(element => element.isConnected), true, 'The background manager keeps its mounted state');
   await until(() => focusIs(nested.getByRole('button', { name: 'Cancel', exact: true })), 'nested confirmation Cancel focus');
+  await agentTriggerElement.evaluate(element => element.focus());
+  assert.equal(await focusIs(nested.getByRole('button', { name: 'Cancel', exact: true })), true, 'Background manager controls cannot steal focus from the confirmation');
   await page.keyboard.press('Escape');
   await nested.waitFor({ state: 'hidden' });
   assert.ok(await manager.isVisible(), 'Escape closes confirmation only, not its originating manager');
+  assert.equal(await manager.evaluate((element, original) => element === original, managerElement), true, 'Dismissal restores the original manager');
   await until(() => focusIs(agentTrigger), 'nested confirmation restores focus into parent dialog');
+  assert.deepEqual(await exposedDialogs(), ['Capture agents'], 'Dismissal restores the manager to the accessibility tree');
+  await accessibility.detach();
   assert.ok((await agents()).some(item => item.agentId === agent.agentId));
   await agentTrigger.click();
   await nested.waitFor();
@@ -173,13 +230,19 @@ try {
   await page.keyboard.press('Escape'); await manager.waitFor({ state: 'hidden' });
   checks.push('nested capture-agent confirmation traps focus above parent, Escape/outside close only confirmation, explicit removal returns to manager');
 
-  await page.getByRole('button', { name: /^Account menu for / }).click();
+  if (managerViaSettings) {
+    await page.getByRole('link', { name: 'Back to channels', exact: true }).click();
+    await toolbar.waitFor();
+  }
+
+  await accountTrigger.click();
   await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
   const signout = dialog('Sign out?'); await signout.waitFor();
   await page.screenshot({ path: path.join(dir, 'confirmation-desktop.png') });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: path.join(dir, 'confirmation-mobile.png') });
-  const bounds = await signout.boundingBox();
+  // The modal focus layer spans the viewport; measure the visible card.
+  const bounds = await signout.locator('.lumen-confirmation').boundingBox();
   assert.ok(bounds.x >= 8 && bounds.y >= 8 && bounds.x + bounds.width <= 382 && bounds.y + bounds.height <= 836, 'Confirmation fits the narrow viewport');
   await page.keyboard.press('Escape'); await signout.waitFor({ state: 'hidden' });
   const me = await request.get(`${base}/api/auth/me`); assert.equal(me.status(), 200);

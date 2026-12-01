@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import {
   GripVertical,
   Pencil,
@@ -17,8 +17,10 @@ import { ensureScenePosterMedia, scenePosterMedia } from '@/lib/studio/scene-pos
 import { mediaUrl } from '@/lib/api';
 import { usePlaybackStore } from '@/stores/playback';
 import { useContentStore } from '@/stores/content';
+import { useWorkspaceNavigationClose, workspaceDockVisible } from '@/composables/useWorkspaceDock';
 import PreviewSurface from './PreviewSurface.vue';
 import BottomSheet from '@/components/ui/BottomSheet.vue';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import BackgroundLayer from '@/components/live/BackgroundLayer.vue';
 import ContentLayer from '@/components/live/ContentLayer.vue';
 
@@ -47,6 +49,13 @@ const emit = defineEmits<{
 
 const sheetOpen = ref(false);
 const previewOpen = ref(false);
+const previewClose = ref<HTMLButtonElement>();
+function previewFocus(event: Event) { event.preventDefault(); void nextTick(() => previewClose.value?.focus({ preventScroll: true })); }
+useWorkspaceNavigationClose(() => {
+  previewOpen.value = false;
+  sheetOpen.value = false;
+  return true;
+});
 
 function openPreview() {
   previewOpen.value = true;
@@ -143,7 +152,7 @@ const typeLabel = computed(
     <span class="flex-1 text-sm font-semibold tracking-display text-white truncate">
       {{ item.title || 'Section' }}
     </span>
-    <div class="hidden md:flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+    <div class="hidden md:flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
       <button
         class="h-7 w-7 rounded-lg bg-black/30 border border-hair text-white/80 hover:text-white hover:bg-black/50 flex items-center justify-center transition-colors"
         title="Edit"
@@ -453,40 +462,29 @@ const typeLabel = computed(
   <!-- Fullscreen slide preview — opened from the mobile bottom sheet's
        Preview action. Renders the slide layers at viewport size so the
        operator can confirm exactly what the projector will show. -->
-  <Teleport to="body">
-    <Transition
-      enter-active-class="transition-opacity duration-200 ease-out-cubic"
-      enter-from-class="opacity-0"
-      enter-to-class="opacity-100"
-      leave-active-class="transition-opacity duration-150 ease-out-cubic"
-      leave-from-class="opacity-100"
-      leave-to-class="opacity-0"
-    >
-      <div
-        v-if="previewOpen"
-        role="dialog"
-        aria-modal="true"
-        class="fixed inset-0 z-[70] bg-black"
-        @click="previewOpen = false"
-      >
+  <Dialog v-model:open="previewOpen">
+    <DialogContent class="slide-mobile-preview-dialog" position="fullscreen" :show-close-button="false"
+      @open-auto-focus="previewFocus" @click="previewOpen = false">
+      <DialogTitle class="sr-only">Preview: {{ sheetTitle }}</DialogTitle>
+      <DialogDescription class="sr-only">Review this slide without changing the live output. Close to return to its actions.</DialogDescription>
+      <div class="slide-mobile-preview-stage absolute inset-0" :class="{ 'slide-mobile-preview-with-dock': workspaceDockVisible }">
         <BackgroundLayer :background="item.background" />
         <ContentLayer :item="item" :prayer-label="prayerLabel" />
-        <button
-          class="absolute top-3 right-3 h-10 w-10 rounded-full bg-black/55 backdrop-blur-md border border-hair text-white/85 hover:text-white hover:bg-black/75 flex items-center justify-center transition-colors"
-          title="Close preview"
-          @click.stop="previewOpen = false"
-        >
-          <X :size="18" />
-        </button>
-        <div class="absolute top-3 left-3 panel px-2.5 py-1.5 text-[11px] font-semibold tracking-[0.16em] uppercase text-white/65">
-          Preview
-        </div>
       </div>
-    </Transition>
-  </Teleport>
+      <button ref="previewClose" type="button"
+        class="absolute top-3 right-3 h-10 w-10 rounded-full bg-black/55 backdrop-blur-md border border-hair text-white/85 hover:text-white hover:bg-black/75 flex items-center justify-center transition-colors"
+        title="Close preview" aria-label="Close preview" @click.stop="previewOpen = false">
+        <X :size="18" />
+      </button>
+      <div class="absolute top-3 left-3 panel px-2.5 py-1.5 text-[11px] font-semibold tracking-[0.16em] uppercase text-white/65" aria-hidden="true">Preview</div>
+    </DialogContent>
+  </Dialog>
 </template>
 
 <style scoped>
+:global([data-slot="dialog-content"].workspace-dialog-panel.slide-mobile-preview-dialog) { inset: 0; transform: none; translate: none; width: 100vw; max-width: none; height: 100dvh; max-height: none; padding: 0; gap: 0; border: 0; border-radius: 0; background: #000; overflow: hidden; }
+.slide-mobile-preview-with-dock { bottom: calc(108px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 767px) { .slide-mobile-preview-with-dock { bottom: calc(86px + env(safe-area-inset-bottom, 0px)); } }
 .presentation-slide-card { border-radius: var(--radius-control, 7px); background: var(--surface-2, #1d1f22); transition: background .12s, border-color .12s; }
 .presentation-slide-card:hover { border-color: #ffffff26; background: #222429; }
 .presentation-slide-card.is-current { border-color: #ddfb7366; background: #ddfb7308; box-shadow: none; }

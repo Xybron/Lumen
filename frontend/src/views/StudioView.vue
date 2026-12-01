@@ -5,16 +5,15 @@ import { computed, nextTick, onActivated, onDeactivated, onMounted, onBeforeUnmo
 import { useRoute, useRouter } from 'vue-router';
 import { toast } from 'vue-sonner';
 import { useResizeObserver } from '@vueuse/core';
+import { hasKeyboardPopup } from '@/lib/keyboard-scope';
 import { VueDraggable } from 'vue-draggable-plus';
 import { ArrowLeft, ArrowRightLeft, Plus, Copy, Trash2, Layers, Camera, Monitor,
   Mic, Image, Film, Music2, Presentation, Lock, Volume2, VolumeX,
   ChevronRight, Headphones, CircleHelp, RotateCcw, Play, Pause, Repeat, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, Maximize2, Minimize2, AlertCircle, Search, X, LayoutGrid, List, Keyboard, Settings2, GripVertical } from 'lucide-vue-next';
 import { LoadingSkeleton, Skeleton } from '@/components/ui/skeleton';
-import WorkspaceSkeleton from '@/components/shell/WorkspaceSkeleton.vue';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import LoginGate from '@/components/shell/LoginGate.vue';
 import WorkspaceHeader from '@/components/shell/WorkspaceHeader.vue';
-import ChannelNav from '@/components/shell/ChannelNav.vue';
 import ProductionStatusBar from '@/components/studio/ProductionStatusBar.vue';
 import StudioMonitorPanel from '@/components/studio/StudioMonitorPanel.vue';
 import StudioMonitor from '@/components/studio/StudioMonitor.vue';
@@ -25,6 +24,7 @@ import StudioPropertyInput from '@/components/studio/StudioPropertyInput.vue';
 import StudioCanvas from '@/components/studio/StudioCanvas.vue';
 import StudioLayersPanel from '@/components/studio/StudioLayersPanel.vue';
 import SceneShortcutsDialog from '@/components/studio/SceneShortcutsDialog.vue';
+import SceneContextMenu from '@/components/studio/SceneContextMenu.vue';
 import OutputAudioControl from '@/components/studio/OutputAudioControl.vue';
 import OutputsSummary from '@/components/studio/OutputsSummary.vue';
 import { useOutputsStore } from '@/stores/outputs';
@@ -37,6 +37,7 @@ import { useAnimationPreview } from '@/composables/useAnimationPreview';
 import { useStudioTransitions } from '@/composables/useStudioTransitions';
 import { useConfirmation } from '@/composables/useConfirmation';
 import { useAppFullscreen } from '@/composables/useAppFullscreen';
+import { useDragEdgeScroll } from '@/composables/useDragEdgeScroll';
 import { animationTotalMs } from '@/lib/studio/animation';
 import { sceneShortcutSurfaceBlocked } from '@/lib/studio/scene-shortcuts';
 import { describeMainAudioStatus } from '@/lib/studio/main-audio-status';
@@ -79,6 +80,7 @@ const filteredScenes = computed(() => {
 });
 function sceneNumber(id: string) { return String((studio.state?.scenes.findIndex(scene => scene.id === id) ?? -1) + 1).padStart(2, '0'); }
 const sceneOrderSaving = ref(false), sceneOrderMessage = ref(''), draggingSceneId = ref<string | null>(null);
+const sceneEdgeScroll = useDragEdgeScroll();
 let dragSceneOrder: string[] = [], suppressSceneClickUntil = 0;
 function selectScene(id: string) {
   if (draggingSceneId.value || performance.now() < suppressSceneClickUntil) return;
@@ -97,11 +99,13 @@ async function moveScene(id: string, targetId: string, placement: 'before' | 'af
   } catch { /* The store reports save errors and restores the saved order. */ }
   finally { sceneOrderSaving.value = false; }
 }
-function startSceneDrag(event: { item: HTMLElement }) {
+function startSceneDrag(event: { item: HTMLElement; from: HTMLElement; originalEvent?: MouseEvent | TouchEvent }) {
   dragSceneOrder = filteredScenes.value.map(scene => scene.id);
   draggingSceneId.value = event.item.dataset.sceneId ?? null;
+  sceneEdgeScroll.start(event.from, event.originalEvent);
 }
 function endSceneDrag(event: { oldDraggableIndex?: number; newDraggableIndex?: number }) {
+  sceneEdgeScroll.stop();
   const id = draggingSceneId.value, oldIndex = event.oldDraggableIndex, newIndex = event.newDraggableIndex;
   draggingSceneId.value = null;
   // A completed drag is never a Preview selection, including touch's click.
@@ -111,6 +115,35 @@ function endSceneDrag(event: { oldDraggableIndex?: number; newDraggableIndex?: n
     if (targetId) void moveScene(id, targetId, oldIndex < newIndex ? 'after' : 'before');
   }
   dragSceneOrder = [];
+}
+function moveSceneToEdge(id: string, edge: 'top' | 'bottom') {
+  const scenes = studio.state?.scenes ?? [], target = edge === 'top' ? scenes[0] : scenes[scenes.length - 1];
+  if (target) void moveScene(id, target.id, edge === 'top' ? 'before' : 'after');
+}
+const renameSceneOpen = ref(false), renameSceneId = ref<string | null>(null), sceneNameDraft = ref(''), sceneRenameSaving = ref(false);
+function renameScene(scene: StudioScene) {
+  renameSceneId.value = scene.id;
+  sceneNameDraft.value = scene.name;
+  renameSceneOpen.value = true;
+}
+async function saveSceneName() {
+  const id = renameSceneId.value, name = sceneNameDraft.value.trim();
+  if (!id || !name || !canOperate.value || sceneRenameSaving.value) return;
+  sceneRenameSaving.value = true;
+  try { await studio.updateScene({ name }, id); renameSceneOpen.value = false; }
+  catch { /* Keep the draft open; the store reports the error. */ }
+  finally { sceneRenameSaving.value = false; }
+}
+async function showSceneSettings(id: string) {
+  try {
+    await studio.selectScene(id);
+    studio.selectedLayerId = null;
+    inspectorCollapsed.value = false;
+    await nextTick();
+    const field = document.querySelector<HTMLInputElement>('#studio-inspector input');
+    field?.focus({ preventScroll: true });
+    field?.scrollIntoView({ block: 'nearest' });
+  } catch { /* The store reports selection errors. */ }
 }
 function sceneOrderKey(event: KeyboardEvent, id: string) {
   if (!event.altKey || event.ctrlKey || event.metaKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
@@ -220,8 +253,8 @@ function setMainAudio(sourceId: string | null) {
 const icons = { camera: Camera, screen: Monitor, microphone: Mic, image: Image, video: Film, audio: Music2, channel: Presentation };
 const liveEdited = computed(() => selected.value?.id === studio.state?.program?.id && JSON.stringify(selected.value) !== JSON.stringify(studio.state?.program));
 
-async function init() { await Promise.all([studio.load(), content.load(), studio.refreshRecordings()]); }
-onMounted(async () => { await identity.load(); if (identity.isAuthenticated) await init(); });
+async function init() { void content.ensureLoaded(); void studio.refreshRecordings(); await studio.ensureLoaded(); }
+onMounted(async () => { await identity.ensureLoaded(); if (identity.isAuthenticated) await init(); });
 watch(() => identity.isAuthenticated, value => { if (value && identity.ready) void init(); });
 let returningToStudio = false;
 onDeactivated(() => {
@@ -229,6 +262,7 @@ onDeactivated(() => {
   monitorAudio.value = false;
   motion.stop(); motion.setOverride(null);
   sourceOpen.value = guideOpen.value = sceneShortcutsOpen.value = false;
+  renameSceneOpen.value = false;
 });
 onActivated(() => {
   if (returningToStudio && identity.isAuthenticated) void init();
@@ -292,9 +326,9 @@ function run(promise: Promise<unknown>) { void promise.catch(() => {}); }
 function value(e: Event) { return (e.target as HTMLInputElement).value; }
 function db(volume: number) { return volume <= 0 ? '−∞' : (20 * Math.log10(volume)).toFixed(1); }
 function isLive(scene: StudioScene) { return studio.state?.program?.id === scene.id; }
-async function deleteScene() {
-  if (!selected.value || !canOperate.value) return;
-  const { id, name } = selected.value;
+async function deleteScene(scene = selected.value) {
+  if (!scene || !canOperate.value) return;
+  const { id, name } = scene;
   if (!await confirmAction({
     title: 'Delete scene?',
     description: `“${name}” will be removed from the scene list.`,
@@ -384,7 +418,7 @@ function keydown(e: KeyboardEvent) {
   const target = e.target instanceof Element ? e.target : null;
   if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey ||
     target?.closest('input, textarea, select, a, summary, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [role="menu"], [role="menuitem"]') ||
-    document.querySelector('[data-studio-layer-menu], [data-animation-editor]') || sourceOpen.value || guideOpen.value) return;
+    hasKeyboardPopup() || sourceOpen.value || guideOpen.value) return;
   const button = target?.closest('button');
   // Scene and transition controls keep the Studio shortcuts after a click;
   // Enter still activates the focused button. Other buttons stay native.
@@ -406,14 +440,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
 
 <template>
   <LoginGate v-if="identity.ready && !identity.isAuthenticated" />
-  <WorkspaceSkeleton v-else-if="!identity.ready || studio.loading && !studio.state" studio label="Preparing your studio…" />
-  <div v-else-if="!canOperate" class="studio-loading"><h1>Studio access</h1><p>Your account needs an author or owner role for all channels.</p><button class="s-button" @click="router.push('/')">Back to Present</button></div>
-  <div v-else-if="studio.state" class="studio-app" :class="{ 'inspector-collapsed': inspectorCollapsed, 'scenes-collapsed': scenesCollapsed }" :style="{ '--studio-header-height': headerHeight + 'px', '--studio-footer-height': statusHeight + 'px' }" @keydown.capture="clipboardKeydown" @copy.capture="clipboardEvent" @paste.capture="clipboardEvent">
+  <div v-else-if="identity.ready && !canOperate" class="studio-loading"><h1>Studio access</h1><p>Your account needs an author or owner role for all channels.</p><button class="s-button" @click="router.push('/')">Back to Present</button></div>
+  <div v-else class="studio-app" :class="{ 'inspector-collapsed': inspectorCollapsed, 'scenes-collapsed': scenesCollapsed }" :style="{ '--studio-header-height': headerHeight + 'px', '--studio-footer-height': statusHeight + 'px' }" @keydown.capture="clipboardKeydown" @copy.capture="clipboardEvent" @paste.capture="clipboardEvent">
     <WorkspaceHeader ref="studioHeader">
       <RouterLink v-if="mediaReturn" :to="mediaReturn" class="s-button"><ArrowLeft :size="14" />Back to Media</RouterLink>
     </WorkspaceHeader>
-    <ChannelNav studio :status-height="statusHeight" />
+    <template v-if="identity.ready && canOperate && studio.state">
     <SceneShortcutsDialog v-model:open="sceneShortcutsOpen" />
+    <Dialog v-model:open="renameSceneOpen"><DialogContent class="studio-dialog sm:max-w-[400px]">
+      <DialogHeader><DialogTitle>Rename scene</DialogTitle><DialogDescription>Give this scene a name you can find quickly.</DialogDescription></DialogHeader>
+      <form class="scene-rename-form" @submit.prevent="saveSceneName">
+        <label class="studio-field">Scene name<input v-model="sceneNameDraft" maxlength="100" required :disabled="sceneRenameSaving" @focus="($event.target as HTMLInputElement).select()" /></label>
+        <div class="scene-rename-actions"><button type="button" class="s-button" :disabled="sceneRenameSaving" @click="renameSceneOpen = false">Cancel</button><button class="s-button primary" :disabled="!sceneNameDraft.trim() || sceneRenameSaving">{{ sceneRenameSaving ? 'Saving…' : 'Save name' }}</button></div>
+      </form>
+    </DialogContent></Dialog>
 
     <aside id="studio-scenes" v-show="!scenesCollapsed" class="scene-sidebar" aria-label="Scenes">
       <div class="sidebar-title"><span>Scenes <small class="panel-count">{{ studio.state.scenes.length }}</small></span><button class="s-icon" aria-label="Scene shortcuts" title="Scene shortcuts" @click="sceneShortcutsOpen = true"><Keyboard :size="15" /></button><button class="s-icon" aria-label="Add scene" title="Add scene" @click="run(studio.addScene())"><Plus :size="16" /></button><button class="s-icon" aria-label="Collapse scenes" title="Collapse scenes" @click="collapseScenes"><PanelLeftClose :size="15" /></button></div>
@@ -421,18 +461,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
         <label class="scene-search"><Search :size="13" /><input v-model="sceneSearch" aria-label="Find a scene" placeholder="Find a scene…" @keydown.esc.stop="sceneSearch = ''" /><button v-if="sceneSearch" class="s-icon" aria-label="Clear scene search" @click="sceneSearch = ''"><X :size="12" /></button></label>
         <div class="scene-view-controls" role="group" aria-label="Scene list appearance"><button class="s-icon" :aria-pressed="sceneView === 'thumbnails'" aria-label="Show scene thumbnails" title="Thumbnail view" @click="sceneView = 'thumbnails'"><LayoutGrid :size="13" /></button><button class="s-icon" :aria-pressed="sceneView === 'list'" aria-label="Show compact scene list" title="Compact list" @click="sceneView = 'list'"><List :size="14" /></button></div>
       </div>
-      <p id="scene-reorder-help" class="sr-only">Drag a scene by its handle to arrange it. With a scene focused, press Alt and the up or down arrow to move it. This does not change Preview or Program.</p>
-      <VueDraggable :model-value="filteredScenes" draggable=".scene-card" handle=".scene-drag-handle" :animation="140" :disabled="!canOperate || sceneOrderSaving" :delay="120" :delay-on-touch-only="true" :touch-start-threshold="5" :fallback-tolerance="5" ghost-class="scene-sort-ghost" chosen-class="scene-sort-chosen" :class="['scene-list', { 'is-compact': sceneView === 'list' }]" aria-label="Scenes" aria-describedby="scene-reorder-help" @start="startSceneDrag" @end="endSceneDrag"><button v-for="scene in filteredScenes" :key="scene.id" :data-scene-id="scene.id" :class="['scene-card', { selected: selected?.id === scene.id }]" :aria-pressed="selected?.id === scene.id" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" @click="selectScene(scene.id)" @keydown="sceneOrderKey($event, scene.id)">
+      <p id="scene-reorder-help" class="sr-only">Drag a scene by its handle to arrange it. With a scene focused, press Alt and the up or down arrow to move it. This does not change Preview or Program. Right-click a scene, or press Shift and F10, for scene actions.</p>
+      <VueDraggable :model-value="filteredScenes" draggable=".scene-card" handle=".scene-drag-handle" :animation="140" :disabled="!canOperate || sceneOrderSaving" :delay="120" :delay-on-touch-only="true" :touch-start-threshold="5" :fallback-tolerance="5" :force-fallback="true" :fallback-on-body="true" :scroll="false" ghost-class="scene-sort-ghost" chosen-class="scene-sort-chosen" :class="['scene-list', { 'is-compact': sceneView === 'list' }]" aria-label="Scenes" aria-describedby="scene-reorder-help" @start="startSceneDrag" @end="endSceneDrag"><SceneContextMenu v-for="scene in filteredScenes" :key="scene.id" :name="scene.name" :disabled="!canOperate || sceneOrderSaving || !!draggingSceneId" :first="studio.state.scenes[0]?.id === scene.id" :last="studio.state.scenes[studio.state.scenes.length - 1]?.id === scene.id" @rename="renameScene(scene)" @duplicate="run(studio.addScene(true, scene.id))" @settings="showSceneSettings(scene.id)" @move="moveSceneToEdge(scene.id, $event)" @delete="deleteScene(scene)"><button :data-scene-id="scene.id" :class="['scene-card', { selected: selected?.id === scene.id }]" :aria-pressed="selected?.id === scene.id" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" @click="selectScene(scene.id)" @keydown="sceneOrderKey($event, scene.id)">
         <span v-if="canOperate" class="scene-drag-handle" title="Drag to arrange · Alt + ↑ / ↓" aria-hidden="true"><GripVertical :size="14" /></span>
         <div class="scene-thumbnail" title="Scene preview · camera and screen stills refresh periodically"><SceneThumbnail :scene="scene" :sources="studio.state.sources" /><span v-if="isLive(scene)" class="scene-live"><span />PROGRAM</span><span class="scene-number">{{ sceneNumber(scene.id) }}</span></div>
         <div class="scene-meta"><div class="scene-label"><span>{{ scene.name }}</span><span v-if="selected?.id === scene.id" class="preview-dot" /></div><small>{{ scene.layers.length }} layers<span v-if="isLive(scene)" class="scene-inline-live">Program</span></small></div>
-      </button><div v-if="!filteredScenes.length" class="scene-search-empty"><Search v-if="sceneSearch.trim()" :size="18" /><Layers v-else :size="18" /><b>{{ sceneSearch.trim() ? 'No matching scenes' : 'No scenes yet' }}</b><span>{{ sceneSearch.trim() ? 'Try a different name.' : 'Start with a scene for your service.' }}</span><button v-if="sceneSearch.trim()" class="s-button" @click="sceneSearch = ''">Clear search</button><button v-else class="s-button" @click="run(studio.addScene())"><Plus :size="12" />New scene</button></div></VueDraggable>
+      </button></SceneContextMenu><div v-if="!filteredScenes.length" class="scene-search-empty"><Search v-if="sceneSearch.trim()" :size="18" /><Layers v-else :size="18" /><b>{{ sceneSearch.trim() ? 'No matching scenes' : 'No scenes yet' }}</b><span>{{ sceneSearch.trim() ? 'Try a different name.' : 'Start with a scene for your service.' }}</span><button v-if="sceneSearch.trim()" class="s-button" @click="sceneSearch = ''">Clear search</button><button v-else class="s-button" @click="run(studio.addScene())"><Plus :size="12" />New scene</button></div></VueDraggable>
       <span class="sr-only" role="status">{{ sceneOrderMessage }}</span>
-      <div class="scene-sidebar-footer"><button class="s-button" @click="run(studio.addScene())"><Plus :size="13" /> New scene</button><button class="s-icon" title="Duplicate scene" aria-label="Duplicate scene" :disabled="!selected" @click="run(studio.addScene(true))"><Copy :size="14" /></button><button class="s-icon" title="Delete scene" aria-label="Delete scene" :disabled="!selected" @click="deleteScene"><Trash2 :size="14" /></button></div>
+      <div class="scene-sidebar-footer"><button class="s-button" @click="run(studio.addScene())"><Plus :size="13" /> New scene</button><button class="s-icon" title="Duplicate scene" aria-label="Duplicate scene" :disabled="!selected" @click="run(studio.addScene(true))"><Copy :size="14" /></button><button class="s-icon" title="Delete scene" aria-label="Delete scene" :disabled="!selected" @click="deleteScene()"><Trash2 :size="14" /></button></div>
     </aside>
 
     <main class="studio-workspace">
       <h1 class="sr-only">Production Studio</h1>
+      <p v-if="studio.loadError || studio.statusError" class="studio-local-status" role="status">{{ studio.loadError || studio.statusError }} <button class="s-button" @click="studio.load()">Retry connection</button></p>
       <div class="workspace-heading"><div class="workspace-context"><button ref="scenesToggle" class="s-icon panel-toggle scenes-toggle" :aria-label="scenesCollapsed ? 'Show scenes' : 'Hide scenes'" :title="scenesCollapsed ? 'Show scenes' : 'Hide scenes'" :aria-expanded="!scenesCollapsed" aria-controls="studio-scenes" @click="scenesCollapsed = !scenesCollapsed"><PanelLeftOpen v-if="scenesCollapsed" :size="17" /><PanelLeftClose v-else :size="17" /></button><Layers :size="15" class="workspace-scene-icon" /><span class="workspace-scene-label">Scene</span><ChevronRight :size="12" class="workspace-scene-label" /><b>{{ selected?.name ?? 'Select a scene' }}</b><span v-if="liveEdited" class="scene-edit-status">Unpublished changes</span></div><div class="workspace-heading-tools"><button v-if="fullscreenSupported" class="s-icon panel-toggle studio-fullscreen-toggle" :aria-label="isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'" :title="isFullscreen ? 'Exit fullscreen — F or Esc' : 'Enter fullscreen — F'" aria-keyshortcuts="F" :aria-pressed="isFullscreen" @click="toggleFullscreen"><Minimize2 v-if="isFullscreen" :size="16" /><Maximize2 v-else :size="16" /></button><button class="s-icon" aria-label="Studio guide" title="Studio guide" @click="guideOpen = true"><CircleHelp :size="17" /></button><button ref="inspectorToggle" class="s-icon inspector-toggle" :aria-label="inspectorCollapsed ? 'Show inspector' : 'Hide inspector'" :title="inspectorCollapsed ? 'Show inspector' : 'Hide inspector'" :aria-expanded="!inspectorCollapsed" aria-controls="studio-inspector" @click="inspectorCollapsed = !inspectorCollapsed"><PanelRightOpen v-if="inspectorCollapsed" :size="18" /><PanelRightClose v-else :size="18" /></button></div></div>
       <div v-if="engineError" class="studio-banner engine-alert" role="alert">
         <div class="engine-alert-message"><AlertCircle :size="17" /><div><b>Engine unavailable</b><p>{{ engineError }}</p></div><button class="s-button" :disabled="studio.engineBusy || !!recording" @click="studio.toggleEngine"><RotateCcw :size="13" />{{ studio.engineBusy ? 'Starting…' : 'Retry' }}</button></div>
@@ -509,9 +550,26 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
     <ProductionStatusBar ref="statusBar" />
     <SourceDialog v-model:open="sourceOpen" :source-id="propertiesSourceId" />
     <Dialog v-model:open="guideOpen"><DialogContent class="studio-dialog sm:max-w-[520px]"><DialogHeader><DialogTitle>Your production, in focus.</DialogTitle><DialogDescription>A quick guide to the Studio workflow.</DialogDescription></DialogHeader><ol class="studio-guide"><li><b>Build your scenes.</b><span>Add sources and arrange layers in Preview. Select a layer to edit it; drag to move and use its corner to resize.</span></li><li><b>Start the engine.</b><span>The station runs a dedicated renderer. File playback, outputs, and recording continue when you change workspaces or close the control page.</span></li><li><b>Take the moment live.</b><span>Cut instantly with Space, or Fade with Shift + Space. Preview goes live and the previous Program scene returns to Preview, ready to switch back. Set the fade duration between the monitors. Shortcuts pause while you type or use a dialog. Draft edits stay separate from Program and pinned output snapshots.</span></li><li><b>Choose each screen’s picture.</b><span>Follow Program, or pin a scene. Reapply a pinned scene with its refresh button. Blanking only hides that output’s picture; audio has its own control.</span></li><li><b>Keep a record.</b><span>Record captures Program plus master audio. Browser cameras and screen shares require their publishing tab to remain open. Use headphones for monitoring.</span></li></ol></DialogContent></Dialog>
+    </template>
+    <template v-else>
+      <aside v-show="!scenesCollapsed" class="scene-sidebar" aria-label="Scenes"><div class="sidebar-title"><span>Scenes</span></div><p class="studio-local-status" role="status">{{studio.loadError ? 'Scenes are unavailable until the station reconnects.' : 'Loading saved scenes…'}}</p></aside>
+      <main class="studio-workspace" :aria-busy="!studio.loadError">
+        <h1 class="studio-opening-title">Production Studio</h1>
+        <p class="studio-local-status" :role="studio.loadError ? 'alert' : 'status'">{{studio.loadError || (!identity.ready ? 'Opening your local session…' : 'Loading Studio from this station…')}} <button v-if="studio.loadError" class="s-button" @click="studio.load()">Retry Studio</button></p>
+        <div class="monitors-grid studio-opening-monitors">
+          <StudioMonitorPanel label="Preview" class="preview-panel"><div class="studio-opening-monitor"><Monitor :size="26"/><span>Loading saved preview…</span></div></StudioMonitorPanel>
+          <div class="transition-controls" role="group" aria-label="Scene transitions"><button class="transition-button" disabled title="Waiting for saved scenes"><span>Cut<ArrowRightLeft :size="14" /></span><kbd aria-hidden="true">Space</kbd></button><button class="transition-button fade-button" disabled title="Waiting for saved scenes"><span>Fade<ArrowRightLeft :size="14" /></span><kbd aria-hidden="true">⇧ Space</kbd></button></div>
+          <StudioMonitorPanel label="Program" class="program-panel"><div class="studio-opening-monitor"><Monitor :size="26"/><span>Checking station output…</span></div></StudioMonitorPanel>
+        </div>
+        <div class="production-tools"><section class="tool-panel" aria-label="Sources"><div class="tool-heading"><h2>Sources</h2></div><p class="studio-local-status">Saved inputs will appear here.</p></section><section class="tool-panel" aria-label="Audio mixer"><div class="tool-heading"><h2>Audio</h2></div><p class="studio-local-status">Loading saved audio configuration…</p></section></div>
+      </main>
+      <aside v-show="!inspectorCollapsed" class="studio-inspector studio-opening-design" aria-label="Design inspector"><h2>Design</h2><p>Select a layer once your scenes are ready.</p></aside>
+    </template>
   </div>
 </template>
 
 <style scoped>
+.studio-local-status{padding:12px 16px;color:var(--text-muted);font-size:12px;line-height:1.6}.studio-local-status button{margin-left:8px}.studio-opening-title{font-size:16px;font-weight:500}.studio-opening-monitors{margin-block:16px}.studio-opening-monitor{aspect-ratio:16/9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#090b0c;color:var(--text-muted);font-size:12px}.studio-opening-design{padding:20px;color:var(--text-muted);font-size:12px;line-height:1.7}.studio-opening-design h2{font-size:14px;color:var(--text-primary);margin-bottom:12px}
+
 .studio-music-queue {padding:10px 8px; border-bottom:1px solid var(--border-hair); min-width:0}.studio-music-queue>span {display:block;font-size:10px;color:var(--text-muted);margin-bottom:6px}.studio-music-queue :deep(.music-mini-player) {width:100%;min-width:0;flex-wrap:wrap}.studio-music-queue :deep(.music-mini-player>*) {min-width:0}
 </style>

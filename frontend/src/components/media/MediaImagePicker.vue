@@ -12,7 +12,7 @@ function select(asset: MediaLibraryAsset) { emit('select', asset); emit('update:
 
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="media-image-picker" @keydown.stop>
+    <DialogContent class="media-image-picker" @keydown="!['Tab', 'Escape'].includes($event.key) && $event.stopPropagation()">
       <DialogHeader><DialogTitle>{{ pickerTitle }}</DialogTitle><DialogDescription>Media library</DialogDescription></DialogHeader>
       <MediaImageBrowser v-if="open" picker :selected-path="selectedPath" :accepted-kinds="acceptedKinds" @select="select" @cancel="emit('update:open', false)" />
     </DialogContent>

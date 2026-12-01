@@ -19,12 +19,12 @@ const forwarded = reactiveOmit(props, 'toastOptions', 'class')
 
 <template>
   <Sonner
-    :class="cn('toaster group', props.class)"
+    :class="cn('toaster group lumen-toaster', props.class)"
     :style="{
-      '--normal-bg': 'var(--popover)',
-      '--normal-text': 'var(--popover-foreground)',
-      '--normal-border': 'var(--border)',
-      '--border-radius': 'var(--radius)',
+      '--normal-bg': 'var(--surface-3)',
+      '--normal-text': 'var(--text-primary)',
+      '--normal-border': 'var(--border-glow)',
+      '--border-radius': 'var(--radius-toast)',
     }"
     :toast-options="{
       classes: {

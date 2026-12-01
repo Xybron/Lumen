@@ -60,7 +60,7 @@ function refresh(id: string) {
 
 <template>
   <Dialog :open="outputs.open && canOperate" @update:open="value => { if (!value) outputs.close(); }">
-    <DialogContent class="shared-outputs-dialog sm:max-w-[720px]">
+    <DialogContent class="shared-outputs-dialog">
       <DialogHeader><DialogTitle>Outputs</DialogTitle><DialogDescription>Send Program to a screen or share a viewing link.</DialogDescription></DialogHeader>
       <StudioOutputsPanel v-if="studio.state" ref="panel" :outputs="studio.state.outputs" :scenes="studio.state.scenes" :pending="!!studio.saving" :can-operate="canOperate" :program-name="studio.state.program?.name"
         @add="addOutput" @rename="renameOutput" @route="(id, sceneId) => run(() => studio.command({ type: 'route', outputId: id, sceneId }))"
@@ -71,6 +71,6 @@ function refresh(id: string) {
 </template>
 
 <style scoped>
-.shared-outputs-dialog{background:var(--surface-1);border-color:var(--border-hair);gap:20px;max-height:calc(100dvh - 32px)}
+:global(.workspace-dialog-panel.shared-outputs-dialog){width:min(720px,calc(100vw - 24px));max-width:calc(100vw - 24px);background:var(--surface-1);border-color:var(--border-hair);gap:20px}
 .outputs-loading{padding:28px 0;color:var(--text-muted);font-size:12px}
 </style>

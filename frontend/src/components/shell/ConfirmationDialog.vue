@@ -31,7 +31,7 @@ function keys(event:KeyboardEvent){
 
 <template>
   <Dialog :open="!!currentConfirmation" @update:open="open=>{if(!open)close();}">
-    <DialogContent v-if="displayed" :key="displayed.id" class="lumen-confirmation" :class="`confirmation-${displayed.tone??'default'}`" :show-close-button="false" @open-auto-focus="opening" @close-auto-focus="closing" @keydown.capture="keys">
+    <DialogContent v-if="displayed" :key="displayed.id" class="lumen-confirmation" :class="`confirmation-${displayed.tone??'default'}`" :show-close-button="false" :workspace-controls="false" @open-auto-focus="opening" @close-auto-focus="closing" @keydown.capture="keys">
       <div class="confirmation-heading"><span class="confirmation-icon"><component :is="icon" :size="19" :stroke-width="1.6" /></span><DialogHeader><DialogTitle>{{displayed.title}}</DialogTitle><DialogDescription>{{displayed.description}}</DialogDescription></DialogHeader></div>
       <ul v-if="displayed.details?.length" class="confirmation-details"><li v-for="detail in displayed.details" :key="detail">{{detail}}</li></ul>
       <p v-if="displayed.note" class="confirmation-note"><ShieldCheck v-if="displayed.tone==='live'" :size="14" /><span>{{displayed.note}}</span></p>

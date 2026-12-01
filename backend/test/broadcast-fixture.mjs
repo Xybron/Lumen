@@ -10,6 +10,8 @@ import tls from 'node:tls';
 import { localRtmpsReceivers } from './helpers/local-rtmps.mjs';
 import { createWatchRelay } from '../../watch-relay/server.mjs';
 import { createBroadcastRelay } from '../dist/broadcast-relay.js';
+import { createMobileController } from '../dist/mobile-controller.js';
+import { CONTENT_FILE } from '../dist/paths.js';
 import { createProduction } from '../dist/production.js';
 import { identityRouter } from '../dist/identity-routes.js';
 import { requireSession } from '../dist/auth.js';
@@ -80,10 +82,18 @@ const production = await createProduction({ backendUrl: base, configuredUrl: bas
   watchRelay: adapter, broadcastSpawn, broadcastConnectTls,
   ...(localWatch ? { localWatch: true, broadcastDirectory: localBroadcastDirectory } : {}),
 });
+const mobile = process.env.LUMEN_BROADCAST_REMOTE_LOAD === '1' ? await createMobileController({
+  workspaceId: '11111111-1111-4111-8111-111111111111', production: production.mobile, worship: worship.mobile, relay: messages,
+  content: async () => JSON.parse(await fs.readFile(CONTENT_FILE, 'utf8')), frontendDir: FRONTEND_DIST,
+  allowedLocalOrigins: [base], attachProgramViewer: production.mobile.attachProgramViewer, attachSceneViewer: production.mobile.attachSceneViewer,
+}) : null;
+if (mobile) app.use('/api', mobile.router);
 server.on('upgrade', (request, socket, head) => {
+  if (mobile && ['/mobile/signal', '/mobile/scenes/signal'].includes(request.url)) { mobile.handleUpgrade(request, socket, head); return; }
   const pathname = (request.url ?? '').split('?')[0], target = pathname === '/ws' ? messages.wss : pathname === '/studio/ws' ? production.wss : pathname === '/agent' ? agents : null;
   if (target) target.handleUpgrade(request, socket, head, ws => target.emit('connection', ws, request)); else socket.destroy();
 });
+app.get('/api/access/status', (_req,res) => res.json({managed:false,admitted:true,productionAllowed:true,checking:false}));
 app.use('/api', identityRouter); app.use('/api', production.router); app.use('/api', worship.router); app.use('/api', router); app.use('/api', createMediaRouter(messages)); app.use('/api', createAgentRouter(messages));
 app.get('/__fixture/broadcast', requireSession, async (_request, response) => {
   response.json({ spawned, tlsDials, receivers: await receivers.snapshot(), nodeCpu: process.cpuUsage() });
@@ -116,7 +126,7 @@ console.log(JSON.stringify({ phase: 'broadcast-fixture-ready', base, relayOrigin
 let stopping = false;
 async function stop() {
   if (stopping) return; stopping = true;
-  worship.close(); await production.close().catch(() => {}); await relay.close(); await receivers.close();
+  await mobile?.close(); worship.close(); await production.close().catch(() => {}); await relay.close(); await receivers.close();
   server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 6000).unref();
 }
 process.on('SIGTERM', () => { void stop(); }); process.on('SIGINT', () => { void stop(); });

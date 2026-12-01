@@ -37,12 +37,12 @@ try {
   const dialog=page.getByRole('dialog',{name:'Notes workspace',exact:true});
   await dialog.getByRole('button',{name:'Show transcript',exact:true}).click();
   const transcript=dialog.getByLabel('Private transcript text',{exact:true}),body=dialog.getByLabel('Notes draft text',{exact:true});
-  await until(async()=>await transcript.inputValue()==='Clear this captured phrase','seeded transcript');
+  await until(async()=>(await transcript.getByRole('button').allTextContents()).join('\n\n')==='Clear this captured phrase','seeded transcript');
   await dialog.getByRole('button',{name:'Clear transcript',exact:true}).click();
-  await page.getByRole('button',{name:'Cancel',exact:true}).click();assert.equal(await transcript.inputValue(),'Clear this captured phrase');
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();assert.equal((await transcript.getByRole('button').allTextContents()).join('\n\n'),'Clear this captured phrase');
   await dialog.getByRole('button',{name:'Clear transcript',exact:true}).click();
   await page.getByRole('dialog',{name:'Clear transcript?',exact:true}).getByRole('button',{name:'Clear transcript',exact:true}).click();
-  await until(async()=>await transcript.inputValue()==='','cleared transcript');
+  await until(async()=>(await transcript.getByRole('button').allTextContents()).join('\n\n')==='','cleared transcript');
   assert.equal(await body.inputValue(),'Keep this unrelated note');
   const saved=await(await request.get(base+'/api/notes/channels/prayer/items/separate-note')).json();assert.deepEqual(saved.segments,[]);assert.equal(saved.draft.body,'Keep this unrelated note');
   assert.equal((await content()).playlists[0].items.find(i=>i.id==='separate-note').body,'Keep this unrelated note');

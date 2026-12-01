@@ -225,7 +225,7 @@ async function onQueueSorted(e: { oldIndex?: number; newIndex?: number }) {
               {{ shortName(track) }}
             </button>
             <button
-              class="opacity-0 group-hover:opacity-100 text-white/45 hover:text-red-300 transition-opacity"
+              class="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 text-white/45 hover:text-red-300 transition-opacity"
               title="Remove"
               @click="music.removeTrack(track)"
             >

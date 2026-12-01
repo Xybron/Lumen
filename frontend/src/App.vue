@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { Toaster } from '@/components/ui/sonner';
-import { useRoute } from 'vue-router';
-import { computed, defineAsyncComponent, provide, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { computed, defineAsyncComponent, provide, ref, watch } from 'vue';
 import { useEventListener, useFullscreen } from '@vueuse/core';
 import { toast } from 'vue-sonner';
+import ChannelNav from '@/components/shell/ChannelNav.vue';
+import { navigateWorkspace, workspaceDockVisible } from '@/composables/useWorkspaceDock';
 import SceneShortcutListener from '@/components/studio/SceneShortcutListener.vue';
 import StudioMultiviewOverlay from '@/components/studio/StudioMultiviewOverlay.vue';
 import ConfirmationDialog from '@/components/shell/ConfirmationDialog.vue';
@@ -15,7 +17,17 @@ import { useIdentityStore } from '@/stores/identity';
 import { appFullscreenKey } from '@/composables/useAppFullscreen';
 import { sceneShortcutSurfaceBlocked } from '@/lib/studio/scene-shortcuts';
 import { mediaReturnPath } from '@/lib/media-navigation';
-const route = useRoute(), identity = useIdentityStore();
+import { useConnectivityStore } from '@/stores/connectivity';
+const WelcomeFlow = defineAsyncComponent(() => import('@/components/onboarding/WelcomeFlow.vue'));
+import UpdateBanner from '@/components/shell/UpdateBanner.vue';
+import { useAccessStore } from '@/stores/access';
+const route = useRoute(), router = useRouter(), identity = useIdentityStore();
+const connectivity = useConnectivityStore();
+const access = useAccessStore(), updateHeight = ref(0);
+const operatorSurface = computed(() => ['dashboard', 'studio', 'media', 'recordings', 'clip-editor', 'team', 'settings', 'switch', 'studio-multiview'].includes(String(route.name)));
+watch(operatorSurface, active => { if (active) access.start(); else access.stop(); }, { immediate: true });
+const accessBlocked = computed(() => operatorSurface.value && (!access.status || (access.status.managed && !access.status.admitted)));
+watch(operatorSurface, active => { if (active) connectivity.start(); else connectivity.stop(); }, { immediate: true });
 const studioStatusHeight = ref(44);
 const workspaceListeners = computed(() => route.name === 'studio'
   ? { 'status-height': (height: number) => { studioStatusHeight.value = height; } } : {});
@@ -23,6 +35,13 @@ const fullscreen = useFullscreen(document.documentElement);
 provide(appFullscreenKey, fullscreen);
 const separateOutputRoutes = new Set(['live', 'live-channel', 'output', 'studio-output']);
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
+  if (operatorSurface.value && identity.isAuthenticated && (event.metaKey || event.ctrlKey) &&
+    event.key === ',' && !event.altKey && !event.shiftKey && !event.repeat && !event.isComposing && !event.defaultPrevented &&
+    !document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+    event.preventDefault();
+    void navigateWorkspace(() => router.push({ name: 'settings', query: { section: 'overview' } }));
+    return;
+  }
   if (separateOutputRoutes.has(String(route.name)) || !fullscreen.isSupported.value ||
     event.defaultPrevented || event.repeat || event.isComposing || event.ctrlKey || event.metaKey || event.altKey ||
     event.key.toLowerCase() !== 'f' ||
@@ -31,15 +50,19 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   void fullscreen.toggle().catch(() => toast.error('Fullscreen is unavailable in this window.'));
 });
 const channelOrStudio = computed(() => route.name === 'dashboard' || route.name === 'studio');
-const preserveStudio = computed(() => channelOrStudio.value || route.name === 'media' ||
+const dockVisible = computed(() => identity.ready && identity.isAuthenticated && (channelOrStudio.value || route.name === 'media'));
+watch(dockVisible, visible => { workspaceDockVisible.value = visible; }, { immediate: true });
+const preserveStudio = computed(() => channelOrStudio.value || route.name === 'media' || route.name === 'settings' ||
   (['switch', 'recordings', 'clip-editor'].includes(String(route.name)) && !!mediaReturnPath(route.query)));
 const exportSurface = computed(() => ['dashboard', 'studio', 'media', 'studio-multiview', 'switch', 'recordings', 'clip-editor'].includes(String(route.name)));
 const broadcastSurface = computed(() => identity.ready && identity.isAuthenticated && identity.can('*', 'author') && (exportSurface.value || route.name === 'team'));
-const TeamIntegration = defineAsyncComponent(() => import('@/components/team/TeamIntegration.vue'));
-const teamSurface = computed(() => channelOrStudio.value || route.name === 'media' || route.name === 'team');
 </script>
 
 <template>
+  <WelcomeFlow v-if="accessBlocked" />
+  <div v-else class="application-surface" :class="{ 'operator-surface':operatorSurface }" :style="{ '--update-banner-height': updateHeight + 'px' }">
+  <UpdateBanner v-if="operatorSurface && identity.isAuthenticated" @height="updateHeight=$event"/>
+  <div class="application-workspace">
   <RouterView v-slot="{ Component }">
     <!-- Keep the decoded Studio monitors available while editing channels or media,
          including the usage destinations opened from Media.
@@ -48,11 +71,17 @@ const teamSurface = computed(() => channelOrStudio.value || route.name === 'medi
       <component :is="Component" v-on="workspaceListeners" />
     </KeepAlive>
   </RouterView>
-  <TeamIntegration v-if="teamSurface" />
+  </div>
+  <ChannelNav v-if="dockVisible" :studio="route.name === 'studio'" :status-height="studioStatusHeight" />
   <SceneShortcutListener v-if="identity.ready && identity.isAuthenticated && (channelOrStudio || route.name === 'studio-multiview')" />
   <StudioMultiviewOverlay v-if="identity.ready && identity.isAuthenticated && identity.can('*', 'author') && channelOrStudio" />
   <ConfirmationDialog />
   <ExportProgressOverlay v-if="exportSurface" :visible="exportSurface" />
   <template v-if="broadcastSurface"><BroadcastPanel /><BroadcastAlert /><SharedOutputsDialog /></template>
-  <Toaster theme="dark" position="bottom-right" :class="route.name === 'studio' ? 'studio-toaster' : ''" :style="{ '--studio-status-height': studioStatusHeight + 'px' }" />
+  <Toaster theme="dark" :position="route.name === 'settings' ? 'top-right' : 'bottom-right'" close-button :class="route.name === 'studio' ? 'studio-toaster' : route.name === 'settings' ? 'settings-toaster' : dockVisible ? 'workspace-toaster' : ''" :style="{ '--studio-status-height': studioStatusHeight + 'px' }" />
+  </div>
 </template>
+
+<style>
+.application-surface,.application-workspace{display:contents}.operator-surface{display:flex;flex-direction:column;height:100dvh;min-height:0;--workspace-height:calc(100dvh - var(--update-banner-height,0px))}.operator-surface>.application-workspace{display:block;flex:1;min-height:0;height:var(--workspace-height)}
+</style>

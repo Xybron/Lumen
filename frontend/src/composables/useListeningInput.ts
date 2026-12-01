@@ -28,7 +28,7 @@ export function useListeningInput() {
     // A permission-era list may contain only hidden/empty IDs. Do not call a
     // newly revealed real device disconnected before re-enumeration finishes.
     enumerated.value=false;
-    if(info.deviceId&&(!deviceId.value||deviceId.value==='default'||deviceId.value===info.deviceId)){adoptingDevice=true;deviceId.value=info.deviceId;adoptingDevice=false;savedLabel.value=info.label;persist();}
+    if(info.deviceId){adoptingDevice=true;deviceId.value=info.deviceId;adoptingDevice=false;savedLabel.value=info.label;persist();}
     permission.value='granted';void refreshDevices();
   }
   async function refreshDevices(requestPermission=false){

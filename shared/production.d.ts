@@ -115,6 +115,7 @@ export interface SceneLayer {
   // Channel content can inherit a transparent, geometry-aware Studio overlay
   // rather than the channel's full slide background. Existing layers use slide.
   channelStyle?: 'slide' | 'overlay';
+  timerUseChannelStyle?: boolean;
   // Scene-local media travels with committed snapshots, independently of the
   // shared channel content. Null explicitly clears it in a saved draft.
   mediaBackground?: LayerMediaBackground | null;

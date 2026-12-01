@@ -4,7 +4,8 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { AddressInfo } from 'node:net';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, X509Certificate, createPrivateKey } from 'node:crypto';
+import os from 'node:os';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
@@ -23,6 +24,7 @@ const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 const key = z.string().min(1).max(100);
 const Permissions = z.object({ studio: z.boolean(), channels: z.boolean(), audio: z.boolean() }).strict();
 export const MobileActionSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('scene-take'), sceneId: key, transition: z.enum(['cut', 'fade']), durationMs: z.number().int().min(100).max(3000).optional() }).strict(),
   z.object({ type: z.literal('preview'), sceneId: key }).strict(),
   z.object({ type: z.literal('take'), transition: z.enum(['cut', 'fade']), durationMs: z.number().int().min(100).max(3000).optional() }).strict(),
   z.object({ type: z.literal('main-audio'), muted: z.boolean().optional(), volume: z.number().finite().min(0).max(1).optional() }).strict(),
@@ -33,20 +35,23 @@ export const MobileActionSchema = z.discriminatedUnion('type', [
 interface ProductionAdapter {
   get(): ProductionState; status(): StudioStatus;
   select(revision: number, sceneId: string, authorize: () => void): Promise<unknown>;
-  take(revision: number, sceneId: string, transition: 'cut' | 'fade', durationMs: number, authorize: () => void): Promise<unknown>;
+  take(revision: number, sceneId: string, transition: 'cut' | 'fade', durationMs: number, authorize: () => void, swapPreview?: boolean): Promise<unknown>;
   audio(revision: number, patch: { muted?: boolean; volume?: number }, authorize: () => void): Promise<unknown>;
 }
 interface WorshipAdapter {
   workspace(id: string): WorshipWorkspace;
-  search(id: string, query: string): { scripture(): ScriptureSearchResult; lyrics(): LyricsSearchHit[] };
+  versions?(): { id: string; name: string; installed: boolean }[];
+  search(id: string, query: string, versionId?: string): { scripture(): ScriptureSearchResult; lyrics(): LyricsSearchHit[] };
   command(id: string, revision: number, command: WorshipCommand, authorize: () => void): unknown;
 }
 export interface MobileGatewayOptions { origin: string; host: string; port: number; key: Buffer; cert: Buffer }
 export interface MobileControllerOptions {
+  assertProduction?: () => void;
   workspaceId: string; production: ProductionAdapter; worship: WorshipAdapter; relay: RelayHandle;
   content(): Promise<Content>; frontendDir: string; allowedLocalOrigins: string[];
   gateway?: MobileGatewayOptions; now?: () => number;
   attachProgramViewer?: (ws: WebSocket) => void;
+  attachSceneViewer?: (ws: WebSocket) => void;
   resolveOperator?: (cookie: string | undefined) => { sessionId: string; user: SessionUser } | null;
   resolveSession?: (id: string) => SessionUser | null;
   can?: (user: SessionUser, channelId: string) => boolean;
@@ -83,9 +88,9 @@ export async function createMobileController(options: MobileControllerOptions) {
   const pairs = new Map<string, Pair>(), devices = new Map<string, Device>();
   const buckets = new Map<string, { at: number; count: number }>();
   const contentDigests = new WeakMap<Content, string>();
-  const viewers = new Map<string, WebSocket>();
+  const viewers = new Map<string, { deviceId: string; ws: WebSocket }>();
   const viewerServer = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 });
-  let lease: MobileLease | null = null, closing = false;
+  let lease: MobileLease | null = null, closing = false, gatewayAvailable = false;
   function prune() {
     const timestamp = now();
     for (const [id, pair] of pairs) if (pair.expiresAt <= timestamp) pairs.delete(id);
@@ -125,8 +130,9 @@ export async function createMobileController(options: MobileControllerOptions) {
   }
   const cookie = (res: Response, token: string, gateway: boolean) => res.cookie(gateway ? '__Host-lumen_mobile' : 'lumen_mobile_local', token, { httpOnly: true, sameSite: 'strict', secure: gateway, path: '/', maxAge: 8 * 3600000 });
   function release(id: string) { if (lease?.deviceId === id) lease = null; }
-  function revoke(id: string) { for (const [hash, device] of devices) if (device.id === id) { release(id); devices.delete(hash); } viewers.get(id)?.terminate(); viewers.delete(id); }
+  function revoke(id: string) { for (const [hash, device] of devices) if (device.id === id) { release(id); devices.delete(hash); } for (const [key, viewer] of viewers) if (viewer.deviceId === id) { viewer.ws.terminate(); viewers.delete(key); } }
   function authorize(device: Device, requiredLease?: string, permission?: keyof MobilePermissions, channelId?: string) {
+    options.assertProduction?.();
     prune(); if (devices.get(device.tokenHash) !== device) throw new ProductionError(401, 'This phone was disconnected. Pair again from Studio.');
     const user = issuer(device);
     if (permission && !device.permissions[permission]) throw new ProductionError(403, 'This phone does not have permission for that control.');
@@ -149,7 +155,7 @@ export async function createMobileController(options: MobileControllerOptions) {
     const { channel, workspace, state, playlist } = value;
     const projection = state as Record<string, unknown> | null;
     const item = playlist?.items[typeof projection?.index === 'number' ? projection.index : 0];
-    const live = workspace ? workspace.live && { title: workspace.live.title, text: workspace.live.text, reference: workspace.live.reference }
+    const live = workspace ? workspace.live && { title: workspace.live.title, text: workspace.live.text, reference: workspace.live.reference, selection: workspace.live.selection }
       : item && state ? { title: item.title, text: item.body, reference: item.reference } : null;
     return { id: channel.id, name: channel.name, kind: channel.kind, revision: digest(state), live: live ?? null,
       blanked: workspace?.blanked ?? projection?.blanked === true,
@@ -177,7 +183,11 @@ export async function createMobileController(options: MobileControllerOptions) {
     guard(); const value = await documents(); guard();
     if (ticket.fingerprint !== value.fingerprint) throw new ProductionError(409, 'The station changed. Review the current state before trying again.');
     if (action.type === 'preview') await options.production.select(ticket.revision, action.sceneId, guard);
-    else if (action.type === 'take') {
+    else if (action.type === 'scene-take') {
+      if (options.production.status().state !== 'running') throw new ProductionError(409, 'Start the production engine in Studio before switching Program.');
+      if (!value.production.scenes.some(scene => scene.id === action.sceneId)) throw new ProductionError(409, 'That scene is no longer available. Choose another scene.');
+      await options.production.take(ticket.revision, action.sceneId, action.transition, action.durationMs ?? 300, guard, false);
+    } else if (action.type === 'take') {
       if (!value.production.previewSceneId) throw new ProductionError(409, 'Select a Preview scene first.');
       if (options.production.status().state !== 'running') throw new ProductionError(409, 'Start the production engine in Studio before switching Program.');
       await options.production.take(ticket.revision, value.production.previewSceneId, action.transition, action.durationMs ?? 300, guard);
@@ -250,13 +260,15 @@ export async function createMobileController(options: MobileControllerOptions) {
       try { await execute(device, input.action, ticket, input.leaseId); res.json(await snapshot(device)); }
       finally { device.busy = false; }
     }));
+    router.get('/mobile/versions', asyncRoute((req, res) => { const device = authenticate(req, gateway); authorize(device, undefined, 'channels'); rate(req, 'read', 180, device.id); res.json({ versions: (options.worship.versions?.() ?? []).filter(item => item.installed).map(({ id, name }) => ({ id, name })) }); }));
     router.get('/mobile/search', asyncRoute(async (req, res) => {
       const device = authenticate(req, gateway); rate(req, 'search', 90, device.id); authorize(device, undefined, 'channels');
-      const query = z.object({ channelId: key, q: z.string().max(500) }).strict().parse(req.query), value = await documents(); authorize(device);
+      const query = z.object({ channelId: key, q: z.string().max(500), versionId: z.string().max(80).optional() }).strict().parse(req.query), value = await documents(); authorize(device);
       const channel = value.channels.find(channel => channel.channel.id === query.channelId);
       if (!channel) throw new ProductionError(404, 'Channel not found.');
+      if (query.versionId && options.worship.versions && !options.worship.versions().some(item => item.id === query.versionId && item.installed)) throw new ProductionError(422, 'Choose a Bible version installed on this station.');
       let results: MobileSearchResults['results'];
-      if (channel.channel.kind === 'scripture') results = options.worship.search(query.channelId, query.q).scripture().verses.slice(0, 60).map(verse => ({ title: `${verse.bookName} ${verse.chapter}:${verse.verse}`, text: verse.text, selection: { kind: 'scripture', versionId: verse.versionId, book: verse.book, chapter: verse.chapter, verse: verse.verse } }));
+      if (channel.channel.kind === 'scripture') results = options.worship.search(query.channelId, query.q, query.versionId).scripture().verses.slice(0, 60).map(verse => ({ title: `${verse.bookName} ${verse.chapter}:${verse.verse}`, text: verse.text, selection: { kind: 'scripture', versionId: verse.versionId, book: verse.book, chapter: verse.chapter, verse: verse.verse, ...(verse.endVerse ? { endVerse: verse.endVerse } : {}) } }));
       else if (channel.channel.kind === 'lyrics') results = options.worship.search(query.channelId, query.q).lyrics().slice(0, 30).flatMap(hit => hit.song.sections.map((section, index) => ({ title: `${hit.song.title} · ${section.label || `Section ${index + 1}`}`, text: section.text, selection: { kind: 'lyrics' as const, songId: hit.song.id, sectionId: section.id } }))).slice(0, 100);
       else results = (channel.playlist?.items ?? []).flatMap((item, index) => item.type !== 'section' && `${item.title} ${item.body}`.toLowerCase().includes(query.q.toLowerCase()) ? [{ title: item.title || `Slide ${index + 1}`, text: item.body, selection: { kind: 'presentation' as const, index } }] : []).slice(0, 100);
       res.json({ results });
@@ -268,14 +280,14 @@ export async function createMobileController(options: MobileControllerOptions) {
     res.set('Cache-Control', 'private, no-store');
     try { boundary(req, false, !['GET', 'HEAD'].includes(req.method)); const operator = resolveOperator(req.headers.cookie); if (!operator) throw new ProductionError(401, 'Sign in as a station-wide operator to manage phones.'); if (!can(operator.user, '*')) throw new ProductionError(403, 'Station-wide author permission is required to manage phones.'); (req as Request & { mobileOperator?: typeof operator }).mobileOperator = operator; next(); } catch (error) { next(error); }
   });
-  router.get('/mobile/manage', asyncRoute((_req, res) => { prune(); res.json({ enabled: !!options.gateway, workspaceId: options.workspaceId, ...(gatewayOrigin ? { url: `${gatewayOrigin.origin}/remote` } : {}), devices: [...devices.values()].map(publicDevice), lease }); }));
+  router.get('/mobile/manage', asyncRoute((_req, res) => { prune(); res.json({ enabled: gatewayAvailable, workspaceId: options.workspaceId, ...(gatewayAvailable && gatewayOrigin ? { url: `${gatewayOrigin.origin}/remote` } : {}), devices: [...devices.values()].map(publicDevice), lease }); }));
   router.post('/mobile/manage/pair', asyncRoute((req, res) => {
     rate(req, 'issue', 20); const input = z.object({ name: z.string().trim().max(60).optional(), permissions: Permissions }).strict().parse(req.body);
     if (!Object.values(input.permissions).some(Boolean)) throw new ProductionError(422, 'Choose at least one phone permission.');
     prune(); if (pairs.size >= 16) throw new ProductionError(409, 'Wait for unused pairing codes to expire before creating more.');
     const operator = (req as Request & { mobileOperator: { sessionId: string; user: SessionUser } }).mobileOperator;
     const code = opaque(), pair = { codeHash: digest(code), issuer: operator.sessionId, userId: operator.user.id, name: input.name ?? 'Phone', permissions: input.permissions, expiresAt: now() + 120000 };
-    pairs.set(pair.codeHash, pair); res.json({ code, expiresAt: pair.expiresAt, ...(gatewayOrigin ? { url: `${gatewayOrigin.origin}/remote#pair=${encodeURIComponent(code)}` } : {}) });
+    pairs.set(pair.codeHash, pair); res.json({ code, expiresAt: pair.expiresAt, ...(gatewayAvailable && gatewayOrigin ? { url: `${gatewayOrigin.origin}/remote#pair=${encodeURIComponent(code)}` } : {}) });
   }));
   router.delete('/mobile/manage/devices/:id', asyncRoute((req, res) => { revoke(String(req.params.id)); res.json({ ok: true }); }));
   router.use(phoneRouter(false));
@@ -287,20 +299,22 @@ export async function createMobileController(options: MobileControllerOptions) {
   router.use('/mobile', errors);
   function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, isGateway = false) {
     try {
-      if (!options.attachProgramViewer || req.url !== '/mobile/signal') throw new ProductionError(404, 'Not found.');
+      const attach = req.url === '/mobile/signal' ? options.attachProgramViewer : req.url === '/mobile/scenes/signal' ? options.attachSceneViewer : undefined;
+      if (!attach) throw new ProductionError(404, 'Not found.');
       boundary(req as Request, isGateway, true);
       const device = authenticate(req as Request, isGateway); authorize(device, undefined, 'studio');
       rate(req as Request, 'viewer', 20, device.id);
       viewerServer.handleUpgrade(req, socket, head, ws => {
-        viewers.get(device.id)?.terminate(); viewers.set(device.id, ws);
-        ws.on('close', () => { if (viewers.get(device.id) === ws) viewers.delete(device.id); });
-        options.attachProgramViewer!(ws);
+        const key = `${device.id}:${req.url}`;
+        viewers.get(key)?.ws.terminate(); viewers.set(key, { deviceId: device.id, ws });
+        ws.on('close', () => { if (viewers.get(key)?.ws === ws) viewers.delete(key); });
+        attach(ws);
       });
     } catch { socket.destroy(); }
   }
   const viewerTimer = setInterval(() => {
-    for (const [id, ws] of viewers) {
-      const device = [...devices.values()].find(device => device.id === id);
+    for (const [id, { deviceId, ws }] of viewers) {
+      const device = [...devices.values()].find(device => device.id === deviceId);
       try { if (!device) throw new Error('Revoked'); authorize(device, undefined, 'studio'); }
       catch { ws.terminate(); viewers.delete(id); }
     }
@@ -316,24 +330,59 @@ export async function createMobileController(options: MobileControllerOptions) {
     app.use('/api', phoneRouter(true));
     app.use('/api/mobile', errors);
     app.get('/remote', (_req, res) => res.sendFile(path.join(options.frontendDir, 'index.html')));
+    for (const file of ['remote.webmanifest', 'remote-icon.png', 'favicon.svg']) app.get(`/${file}`, (_req, res) => res.sendFile(path.join(options.frontendDir, file)));
+    app.get('/fonts/InterVariable.woff2', (_req, res) => res.sendFile(path.join(options.frontendDir, 'fonts/InterVariable.woff2')));
     app.get(/^\/assets\/[A-Za-z0-9_.-]+\.(?:js|css|woff2?|svg|png)$/, (req, res) => res.sendFile(path.join(options.frontendDir, req.path)));
     app.use((_req, res) => res.status(404).end());
     app.use(errors);
     gateway = https.createServer({ key: options.gateway.key, cert: options.gateway.cert, minVersion: 'TLSv1.2' }, app);
     gateway.on('upgrade', (req, socket, head) => handleUpgrade(req, socket, head, true));
-    await new Promise<void>((resolve, reject) => { gateway!.once('error', reject); gateway!.listen(options.gateway!.port, options.gateway!.host, () => { gateway!.off('error', reject); resolve(); }); });
+    try {
+      await new Promise<void>((resolve, reject) => { gateway!.once('error', reject); gateway!.listen(options.gateway!.port, options.gateway!.host, () => { gateway!.off('error', reject); resolve(); }); });
+      gatewayAvailable = true;
+    } catch {
+      console.warn('[remote] Secure listener unavailable; local production remains available.');
+      gateway = undefined;
+    }
   }
-  return { router, gateway, handleUpgrade, address: () => gateway?.address() as AddressInfo | null, async close() { closing = true; clearInterval(viewerTimer); pairs.clear(); devices.clear(); lease = null; for (const ws of viewers.values()) ws.terminate(); viewers.clear(); viewerServer.close(); if (gateway?.listening) await new Promise<void>(resolve => { gateway!.close(() => resolve()); gateway!.closeAllConnections(); }); } };
+  return { router, gateway, handleUpgrade, address: () => gateway?.address() as AddressInfo | null, async close() { closing = true; clearInterval(viewerTimer); pairs.clear(); devices.clear(); lease = null; for (const { ws } of viewers.values()) ws.terminate(); viewers.clear(); viewerServer.close(); if (gateway?.listening) await new Promise<void>(resolve => { gateway!.close(() => resolve()); gateway!.closeAllConnections(); }); } };
 }
 
 /** Explicitly configured HTTPS only; never silently bind an HTTP phone service. */
 export async function mobileGatewayFromEnv(env: NodeJS.ProcessEnv = process.env): Promise<MobileGatewayOptions | undefined> {
   const names = ['LUMEN_MOBILE_ORIGIN', 'LUMEN_MOBILE_PORT', 'LUMEN_MOBILE_HOST', 'LUMEN_MOBILE_TLS_KEY', 'LUMEN_MOBILE_TLS_CERT'];
-  if (!names.some(name => env[name] !== undefined)) return undefined;
+  if (!names.some(name => env[name] !== undefined)) return env.LUMEN_DATA_DIR ? stationMobileGateway(env.LUMEN_DATA_DIR) : undefined;
   if (!env.LUMEN_MOBILE_ORIGIN || !env.LUMEN_MOBILE_TLS_KEY || !env.LUMEN_MOBILE_TLS_CERT) throw new Error('Mobile access needs an HTTPS origin, private TLS key and certificate. No insecure phone listener was started.');
   const port = Number(env.LUMEN_MOBILE_PORT ?? '4433');
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Choose a valid mobile HTTPS port.');
   const keyPath = path.resolve(env.LUMEN_MOBILE_TLS_KEY), certPath = path.resolve(env.LUMEN_MOBILE_TLS_CERT), info = await fs.lstat(keyPath);
   if (!info.isFile() || info.isSymbolicLink() || info.size > 65536 || process.platform !== 'win32' && (info.mode & 0o077)) throw new Error('Mobile TLS key must be a private regular file (mode 600).');
   return { origin: env.LUMEN_MOBILE_ORIGIN, host: env.LUMEN_MOBILE_HOST ?? '0.0.0.0', port, key: await fs.readFile(keyPath), cert: await fs.readFile(certPath) };
+}
+
+/** Optional desktop LAN setup. An unplugged network or expired certificate must
+ * never prevent the local production station from starting. */
+export async function stationMobileGateway(station: string): Promise<MobileGatewayOptions | undefined> {
+  const directory = path.join(station, 'remote-control');
+  async function readPrivate(file: string) {
+    const info = await fs.lstat(file);
+    if (!info.isFile() || info.isSymbolicLink() || info.size > 65536 || process.platform !== 'win32' && (info.mode & 0o077)) throw new Error('Invalid remote configuration');
+    return fs.readFile(file);
+  }
+  try {
+    for (const folder of [directory, path.join(directory, 'tls')]) {
+      const info = await fs.lstat(folder);
+      if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Invalid remote directory');
+    }
+    const config = JSON.parse((await readPrivate(path.join(directory, 'settings.json'))).toString());
+    const connected = Object.values(os.networkInterfaces()).flatMap(entries => entries ?? []).some(entry => !entry.internal && entry.family === 'IPv4' && entry.address === config.address);
+    if (!connected || !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(config.address) || config.version !== 1 || !Number.isInteger(config.port) || config.port < 1024 || config.port > 65535 || config.origin !== `https://${config.address}:${config.port}`) return undefined;
+    for (const [field, filename] of [['key', 'server-key.pem'], ['cert', 'server-cert.pem'], ['ca', 'lumen-mobile-ca.crt']]) if (config[field] !== path.join(directory, 'tls', filename)) throw new Error('Invalid remote file location');
+    const key = await readPrivate(config.key), cert = await readPrivate(config.cert), ca = new X509Certificate(await readPrivate(config.ca)), certificate = new X509Certificate(cert);
+    if (!certificate.checkPrivateKey(createPrivateKey(key)) || !certificate.verify(ca.publicKey) || !certificate.checkIP(config.address) || Date.parse(certificate.validTo) <= Date.now() || Date.parse(ca.validTo) <= Date.now()) return undefined;
+    return { origin: config.origin, host: config.address, port: config.port, key, cert };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[remote] Local-network access is unavailable; local production remains available.');
+    return undefined;
+  }
 }

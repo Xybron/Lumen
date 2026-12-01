@@ -105,7 +105,10 @@ try {
   const saved = await request.put(`${base}/api/studio`, { data: state }); assert.equal(saved.status(), 200, await saved.text());
   const take = await request.post(`${base}/api/studio/command`, { data: { revision: (await get()).revision, command: { type: 'take', sceneId: 'live' } } });
   assert.equal(take.status(), 200, await take.text());
-  // Content writes made by the fixture bypass the UI's update broadcast.
+  // Fixture writes bypass the UI's update broadcast. Refresh once during setup
+  // so the navigation checks start from a populated session cache, before any
+  // camera is connected or output continuity is being measured.
+  await page.reload();
   await page.getByRole('link', { name: 'Lumen home', exact: true }).click();
   await page.getByRole('button', { name: 'presentation — presentation', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Open Production Studio', exact: true }).click();
@@ -327,13 +330,9 @@ try {
   for (let cycle = 0; cycle < 6; cycle++) {
     await page.getByRole('button', { name: 'scripture — scripture', exact: true }).click();
     await page.getByLabel('Search scripture', { exact: true }).waitFor();
-    // Returning to Studio deliberately collapses the floating panel. Reopen
-    // it from the channel toolbar on the next round, as an operator would.
-    if (!await floating.isVisible()) {
-      await page.getByRole('button', { name: 'Open Multiview', exact: true }).click();
-      await floating.waitFor();
-      await until(() => floating.locator('video').evaluateAll(videos => videos.length >= 2 && videos.every(video => video.readyState >= 2)), 'reopened Multiview live buses');
-    }
+    // Multiview is a persistent workspace utility; route changes preserve it
+    // until the operator deliberately collapses the window.
+    assert.equal(await floating.isVisible(), true, 'Floating Multiview survives returning to Scripture');
     cueChanges.push(await publish('scripture', scripture(16 + cycle)));
     await page.getByTestId('live-cue').getByText(`John 3:${16 + cycle}`, { exact: false }).waitFor();
     await page.getByRole('button', { name: 'lyrics — lyrics', exact: true }).click();
@@ -345,7 +344,7 @@ try {
     await output.waitForTimeout(5000);
     await page.getByRole('button', { name: 'Open Production Studio', exact: true }).click();
     await page.waitForURL(`${base}/studio`);
-    await floating.waitFor({ state: 'hidden' });
+    assert.equal(await floating.isVisible(), true, 'Floating Multiview stays open when returning to Studio');
     assert.equal((await get()).program.id, 'worship_loop', 'Channel cues and navigation preserve the chosen Program scene');
   }
   const worshipFrames = await output.evaluate(() => window.__finishWorshipMeasurement());

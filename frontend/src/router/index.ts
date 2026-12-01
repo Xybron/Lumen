@@ -3,8 +3,9 @@ import { createRouter, createWebHistory } from 'vue-router';
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
+    { path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue') },
     { path: '/remote', name: 'mobile-controller', component: () => import('@/views/MobileControllerView.vue') },
-    { path: '/team', name: 'team', component: () => import('@/views/TeamView.vue') },
+    { path: '/team', name: 'team', redirect: '/settings' },
     { path: '/media', name: 'media', component: () => import('@/views/MediaLibraryView.vue') },
     {
       path: '/recordings',

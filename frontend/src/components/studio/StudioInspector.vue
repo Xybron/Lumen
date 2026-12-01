@@ -27,8 +27,9 @@ const textChannelLayer = computed(() => {
 });
 const lyricsLayer = computed(() => { const source=studio.state?.sources.find(s=>s.id===layer.value?.sourceId); return channelLayer.value && useContentStore().content.channels.find(c=>c.id===source?.channelId)?.kind==='lyrics'; });
 const notesLayer = computed(() => { const source=studio.state?.sources.find(s=>s.id===layer.value?.sourceId); return channelLayer.value && useContentStore().content.channels.find(c=>c.id===source?.channelId)?.kind==='notes'; });
+const timerLayer = computed(() => { const source = studio.state?.sources.find(s => s.id === layer.value?.sourceId); return channelLayer.value && useContentStore().channels.find(c => c.id === source?.channelId)?.kind === 'timer'; });
 const mediaBackgroundLayer = computed(() => lyricsLayer.value || notesLayer.value && layer.value?.channelStyle === 'overlay');
-const textLayer = computed(() => layer.value?.kind === 'text' || textChannelLayer.value || (channelLayer.value && layer.value?.channelStyle === 'overlay'));
+const textLayer = computed(() => layer.value?.kind === 'text' || textChannelLayer.value || (channelLayer.value && !timerLayer.value && layer.value?.channelStyle === 'overlay'));
 const animationEditorOpen = ref(false);
 const presetDialogOpen = ref(false), presetMode = ref<'save' | 'library'>('library'), presetBusy = ref(false);
 const animationEditorPreset = ref<LayerAnimation['preset'] | null>(null);
@@ -62,6 +63,13 @@ function patch(value: Partial<SceneLayer>, identity?: string) {
 }
 function patchScene(value: Partial<StudioScene>, identity: string) { void studio.updateScene(value, identity.split(':')[0]).catch(() => {}); }
 function text(event: Event) { return (event.target as HTMLInputElement).value; }
+function timerDesign(event: Event) {
+  if (!layer.value) return;
+  const channelStyle = text(event) === 'overlay' ? 'overlay' : 'slide';
+  // Full design has the channel's 16:9 canvas; Timer only uses a compact strip.
+  const height = Math.min(100, layer.value.width * (channelStyle === 'slide' ? 1 : 16 / 45));
+  patch({ channelStyle, height, y: Math.min(layer.value.y, 100 - height) });
+}
 function geometryValue(key: 'x' | 'y' | 'width' | 'height') { return layer.value ? Math.round(layerGeometryValue(layer.value[key], key, units.value) * 1000) / 1000 : 0; }
 function geometryInput(key: 'x' | 'y' | 'width' | 'height', input: string, identity: string) {
   const inputUnits = identity.endsWith(':px') ? 'px' : '%';
@@ -142,9 +150,15 @@ function previewAnimation() {
         <label class="studio-field">Name<StudioPropertyInput data-inspector-layer-name aria-label="Layer name" :identity="fieldIdentity('name')" :pending="!!studio.saving" :value="layer.name" trim nonempty maxlength="100" @commit="(value, identity) => patch({ name: value }, identity)" /></label>
         <fieldset :disabled="layer.locked" class="inspector-fields">
           <label v-if="layer.kind === 'source'" class="studio-field">Source<select :value="layer.sourceId" @change="patch({ sourceId: text($event) })"><option v-for="source in studio.state?.sources" :key="source.id" :value="source.id">{{ source.name }}</option></select></label>
+          <template v-if="timerLayer">
+            <label class="studio-field">Include<select aria-label="Timer source design" :value="layer.channelStyle === 'overlay' ? 'overlay' : 'slide'" @change="timerDesign"><option value="overlay">Timer only</option><option value="slide">Full design</option></select></label>
+            <p class="inspector-channel-note">{{ layer.channelStyle === 'overlay' ? 'Transparent timer. Your scene supplies the rest.' : 'Includes the timer, headings and channel background.' }}</p>
+            <label v-if="layer.channelStyle === 'overlay'" class="studio-check"><input type="checkbox" :checked="layer.timerUseChannelStyle !== false" @change="patch({ timerUseChannelStyle: ($event.target as HTMLInputElement).checked })" />Use timer styling</label>
+            <label v-if="layer.channelStyle === 'overlay' && layer.timerUseChannelStyle === false" class="studio-field color-field">Timer color<StudioPropertyInput type="color" live :identity="fieldIdentity('color')" :pending="!!studio.saving" :value="layer.color.slice(0, 7)" @commit="(value, identity) => colorInput('color', value, identity)" /></label>
+          </template>
           <p v-if="textChannelLayer" class="inspector-channel-note">Live text comes from its channel. Style and position it here.</p>
           <p v-else-if="notesLayer" class="inspector-channel-note">{{ layer.channelStyle === 'overlay' ? 'Notes follow this channel. Style the text and background for this scene below.' : 'Uses the full slide design from Notes. Choose Bottom or Top for a compact overlay.' }}</p>
-          <template v-else-if="channelLayer"><label class="studio-field">Channel presentation<select aria-label="Channel presentation" :value="layer.channelStyle ?? 'slide'" @change="patch({ channelStyle: text($event) as SceneLayer['channelStyle'] })"><option value="slide">Full slide · channel design</option><option value="overlay">Overlay · layer styling</option></select></label><p class="inspector-channel-note">{{ layer.channelStyle === 'overlay' ? 'Uses this layer’s fill and typography. Clearing the channel reveals the layers below it.' : 'Uses the presentation’s full slide design.' }}</p></template>
+          <template v-else-if="channelLayer && !timerLayer"><label class="studio-field">Channel presentation<select aria-label="Channel presentation" :value="layer.channelStyle ?? 'slide'" @change="patch({ channelStyle: text($event) as SceneLayer['channelStyle'] })"><option value="slide">Full slide · channel design</option><option value="overlay">Overlay · layer styling</option></select></label><p class="inspector-channel-note">{{ layer.channelStyle === 'overlay' ? 'Uses this layer’s fill and typography. Clearing the channel reveals the layers below it.' : 'Uses the presentation’s full slide design.' }}</p></template>
           <label v-if="layer.kind === 'text'" class="studio-field">Text<StudioPropertyInput multiline :identity="fieldIdentity('text')" :pending="!!studio.saving" :value="layer.text" rows="4" maxlength="8000" @commit="(value, identity) => patch({ text: value }, identity)" /></label>
           <details class="inspector-group" open>
             <summary><ChevronDown :size="12" /><span>Layout</span><small>1920 × 1080</small></summary>
@@ -154,15 +168,15 @@ function previewAnimation() {
             <div class="inspector-layout-units"><span>Position & size</span><select aria-label="Layout units" :value="units" @change="setUnits"><option value="px">px</option><option value="%">%</option></select></div>
             <div class="field-grid"><label v-for="field in layoutFields" :key="field.key" class="studio-field">{{ field.label }}<StudioPropertyInput type="number" :identity="fieldIdentity(`${field.key}:${units}`)" :pending="!!studio.saving" :value="geometryValue(field.key)" :step="units === 'px' ? 1 : 0.1" :min="layerGeometryValue(field.key === 'x' || field.key === 'y' ? -100 : 1, field.key, units)" :max="layerGeometryValue(field.key === 'x' || field.key === 'y' ? 100 : 200, field.key, units)" @commit="(value, identity) => geometryInput(field.key, value, identity)" /></label></div>
             <StudioTextPadding v-if="textLayer" :key="scene.id+layer.id" :layer="layer" :scene-id="scene.id" />
-            <label v-if="layer.kind === 'source' && !textChannelLayer && !notesLayer" class="studio-field">Image fit<select :value="layer.fit" @change="patch({ fit: text($event) as SceneLayer['fit'] })"><option value="cover">Fill frame (crop)</option><option value="contain">Fit inside frame</option></select></label>
+            <label v-if="layer.kind === 'source' && !textChannelLayer && !notesLayer && !timerLayer" class="studio-field">Image fit<select :value="layer.fit" @change="patch({ fit: text($event) as SceneLayer['fit'] })"><option value="cover">Fill frame (crop)</option><option value="contain">Fit inside frame</option></select></label>
           </details>
           <LyricsBackgroundPopover v-if="mediaBackgroundLayer || layer.mediaBackground && !notesLayer" :key="scene.id+layer.id" :layer="layer" :scene-id="scene.id" :label="notesLayer ? 'Notes' : 'Lyrics'" />
           <StudioTypographyPanel v-if="textLayer" :key="scene.id+layer.id" :layer="layer" :scene-id="scene.id" />
           <details class="inspector-group" open>
             <summary><ChevronDown :size="12" /><span>Appearance</span></summary>
             <label class="studio-field">Opacity <span>{{ Math.round(layer.opacity * 100) }}%</span><StudioPropertyInput type="range" live min="0" max="1" step="0.01" :identity="fieldIdentity('opacity')" :pending="!!studio.saving" :value="layer.opacity" @commit="(value, identity) => patch({ opacity: Number(value) }, identity)" /></label>
-            <label v-if="!mediaBackgroundLayer && !notesLayer" class="studio-field color-field">Fill<StudioPropertyInput type="color" live :identity="fieldIdentity('background')" :pending="!!studio.saving" :value="layer.background.slice(0, 7)" @commit="(value, identity) => colorInput('background', value, identity)" /><code>{{ layer.background }}</code></label>
-            <label v-if="!mediaBackgroundLayer && !notesLayer" class="studio-check"><input type="checkbox" :checked="layer.background.length === 9 && layer.background.endsWith('00')" @change="patch({ background: ($event.target as HTMLInputElement).checked ? layer.background.slice(0, 7) + '00' : layer.background.slice(0, 7) })" /> Transparent fill</label>
+            <label v-if="!mediaBackgroundLayer && !notesLayer && !timerLayer" class="studio-field color-field">Fill<StudioPropertyInput type="color" live :identity="fieldIdentity('background')" :pending="!!studio.saving" :value="layer.background.slice(0, 7)" @commit="(value, identity) => colorInput('background', value, identity)" /><code>{{ layer.background }}</code></label>
+            <label v-if="!mediaBackgroundLayer && !notesLayer && !timerLayer" class="studio-check"><input type="checkbox" :checked="layer.background.length === 9 && layer.background.endsWith('00')" @change="patch({ background: ($event.target as HTMLInputElement).checked ? layer.background.slice(0, 7) + '00' : layer.background.slice(0, 7) })" /> Transparent fill</label>
             <label class="studio-field">Corner radius<StudioPropertyInput type="number" min="0" max="200" :identity="fieldIdentity('radius')" :pending="!!studio.saving" :value="layer.radius" @commit="(value, identity) => patch({ radius: Number(value) }, identity)" /></label>
           </details>
           <details class="inspector-group inspector-animation" open>
@@ -212,7 +226,7 @@ function previewAnimation() {
 .inspector-alignments .s-icon { width: 100%; height: 29px; border-radius: 5px; }
 .inspector-alignments .s-icon:nth-child(4) { border-left: 1px solid #ffffff12; border-radius: 0 5px 5px 0; }
 .inspector-layout-units { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; color: #f4f4f566; font-size: 9px; }
-.inspector-layout-units select { width: 48px; min-height: 25px; padding: 3px 5px; font: inherit; font-size: 10px; color: #f4f4f5ac; border: 1px solid #ffffff12; border-radius: 5px; background: #ffffff04; outline: none; }
+.inspector-layout-units select { width: 64px; min-height: 25px; padding: 3px 5px; font: inherit; font-size: 10px; color: #f4f4f5ac; border: 1px solid #ffffff12; border-radius: 5px; background: #ffffff04; outline: none; }
 .inspector-layout-units select:focus-visible { border-color: #ddfb7388; }
 .inspector-fields:disabled .inspector-alignments { opacity: .35; }
 .animation-quick-fields { border: 0; margin: 0; padding: 0; min-width: 0; }

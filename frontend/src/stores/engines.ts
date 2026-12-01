@@ -59,7 +59,7 @@ export const useEnginesStore = defineStore('engines', () => {
 
     for (const c of channels) {
       if (!registry.has(c.id)) {
-        registry.set(c.id, createPlaybackEngine(c.id, { defaultMode: ['scripture','lyrics'].includes(c.kind)?'manual':c.defaultMode, external:['scripture','lyrics'].includes(c.kind) }));
+        registry.set(c.id, createPlaybackEngine(c.id, { defaultMode: ['scripture','lyrics','timer'].includes(c.kind)?'manual':c.defaultMode, external:['scripture','lyrics','timer'].includes(c.kind),listeningCue:c.kind==='notes' }));
         changed = true;
       }
     }
@@ -84,7 +84,8 @@ export const useEnginesStore = defineStore('engines', () => {
   // Answer hello with the relevant engine's current state so a joining Live view
   // syncs immediately (the WS relay also caches state per channel as a fallback).
   function handleIncoming(msg: BroadcastMsg) {
-    if (msg.t === 'mobile-channel-state') engineFor(msg.channel)?.applyRemotePresentation(msg.payload);
+    if (msg.t === 'mobile-channel-state') {engineFor(msg.channel)?.applyRemotePresentation(msg.payload);if(content.channels.find(c=>c.id===msg.channel)?.kind==='notes')engineFor(msg.channel)?.sendState(true);}
+    if (msg.t==='state' && msg.channel && msg.payload.listeningManual&&!('cue' in msg.payload)&&engineFor(msg.channel)?.projectionState.value.cue&&content.channels.find(c=>c.id===msg.channel)?.kind==='notes')engineFor(msg.channel)?.applyRemotePresentation(msg.payload);
     if (msg.t==='state' && msg.channel && 'cue' in msg.payload) engineFor(msg.channel)?.applyExternal(msg.payload);
     if (msg.t !== 'hello') return;
     if (msg.channel) engineFor(msg.channel)?.sendState();

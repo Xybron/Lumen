@@ -15,3 +15,16 @@ test('Program measures actual draw intervals and keeps pauses visible after fram
   assert.equal(timing.longestPauseMs, 250);
   assert.ok(timing.lastPauseAt);
 });
+
+test('long gaps outside drawing remain distinguishable from slow compositor work', () => {
+  const timing = new ProgramFrameTiming();
+  timing.record(0);
+  timing.recordDraw(17_000, 17_003.4); timing.record(17_003.4);
+  assert.equal(timing.longestPauseMs, 17_003);
+  assert.equal(timing.longestDrawMs, 3.4);
+  assert.equal(timing.slowDraws, 0);
+  timing.recordDraw(17_030, 17_180); timing.record(17_180);
+  assert.equal(timing.longestDrawMs, 150);
+  assert.equal(timing.slowDraws, 1);
+  assert.ok(timing.lastSlowDrawAt);
+});

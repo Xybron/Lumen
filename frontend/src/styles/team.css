@@ -1,5 +1,5 @@
 /* Team preparation shares operator chrome, without entering any output canvas. */
-.team-workspace{height:100dvh;display:flex;flex-direction:column;overflow:hidden;background:var(--bg-base);color:var(--text-primary);font-size:12px}
+.team-workspace{height:var(--workspace-height,100dvh);display:flex;flex-direction:column;overflow:hidden;background:var(--bg-base);color:var(--text-primary);font-size:12px}
 .team-workspace button,.team-dialog button{cursor:pointer}
 .team-workspace button:disabled,.team-dialog button:disabled{opacity:.4;cursor:not-allowed}
 .team-workspace button:focus-visible,.team-workspace a:focus-visible,.team-workspace input:focus-visible,.team-workspace select:focus-visible,.team-workspace textarea:focus-visible,.team-dialog button:focus-visible,.team-dialog input:focus-visible,.team-dialog select:focus-visible,.team-dialog textarea:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
@@ -77,7 +77,6 @@
 .team-library-heading{display:flex;gap:6px;align-items:center}
 .team-team-select{display:flex;align-items:center;position:relative;flex:1;min-width:0}
 .team-team-select select{appearance:none;min-width:0;width:100%;padding:6px 18px 6px 5px;background:transparent;color:var(--text-primary);font-weight:550;font-size:13px;outline:none;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
-.team-team-select>svg{position:absolute;right:2px;pointer-events:none;color:var(--text-muted)}
 .team-role-line{display:flex;gap:5px;align-items:center;font-size:9px;color:var(--text-muted);text-transform:capitalize;padding:0 5px;margin-top:-6px}
 .team-role-line>button{margin-left:auto;text-transform:none;font-size:9px}
 .team-search{display:flex;align-items:center;gap:8px;padding:9px;border:1px solid var(--border-hair);border-radius:7px;background:var(--bg-base);color:var(--text-muted)}

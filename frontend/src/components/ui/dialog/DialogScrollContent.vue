@@ -10,8 +10,10 @@ import {
   DialogOverlay,
   DialogPortal,
   useForwardPropsEmits,
+  injectDialogRootContext,
 } from 'reka-ui'
 import { cn } from '@/lib/utils'
+import { useOverlayLayer } from '@/composables/useOverlayLayer'
 
 defineOptions({
   inheritAttrs: false,
@@ -23,11 +25,15 @@ const emits = defineEmits<DialogContentEmits>()
 const delegatedProps = reactiveOmit(props, 'class')
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
+const context = injectDialogRootContext()
+const { zIndex, covered } = useOverlayLayer(() => context.open.value, 'dialog')
 </script>
 
 <template>
   <DialogPortal>
     <DialogOverlay
+      :style="{ zIndex }"
+      :inert="covered || undefined"
       class="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/80  data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
     >
       <DialogContent
@@ -38,6 +44,9 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
           )
         "
         v-bind="{ ...$attrs, ...forwarded }"
+        :aria-modal="context.modal.value ? true : undefined"
+        :aria-hidden="covered ? true : undefined"
+        :inert="covered || undefined"
         @pointer-down-outside="(event) => {
           const originalEvent = event.detail.originalEvent;
           const target = originalEvent.target as HTMLElement;

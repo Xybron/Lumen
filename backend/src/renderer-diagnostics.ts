@@ -1,7 +1,21 @@
 export type RendererDiagnosticsSample = {
   details: unknown | null;
   state: 'available' | 'unavailable' | 'timeout';
+  discarded?: 'renderer-replaced';
 };
+
+export interface RendererDiagnosticsTarget<T extends object> {
+  target: T | null;
+  generation: number;
+}
+
+/** Validate immediately after awaiting a page read, before attaching current
+ * backend status. A restarted renderer must not inherit the old page's trace. */
+export function retainCurrentRendererDiagnostics<T extends object>(sample: RendererDiagnosticsSample,
+  sampled: RendererDiagnosticsTarget<T>, current: RendererDiagnosticsTarget<T>): RendererDiagnosticsSample {
+  return sampled.target === current.target && sampled.generation === current.generation
+    ? sample : { details: null, state: 'unavailable', discarded: 'renderer-replaced' };
+}
 
 /** A diagnostic timeout must not enqueue another evaluation on a stuck page.
  * Keep sharing its bounded response until the underlying read actually settles;

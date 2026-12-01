@@ -5,6 +5,8 @@ import { ensureScenePosterMedia, scenePosterMedia } from '@/lib/studio/scene-pos
 import { textCss } from '@/lib/studio/text-style';
 import { textPaddingForLayer } from '@/lib/studio/text-padding';
 import ChannelPoster from './ChannelPoster.vue';
+import TimerFace from '@/components/timer/TimerFace.vue';
+import { useContentStore } from '@/stores/content';
 import type { Item } from '@/types';
 import type { SceneLayer, StudioScene, StudioSource } from '../../../../shared/production';
 const props = withDefaults(defineProps<{ scene: StudioScene; sources?: StudioSource[]; animationTime?: number | null; animationLayerId?: string | null;
@@ -14,7 +16,7 @@ const props = withDefaults(defineProps<{ scene: StudioScene; sources?: StudioSou
 const layers = computed(() => props.scene.layers.filter(layer => {
   if (!layer.visible) return false;
   const channel = channelFor(layer.sourceId);
-  return !channel || !!channel.item || !(channel.textChannel || channel.notesChannel || layer.channelStyle === 'overlay');
+  return timerId(layer.sourceId) || !channel || !!channel.item || !(channel.textChannel || channel.notesChannel || layer.channelStyle === 'overlay');
 }));
 // Design/offline previews use the same static catalog as scene cards. Motion
 // belongs to the renderer; mounting a card must never start a video decoder.
@@ -25,6 +27,8 @@ function backgroundPoster(layer: SceneLayer) {
   return background ? (props.posterForMedia ?? scenePosterMedia)(background.url, background.kind) : undefined;
 }
 function sourceFor(id?: string) { return props.sources?.find(source => source.id === id); }
+const content = useContentStore();
+function timerId(id?: string) { const source = sourceFor(id); return source?.kind === 'channel' && content.channels.some(channel => channel.id === source.channelId && channel.kind === 'timer') ? source.channelId : undefined; }
 function channelFor(id?: string) { const source = sourceFor(id); return source?.kind === 'channel' && source.channelId ? props.channels?.[source.channelId] : undefined; }
 function mediaUrl(id?: string) { const source = sourceFor(id); return source?.url ? props.posterForMedia && source.kind === 'image' ? props.posterForMedia(source.url, 'image') : `/${source.url.replace(/^\//, '')}` : undefined; }
 function stream(id?: string) { return id ? props.streamForSource?.(id) ?? null : null; }
@@ -54,6 +58,7 @@ function styleFor(layer: SceneLayer) {
       <div v-if="layer.mediaBackground?.dim" class="layer-media-dim" :style="{ opacity: layer.mediaBackground.dim }" />
       <span v-if="layer.kind === 'text' && !layer.textPadding" :style="textCss(layer)">{{ layer.text }}</span>
       <div v-else-if="layer.kind === 'text'" class="poster-text-area" :style="textAreaStyle(layer)"><span :style="textCss(layer)">{{ layer.text }}</span></div>
+      <TimerFace v-else-if="timerId(layer.sourceId)" :channel-id="timerId(layer.sourceId)!" :only="layer.channelStyle === 'overlay'" :color="layer.channelStyle === 'overlay' && layer.timerUseChannelStyle === false ? layer.color : undefined" />
       <ChannelPoster v-else-if="channelFor(layer.sourceId)?.item" class="poster-channel" :item="channelFor(layer.sourceId)!.item!" :layer="layer" :overlay="channelFor(layer.sourceId)!.textChannel || layer.channelStyle === 'overlay'" :poster-for-media="posterForMedia" />
       <template v-else-if="channelFor(layer.sourceId)" />
       <img v-else-if="layer.sourceId && ['camera', 'screen'].includes(sourceFor(layer.sourceId)?.kind ?? '') && sourceStills?.[layer.sourceId]" class="scene-source-still" :data-source-id="layer.sourceId" :src="sourceStills[layer.sourceId]" :style="{ objectFit: layer.fit }" decoding="async" draggable="false" alt="" />
@@ -75,7 +80,7 @@ function styleFor(layer: SceneLayer) {
 .layer-media-background, .layer-media-dim { position: absolute; inset: 0; pointer-events: none; }
 .layer-media-dim { background: #000; }
 .poster-channel { z-index: 1; }
-.source-placeholder { position: relative; width: 100%; height: 100%; background: #12191c; display: grid; place-items: center; font-size: 3cqw; color: #667c84; }
+.source-placeholder { position: relative; width: 100%; height: 100%; background: #12191c; display: grid; place-items: center; font-size: 3cqw; color: var(--text-muted); }
 .source-placeholder small { display: block; margin-top: .6cqw; font-size: 1.7cqw; opacity: .7; }
 .channel-overlay-placeholder { background: transparent; color: inherit; font-size: inherit; text-align: inherit; }
 .channel-overlay-placeholder small { font-size: .8em; }

@@ -8,17 +8,25 @@ import { StudioBroadcastRecorder } from '@/lib/studio/broadcast-recorder';
 import { ProgramBroadcastCapture } from '@/lib/studio/broadcast-capture';
 import { prepareProgramMedia } from '@/lib/studio/program-readiness';
 import { OutputEncodingPolicy } from '@/lib/studio/output-encoding';
+import { peerOperations } from '@/lib/studio/peer-operation-diagnostics';
+import { createRendererHeartbeat } from '@/lib/studio/renderer-heartbeat';
 
 const message = ref('Starting production renderer…');
 let compositor: StudioCompositor | null = null;
 let signal: StudioSignal | null = null;
-let heartbeat: number | undefined;
 const peers = new Map<string, StudioPeer>();
+const closedPeers: Array<{ peerId: string; key: string; closedAt: number; state: RTCPeerConnectionState;
+  videoEncoding: StudioPeer['videoEncodingDiagnostic'] }> = [];
 const outputEncodingPolicy = new OutputEncodingPolicy();
 const inputOwners = new Map<string, StudioPeer>();
 let recorder: MediaRecorder | null = null;
 let currentRecording: StudioRecording | null = null;
 const startupController = new AbortController();
+const heartbeat = createRendererHeartbeat({
+  send: abort => studioRequest('/engine/heartbeat', { method: 'POST', body: JSON.stringify(compositor!.status()), signal: abort }),
+  onError: error => console.warn('Renderer heartbeat:', error),
+  signal: startupController.signal,
+});
 const broadcast = new ProgramBroadcastCapture({
   createRecorder: (stream, profile) => new StudioBroadcastRecorder(stream, profile),
   upload: (id, sequence, data, abort) => studioRequest(`/engine/broadcast/${id}/chunks/${sequence}`, {
@@ -38,6 +46,10 @@ function closePeer(key: string, preserveOutput = false) {
   if (sourceId && inputOwners.get(sourceId) === peer) {
     inputOwners.delete(sourceId); compositor?.bank.setStream(sourceId, null);
   }
+  // Replacement must retain the original failed encoder's last observed state.
+  closedPeers.push({ peerId: peer.peerId, key: peer.key, closedAt: Date.now(), state: peer.pc.connectionState,
+    videoEncoding: peer.videoEncodingDiagnostic });
+  if (closedPeers.length > 12) closedPeers.shift();
   peer.close();
   if (!preserveOutput && peer.key.startsWith('out:') && ![...peers.values()].some(p => p.key === peer.key)) compositor?.releaseOutput(peer.key.slice(4));
 }
@@ -54,7 +66,7 @@ async function offerOutput(peerId: string, outputKey: string, outputId: string, 
     if (peers.get(key) !== peer) return;
     void offerOutput(peerId, outputKey, outputId, compactProgram).catch(error => console.error('Output codec recovery:', error));
   };
-  try { await peer.offer(compositor.stream(outputId), policy.encoding, policy.codec); }
+  try { await peer.offer(compositor.stream(outputId), policy.encoding, policy.codec, policy.degradationPreference); }
   catch (error) { if (peers.get(key) === peer) closePeer(key); throw error; }
 }
 
@@ -162,7 +174,12 @@ onMounted(async () => {
     (window as unknown as { __lumenDiagnostics: () => Promise<unknown> }).__lumenDiagnostics = async () => ({
       renderedOutputs: compositor?.renderedOutputs,
       timing: compositor && { fps: compositor.timing.fps, pauses: compositor.timing.pauses,
-        longestPauseMs: compositor.timing.longestPauseMs, lastPauseAt: compositor.timing.lastPauseAt },
+        longestPauseMs: compositor.timing.longestPauseMs, lastPauseAt: compositor.timing.lastPauseAt,
+        longestDrawMs: compositor.timing.longestDrawMs, slowDraws: compositor.timing.slowDraws,
+        lastSlowDrawAt: compositor.timing.lastSlowDrawAt },
+      heartbeatTiming: heartbeat.timing,
+      peerOperations: peerOperations.snapshot(),
+      closedPeers: closedPeers.map(peer => ({ ...peer, videoEncoding: { ...peer.videoEncoding } })),
       audioState: compositor?.audio.state, audioTime: compositor?.audio.currentTime,
       mediaStartup: { attempts: prepared.attempts, waitMs: prepared.waitMs },
       recording: { id: currentRecording?.id ?? null, state: recorder?.state ?? null },
@@ -174,7 +191,7 @@ onMounted(async () => {
       })),
       peers: await Promise.all([...peers.values()].map(async peer => {
         const stats: unknown[] = [], codecs: unknown[] = [];
-        let videoScale: number | undefined, videoMaxBitrate: number | undefined;
+        let videoScale: number | undefined, videoMaxBitrate: number | undefined, videoDegradationPreference: RTCDegradationPreference | undefined;
         try {
           (await peer.pc.getStats()).forEach(s => {
             // RTP reports retain encoderImplementation/powerEfficientEncoder
@@ -184,29 +201,24 @@ onMounted(async () => {
           });
           const sender = peer.pc.getSenders().find(sender => sender.track?.kind === 'video');
           if (sender) {
-            const encoding = sender.getParameters().encodings?.[0];
+            const parameters = sender.getParameters(), encoding = parameters.encodings?.[0];
             videoScale = encoding?.scaleResolutionDownBy ?? 1;
             videoMaxBitrate = encoding?.maxBitrate;
+            videoDegradationPreference = parameters.degradationPreference;
           }
         } catch { /* A viewer can disconnect during the sample. */ }
-        return { key: peer.key, state: peer.pc.connectionState, stats, codecs, videoScale, videoMaxBitrate,
+        return { peerId: peer.peerId, key: peer.key, state: peer.pc.connectionState, stats, codecs, videoScale, videoMaxBitrate, videoDegradationPreference,
           videoEncoding: { ...peer.videoEncodingDiagnostic, retryReason: outputEncodingPolicy.reason(`${peer.peerId}:${peer.key}`) } };
       })),
     });
     signal = new StudioSignal();
     signal.subscribe(m => { void receive(m).catch(e => console.error('Renderer signaling:', e)); });
     signal.onDisconnected = () => { broadcast.stop(); outputEncodingPolicy.clear(); for (const id of peers.keys()) closePeer(id); };
-    let reporting = false;
-    heartbeat = window.setInterval(() => {
-      if (!compositor || reporting) return;
-      reporting = true;
-      void studioRequest('/engine/heartbeat', { method: 'POST', body: JSON.stringify(compositor.status()) })
-        .catch(e => console.warn('Renderer heartbeat:', e)).finally(() => { reporting = false; });
-    }, 250);
+    heartbeat.start();
     message.value = 'Lumen production renderer is running.';
   } catch { message.value = 'This renderer is managed by the station. Open Studio to start it.'; }
 });
-onBeforeUnmount(() => { startupController.abort(); clearInterval(heartbeat); broadcast.stop(); signal?.close(); for (const id of peers.keys()) closePeer(id); compositor?.close(); });
+onBeforeUnmount(() => { startupController.abort(); heartbeat.stop(); broadcast.stop(); signal?.close(); for (const id of peers.keys()) closePeer(id); compositor?.close(); });
 </script>
 
 <template><div class="h-screen bg-black text-white/40 grid place-items-center text-sm">{{ message }}</div></template>

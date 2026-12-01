@@ -4,11 +4,16 @@ import type { BroadcastConfigInput, BroadcastDestinationId, BroadcastSnapshot } 
 import { broadcastApi } from '@/lib/broadcast-api';
 import { restoredNotice, streamNotice, type BroadcastNotice } from '@/lib/broadcast-notice';
 import { useIdentityStore } from '@/stores/identity';
+import { useConnectivityStore } from '@/stores/connectivity';
 
 export const useBroadcastStore = defineStore('broadcast', () => {
+  const connectivity = useConnectivityStore();
   const identity = useIdentityStore(), open = ref(false), snapshot = shallowRef<BroadcastSnapshot | null>(null), error = ref(''), loading = ref(false), busy = ref('');
   const canOperate = computed(() => identity.ready && identity.isAuthenticated && identity.can('*', 'author'));
   const active = computed(() => busy.value === 'start' || !!snapshot.value?.session && ['starting', 'live', 'stopping'].includes(snapshot.value.session.state));
+  const internetRequired = computed(() => !!snapshot.value?.config.destinations.some(destination => destination.enabled)
+    || !!snapshot.value?.config.watch.enabled && snapshot.value.mode !== 'local-watch');
+  const offlineBlocked = computed(() => connectivity.internetUnavailable && internetRequired.value);
   const observedActiveId = ref<string | null>(null), unreachable = ref(false), dismissed = ref('');
   const restored = shallowRef<BroadcastNotice | null>(null);
   let restorationTimer: ReturnType<typeof setTimeout> | undefined;
@@ -37,6 +42,11 @@ export const useBroadcastStore = defineStore('broadcast', () => {
   }
   async function run(name: string, action: (signal: AbortSignal) => Promise<BroadcastSnapshot>) {
     if (!canOperate.value || busy.value) return false;
+    if (connectivity.internetUnavailable && (name === 'start' && internetRequired.value
+      || name.startsWith('retry:') && (name !== 'retry:watch' || snapshot.value?.mode !== 'local-watch'))) {
+      error.value = 'Internet is unavailable. Turn off online destinations to use local Watch, or record on this station.';
+      return false;
+    }
     const token = generation, controller = new AbortController(); mutation = controller; busy.value = name; error.value = ''; clearTimer(); read?.abort(); readSequence++;
     try { const result = await action(controller.signal); if (token !== generation || controller.signal.aborted) return false; read?.abort(); readSequence++; unreachable.value = false; snapshot.value = result; return true; }
     catch (cause) { if (token === generation && !controller.signal.aborted) error.value = (cause as Error).message; return false; }
@@ -56,7 +66,7 @@ export const useBroadcastStore = defineStore('broadcast', () => {
   function visibility() { if (document.hidden) { clearTimer(); read?.abort(); } else if (consumers) void refresh(); }
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', visibility);
   onScopeDispose(() => { stopIdentity(); reset(); if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', visibility); });
-  return { open, snapshot, error, loading, busy, active, canOperate, notice, visibleNotice, dismissNotice, attach, refresh, check,
+  return { open, snapshot, error, loading, busy, active, canOperate, notice, visibleNotice, dismissNotice, attach, refresh, check, offlineBlocked,
     save: (config: BroadcastConfigInput) => identity.me?.isAdmin ? run('save', signal => broadcastApi.configure(config, signal)) : Promise.resolve(false),
     start: (record: boolean, title?: string) => run('start', signal => broadcastApi.start(record, title, signal)),
     stop: (stopRecording: boolean) => run('stop', signal => broadcastApi.stop(stopRecording, signal)),

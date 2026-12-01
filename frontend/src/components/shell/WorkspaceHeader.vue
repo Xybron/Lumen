@@ -3,13 +3,13 @@ import FacetMark from '@/components/shell/FacetMark.vue';
 import { useRoute } from 'vue-router';
 import { computed, onActivated, onDeactivated, ref } from 'vue';
 import ProgramControls from './ProgramControls.vue';
+import ConnectionStatus from './ConnectionStatus.vue';
 import SharedListeningBar from './SharedListeningBar.vue';
 import { useIdentityStore } from '@/stores/identity';
 import { useContentStore } from '@/stores/content';
 import { useEnginesStore } from '@/stores/engines';
 import { Maximize2, Minimize2 } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
-import TeamButton from '@/components/team/TeamButton.vue';
 import AccountMenu from './AccountMenu.vue';
 import { useAppFullscreen } from '@/composables/useAppFullscreen';
 const route = useRoute(), identity = useIdentityStore(), content = useContentStore();
@@ -17,13 +17,13 @@ const active = ref(true);
 onActivated(() => { active.value = true; });
 onDeactivated(() => { active.value = false; });
 const productionWorkspace = computed(() => ['dashboard', 'studio', 'media'].includes(String(route.name)));
-const programControls = computed(() => active.value && identity.isAuthenticated && identity.can('*', 'author') && productionWorkspace.value);
+const programControls = computed(() => active.value && identity.ready && identity.isAuthenticated && identity.can('*', 'author') && productionWorkspace.value);
 const workspace = computed(() => {
   if (route.name === 'dashboard') {
     const channel = content.channels.find(item => item.id === useEnginesStore().focusedChannelId);
-    return channel?.kind === 'scripture' ? 'Scripture' : channel?.kind === 'lyrics' ? 'Lyrics' : channel?.kind === 'notes' ? 'Notes' : 'Presentation';
+    return channel?.kind === 'scripture' ? 'Scripture' : channel?.kind === 'lyrics' ? 'Lyrics' : channel?.kind === 'notes' ? 'Notes' : channel?.kind === 'timer' ? 'Timer' : 'Presentation';
   }
-  return ({ studio: 'Studio', media: 'Media', recordings: 'Recordings', team: 'Team', 'clip-editor': 'Editor', switch: 'Switcher' } as Record<string, string>)[String(route.name)] || '';
+  return ({ studio: 'Studio', media: 'Media', recordings: 'Recordings', team: 'Shared preparation', settings: 'Settings', 'clip-editor': 'Editor', switch: 'Switcher' } as Record<string, string>)[String(route.name)] || '';
 });
 const { isFullscreen, isSupported, toggle } = useAppFullscreen();
 async function toggleFullscreen() {
@@ -38,8 +38,9 @@ async function toggleFullscreen() {
     <div class="lumen-header-detail"><slot /></div>
     <ProgramControls v-if="programControls" />
     <template v-if="!productionWorkspace">
+      <ConnectionStatus />
       <button v-if="isSupported && ['recordings', 'team'].includes(String(route.name))" class="lumen-fullscreen-toggle" type="button" :aria-label="isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'" :aria-pressed="isFullscreen" title="Fullscreen · F" aria-keyshortcuts="F" @click="toggleFullscreen"><Minimize2 v-if="isFullscreen" :size="16" /><Maximize2 v-else :size="16" /></button>
-      <TeamButton /><AccountMenu placement="header" />
+      <AccountMenu placement="header" />
     </template>
   </header>
 </template>

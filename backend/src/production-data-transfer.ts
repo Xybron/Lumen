@@ -90,7 +90,7 @@ export function portableClipFiles(bundle: PortableClips): { id: string; bytes: n
   ];
 }
 export interface ProductionTransferTransaction {
-  importScenes(bundle: PortableStudio, maps: { media: Record<string, string>; channels: Record<string, string> }): Promise<number>;
+  importScenes(bundle: PortableStudio, maps: { media: Record<string, string>; channels: Record<string, string>; scenes?: Record<string, string> }): Promise<number>;
   importRecordings(items: { recording: PortableRecording; path: string }[]): Promise<Record<string, string>>;
   importClips(bundle: PortableClips, maps: { recordings: Record<string, string>; files: Record<string, string>; owner: { id: string; name: string } }): Promise<number>;
   clearScenes(ids: string[]): Promise<number>;
@@ -310,7 +310,9 @@ export class ProductionDataTransfer implements ProductionTransferAdapter {
           if (copy.channelId) { if (!maps.channels[copy.channelId]) fail('A Studio source is missing its channel dependency.'); copy.channelId = maps.channels[copy.channelId]; }
           state.sources.push(copy);
         }
-        for (const scene of bundle.scenes) state.scenes.push({ ...structuredClone(scene), id: randomUUID(), layers: scene.layers.map(layer => {
+        const sceneIds = Object.fromEntries(bundle.scenes.map(scene => [scene.id, randomUUID()]));
+        if (maps.scenes) Object.assign(maps.scenes, sceneIds);
+        for (const scene of bundle.scenes) state.scenes.push({ ...structuredClone(scene), id: sceneIds[scene.id], layers: scene.layers.map(layer => {
           const copy = { ...structuredClone(layer), id: randomUUID(), ...(layer.sourceId ? { sourceId: sourceIds.get(layer.sourceId)! } : {}) };
           if (copy.mediaBackground) {
             const key = copy.mediaBackground.url.replace(/^\//, '');

@@ -31,7 +31,9 @@ const status = async () => json(await admin.request.get(`${base}/api/studio/stat
 const recordingList = async () => json(await admin.request.get(`${base}/api/studio/recordings`));
 const fixtureStats = async () => json(await admin.request.get(`${base}/__fixture/broadcast`));
 const digest = value => createHash('sha256').update(value).digest('hex');
-const dialog = target => target.getByRole('dialog', { name: 'Go Live', exact: true });
+// The shared dialog layer also hosts the workspace dock. Setup assertions and
+// panel bounds apply to the Go Live card, not the dock's unrelated navigation.
+const dialog = target => target.getByRole('dialog', { name: 'Go Live', exact: true }).locator('.broadcast-panel');
 async function command(value) { const state = await production(); return json(await admin.request.post(`${base}/api/studio/command`, { data: { revision: state.revision, command: value } })); }
 async function stopServer() { const child = server; if (!child || child.exitCode !== null || child.signalCode !== null) return; await new Promise(resolve => { child.once('exit', resolve); child.kill('SIGTERM'); setTimeout(() => { if (child.exitCode === null) child.kill('SIGKILL'); }, 9000).unref(); }); }
 async function instrument(target, allowTestCamera = false) {
@@ -78,21 +80,21 @@ async function publicPixel(color) {
     if (!values) return false; const index = color === 'red' ? 0 : 2; return values[index] > values[(index + 1) % 3] + 80 && values[index] > values[(index + 2) % 3] + 80 && values;
   }, `Public HLS browser displays the real ${color} Program picture`, 60000);
 }
-async function verifyHlsAudio() {
+async function verifyHlsAudio(profile = '720p') {
   const remote = await (await fetch(`${relayOrigin}/api/watch/live`)).json(), playlist = await (await fetch(new URL(remote.playlistUrl, relayOrigin))).text();
   const segment = playlist.split('\n').filter(value => /^segment-.*\.ts$/.test(value)).at(-1); assert.ok(segment);
   const segmentUrl = new URL(segment, new URL(remote.playlistUrl, relayOrigin)), response = await fetch(segmentUrl); assert.equal(response.status, 200);
   const filename = path.join(directory, 'actual-public-program.ts'); await fs.writeFile(filename, Buffer.from(await response.arrayBuffer()));
-  const probe = await ff(['-hide_banner', '-i', filename, '-t', '0.1', '-f', 'null', '-']); assert.match(probe.diagnostics, /Video: h264[^\n]*1280x720/); assert.match(probe.diagnostics, /Audio: aac[^\n]*stereo/);
+  const probe = await ff(['-hide_banner', '-i', filename, '-t', '0.1', '-f', 'null', '-']); assert.match(probe.diagnostics, new RegExp(`Video: h264[^\\n]*${profile === '1080p' ? '1920x1080' : '1280x720'}`)); assert.match(probe.diagnostics, /Audio: aac[^\n]*stereo/);
   const samples = (await ff(['-hide_banner', '-loglevel', 'error', '-i', filename, '-t', '0.5', '-vn', '-ac', '2', '-ar', '16000', '-f', 'f32le', '-'])).output;
   assert.ok(samples.length > 5000); let energy = [0, 0]; for (let index = 0; index < samples.length; index += 8) { energy[0] += samples.readFloatLE(index) ** 2; energy[1] += samples.readFloatLE(index + 4) ** 2; }
   energy = energy.map(value => Math.sqrt(value / (samples.length / 8))); assert.ok(energy[0] > .035 && energy[1] > .015, `Public HLS includes the persistent real Main audio: ${energy}`); return energy;
 }
-async function verifyPlatform(name, number) {
+async function verifyPlatform(name, number, profile = '720p') {
   const record = await until(async () => (await fixtureStats()).receivers.find(value => value.name === name && value.number === number && value.bytes > 10000), `${name} receives actual FLV over local TLS`);
   const filename = path.join(directory, 'local-rtmps', record.filename);
   const probe = await ff(['-hide_banner', '-i', filename, '-t', '0.15', '-f', 'null', '-']);
-  assert.match(probe.diagnostics, /Video: h264[^\n]*1280x720/); assert.match(probe.diagnostics, /Audio: aac[^\n]*stereo/);
+  assert.match(probe.diagnostics, new RegExp(`Video: h264[^\\n]*${profile === '1080p' ? '1920x1080' : '1280x720'}`)); assert.match(probe.diagnostics, /Audio: aac[^\n]*stereo/);
   const pixel = (await ff(['-hide_banner', '-loglevel', 'error', '-i', filename, '-frames:v', '1', '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'])).output;
   assert.ok(pixel[0] > pixel[1] + 80 && pixel[0] > pixel[2] + 80, `${name} decodes the real red Program picture: ${[...pixel]}`);
   const samples = (await ff(['-hide_banner', '-loglevel', 'error', '-i', filename, '-t', '0.5', '-vn', '-ac', '2', '-ar', '16000', '-f', 'f32le', '-'])).output;
@@ -100,7 +102,7 @@ async function verifyPlatform(name, number) {
   for (let index = 0; index < samples.length; index += 8) { energy[0] += samples.readFloatLE(index) ** 2; energy[1] += samples.readFloatLE(index + 4) ** 2; }
   energy = energy.map(value => Math.sqrt(value / (samples.length / 8))); assert.ok(energy[0] > .035 && energy[1] > .015, `${name} carries persistent stereo Main audio: ${energy}`);
   const motion = await verifyCameraMotion(filename, name);
-  return { name, receivedBytes: record.receivedBytes, bytes: record.bytes, energy, ...motion };
+  return { name, profile, receivedBytes: record.receivedBytes, bytes: record.bytes, energy, ...motion };
 }
 
 async function verifyCameraMotion(filename, name) {
@@ -118,9 +120,9 @@ async function verifyCameraMotion(filename, name) {
   }
   assert.ok(rows.length >= (sampleSeconds * 30 - 1) * rowWidth, `${name} contains the full motion sample`);
   assert.ok(movingFrames >= 14 * sampleSeconds && longestHold < 15, `${name} moving camera: ${movingFrames} distinct updates, longest hold ${longestHold}/30 s`);
-  return { movingFrames, longestHold };
+  return { movingFrames, distinctFramesPerSecond: movingFrames / sampleSeconds, longestHold, longestHoldMs: longestHold * 1000 / 30 };
 }
-async function sampleProjector() {
+async function sampleProjector(profile = '720p') {
   const projector = await admin.newPage();
   try {
     await projector.goto(`${base}/studio/output/screen_main`); await projector.bringToFront();
@@ -137,14 +139,18 @@ async function sampleProjector() {
       const context = canvas.getContext('2d', { willReadFrequently: true });
       const start = performance.now(), initial = video.getVideoPlaybackQuality();
       let last = start, previous = -1, updates = 0, firstUpdateMs = null, longestGapMs = 0, callback;
+      let settledFrames = 0, settledFullHdFrames = 0;
+      const resolutions = {}, gapsOver250Ms = [];
       function frame(now) {
+        const resolution = `${video.videoWidth}x${video.videoHeight}`; resolutions[resolution] = (resolutions[resolution] ?? 0) + 1;
+        if (now - start >= 5000) { settledFrames++; if (resolution === '1920x1080') settledFullHdFrames++; }
         context.drawImage(video, 0, video.videoHeight / 2, video.videoWidth, 1, 0, 0, 160, 1);
         const pixels = context.getImageData(0, 0, 160, 1).data;
         for (let x = 0; x < 160; x++) {
           if (pixels[x * 4 + 1] < 190) continue;
           if (previous !== x) {
             if (firstUpdateMs === null) firstUpdateMs = Math.round(now - start);
-            else longestGapMs = Math.max(longestGapMs, now - last);
+            else { longestGapMs = Math.max(longestGapMs, now - last); if (now - last > 250 && gapsOver250Ms.length < 256) gapsOver250Ms.push({ atMs: Math.round(now - start), gapMs: Math.round(now - last) }); }
             updates++; last = now; previous = x;
           }
           break;
@@ -156,30 +162,37 @@ async function sampleProjector() {
         video.cancelVideoFrameCallback(callback);
         const end = performance.now(), final = video.getVideoPlaybackQuality();
         resolve({ updates, seconds: (end - start) / 1000, firstUpdateMs, longestGapMs: Math.round(Math.max(longestGapMs, end - last)),
+          resolutions, settledFrames, settledFullHdFrames, width: video.videoWidth, height: video.videoHeight, gapsOver250Ms,
           videoFrames: final.totalVideoFrames - initial.totalVideoFrames, droppedFrames: final.droppedVideoFrames - initial.droppedVideoFrames });
       }, seconds * 1000);
     }), sampleSeconds);
-    assert.ok(motion.updates >= 14 * motion.seconds && motion.firstUpdateMs !== null && motion.firstUpdateMs < 800 && motion.longestGapMs < 500, `Audience moving camera: ${JSON.stringify(motion)}`);
     const after = await rendererSample();
-    return { ...motion, programPauses: after.timing.pauses - before.timing.pauses,
+    await fs.writeFile(path.join(directory, `projection-motion-${profile}.json`), JSON.stringify({ profile, ...motion, before, after }, null, 2));
+    assert.ok(motion.updates >= 14 * motion.seconds && motion.firstUpdateMs !== null && motion.firstUpdateMs < 800 && motion.longestGapMs < 500, `Audience moving camera: ${JSON.stringify(motion)}`);
+    if (sampleSeconds >= 10) {
+      assert.ok(motion.settledFrames > 0 && motion.settledFullHdFrames / motion.settledFrames >= .95, `Projection must settle to 1920x1080 after 5 s during ${profile} streaming: ${JSON.stringify(motion)}`);
+      assert.equal(motion.width, 1920); assert.equal(motion.height, 1080);
+    }
+    return { profile, ...motion, fullHdSettlingChecked: sampleSeconds >= 10, programPauses: after.timing.pauses - before.timing.pauses,
       cameraFramesDecoded: after.camera.framesDecoded - before.camera.framesDecoded,
       projectorFramesEncoded: after.sender.framesEncoded - before.sender.framesEncoded,
       senderLimitation: after.sender.qualityLimitationReason };
   } finally { await projector.close(); }
 }
-async function processProfile() {
+async function processProfile(expectedProfile = '720p') {
   const stats = await fixtureStats(), diagnostics = await json(await admin.request.get(`${base}/api/studio/diagnostics`));
   const processes = [...stats.spawned.filter(value => value.running && value.kind !== 'probe'), ...stats.receivers.filter(value => !value.closed).map(value => ({ kind: `receiver-${value.name}`, pid: value.pid }))];
   let cpu = 'Unavailable on this host';
   if (process.platform !== 'win32' && processes.length) cpu = await new Promise(resolve => { const child = spawn('ps', ['-p', processes.map(value => value.pid).join(','), '-o', 'pid=,pcpu='], { stdio: ['ignore', 'pipe', 'ignore'] }), chunks = []; const timer = setTimeout(() => { child.kill('SIGKILL'); resolve('CPU sample timed out'); }, 1500); child.stdout.on('data', chunk => chunks.push(chunk)); child.once('error', () => { clearTimeout(timer); resolve('CPU sampling unavailable'); }); child.once('close', code => { clearTimeout(timer); const value = Buffer.concat(chunks).toString().trim(); resolve(code === 0 && value ? value : 'CPU sampling unavailable'); }); });
   const profile = { note: 'Diagnostic process lifetime CPU percentages, not a cross-machine benchmark. Receiver processes exist only in this local test.', capture: diagnostics.renderer?.broadcast?.capture, encoder: diagnostics.broadcast?.encoder, processes, cpu };
-  await fs.writeFile(path.join(directory, 'broadcast-process-profile.json'), JSON.stringify(profile, null, 2));
+  await fs.writeFile(path.join(directory, expectedProfile === '720p' ? 'broadcast-process-profile.json' : 'broadcast-process-profile-1080p.json'), JSON.stringify(profile, null, 2));
   const workerEncoded = profile.encoder === 'worker-h264';
-  assert.deepEqual(profile.capture && { profile: profile.capture.profile, width: profile.capture.width, height: profile.capture.height, frameRate: profile.capture.frameRate, videoBitsPerSecond: profile.capture.videoBitsPerSecond, audioBitsPerSecond: profile.capture.audioBitsPerSecond }, { profile: '720p', width: 1280, height: 720, frameRate: 30, videoBitsPerSecond: workerEncoded ? 2500000 : 3000000, audioBitsPerSecond: workerEncoded ? 1536000 : 192000 }, '720p streaming input avoids a redundant 1080p/6Mbps software capture');
+  if (expectedProfile === '720p') assert.deepEqual(profile.capture && { profile: profile.capture.profile, width: profile.capture.width, height: profile.capture.height, frameRate: profile.capture.frameRate, videoBitsPerSecond: profile.capture.videoBitsPerSecond, audioBitsPerSecond: profile.capture.audioBitsPerSecond }, { profile: '720p', width: 1280, height: 720, frameRate: 30, videoBitsPerSecond: workerEncoded ? 2500000 : 3000000, audioBitsPerSecond: workerEncoded ? 1536000 : 192000 }, '720p streaming input avoids a redundant 1080p/6Mbps software capture');
+  else assert.deepEqual(profile.capture && { profile: profile.capture.profile, width: profile.capture.width, height: profile.capture.height, frameRate: profile.capture.frameRate }, { profile: '1080p', width: 1920, height: 1080, frameRate: 30 }, 'The second session captures actual 1080p frames');
   assert.ok(['worker-h264', 'videotoolbox', 'mediafoundation', 'software'].includes(profile.encoder));
   if (process.env.LUMEN_EXPECT_BROADCAST_WORKER === '1') assert.equal(profile.encoder, 'worker-h264', 'dedicated worker delivers H.264');
   if (profile.encoder === 'worker-h264') assert.equal(processes.find(p => p.kind === 'encoder')?.codec, 'copy', 'FFmpeg passes worker video through without a second video encode');
-  assert.equal(stats.spawned.filter(value => value.kind === 'encoder').length, 1, 'YouTube, Facebook and Watch share exactly one actual encoder, excluding capability probes');
+  assert.equal(stats.spawned.filter(value => value.kind === 'encoder' && value.running).length, 1, 'YouTube, Facebook and Watch share exactly one running encoder, excluding capability probes');
   if (process.env.LUMEN_FIXTURE_BLOCK_WORKER === '1') assert.equal(profile.capture.videoEncoder, 'compatibility');
   return profile;
 }
@@ -344,6 +357,14 @@ try {
   const tlsStats = await fixtureStats(); assert.equal(tlsStats.tlsDials.length, 3); assert.ok(tlsStats.tlsDials.every(value => value.connected && value.authorized && value.certificateVerification && !value.errorCode), 'All three platform egress connections retain real CA/hostname verification');
   assert.equal(active.production.recording.name, 'Broadcast service fixture'); const recordingId = active.production.recording.id;
   assert.deepEqual(await production(), before, 'Starting a broadcast/recording never changes Program, scene layers or Main audio');
+  if (process.env.LUMEN_TEST_UPDATE_BANNER === '1') {
+    await page.route('**/api/access/status', route => route.fulfill({ json: { managed:true,admitted:true,productionAllowed:true,checking:false,version:'1.1.2',update:{required:true,release:{version:'1.2.0',download_url:'https://example.invalid/lumen',notes:'Diagnostic update'}} } }));
+    await page.evaluate(async () => { await document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('access').load(); });
+    await page.locator('.update-banner--required').waitFor();
+    assert.equal((await status()).recording.id,recordingId);
+    checks.push('Required update banner appears during live projection, recording and streaming without replacing Studio');
+  }
+
   await until(async () => await dialog(page).locator('[data-destination="watch"]').getAttribute('data-state') === 'live', 'operator status reflects actual HLS readiness');
   assert.equal(await dialog(page).getByRole('button', { name: 'Preview Program', exact: true }).count(), 0, 'Automatic Program preview needs no extra toggle or click');
   await until(async () => await dialog(page).locator('.broadcast-program-monitor video').evaluate(video => video.readyState >= 2 && video.muted && video.videoWidth > 100), 'actual Program monitor connects automatically and muted');
@@ -365,6 +386,15 @@ try {
   await until(async () => await dialog(page).locator('.broadcast-program-monitor video').evaluate(video => video.readyState >= 2 && video.muted && video.videoWidth > 100), 'Reopening Go Live automatically reconnects the muted Program preview');
   watchPage = await viewer.newPage(); watchPage.on('pageerror', error => errors.push(error.message)); watchPage.on('request', request => publicRequests.push(request.url())); watchPage.on('console', message => { if (['error', 'warning'].includes(message.type())) publicConsole.push(message.text()); }); await watchPage.bringToFront(); await watchPage.goto(`${relayOrigin}/watch/live`);
   await publicPixel('red');
+  if (process.env.LUMEN_BROADCAST_REMOTE_LOAD === '1') {
+    const paired = await json(await admin.request.post(`${base}/api/mobile/manage/pair`, { headers: { Origin: base }, data: { permissions: { studio: true, channels: false, audio: false } } }));
+    const remoteContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    assert.equal((await remoteContext.request.post(`${base}/api/mobile/session`, { headers: { Origin: base }, data: { code: paired.code, name: 'Streaming rehearsal remote' } })).status(), 200);
+    const remote = await remoteContext.newPage(); await remote.goto(`${base}/remote`);
+    await until(() => remote.getByLabel('Muted live Program monitor', { exact: true }).evaluate(v => v.readyState >= 2 && !v.paused), 'remote Program during streaming');
+    await until(() => remote.locator('.mobile-scene-tile canvas.painted').count().then(n => n >= 2), 'remote scene previews during streaming');
+    checks.push('Paired remote receives Program and rendered scenes alongside projection, recording and local RTMPS/HLS streaming');
+  }
   const projectionMotion = await sampleProjector();
   if (process.env.LUMEN_REHEARSAL_COMPETING_ENCODE === '1') {
     const competing = await page.evaluate(() => window.__competingEncode.stats);
@@ -399,6 +429,10 @@ try {
   await page.bringToFront(); await page.locator('.stream-alert').getByText('Stream ended', { exact: true }).waitFor();
   await operatorPage.bringToFront();
   checks.push('Non-admin Studio operators can end a session but cannot change credentials; Keep recording is the default and leaves the same recording and engine running');
+  // The second profile must carry moving Program content for the whole sample;
+  // decoding a fraction of a second of the static blue scene is not a rehearsal.
+  await command({ type: 'take', sceneId: 'red_program' });
+  const fullHdState = await production();
   await json(await admin.request.put(`${base}/api/studio/broadcast/config`, { data: { profile: '1080p' } }));
   await unifiedSetup(operatorPage, 'Operator setup after ending the stream');
   await dialog(operatorPage).getByLabel('Record with stream', { exact: true }).uncheck();
@@ -413,14 +447,31 @@ try {
   const fullProbe = await ff(['-hide_banner', '-i', path.join(directory, 'local-rtmps', fullSize.filename), '-t', '0.1', '-f', 'null', '-']);
   assert.match(fullProbe.diagnostics, /Video: h264[^\n]*1920x1080/);
   assert.match(fullProbe.diagnostics, /Audio: aac[^\n]*stereo/);
+  const projectionMotion1080 = await sampleProjector('1080p');
+  const profile1080 = await processProfile('1080p');
+  const platforms1080 = await Promise.all(['youtube', 'facebook', 'instagram'].map(name => verifyPlatform(name, 2, '1080p')));
+  const fullHdEnergy = await verifyHlsAudio('1080p');
+  assert.ok((await snapshot()).session.destinations.every(destination => destination.state === 'live' && destination.retries === 0), 'All 1080p loopback destinations stay live without retrying throughout the motion sample');
+  checks.push(`${sampleSeconds}s of moving Program projection, local recording, three loopback RTMPS destinations and independent HLS at 1080p; generated stereo Main audio ${fullHdEnergy.map(value => value.toFixed(3)).join('/')}`);
+  const minimumRecordingMs = Date.now() - Date.parse(active.production.recording.createdAt);
   await dialog(operatorPage).getByRole('button', { name: 'End stream', exact: true }).click(); await dialog(operatorPage).getByRole('radio', { name: 'Stop recording when ending stream', exact: true }).check(); await dialog(operatorPage).getByRole('button', { name: 'End stream', exact: true }).click();
   await until(async () => (await snapshot()).session.state === 'stopped' && !(await status()).recording, 'explicit stop-both ends the recording without stopping Studio');
   const recording = await until(async () => (await recordingList()).find(value => value.id === recordingId && value.status === 'complete'), 'independent local recording finalizes', 60000);
   assert.ok(recording.bytes > 10000); const file = await admin.request.get(`${base}/api/studio/recordings/${recordingId}/download`); assert.equal(file.status(), 200); const savedRecording = path.join(directory, 'actual-independent-recording.webm'); await fs.writeFile(savedRecording, await file.body());
-  const recorded = await ff(['-hide_banner', '-i', savedRecording, '-t', '0.1', '-f', 'null', '-']); assert.match(recorded.diagnostics, /Video:[^\n]*1920x1080/); assert.match(recorded.diagnostics, /Audio:/);
+  const recorded = await ff(['-hide_banner', '-nostats', '-xerror', '-i', savedRecording, '-af', 'silencedetect=noise=-40dB:d=0.25,volumedetect', '-progress', 'pipe:1', '-f', 'null', '-']); assert.match(recorded.diagnostics, /Video:[^\n]*1920x1080/); assert.match(recorded.diagnostics, /Audio:/);
+  await fs.writeFile(path.join(directory, 'complete-recording-decode.log'), recorded.diagnostics);
+  const recordingMeanVolumeDb = Number(recorded.diagnostics.match(/mean_volume:\s*(-?[\d.]+) dB/)?.[1]);
+  const recordingSilence = [...recorded.diagnostics.matchAll(/silence_start:\s*([\d.]+)/g)].map(match => Number(match[1]));
+  const recordingDecodeProgress = recorded.output.toString();
+  const recordingDecodedMs = Number([...recordingDecodeProgress.matchAll(/^out_time_us=(\d+)$/gm)].at(-1)?.[1]) / 1000;
+  const recordingDecodedFrames = Number([...recordingDecodeProgress.matchAll(/^frame=(\d+)$/gm)].at(-1)?.[1]);
+  assert.ok(recordingDecodedMs >= minimumRecordingMs - 2000, `Recording is truncated: ${recordingDecodedMs} ms decoded for at least ${minimumRecordingMs} ms of recording`);
+  assert.ok(recordingDecodedFrames >= recordingDecodedMs / 1000 * 20, 'The entire recording preserves at least 20 decoded frames per second');
+  assert.ok(Number.isFinite(recordingMeanVolumeDb) && recordingMeanVolumeDb > -45, 'The complete recording contains the generated Main audio');
+  assert.deepEqual(recordingSilence, [], 'No generated-tone silence longer than 250 ms occurs across either stream, receiver connection or stream restart');
   const recordedMotion = await verifyCameraMotion(savedRecording, 'local Program recording');
   const finalFanout = await fixtureStats(); assert.equal(finalFanout.spawned.filter(value => value.kind === 'encoder').length, 2, 'Each of two broadcast sessions has one actual encoder'); assert.equal(finalFanout.spawned.filter(value => value.kind === 'youtube').length, 2); assert.equal(finalFanout.spawned.filter(value => value.kind === 'facebook').length, 2); assert.equal(finalFanout.spawned.filter(value => value.kind === 'instagram').length, 2);
-  assert.deepEqual(await production(), switched); assert.equal((await status()).state, 'running'); assert.deepEqual([digest(await fs.readFile(videoFile)), digest(await fs.readFile(toneFile))], sourceHashes);
+  assert.deepEqual(await production(), fullHdState); assert.equal((await status()).state, 'running'); assert.deepEqual([digest(await fs.readFile(videoFile)), digest(await fs.readFile(toneFile))], sourceHashes);
   checks.push('Recording-off confirmation hides its row/name and preserves an existing recording on restart; explicit Stop both produces a real seekable video/audio recording while Studio, scene state, original media and Main audio remain intact');
   for (const [width, height] of [[1024, 768], [390, 844]]) {
     await operatorPage.setViewportSize({ width, height }); await panelBounds(operatorPage, `${width}px unified setup`); await unifiedSetup(operatorPage, `${width}px unified setup`);
@@ -448,7 +499,7 @@ try {
   assert.ok(publicRequests.every(url => url.startsWith(relayOrigin) || url.startsWith('blob:')), 'Public playback never depends on the station origin or an external CDN'); assert.deepEqual(errors, []);
   assert.equal(await page.evaluate(() => window.__broadcastCaptureRequests), 1, 'Only the explicit camera connection acquires capture');
   assert.equal(await operatorPage.evaluate(() => window.__broadcastCaptureRequests), 0, 'Monitoring and publishing never acquire a camera implicitly');
-  const report = { ok: true, directory, relayOrigin, sampleSeconds, competingEncode: process.env.LUMEN_REHEARSAL_COMPETING_ENCODE === '1', checks, projectionMotion, platforms, encoder: profile.processes.filter(value => value.kind === 'encoder'), recording: { id: recording.id, bytes: recording.bytes, durationMs: recording.durationMs, ...recordedMotion }, errors, publicRequests: publicRequests.length };
+  const report = { ok: true, directory, relayOrigin, sampleSeconds, competingEncode: process.env.LUMEN_REHEARSAL_COMPETING_ENCODE === '1', checks, projectionMotion, projectionMotion1080, platforms, platforms1080, encoder: profile.processes.filter(value => value.kind === 'encoder'), encoder1080: profile1080.processes.filter(value => value.kind === 'encoder'), recording: { id: recording.id, bytes: recording.bytes, durationMs: recording.durationMs, completeDecode: true, decodedDurationMs: recordingDecodedMs, minimumRecordingMs, decodedFrames: recordingDecodedFrames, meanVolumeDb: recordingMeanVolumeDb, silenceOver250Ms: recordingSilence, ...recordedMotion }, errors, publicRequests: publicRequests.length };
   await fs.writeFile(path.join(directory, 'report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
 } catch (error) {

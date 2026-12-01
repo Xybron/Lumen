@@ -50,7 +50,7 @@ try{
   assert.equal(await dialog.getByLabel('Private transcript text',{exact:true}).count(),0,'Manual Notes has no transcript side panel by default');
   await dialog.getByRole('button',{name:'Show transcript',exact:true}).click();
   await dialog.getByRole('button',{name:'Audio settings',exact:true}).click();
-  await dialog.getByLabel('Notes recognition provider',{exact:true}).selectOption('assemblyai');
+  await dialog.getByRole('group',{name:'Notes recognition provider',exact:true}).getByRole('button',{name:'Cloud',exact:true}).click();
   await dialog.getByRole('button',{name:'Start shared listening',exact:true}).click();await until(()=>messages.some(message=>message.type==='ready'),'AssemblyAI ready');
   assert.equal((await request.post(`${base}/api/worship/channels/scripture/listening`,{data:{provider:'assemblyai',mode:'assisted'}})).status(),409,'Scripture cannot compete with Notes for audio');
   const audioStarted=Date.now();await page.evaluate(()=>window.__playClip());
@@ -86,7 +86,7 @@ try{
   checks.push('Closing Notes and navigating to Scripture keeps one microphone and shared transcript; global Stop finalizes and releases it');
   await page.getByRole('button',{name:'Notes microphone test — presentation',exact:true}).click();await openNote();
   await dialog.getByRole('button',{name:'Show transcript',exact:true}).click();
-  assert.equal(await dialog.getByLabel('Private transcript text',{exact:true}).inputValue(),text,'Private transcript survives closing/reopening');
+  assert.equal((await dialog.getByLabel('Private transcript text',{exact:true}).getByRole('button').allTextContents()).join('\n\n'),text,'Private transcript survives closing/reopening');
   assert.match(await dialog.getByLabel('Notes slide reference',{exact:true}).inputValue(),/1 Samuel 16:13/);
   await page.setViewportSize({width:390,height:844});
   await until(()=>dialog.evaluate(element=>{const bounds=element.getBoundingClientRect();return bounds.left>=0&&bounds.right<=innerWidth+1&&bounds.top>=0&&bounds.bottom<=innerHeight+1;}),'mobile layout settles',3000);

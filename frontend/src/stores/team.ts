@@ -1,7 +1,8 @@
-import { computed, ref, shallowRef } from 'vue';
+import { computed, reactive, ref, shallowRef, watch } from 'vue';
 import { defineStore } from 'pinia';
 import { createClient, type SupabaseClient, type User, type RealtimeChannel } from '@supabase/supabase-js';
 import type { PowerSyncDatabase } from '@powersync/web';
+import { useConnectivityStore } from '@/stores/connectivity';
 import { openTeamDatabase } from '@/lib/team/database';
 import { overlayPending, validateDraft, type TeamConfig, type TeamResource, type TeamRole, type Team, type TeamConflict, type TeamPeer } from '@/lib/team/model';
 import { activityId, activityPublisher, parseActivity, type TeamActivity } from '@/lib/team/activity';
@@ -13,8 +14,15 @@ interface Membership { team_id: string; user_id: string; role: TeamRole }
 interface QueuedEdit { id: string; team_id: string; resource_id: string; value: string; base_revision: number }
 
 export const useTeamStore = defineStore('team', () => {
-  const enabled = ref(false), ready = ref(false), busy = ref(false), error = ref('');
+  const connectivity = useConnectivityStore();
+  const navigation = reactive({ search: '', kind: 'all' });
+  // Desktop/loopback shares the station's Internet route. A remote LAN browser
+  // can have its own route, so the station's probe cannot disable its cloud calls.
+  const localStation = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  const cloudUnavailable = computed(() => connectivity.clientInternetUnavailable || (localStation && connectivity.internetUnavailable));
+  const enabled = ref(false), ready = ref(false), busy = ref(false), error = ref(''), initError = ref('');
   const user = shallowRef<User | null>(null), profileName = ref(''), teams = ref<Team[]>([]), teamId = ref<string | null>(null), role = ref<TeamRole | null>(null);
+  watch(() => [user.value?.id, teamId.value], () => { navigation.search = ''; navigation.kind = 'all'; }, { flush: 'sync' });
   const resources = ref<TeamResource[]>([]), pendingCount = ref(0), conflicts = ref<TeamConflict[]>([]);
   const replicationConnected = ref(false), replicationReady = ref(false), syncState = ref('Not connected'), peers = ref<TeamPeer[]>([]), activityConnected = ref(false);
   const memberships = ref<Membership[]>([]), profileNames = ref<Record<string, string>>({});
@@ -30,7 +38,7 @@ export const useTeamStore = defineStore('team', () => {
   let confirmedTeams = new Set<string>(), membershipCheckedAt = 0;
   let localPresence = { surface: 'team', x: 0.5, y: 0.5 };
   const activity = activityPublisher(
-    () => !!room && roomReady && room.state === 'joined' && !!client?.realtime.isConnected() && presenceActive && !!actorOrNull() && navigator.onLine,
+    () => !!room && roomReady && room.state === 'joined' && !!client?.realtime.isConnected() && presenceActive && !!actorOrNull() && !cloudUnavailable.value,
     () => {
       const target = room, expected = actorOrNull();
       if (!target || !expected) return;
@@ -45,6 +53,16 @@ export const useTeamStore = defineStore('team', () => {
   );
   const canEdit = computed(() => role.value === 'owner' || role.value === 'editor');
   const members = computed(() => memberships.value.filter(member => member.team_id === teamId.value).map(member => ({ user_id: member.user_id, role: member.role, name: profileNames.value[member.user_id] ?? 'Teammate' })));
+  function requireInternet() { if (cloudUnavailable.value) throw new Error('Internet is required for this team action. Saved drafts remain available on this device.'); }
+  function cachedAccount(): User | null {
+    // This is only a hint to open this device’s existing SQLite cache. Remote
+    // operations still require a valid SDK session and server authorization.
+    try {
+      const saved = JSON.parse(localStorage.getItem(`lumen.lab.auth.${config.projectRef}`) ?? 'null');
+      return typeof saved?.access_token === 'string' && typeof saved?.refresh_token === 'string'
+        && /^[a-f0-9-]{36}$/.test(saved?.user?.id ?? '') ? saved.user as User : null;
+    } catch { return null; }
+  }
   function fail(cause: unknown) { error.value = cause instanceof Error ? cause.message : String(cause); }
   function actorOrNull(): Actor | null {
     return db && accountId && user.value?.id === accountId && authSubject === accountId && openedGeneration === generation ? { database: db, who: accountId, serial: generation } : null;
@@ -77,7 +95,7 @@ export const useTeamStore = defineStore('team', () => {
   }
   async function boundApi(value: Actor): Promise<SupabaseClient> {
     assertCurrent(value);
-    if (!client || !navigator.onLine) throw new Error('Offline · edits are retained on this device.');
+    if (!client || cloudUnavailable.value) throw new Error('Offline · edits are retained on this device.');
     const result = await client.auth.getSession();
     assertCurrent(value);
     if (result.error || result.data.session?.user.id !== value.who) throw new Error('Sign in again to sync this account’s saved edits.');
@@ -154,7 +172,7 @@ export const useTeamStore = defineStore('team', () => {
     } });
     void opened.connect({
       async fetchCredentials() {
-        if (!current(expected) || !client) return null;
+        if (!current(expected) || !client || cloudUnavailable.value) return null;
         const { data, error: authError } = await client.auth.getSession();
         if (!current(expected) || authError || !data.session || data.session.user.id !== expected.who) return null;
         return { endpoint: config.powerSyncUrl!, token: data.session.access_token, expiresAt: new Date(data.session.expires_at! * 1000) };
@@ -169,41 +187,62 @@ export const useTeamStore = defineStore('team', () => {
         }
       } catch { /* Account close cancels the SQL watcher. */ }
     })();
-    await refresh(expected).catch(() => {});
+    syncState.value = cloudUnavailable.value ? 'Offline · edits saved on this device' : 'Opening saved drafts · checking sync';
+    void refresh(expected).catch(() => {});
   }
   async function init() {
     if (initTask) return initTask;
+    ready.value = false; initError.value = '';
     initTask = (async () => {
       try {
-        const response = await fetch('/api/team/config', { cache: 'no-store' });
-        if (!response.ok) { enabled.value = false; return; }
+        const response = await fetch('/api/team/config', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+        if (!response.ok) throw new Error('Could not read Team settings from this station. Please retry.');
         config = await response.json(); enabled.value = config.enabled;
         if (!config.enabled) return;
         client = createClient(config.supabaseUrl!, config.publishableKey!, {
-          auth: { storageKey: `lumen.lab.auth.${config.projectRef}`, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+          auth: { storageKey: `lumen.lab.auth.${config.projectRef}`, persistSession: true, autoRefreshToken: false, detectSessionInUrl: false },
           realtime: { params: { eventsPerSecond: 5 } },
+          global: { fetch: (input, options) => {
+            if (cloudUnavailable.value) return Promise.reject(new TypeError('Internet is unavailable.'));
+            return fetch(input, { ...options, signal: options?.signal ?? AbortSignal.timeout(8000) });
+          } },
         });
-        client.auth.onAuthStateChange((_event, session) => {
+        client.auth.onAuthStateChange((event, session) => {
+          // Initial-session refresh failure must not hide durable offline work.
+          // Explicit sign-out and invalidated sessions still clear visible data.
+          if (event === 'INITIAL_SESSION' && !session && cachedAccount()) return;
           const next = session?.user ?? null; noteAuthSubject(next);
           // Do not await another Auth call inside the SDK's Auth callback.
           setTimeout(() => void restoreAccount(next).catch(fail), 0);
         });
-        const { data } = await client.auth.getSession();
-        noteAuthSubject(data.session?.user ?? null); await restoreAccount(data.session?.user ?? null);
-        setInterval(() => { if (actorOrNull() && navigator.onLine) void refresh().catch(() => {}); }, 10000);
+        const saved = cachedAccount();
+        if (saved) { noteAuthSubject(saved); await restoreAccount(saved); }
+        const recoverSession = async () => {
+          const { data, error: sessionError } = await client!.auth.getSession();
+          if (sessionError) return; // No network failure may erase a local draft.
+          noteAuthSubject(data.session?.user ?? null); await restoreAccount(data.session?.user ?? null);
+          if (!cloudUnavailable.value) { void client!.auth.startAutoRefresh(); void refresh().catch(() => {}); }
+        };
+        if (saved) void recoverSession().catch(() => {}); else await recoverSession();
+        watch(cloudUnavailable, unavailable => {
+          if (unavailable) {
+            void client?.auth.stopAutoRefresh(); leavePresence();
+            if (user.value) syncState.value = 'Offline · edits saved on this device';
+          } else void recoverSession().catch(() => {});
+        });
+        setInterval(() => { if (actorOrNull() && !cloudUnavailable.value) void refresh().catch(() => {}); }, 10000);
         setInterval(() => {
           peers.value = peers.value.filter(peer => Date.now() - peer.updatedAt < 15000);
           if (!focusMode.value && !document.hidden) activity.publish();
         }, 5000);
-        window.addEventListener('online', () => { void refresh().catch(() => {}); });
-        window.addEventListener('offline', () => { syncState.value = 'Offline · edits saved on this device'; leavePresence(); });
         document.addEventListener('visibilitychange', () => { activity.publish(true); });
-      } catch (e) { fail(e); } finally { ready.value = true; }
-    })();
+      } catch (e) { fail(e); if (!client) initError.value = 'Could not read Team settings from this station. Your saved drafts have not been removed.'; } finally { ready.value = true; }
+    })().finally(() => { if (initError.value) initTask = null; });
     return initTask;
   }
   async function signIn(email: string, password: string) {
     return action(async () => {
+      requireInternet();
       if (!client) throw new Error('Start Lumen with npm run dev:team.');
       const { data, error: authError } = await client.auth.signInWithPassword({ email, password });
       if (authError) throw authError;
@@ -212,6 +251,7 @@ export const useTeamStore = defineStore('team', () => {
   }
   async function signUp(email: string, password: string, name: string) {
     return action(async () => {
+      requireInternet();
       if (!client) throw new Error('Team accounts are not enabled.');
       if (password.length < 12) throw new Error('Use a password with at least 12 characters.');
       const { data, error: authError } = await client.auth.signUp({ email, password, options: { data: { display_name: name.slice(0, 60) } } });
@@ -221,7 +261,26 @@ export const useTeamStore = defineStore('team', () => {
     });
   }
   async function signOut() {
-    await action(async () => { const old = client; noteAuthSubject(null); await closeAccount(); user.value = null; const result = await old?.auth.signOut({ scope: 'local' }); if (result?.error) throw result.error; syncState.value = 'Signed out · unsent drafts retained for this account'; });
+    await action(async () => {
+      const old = client;
+      const key = `lumen.lab.auth.${config.projectRef}`, storedSession = localStorage.getItem(key);
+      noteAuthSubject(null); await closeAccount(); user.value = null;
+      const forgetSession = () => {
+        const latest = localStorage.getItem(key);
+        if (latest !== null && latest !== storedSession) return;
+        localStorage.removeItem(key); localStorage.removeItem(`${key}-user`);
+        localStorage.removeItem(`${key}-code-verifier`);
+      };
+      // An expired token cannot be refreshed offline just to sign out. Clear
+      // this device's SDK session first; retain the separate account database.
+      if (cloudUnavailable.value) forgetSession();
+      try {
+        const result = await old?.auth.signOut({ scope: 'local' });
+        if (result?.error && !cloudUnavailable.value) throw result.error;
+      } finally {
+        forgetSession(); syncState.value = 'Signed out · unsent drafts retained for this account';
+      }
+    });
   }
   async function setProfile(name: string) { const expected = actor(); await rpc('lumen_set_profile', { p_display_name: name }, expected); assertCurrent(expected); profileName.value = name; await refresh(expected); }
   async function createTeam(name: string) { return action(async () => { const expected = actor(); const result = await rpc<{ id?: string; team_id?: string }>('lumen_create_team', { p_name: name }, expected); await refresh(expected); assertCurrent(expected); const id = result.team_id ?? result.id; if (id) await selectTeam(id); }); }
@@ -329,7 +388,7 @@ export const useTeamStore = defineStore('team', () => {
         if (replicationReady.value) await mergeReplicated(expected);
         await flush(expected);
       } catch (e) {
-        if (current(expected)) syncState.value = navigator.onLine ? 'Connection unavailable · edits retained' : 'Offline · edits saved on this device';
+        if (current(expected)) syncState.value = !cloudUnavailable.value ? 'Connection unavailable · edits retained' : 'Offline · edits saved on this device';
         throw e;
       }
     })().finally(() => { if (refreshTask === task) refreshTask = null; });
@@ -363,7 +422,7 @@ export const useTeamStore = defineStore('team', () => {
     await expected.database.execute('INSERT OR REPLACE INTO edit_conflicts (id,team_id,value) VALUES (?,?,?)', [conflict.id, conflict.team_id, JSON.stringify(conflict)]);
   }
   async function flush(expected = actorOrNull()) {
-    if (!expected || !current(expected) || !navigator.onLine) return;
+    if (!expected || !current(expected) || cloudUnavailable.value) return;
     if (flushTask && sameActor(flushTask.actor, expected)) return flushTask.promise;
     const task: AccountTask = { actor: expected, promise: Promise.resolve() };
     task.promise = (async () => {
@@ -415,13 +474,13 @@ export const useTeamStore = defineStore('team', () => {
   function scheduleActivityReconnect(target: RealtimeChannel, expected: Actor) {
     if (room !== target || !current(expected) || !presenceActive) return;
     activity.cancel(); roomReady = false; activityConnected.value = false; peers.value = [];
-    if (retryTimer || !navigator.onLine) return;
+    if (retryTimer || cloudUnavailable.value) return;
     // SDK retries transient socket errors itself. This bounded fallback also
     // replaces a CLOSED channel, which the SDK removes from its channel list.
     const selected = teamId.value, delay = Math.min(30000, 2000 * 2 ** Math.min(retryAttempt++, 4));
     retryTimer = setTimeout(() => {
       retryTimer = undefined;
-      if (!current(expected) || room !== target || !presenceActive || teamId.value !== selected || !navigator.onLine) return;
+      if (!current(expected) || room !== target || !presenceActive || teamId.value !== selected || cloudUnavailable.value) return;
       void refresh(expected).then(() => {
         if (current(expected) && room === target && presenceActive && teamId.value === selected && confirmedTeams.has(selected!)) subscribePresence(true);
       }).catch(() => { scheduleActivityReconnect(target, expected); });
@@ -430,7 +489,7 @@ export const useTeamStore = defineStore('team', () => {
   function subscribePresence(retrying = false) {
     leavePresence(!retrying);
     const expected = actorOrNull(), selected = teamId.value;
-    if (!presenceActive || !selected || !client || !expected || !confirmedTeams.has(selected)) return;
+    if (cloudUnavailable.value || !presenceActive || !selected || !client || !expected || !confirmedTeams.has(selected)) return;
     const currentRoom = client.channel(`lumen-team:${selected}`, { config: { private: true, broadcast: { ack: false, self: false }, presence: { key: sessionId } } }); room = currentRoom;
     let tracked = false;
     const belongsHere = () => current(expected) && room === currentRoom && teamId.value === selected && presenceActive;
@@ -522,6 +581,6 @@ export const useTeamStore = defineStore('team', () => {
     assertWorkspaceCurrent();
     return applyStationDraft(resource, verifyWorkspace, assertWorkspaceCurrent);
   }
-  return { enabled, ready, busy, error, user, profileName, teams, teamId, role, members, resources, pendingCount, conflicts, syncState, replicationConnected, replicationReady, activityConnected, peers, focusMode, canEdit,
+  return { navigation, cloudUnavailable, enabled, ready, initError, busy, error, user, profileName, teams, teamId, role, members, resources, pendingCount, conflicts, syncState, replicationConnected, replicationReady, activityConnected, peers, focusMode, canEdit,
     init, signIn, signUp, signOut, createTeam, joinTeam, selectTeam, invite, setProfile, setMemberRole, saveResource, resolveConflict, setFocusMode, updatePresence, suspendPresence, resumePresence, captureLocalDrafts, applyToStation, refresh };
 });

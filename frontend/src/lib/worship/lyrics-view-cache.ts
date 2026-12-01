@@ -16,4 +16,7 @@ export interface LyricsViewState {
 // memory until a full page reload, while the channel's live state stays in its
 // authoritative store.
 export const lyricsViews = new Map<string, LyricsViewState>();
-window.addEventListener('lumen:data-cleared', () => lyricsViews.clear());
+export let lyricsViewGeneration = 0;
+function reset() { lyricsViewGeneration++; lyricsViews.clear(); }
+window.addEventListener('lumen:data-cleared', reset);
+window.addEventListener('lumen:worship-session-reset', reset);

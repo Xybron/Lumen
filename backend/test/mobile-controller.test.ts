@@ -10,7 +10,7 @@ import { checkServerIdentity } from 'node:tls';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { WebSocket } from 'ws';
-import { createMobileController } from '../src/mobile-controller.js';
+import { createMobileController, mobileGatewayFromEnv, stationMobileGateway } from '../src/mobile-controller.js';
 import { initialProduction } from '../src/production-schema.js';
 import { ProductionError, ProductionStore } from '../src/production-store.js';
 import { ContentSchema } from '../src/schema.js';
@@ -25,7 +25,7 @@ const teamId = '11111111-1111-4111-8111-111111111111';
 const user: SessionUser = { id: 'operator', username: 'qa', displayName: 'QA operator', isAdmin: true };
 const parseCookie = (response: Response) => response.headers.get('set-cookie')?.split(';')[0] ?? '';
 
-async function fixture(options: { gateway?: boolean } = {}) {
+async function fixture(options: { gateway?: boolean; occupied?: boolean } = {}) {
   let now = Date.now(), authorized = true, sourceOwned = true;
   const channelOwners: Record<string, string> = {};
   let state = initialProduction();
@@ -56,19 +56,26 @@ async function fixture(options: { gateway?: boolean } = {}) {
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-mobile-unit-'));
+  let reservedServer: http.Server | undefined;
   let gateway: { origin: string; key: Buffer; cert: Buffer; host: string; port: number } | undefined;
   if (options.gateway) {
     const reserved = http.createServer(); await new Promise<void>(resolve => reserved.listen(0, '127.0.0.1', resolve));
-    const port = (reserved.address() as AddressInfo).port; await new Promise<void>(resolve => reserved.close(() => resolve()));
+    const port = (reserved.address() as AddressInfo).port; if (!options.occupied) await new Promise<void>(resolve => reserved.close(() => resolve()));
+    else reservedServer = reserved;
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(directory, 'key.pem'), '-out', path.join(directory, 'cert.pem'), '-days', '1', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: 'ignore' });
     gateway = { origin: `https://127.0.0.1:${port}`, key: await fs.readFile(path.join(directory, 'key.pem')), cert: await fs.readFile(path.join(directory, 'cert.pem')), host: '127.0.0.1', port };
   }
   const frontend = path.join(directory, 'frontend'); await fs.mkdir(path.join(frontend, 'assets'), { recursive: true });
   await fs.writeFile(path.join(frontend, 'index.html'), '<!doctype html><title>Mobile QA</title><script src="/assets/mobile.js"></script>');
   await fs.writeFile(path.join(frontend, 'assets', 'mobile.js'), 'window.mobileQa=true;');
+  await fs.mkdir(path.join(frontend, 'fonts'));
+  await fs.writeFile(path.join(frontend, 'fonts/InterVariable.woff2'), 'fixture-font');
+  await fs.writeFile(path.join(frontend, 'remote.webmanifest'), '{"display":"standalone"}');
+  await fs.writeFile(path.join(frontend, 'remote-icon.png'), 'fixture-icon');
   await fs.writeFile(path.join(frontend, 'secret.json'), '{"private":"not-served"}');
   const controller = await createMobileController({
     workspaceId: teamId, now: () => now, allowedLocalOrigins: [origin], frontendDir: frontend, gateway, owners: () => channelOwners,
+    attachSceneViewer: ws => { viewerConnections.push(ws); ws.send(JSON.stringify({ t: 'atlas-ready' })); },
     attachProgramViewer: ws => { viewerConnections.push(ws); ws.send(JSON.stringify({ t: 'program-ready' })); },
     resolveOperator: header => header?.includes('lumen_session=operator-session') && authorized ? { sessionId: 'operator-session', user } : null,
     resolveSession: id => id === 'operator-session' && authorized ? user : null,
@@ -77,12 +84,13 @@ async function fixture(options: { gateway?: boolean } = {}) {
     production: {
       get: () => structuredClone(state), status: () => structuredClone(status),
       select: (revision, sceneId, authorize) => mutate(revision, 'preview', authorize, () => { if (!state.scenes.some(scene => scene.id === sceneId)) throw new ProductionError(404, 'Missing'); state.previewSceneId = sceneId; }),
-      take: (revision, sceneId, transition, durationMs, authorize) => mutate(revision, transition, authorize, () => { const scene = state.scenes.find(scene => scene.id === sceneId); if (!scene) throw new ProductionError(404, 'Missing'); const old = state.program?.id; state.program = structuredClone(scene); state.previewSceneId = old ?? sceneId; state.programTransition = { id: `transition_${state.revision}`, kind: transition, durationMs: transition === 'fade' ? durationMs : 0 }; }),
+      take: (revision, sceneId, transition, durationMs, authorize, swapPreview = true) => mutate(revision, transition, authorize, () => { const scene = state.scenes.find(scene => scene.id === sceneId); if (!scene) throw new ProductionError(404, 'Missing'); const old = state.program?.id; state.program = structuredClone(scene); if (swapPreview) state.previewSceneId = old ?? sceneId; state.programTransition = { id: `transition_${state.revision}`, kind: transition, durationMs: transition === 'fade' ? durationMs : 0 }; }),
       audio: (revision, patch, authorize) => mutate(revision, 'audio', authorize, () => { const main = state.sources.find(source => source.id === state.mainAudioSourceId); if (!main) throw new ProductionError(409, 'No Main audio'); Object.assign(main.audio, patch); }),
     },
     worship: {
       workspace: id => structuredClone(worship.get(id)!),
-      search: (_id, query) => ({ scripture: () => ({ verses: query ? [{ versionId: 'KJV', book: 43, bookName: 'John', chapter: 3, verse: 16, text: 'For God so loved the world' }] : [], reference: null, resolution: { kind: 'text', label: null, match: null, suggestions: [] }, keywordMode: 'keywords', ignoredWords: [] }), lyrics: () => [] }),
+      versions: () => [{ id: 'KJV', name: 'King James Version', installed: true }, { id: 'ASV', name: 'American Standard Version', installed: true }, { id: 'ESV', name: 'Not installed', installed: false }],
+      search: (_id, query, versionId) => ({ scripture: () => ({ verses: query ? [{ versionId: versionId ?? 'KJV', book: 43, bookName: 'John', chapter: 3, verse: 16, text: 'For God so loved the world' }] : [], reference: null, resolution: { kind: 'text', label: null, match: null, suggestions: [] }, keywordMode: 'keywords', ignoredWords: [] }), lyrics: () => [] }),
       command: async (id, revision, command, authorize) => { if (hold) await hold(); authorize(); const current = worship.get(id)!; if (current.revision !== revision) throw new ProductionError(409, 'Channel changed'); if (command.type === 'take') current.live = { selection: command.selection, title: 'Prepared passage', text: 'A channel cue', reference: 'John 3:16', attribution: 'KJV', takenAt: new Date(now).toISOString() }; if (command.type === 'blank') current.blanked = command.value; current.revision++; mutations.push('channel'); return structuredClone(current); },
     },
   });
@@ -101,7 +109,7 @@ async function fixture(options: { gateway?: boolean } = {}) {
   async function action(cookie: string, action: MobileAction | Record<string, unknown>, supplied?: Partial<{ ticket: string; leaseId: string }>) {
     const state = await snapshot(cookie); return request('/control', 'POST', { ticket: state.ticket, leaseId: state.lease?.id, action, ...supplied }, cookie);
   }
-  async function close() { await controller.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await fs.rm(directory, { recursive: true, force: true }); }
+  async function close() { if (reservedServer) await new Promise<void>(resolve => reservedServer!.close(() => resolve())); await controller.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await fs.rm(directory, { recursive: true, force: true }); }
   return { origin, gateway, directory, request, pair, snapshot, lease, action, close, mutations, events, controller, viewerConnections,
     get state() { return structuredClone(state); }, status, worship,
     advance(ms: number) { now += ms; }, revoke() { authorized = false; }, revokeChannels() { sourceOwned = false; }, ownChannel(channelId: string, operatorId: string) { channelOwners[channelId] = operatorId; },
@@ -267,11 +275,16 @@ test('Program monitor upgrades require a paired studio-capable phone and exact O
   await assert.rejects(connect(phone.cookie, 'https://untrusted.example'));
   await assert.rejects(connect(phone.cookie, ''));
   await assert.rejects(connect(channels.cookie));
+  await assert.rejects(connect(channels.cookie, f.origin, '/mobile/scenes/signal'));
+  await assert.rejects(connect(undefined, f.origin, '/mobile/scenes/signal'));
   await assert.rejects(connect(phone.cookie, f.origin, '/studio/ws'));
   const ws = await connect(phone.cookie); const closed = new Promise<void>(resolve => ws.once('close', () => resolve()));
-  assert.equal(f.viewerConnections.length, 1);
+  const atlas = await connect(phone.cookie, f.origin, '/mobile/scenes/signal');
+  const atlasClosed = new Promise<void>(resolve => atlas.once('close', () => resolve()));
+  assert.equal(ws.readyState, WebSocket.OPEN, 'Opening scene previews must preserve Program.');
+  assert.equal(f.viewerConnections.length, 2);
   assert.equal((await f.request(`/manage/devices/${phone.session.device.id}`, 'DELETE', undefined, 'lumen_session=operator-session')).status, 200);
-  await closed; assert.equal(ws.readyState, WebSocket.CLOSED);
+  await Promise.all([closed, atlasClosed]); assert.equal(ws.readyState, WebSocket.CLOSED); assert.equal(atlas.readyState, WebSocket.CLOSED);
 });
 
 test('channel cues and hide controls never change Studio Program, scenes or persistent Main audio', async t => {
@@ -304,6 +317,10 @@ test('TLS phone gateway exposes only the controller surface and exact static ass
   });
   const page = await request('/remote'); assert.equal(page.status, 200); assert.match(String(page.headers['content-security-policy']), /frame-ancestors 'none'/);
   assert.equal((await request('/assets/mobile.js')).status, 200);
+  assert.equal((await request('/fonts/InterVariable.woff2')).status, 200);
+  assert.equal((await request('/remote.webmanifest')).status, 200);
+  assert.equal((await request('/remote-icon.png')).status, 200);
+  assert.equal((await request('/fonts/private.json')).status, 404);
   for (const endpoint of ['/api/studio', '/api/content', '/api/auth/login', '/api/mobile/manage', '/api/mobile/manage/pair', '/studio/ws', '/ws', '/media/music/private.mp3', '/secret.json', '/assets/../secret.json', '/assets/mobile.js.map']) assert.equal((await request(endpoint)).status, 404, `${endpoint} must not be reachable through mobile listener.`);
   assert.equal((await request('/remote', { headers: { Host: 'rebinding.example' } })).status, 421);
   const pairing = await f.request('/manage/pair', 'POST', { permissions: all }, 'lumen_session=operator-session').then(response => response.json());
@@ -341,4 +358,76 @@ test('actual revisioned store restricts mobile controls to Preview and current M
   let checks = 0;
   await assert.rejects(store.mobileControls(state.revision, { muted: false }, () => { if (++checks > 1) throw new ProductionError(403, 'Revoked at commit'); }), { status: 403 });
   assert.deepEqual(store.get(), stable); assert.deepEqual(JSON.parse(await fs.readFile(path.join(directory, 'production.json'), 'utf8')), stable, 'A final failed authorization restores the unpublished file.');
+});
+
+
+test('remote scene takes target the chosen scene and preserve the main Preview, with stale and scoped controls rejected', async t => {
+  const f = await fixture(); t.after(f.close);
+  const device = await f.pair(); await f.lease(device.cookie); const before = f.state;
+  const target = before.scenes[2].id;
+  assert.equal((await f.action(device.cookie, { type: 'scene-take', sceneId: target, transition: 'fade', durationMs: 500 })).status, 200);
+  assert.equal(f.state.program?.id, target);
+  assert.equal(f.state.previewSceneId, before.previewSceneId);
+  for (const key of ['scenes', 'outputs', 'sources', 'mainAudioSourceId'] as const) assert.deepEqual(f.state[key], before[key]);
+  const current = f.state;
+  assert.equal((await f.action(device.cookie, { type: 'scene-take', sceneId: 'removed', transition: 'cut' })).status, 409);
+  assert.deepEqual(f.state, current);
+  const stale = await f.snapshot(device.cookie); f.intervene();
+  assert.equal((await f.request('/control', 'POST', { ticket: stale.ticket, leaseId: stale.lease!.id, action: { type: 'scene-take', sceneId: target, transition: 'cut' } }, device.cookie)).status, 409);
+  const restricted = await f.pair({ studio: false, channels: true, audio: false }); await f.lease(restricted.cookie, true);
+  assert.equal((await f.action(restricted.cookie, { type: 'scene-take', sceneId: target, transition: 'cut' })).status, 403);
+});
+
+
+test('an occupied remote HTTPS port leaves the local station and pairing manager available', async t => {
+  const f = await fixture({ gateway: true, occupied: true }); t.after(f.close);
+  const response = await f.request('/manage', 'GET', undefined, 'lumen_session=operator-session');
+  assert.equal(response.status, 200);
+  const state = await response.json() as { enabled: boolean; url?: string };
+  assert.equal(state.enabled, false); assert.equal(state.url, undefined);
+  const paired = await f.pair(); assert.equal(paired.pairing.url, undefined);
+  assert.equal((await f.lease(paired.cookie)).status, 200);
+  assert.equal((await f.action(paired.cookie, { type: 'scene-take', sceneId: f.state.scenes[0].id, transition: 'cut' })).status, 200);
+});
+
+test('optional station LAN settings validate credentials and tolerate missing or disconnected configuration', async t => {
+  const station = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-remote-config-')); t.after(() => fs.rm(station, { recursive: true, force: true }));
+  assert.equal(await stationMobileGateway(station), undefined);
+  const { setupMobile, mobileAddresses } = await import('../../scripts/mobile-local.mjs');
+  const address = mobileAddresses()[0]; if (!address) { t.skip('No private LAN interface'); return; }
+  const directory = path.join(station, 'remote-control');
+  const settings = await setupMobile({ address, port: 4433 }, directory);
+  const filename = path.join(directory, 'settings.json');
+  const write = (value: unknown) => fs.writeFile(filename, JSON.stringify(value), { mode: 0o600 });
+  const valid = await mobileGatewayFromEnv({ LUMEN_DATA_DIR: station });
+  assert.equal(valid?.host, address); assert.equal(valid?.origin, settings.origin);
+  await write({ ...settings, address: '192.0.2.1', origin: 'https://192.0.2.1:4433' });
+  assert.equal(await stationMobileGateway(station), undefined);
+  await write({ ...settings, key: '/tmp/unrelated-key.pem' });
+  assert.equal(await stationMobileGateway(station), undefined);
+  await write(settings); await fs.chmod(settings.key, 0o644);
+  assert.equal(await stationMobileGateway(station), undefined);
+  await fs.chmod(settings.key, 0o600);
+  await fs.writeFile(settings.cert, 'invalid certificate');
+  assert.equal(await stationMobileGateway(station), undefined);
+});
+
+
+test('installed Bible browsing is scoped and read-only until an explicit channel take', async t => {
+  const f = await fixture(); t.after(f.close);
+  const phone = await f.pair({ studio: false, channels: true, audio: false });
+  const scenes = await f.pair({ studio: true, channels: false, audio: false });
+  assert.equal((await f.request('/versions')).status, 401);
+  assert.equal((await f.request('/versions', 'GET', undefined, scenes.cookie)).status, 403);
+  const versions = await f.request('/versions', 'GET', undefined, phone.cookie).then(r => r.json());
+  assert.deepEqual(versions.versions.map((v: {id: string}) => v.id), ['KJV', 'ASV']);
+  const before = structuredClone(f.worship.get('scripture'));
+  const result = await f.request('/search?channelId=scripture&q=John%203:16&versionId=ASV', 'GET', undefined, phone.cookie).then(r => r.json());
+  assert.equal(result.results[0].selection.versionId, 'ASV');
+  assert.deepEqual(f.worship.get('scripture'), before);
+  assert.equal((await f.request('/search?channelId=scripture&q=John&versionId=ESV', 'GET', undefined, phone.cookie)).status, 422);
+  assert.deepEqual(f.mutations, []);
+  await f.lease(phone.cookie);
+  assert.equal((await f.action(phone.cookie, { type: 'channel-take', channelId: 'scripture', selection: result.results[0].selection })).status, 200);
+  assert.deepEqual((await f.snapshot(phone.cookie)).channels.find(c => c.id === 'scripture')?.live?.selection, result.results[0].selection);
 });

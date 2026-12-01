@@ -1,3 +1,12 @@
+/* Bundled with its OFL license in public/fonts; no network font dependency. */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/InterVariable.woff2') format('woff2');
+}
+
 :root {
   --bg-base: #111214;
   --surface-1: #17181b;
@@ -11,6 +20,8 @@
   --text-muted: #a1a4ab;
   --text-subtle: #72767f;
   --accent: #ddfb73;
+  --accent-foreground: #182013;
+  --accent-hover: #e7ff9c;
   --accent-soft: rgba(221, 251, 115, 0.09);
   --selection-fill: rgba(221, 251, 115, 0.10);
   --selection-border: rgba(221, 251, 115, 0.30);
@@ -22,7 +33,28 @@
   --status-pending-border: rgba(223, 194, 138, 0.30);
   --status-ready: #a3c98f;
   --radius-panel: 8px;
-  --radius-control: 7px;
+  --radius-control: 8px;
+  --radius-dialog: 16px;
+  --radius-menu: 12px;
+  --radius-toast: 14px;
+  --overlay-surface: var(--surface-2);
+  --shadow-dialog: 0 20px 64px #0006, 0 1px 0 #ffffff04 inset;
+  --shadow-menu: 0 10px 30px #0005, 0 1px 0 #ffffff05 inset;
+  --control-height: 32px;
+  --control-font-size: 12px;
+  --control-line-height: 16px;
+  --control-padding: 7px 12px;
+  --control-gap: 7px;
+  --field-height: 36px;
+  --field-padding-x: 10px;
+  --field-padding-y: 8px;
+  --field-font-size: 12px;
+  --field-line-height: 18px;
+  --field-radius: 8px;
+  --field-focus-border: rgba(221, 251, 115, 0.65);
+  --field-focus-ring: 0 0 0 2px rgba(221, 251, 115, 0.13);
+  --field-textarea-font-size: 13px;
+  --field-textarea-line-height: 1.6;
   --shadow-floating: 0 12px 36px #0005, 0 0 0 1px #0003;
 }
 

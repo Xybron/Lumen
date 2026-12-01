@@ -113,9 +113,8 @@ try {
         song: layout.querySelector('.w-song-panel') ? box(layout.querySelector('.w-song-panel')) : null,
         setlist: layout.querySelector('.w-setlist-panel') ? box(layout.querySelector('.w-setlist-panel')) : null,
         cue: box(layout.querySelector('.w-cue-panel')),
-        listenerCount: layout.querySelectorAll('.w-listener').length,
-        listenerInSetlist: !!layout.querySelector('.w-setlist-panel .w-listener'),
-        listenerAfterSetlist: !!layout.querySelector('.w-setlist-content') && !!(layout.querySelector('.w-setlist-content').compareDocumentPosition(layout.querySelector('.w-listener')) & Node.DOCUMENT_POSITION_FOLLOWING),
+        listenerCount: layout.querySelectorAll('.w-listening-trigger').length,
+        listenerInSearch: !!layout.querySelector('.w-search-heading .w-listening-trigger'),
         outerBottomPadding: parseFloat(getComputedStyle(workspace).paddingBottom),
         panelTopPadding: parseFloat(getComputedStyle(workspace).paddingTop),
         horizontalFits: document.documentElement.scrollWidth <= innerWidth,
@@ -140,7 +139,7 @@ try {
     }
     if (kind === 'lyrics') {
       assert.equal(result.listenerCount, 1, 'Lyrics has one listening instance at every breakpoint');
-      assert.ok(result.listenerInSetlist && result.listenerAfterSetlist, 'Local listening stays below the service setlist');
+      assert.ok(result.listenerInSearch, 'Local listening stays in the search heading');
       assert.ok(result.song, 'Selected song has its own panel');
       if (size.width > 650) {
         assert.ok(Math.abs(result.search.top - result.song.top) < 2, `Song sections align beside Find a song at ${size.width}px`);
@@ -204,17 +203,14 @@ try {
       for (const collapsed of [false, true]) {
         if (collapsed) await dock.getByRole('button', { name: 'Collapse toolbar', exact: true }).click();
         const label = `${kind} ${size.width}×${size.height}, toolbar ${collapsed ? 'collapsed' : 'expanded'}`;
-        if (kind === 'scripture') {
-          const trigger = page.getByRole('button', { name: 'Open listening controls', exact: true });
-          await reachable(trigger, `${label}: Listening controls`);
-          await trigger.click(); await page.getByRole('dialog', { name: 'Open listening controls', exact: true }).waitFor();
-        }
-        await reachable(page.getByRole('button', { name: 'Listen', exact: true }), `${label}: Listen`);
+        const trigger = page.getByRole('button', { name: 'Open listening controls', exact: true });
+        await reachable(trigger, `${label}: Listening controls`);
+        await trigger.click(); await page.getByRole('dialog', { name: 'Open listening controls', exact: true }).waitFor();
+        await reachable(page.getByRole('button', { name: 'Start listening', exact: true }), `${label}: Start listening`);
         await reachable(page.getByLabel('Listening mode', { exact: true }), `${label}: Listening mode`);
-        if (kind === 'scripture') {
-          await page.getByRole('button', { name: 'Close listening controls', exact: true }).click();
-          await page.getByRole('dialog', { name: 'Open listening controls', exact: true }).waitFor({ state: 'hidden' });
-        }
+        if (size.width === 1280 && size.height === 600 && !collapsed) await page.screenshot({ path: path.join(dir, `${kind}-listening-1280x600.png`), fullPage: false });
+        await page.getByRole('button', { name: 'Close listening controls', exact: true }).click();
+        await page.getByRole('dialog', { name: 'Open listening controls', exact: true }).waitFor({ state: 'hidden' });
         await reachable(page.getByRole('button', { name: 'Send live', exact: true }), `${label}: Send live`);
         await reachable(page.getByRole('button', { name: 'Next', exact: true }), `${label}: Next`);
         await reachable(page.getByRole('button', { name: kind === 'scripture' ? 'Manage versions' : 'Add a song', exact: true }), `${label}: Library action`);
@@ -233,7 +229,7 @@ try {
         assert.ok(bottom >= 0 && bottom <= 24, `${kind} stacked layout ends at its normal gutter, not an empty external toolbar row (${bottom}px)`);
       }
     }
-    checks.push(`${kind}: eight responsive sizes, expanded/collapsed toolbar, nested-scroll action reachability${kind === 'lyrics' ? ', adjacent song sections and setlist listening' : ''}`);
+    checks.push(`${kind}: eight responsive sizes, expanded/collapsed toolbar, nested-scroll action reachability${kind === 'lyrics' ? ', adjacent song sections and listening popover' : ''}`);
   }
   assert.deepEqual(await (await request.get(`${base}/api/studio`)).json(), initialStudio, 'Layout-only interactions preserve scenes, Program, outputs and audio');
   for (const [index, id] of ['scripture', 'lyrics'].entries()) assert.deepEqual(await (await request.get(`${base}/api/worship/channels/${id}`)).json(), initialWorship[index], 'Preparing content and checking layout never publishes or changes channel state');

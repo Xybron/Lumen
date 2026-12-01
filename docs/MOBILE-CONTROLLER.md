@@ -1,6 +1,6 @@
-# Mobile emergency controller
+# Remote control
 
-Lumen's `/remote` surface is a focused phone controller, not another production
+Lumen's `/remote` surface is a focused phone, tablet and PC controller, not another production
 engine. The station continues rendering, recording and streaming if a phone
 closes, loses Wi-Fi or releases control. No cloud connection or paid service is
 required on a functioning local network. A public Lumen Watch link grants no
@@ -8,19 +8,34 @@ controller access.
 
 ## Controls
 
-- **Live:** a silent, low-resolution live Program confidence monitor, a Preview
-  design card, Cut and Fade with a duration. Both transitions swap buses, exactly
-  like Studio. Preview/scene design cards and the fallback when video is
-  unavailable are explicitly labelled, not presented as live camera/video.
-- **Scenes:** tap a scene to select Preview; explicitly Cut/Fade to change Program.
-- **Channels:** find Scripture or lyrics, prepare locally and Send live; navigate
-  presentations; previous/next and hide/show. This updates only that channel's
-  output, never selects a Studio scene or changes the audio mix. Existing channel
-  ownership is respected; phone operation does not silently seize a channel.
+- **Multiview:** a muted live Program monitor at 640×360 / 15 fps, plus actual
+  rendered scene previews from the station's shared 320×180-per-scene atlas.
+  The atlas targets at most 7.5 fps with a 1.5 Mbps ceiling per viewer and
+  preserves tile resolution where supported; audience outputs keep their own
+  encoding settings.
+  Cameras, media and channel content are rendered into the tiles; inactive
+  scene previews do not start a new production output or audio route. These
+  compact confidence previews adapt to device/network load and are not full
+  quality audience feeds. Scene animations appear at their final pose.
+- **Preview & Take:** tap a scene to inspect it locally, then Cut or Fade (0.5s).
+  Program and the selected scene remain visible. The switching bar has reserved
+  space below the scrollable grid and never floats over scene tiles. Phone
+  landscape uses a split layout; tablet and PC show more scenes at once.
+- **Quick Switch:** explicitly enable one-tap switching using Cut or Fade. All
+  remote scene takes preserve the main operator's prepared Studio Preview.
+- **Channels:** Browse, Prepared and Live workspaces for Scripture, lyrics and
+  presentations. Choose an installed Bible version, search a reference or words,
+  review the full text and deliberately Send live. Browsing versions never
+  changes the station's active version. Prepared content remains available after
+  publication, live verse/section navigation, and switching remote tabs.
+  Recent preparations are held only in this open device session. Live controls
+  step backward/forward and hide/show the channel. Channel control never takes a
+  Studio scene or changes the audio mix. Existing channel ownership is respected.
 - **Audio:** identify the existing Main input and its connection/mute state, see
   signal level, mute/unmute and adjust that input's volume. Main input selection,
   the rest of the mix and output mute stay in Studio.
 
+New pairings default to scene switching only. Channels and Main audio are opt-in.
 Pairing grants Studio, channels and/or Main-audio control explicitly. It does not
 grant scene editing, key access, recording/stream start/stop, device capture,
 file access or local administrator login. Pairing and opening the controller do
@@ -31,9 +46,8 @@ requested live state, so rehearse using test scenes/channels first.
 
 Build, start the normal station and open `/remote` on the **same desktop** for a
 loopback rehearsal. In Studio, sign in with the existing local operator account,
-open **Mobile control**, choose permissions, generate a one-use pairing code,
-then paste it into the controller. Cloud team sign-in is separate and never
-implicitly grants station control. Use a different browser context to rehearse
+open **Remote control**, choose permissions, generate a one-use pairing code,
+then paste it into the controller. No additional account or team membership is required. Use a different browser context to rehearse
 another phone. The default local development password is not a production
 credential; use trusted local operator accounts and change weak/default
 passwords before normal use.
@@ -86,7 +100,7 @@ port or Vite dev server on `0.0.0.0` to work around this.
    microphones/cameras captured by a different browser; those remain managed
    by the station operator.
 
-5. Open **Studio → Mobile control** on the station. Generate a pairing code
+5. Open **Studio → More Program controls → Remote control** on the station. Generate a pairing code
    with only the needed permissions. Open the displayed HTTPS `/remote` link
    on the phone and pair. An optional pairing link carries its one-use code in
    the URL fragment, which the controller immediately removes from history.
@@ -96,7 +110,7 @@ port or Vite dev server on `0.0.0.0` to work around this.
 6. The phone starts in monitor-only mode. Tap **Take control**. Another phone
    must explicitly confirm takeover; releasing/disconnecting does not stop
    production. Desktop operation remains available and an authorized desktop
-   operator can revoke a paired device in **Mobile control**.
+   operator can revoke a paired device in **Remote control**.
 
 No firewall, router port forwarding, domain, cloud resource or paid add-on is
 created. Guest Wi-Fi/client isolation may prevent phones reaching the station;
@@ -104,6 +118,59 @@ ask the network administrator to provide an appropriate trusted team network,
 not to disable security globally. If the station IP changes or certificates
 expire, deliberately archive the old `.mobile-local` directory and repeat setup
 for the new address, then replace/remove old device trust as appropriate.
+
+## Installed desktop station
+
+The desktop backend can also load an optional private
+`<station>/remote-control/settings.json` created by `setupMobile(options, directory)`
+from `scripts/mobile-local.mjs`, where `directory` is that exact `remote-control`
+folder. On macOS the default station is
+`~/Library/Application Support/Lumen/station`. Generate this once with the
+station's currently connected private address. Keep TLS files in the generated
+`tls` subdirectory; the loader verifies file permissions, key/certificate match,
+issuer signature, expiry and address. Explicit `LUMEN_MOBILE_*` environment
+configuration takes precedence.
+
+Restart Lumen after setup. The manager shows the secure LAN link and a QR code
+for each one-time pairing. Devices must trust the generated public CA before
+opening the link. QR pairing does not install certificate trust. Never share the
+private keys. Only the dedicated limited controller listener is exposed.
+
+Missing, invalid, disconnected or expired station configuration disables LAN
+access while allowing local production to start. An occupied remote port does
+not stop Studio. Address changes require deliberate setup maintenance; the app
+does not change firewall rules, OS trust or router configuration automatically.
+
+### First connection from iPhone or iPad
+
+Transfer only the public `lumen-mobile-ca.crt` to the intended device (for
+example, using AirDrop). Open it and install the downloaded certificate profile
+in Settings. Then use **Settings → General → About → Certificate Trust Settings**
+to enable trust for **Lumen Local Mobile CA**. Verify its fingerprint with the
+station operator; do not bypass Safari certificate warnings.
+
+Apple documents [profile installation](https://support.apple.com/en-gb/102400)
+and the separate [certificate trust step](https://support.apple.com/en-ie/102390).
+After this one-time setup, join the station's network, create a fresh pairing in
+**Studio → More Program controls → Remote control**, scan its QR code, open Safari,
+and choose **Pair this device**, then **Take control**. Start the engine from
+Studio before testing scene switches. This setup has no device-management,
+VPN or additional account payload.
+
+## Use as a Home Screen app
+
+On iPhone or iPad, open the remote address in Safari, choose **Share → Add to
+Home Screen**, enable **Open as Web App** when offered, then Add. Launch the new
+Lumen Remote icon and pair there; Safari and a Home Screen app may use separate
+sessions. The icon launches a dedicated app window with portrait/landscape
+layouts, safe-area spacing and a keyboard-aware Scripture search workspace.
+The phone header and pairing screen include these instructions.
+
+See Apple's [iPhone instructions](https://support.apple.com/en-az/guide/iphone/iphea86e5236/26/ios/26)
+and [iPad instructions](https://support.apple.com/en-gb/guide/ipad/ipad8f1f7a29/ipados).
+Other browsers may offer their own Install app option. A manifest and icon are
+served through the limited HTTPS gateway. There is no service worker caching
+station state or live commands: the station must be running and reachable.
 
 ## Production configuration
 
@@ -158,3 +225,25 @@ Accepting the test CA in an automated browser is isolated test behavior, not a
 production TLS bypass. Test on an actual authorized phone/network before relying
 on the controller during a service; phone sleep, Wi-Fi and certificate trust are
 device-specific operational checks.
+
+The remote browser fixture also checks exact-scene switching while desktop
+Preview changes, Quick Switch, real inactive media previews, twelve scenes,
+three simultaneous Program/scene-atlas viewers, and phone/tablet/PC layouts. Screenshots and measured monitor frames are retained
+under `work/remote-control/`. This is a local browser load test, not proof of
+physical-device Wi-Fi performance. Run the packaged desktop output/recording
+smoke check separately before installing.
+
+For combined production checks, use disposable fixtures:
+
+```sh
+LUMEN_BROADCAST_REMOTE_LOAD=1 LUMEN_REHEARSAL_SECONDS=12 node backend/test/broadcast-browser.mjs
+LUMEN_DESKTOP_REMOTE_LOAD=1 LUMEN_DESKTOP_OUTPUT_PROFILE=1080p30 LUMEN_DESKTOP_OUTPUT_SECONDS=30 node desktop/scripts/smoke.mjs --app /absolute/path/to/Lumen.app
+```
+
+The first exercises a paired remote alongside local RTMPS/HLS streaming,
+projection and recording; it never contacts real streaming platforms. The
+second uses the packaged runtimes, twelve moving scene previews and an actual
+Electron audience window. `LUMEN_DESKTOP_REMOTE_LOAD` accepts 0–3 devices.
+Browser load measurements retain both presented frame rates and the output
+baseline; a 15 fps monitor target is not a guarantee of physical-device decode
+cadence. Native 1080p/30 checks remain a separate gate.

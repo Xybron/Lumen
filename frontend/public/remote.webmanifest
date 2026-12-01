@@ -1,0 +1,1 @@
+{"id":"/remote","name":"Lumen Remote","short_name":"Lumen","description":"Scene switching and channel control for your Lumen station.","start_url":"/remote","scope":"/remote","display":"standalone","orientation":"any","background_color":"#111214","theme_color":"#111214","icons":[{"src":"/remote-icon.png","sizes":"1024x1024","type":"image/png","purpose":"any"}]}

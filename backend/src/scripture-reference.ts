@@ -21,7 +21,7 @@ function normalizeSpokenNumbers(text: string) {
     }
     return [...groups,total].join(' ');
   });
-  return value.replace(/([123])(?=[a-z])/g, '$1 ').replace(/\s+/g, ' ').trim();
+  return value.replace(/([123])(?=[a-z])/g, '$1 ').replace(/\b(chapter|verses?) number /g,'$1 ').replace(/\s+/g, ' ').trim();
 }
 export function normalizeReference(text: string) { return normalizeSpokenNumbers(text).replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim(); }
 export interface ParsedReference { book: number; chapter?: number; verse?: number; endVerse?: number; complete: boolean }
@@ -131,6 +131,22 @@ export function analyzeSpokenReferences(text: string): { references: ParsedRefer
 }
 export function parseReferences(text: string): ParsedReference[] { return analyzeSpokenReferences(text).references; }
 export function parseReference(text: string): ParsedReference | null {return parseReferences(text)[0]??null;}
+/** A self-contained book/chapter request can start at verse one. Do not fill
+ * a dangling verse/range, future instruction, quotation or hypothetical example. */
+export function isSpokenChapterRequest(text:string,reference:ParsedReference):boolean {
+  if(!reference.chapter||reference.verse!==undefined)return false;
+  const value=normalizeReference(text).replace(/[’']/g,'').replace(/[.!?;]/g,' ').replace(/\s+/g,' ').trim()
+    .replace(/^(?:now|okay|ok|alright|well) /,'')
+    .replace(/^(?:(?:can|could|would) (?:you|we) (?:please )?|please )/,'')
+    .replace(/^(?:lets|let us) (?:please )?/,'')
+    .replace(/^(?:(?:go|move|turn|jump|open) (?:(?:over|on) )?to |take (?:us|me) to |if (?:you|we) (?:go|turn) to |if (?:you|we) look at )/,'')
+    .replace(/^(?:the )?book of /,'');
+  // A chapter request may end with a short audience acknowledgement or reading
+  // cue. Keep the entire tail anchored: accepting arbitrary commentary here
+  // would also turn future plans and explanations into live instructions.
+  const discourse='(?:please|now|you know|(?:and )?(?:you|we) (?:all )?know (?:the|this|that) (?:story|passage)|in closing|as we close|(?:say|saying|read|reading) (?:it )?again)';
+  return aliases.some(({book,alias})=>book===reference.book&&new RegExp(`^${alias.replace(/ /g,'\\s*')}\\s*(?:chapter (?:number )?)?${reference.chapter}(?: ${discourse}){0,3}$`).test(value));
+}
 /**
  * Complete an immediately preceding partial citation only when the new audio
  * supplies an explicit chapter/verse marker. An isolated number or unrelated

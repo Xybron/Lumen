@@ -1,4 +1,5 @@
 import type { StudioSignalMessage } from '../../../../shared/production';
+import { peerOperations } from './peer-operation-diagnostics';
 
 function preferVideoCodec(transceiver: RTCRtpTransceiver, mimeType?: string) {
   if (!mimeType || typeof transceiver.setCodecPreferences !== 'function') return false;
@@ -49,10 +50,10 @@ export class StudioSignal {
 }
 
 export class StudioPeer {
-  readonly pc = new RTCPeerConnection({ iceServers: [] });
+  readonly pc: RTCPeerConnection;
   private pending: RTCIceCandidateInit[] = [];
   private closed = false;
-  private preferredVideo: { sender: RTCRtpSender; mimeType: string; maxBitrate: number } | null = null;
+  private preferredVideo: { sender: RTCRtpSender; mimeType: string; maxBitrate: number; degradationPreference?: RTCDegradationPreference } | null = null;
   private encodingRetry: ReturnType<typeof setTimeout> | undefined;
   private encodingDeadline: ReturnType<typeof setTimeout> | undefined;
   private probingEncoding = false;
@@ -63,13 +64,20 @@ export class StudioPeer {
   private connectedZeroFrameSamples = 0;
   private latestZeroFrameSample = false;
   private encodedVideo = false;
+  private requestedVideoCodec: string | undefined;
+  private requestedVideoEncoding: RTCRtpEncodingParameters | undefined;
+  private requestedDegradationPreference: RTCDegradationPreference | undefined;
+  private latestVideoStats: { sampledAt: number; framesEncoded?: number; codec?: string; frameWidth?: number; frameHeight?: number } | null = null;
   onPreferredVideoStartupFailed: () => void = () => {};
   get preferredVideoStartupFailed() {
     return !this.closed && this.probingEncoding && this.pc.connectionState === 'connected'
       && (this.encodingDiagnostics.state === 'probing' || this.encodingDiagnostics.reason === 'zero-encoded-frames')
       && !this.encodingStatsPending && !this.encodingStatsFailed && this.latestZeroFrameSample && !this.encodedVideo && this.connectedZeroFrameSamples >= 2;
   }
-  get videoEncodingDiagnostic() { return { ...this.encodingDiagnostics, connectedZeroFrameSamples: this.connectedZeroFrameSamples }; }
+  get videoEncodingDiagnostic() { return { ...this.encodingDiagnostics, connectedZeroFrameSamples: this.connectedZeroFrameSamples,
+    requestedCodec: this.requestedVideoCodec, requestedEncoding: this.requestedVideoEncoding && { ...this.requestedVideoEncoding },
+    requestedDegradationPreference: this.requestedDegradationPreference,
+    latestVideoStats: this.latestVideoStats && { ...this.latestVideoStats } }; }
   private startPreferredEncoding = () => {
     if (this.closed || !this.preferredVideo || this.probingEncoding || this.pc.connectionState !== 'connected') return;
     this.probingEncoding = true;
@@ -86,11 +94,15 @@ export class StudioPeer {
     void this.applyPreferredEncoding();
   };
   constructor(private signal: StudioSignal, readonly peerId: string, readonly key: string) {
+    this.pc = peerOperations.measure(this, 'create-peer', () => new RTCPeerConnection({ iceServers: [] }));
     this.pc.onicecandidate = e => {
       if (e.candidate) signal.send({ t: 'signal', peerId, key, candidate: e.candidate.toJSON() });
     };
   }
-  async offer(stream: MediaStream, videoEncoding?: RTCRtpEncodingParameters, preferredVideoCodec?: string) {
+  async offer(stream: MediaStream, videoEncoding?: RTCRtpEncodingParameters, preferredVideoCodec?: string, degradationPreference?: RTCDegradationPreference) {
+    this.requestedVideoCodec = preferredVideoCodec;
+    this.requestedVideoEncoding = videoEncoding && { ...videoEncoding };
+    this.requestedDegradationPreference = degradationPreference;
     for (const track of stream.getTracks()) {
       if (track.kind === 'video' && videoEncoding) {
         // Declare the limit before negotiating. Some browsers don't expose
@@ -101,9 +113,9 @@ export class StudioPeer {
           // a codec/API fallback must not inherit an expensive HD budget.
           const initialEncoding = { ...videoEncoding };
           if (preferredVideoCodec) delete initialEncoding.maxBitrate;
-          const transceiver = this.pc.addTransceiver(track, { direction: 'sendonly', streams: [stream], sendEncodings: [initialEncoding] });
-          if (preferVideoCodec(transceiver, preferredVideoCodec) && videoEncoding.maxBitrate !== undefined) {
-            this.preferredVideo = { sender: transceiver.sender, mimeType: preferredVideoCodec!, maxBitrate: videoEncoding.maxBitrate };
+          const transceiver = peerOperations.measure(this, 'add-video-transceiver', () => this.pc.addTransceiver(track, { direction: 'sendonly', streams: [stream], sendEncodings: [initialEncoding] }));
+          if (peerOperations.measure(this, 'prefer-video-codec', () => preferVideoCodec(transceiver, preferredVideoCodec)) && videoEncoding.maxBitrate !== undefined) {
+            this.preferredVideo = { sender: transceiver.sender, mimeType: preferredVideoCodec!, maxBitrate: videoEncoding.maxBitrate, degradationPreference };
             this.encodingDiagnostics.state = 'waiting-connection';
           } else if (preferredVideoCodec) {
             this.encodingDiagnostics = { ...this.encodingDiagnostics, state: 'fallback', reason: 'codec-preference-unavailable' };
@@ -114,9 +126,10 @@ export class StudioPeer {
           // Older senders can still offer their native track.
         }
       }
-      this.pc.addTrack(track, stream);
+      peerOperations.measure(this, `add-${track.kind}-track`, () => this.pc.addTrack(track, stream));
     }
-    await this.pc.setLocalDescription(await this.pc.createOffer());
+    const offer = await peerOperations.measureAsync(this, 'create-offer', () => this.pc.createOffer());
+    await peerOperations.measureAsync(this, 'set-local-offer', () => this.pc.setLocalDescription(offer));
     this.signal.send({ t: 'signal', peerId: this.peerId, key: this.key, description: this.pc.localDescription!.toJSON() });
   }
   private stopPreferredEncoding(state?: string, reason?: string) {
@@ -136,13 +149,15 @@ export class StudioPeer {
     try {
       this.encodingDiagnostics.attempts++;
       this.encodingStatsPending = true;
-      const report = await pending.sender.getStats();
+      const report = await peerOperations.measureSlowAsync(this, 'encoding-stats', () => pending.sender.getStats());
       this.encodingStatsPending = false;
       if (this.closed || this.preferredVideo !== pending) return;
       let codec: { mimeType: string } | undefined;
       let zeroFrames = false;
       report.forEach(stat => {
         if (stat.type !== 'outbound-rtp' || stat.kind !== 'video') return;
+        this.latestVideoStats = { sampledAt: Date.now(), framesEncoded: stat.framesEncoded,
+          codec: stat.codecId ? report.get(stat.codecId)?.mimeType : undefined, frameWidth: stat.frameWidth, frameHeight: stat.frameHeight };
         if (stat.framesEncoded > 0) { this.encodedVideo = true; if (stat.codecId) codec = report.get(stat.codecId); }
         else if (stat.framesEncoded === 0) zeroFrames = true;
       });
@@ -157,11 +172,27 @@ export class StudioPeer {
         }
         stage = 'parameters';
         this.stopPreferredEncoding('updating');
-        const parameters = pending.sender.getParameters();
+        const parameters = peerOperations.measure(this, 'get-encoding-parameters', () => pending.sender.getParameters());
         if (parameters.encodings.length !== 1) { this.stopPreferredEncoding('fallback', 'encoding-count'); return; }
         parameters.encodings[0].maxBitrate = pending.maxBitrate;
-        await pending.sender.setParameters(parameters);
-        if (!this.closed) this.stopPreferredEncoding('applied');
+        const previousPreference = parameters.degradationPreference;
+        if (pending.degradationPreference) parameters.degradationPreference = pending.degradationPreference;
+        let preferenceRejected = false;
+        try { await peerOperations.measureAsync(this, 'set-encoding-parameters', () => pending.sender.setParameters(parameters)); }
+        catch (error) {
+          if (!pending.degradationPreference || this.closed) throw error;
+          // An optional adaptation preference must not prevent the existing HD
+          // bitrate update. Retry once with a fresh transaction and the prior
+          // adaptation policy if the browser rejects the preference.
+          const fallback = peerOperations.measure(this, 'get-fallback-parameters', () => pending.sender.getParameters());
+          if (fallback.encodings.length !== 1) throw error;
+          fallback.encodings[0].maxBitrate = pending.maxBitrate;
+          if (previousPreference === undefined) delete fallback.degradationPreference;
+          else fallback.degradationPreference = previousPreference;
+          await peerOperations.measureAsync(this, 'set-bitrate-fallback', () => pending.sender.setParameters(fallback));
+          preferenceRejected = true;
+        }
+        if (!this.closed) this.stopPreferredEncoding('applied', preferenceRejected ? 'resolution-preference-unavailable' : undefined);
         return;
       }
     } catch {
@@ -179,10 +210,12 @@ export class StudioPeer {
   async receive(message: StudioSignalMessage) {
     if (this.closed) return;
     if (message.description) {
-      await this.pc.setRemoteDescription(message.description);
+      const description = message.description;
+      await peerOperations.measureAsync(this, `set-remote-${description.type}`, () => this.pc.setRemoteDescription(description));
       for (const candidate of this.pending.splice(0)) await this.pc.addIceCandidate(candidate).catch(() => {});
       if (message.description.type === 'offer') {
-        await this.pc.setLocalDescription(await this.pc.createAnswer());
+        const answer = await peerOperations.measureAsync(this, 'create-answer', () => this.pc.createAnswer());
+        await peerOperations.measureAsync(this, 'set-local-answer', () => this.pc.setLocalDescription(answer));
         this.signal.send({ t: 'signal', peerId: this.peerId, key: this.key, description: this.pc.localDescription!.toJSON() });
       } else if (message.description.type === 'answer' && this.preferredVideo && !this.probingEncoding) {
         this.pc.addEventListener('connectionstatechange', this.startPreferredEncoding);
@@ -193,5 +226,5 @@ export class StudioPeer {
       else this.pending.push(message.candidate);
     }
   }
-  close() { this.closed = true; this.stopPreferredEncoding('closed'); this.pc.close(); this.pending = []; }
+  close() { this.closed = true; this.stopPreferredEncoding('closed'); peerOperations.measure(this, 'close-peer', () => this.pc.close()); this.pending = []; }
 }

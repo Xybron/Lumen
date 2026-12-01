@@ -152,8 +152,8 @@ try {
     }
     // This suite exercises the local worker. Configured stations now prefer
     // shared cloud listening, including after a full page reload.
-    const provider = page.getByLabel('Recognition provider', { exact: true });
-    if (await provider.count() && await provider.isEnabled() && await provider.inputValue() !== 'local') await provider.selectOption('local');
+    const provider = page.getByRole('group', { name: 'Listening connection', exact: true }).getByRole('button', { name: 'Local', exact: true });
+    if (await provider.count() && await provider.isEnabled()) await provider.click();
   }
   async function closeControls() { if (await controls().isVisible()) await controls().getByRole('button', { name: 'Close listening controls', exact: true }).click(); await controls().waitFor({ state: 'hidden' }); await settle(); }
   async function openSettings() { await openControls(); await settings().click(); await dialog().waitFor(); await until(() => model().locator('option[value="base.en"]').count(), 'speech profiles render'); }
@@ -441,11 +441,11 @@ try {
     await page.getByRole('heading', { name: 'Find a passage', exact: true }).waitFor();
     assert.match(await controlsTrigger().innerText(), /Auto/, 'The closed trigger preserves an unmistakable automatic-listening status');
     await openControls();
-    assert.equal(await page.getByLabel('Listening mode', { exact: true }).inputValue(), 'automatic', 'Returning to Scripture reflects its actual armed mode');
-    assert.equal(await page.getByLabel('Listening mode', { exact: true }).isDisabled(), true);
+    assert.equal(await page.locator('.w-listener .w-pill').innerText(), 'Auto publish', 'Returning to Scripture reflects its actual armed mode');
+    assert.equal(await page.getByLabel('Listening mode', { exact: true }).count(), 0, 'A running session shows its mode as status rather than an editable control');
     assert.equal(await voiceCommands().isChecked(), true, 'Returning to Scripture preserves its armed voice commands');
     assert.equal(await voiceCommands().isDisabled(), true);
-    await page.getByText('AUTO ARMED', { exact: true }).waitFor(); await stop().waitFor();
+    await page.locator('.w-listener .w-pill').filter({hasText:'Auto publish'}).waitFor(); await stop().waitFor();
   }
   await until(() => audioRequests().length > windowsBeforeNavigation, 'the same live session continues transcribing after Studio and Lyrics navigation');
   assert.ok(audioRequests().slice(windowsBeforeNavigation).every(call => call.session === automaticSession.id), 'Navigation keeps the original listening session ID');
@@ -469,7 +469,7 @@ try {
   await armDialog().getByRole('button', { name: 'Cancel', exact: true }).click(); await armDialog().waitFor({ state: 'hidden' });
   assert.equal((await media()).calls.length, capturesBeforeRearm, 'Dismissing rearm confirmation does not reacquire the input');
   assert.equal(sessionRequests().length, startsWhileArmed, 'Dismissing rearm confirmation does not create a listener');
-  assert.equal(await page.getByText('AUTO ARMED', { exact: true }).count(), 0);
+  assert.equal(await page.locator('.w-listener .w-pill').filter({hasText:'Auto publish'}).count(), 0);
   checks.push('An armed Scripture Auto publish session, voice commands and status survive repeated Studio/channel navigation with the same session and capture; Lyrics stays independent, and restarting still requires explicit confirmation');
 
   await page.reload(); await page.getByRole('heading', { name: 'Find a passage', exact: true }).waitFor();

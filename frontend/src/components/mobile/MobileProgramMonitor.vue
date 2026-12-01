@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
+const props = withDefaults(defineProps<{ outputId?: 'program-monitor' | 'multiview' }>(), { outputId: 'program-monitor' });
 const emit = defineEmits<{ ready: [value: boolean] }>();
 const video = ref<HTMLVideoElement | null>(null), ready = ref(false);
 let socket: WebSocket | null = null, peer: RTCPeerConnection | null = null, peerId = '', stopped = false;
 let pending: RTCIceCandidateInit[] = [], retry: ReturnType<typeof setTimeout> | undefined, timeout: ReturnType<typeof setTimeout> | undefined;
 let messages: Promise<void> = Promise.resolve();
-const outputId = 'program-monitor';
+const outputId = props.outputId;
+defineExpose({ video });
 function status(value: boolean) { ready.value = value; emit('ready', value); }
 function resetPeer() {
   clearTimeout(timeout); peer?.close(); peer = null; peerId = ''; pending = []; status(false);
@@ -16,7 +18,7 @@ function request() { if (!document.hidden) send({ t: 'watch', outputId }); }
 function close() { clearTimeout(retry); resetPeer(); const previous = socket; socket = null; previous?.close(); }
 function connect() {
   if (stopped || document.hidden || socket) return;
-  const current = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/mobile/signal`); socket = current;
+  const current = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}${outputId === 'multiview' ? '/mobile/scenes/signal' : '/mobile/signal'}`); socket = current;
   current.onmessage = event => {
     messages = messages.then(async () => {
       if (current !== socket || stopped) return;
@@ -55,5 +57,5 @@ function visibility() { if (document.hidden) close(); else connect(); }
 onMounted(() => { connect(); document.addEventListener('visibilitychange', visibility); });
 onBeforeUnmount(() => { stopped = true; close(); document.removeEventListener('visibilitychange', visibility); });
 </script>
-<template><video ref="video" class="mobile-program-video" :class="{ ready }" autoplay muted playsinline disablepictureinpicture aria-label="Muted live Program monitor" @playing="status(true)" @stalled="status(false)" @waiting="status(false)" /></template>
+<template><video ref="video" class="mobile-program-video" :class="{ ready }" autoplay muted playsinline disablepictureinpicture :aria-label="outputId === 'multiview' ? 'Rendered scene previews' : 'Muted live Program monitor'" @playing="status(true)" @stalled="status(false)" @waiting="status(false)" /></template>
 <style scoped>.mobile-program-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #090b0e; opacity: 0; pointer-events: none; }.mobile-program-video.ready { opacity: 1; }</style>

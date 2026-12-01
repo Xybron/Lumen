@@ -37,13 +37,13 @@ export interface PlaybackEngine {
   setMode(m: Mode): void;
   toggleMode(): void;
   toggleBlank(): void;
-  sendState(): void;
+  sendState(manual?: boolean): void;
   applyExternal(state: ProjectionState): void;
   applyRemotePresentation(state: ProjectionState): void;
   dispose(): void;
 }
 
-export function createPlaybackEngine(channelId: string, opts?: { defaultMode?: Mode; external?: boolean }): PlaybackEngine {
+export function createPlaybackEngine(channelId: string, opts?: { defaultMode?: Mode; external?: boolean; listeningCue?: boolean }): PlaybackEngine {
   const content = useContentStore();
   // Detached scope owns every watcher/computed below so dispose() tears them all
   // down when the channel is removed.
@@ -59,7 +59,7 @@ export function createPlaybackEngine(channelId: string, opts?: { defaultMode?: M
 
     const items = computed<Item[]>(() => content.playlistForChannel(channelId)?.items ?? []);
     const externalCue = ref<Item | null>(null);
-    const current = computed<Item | undefined>(() => opts?.external ? externalCue.value ?? undefined : items.value[index.value]);
+    const current = computed<Item | undefined>(() => opts?.external||opts?.listeningCue&&externalCue.value ? externalCue.value ?? undefined : items.value[index.value]);
 
     // Keep the on-air cue anchored by ID when groups or slide order are edited.
     // Moving a slide must not silently replace it with its new neighbour.
@@ -122,6 +122,7 @@ export function createPlaybackEngine(channelId: string, opts?: { defaultMode?: M
     }
 
     function goNext() {
+      if(opts?.listeningCue)externalCue.value=null;
       if (opts?.external) return;
       const ni = nextPlayableIndex(index.value, 1);
       if (ni != null) {
@@ -130,18 +131,22 @@ export function createPlaybackEngine(channelId: string, opts?: { defaultMode?: M
       } else {
         pause();
       }
+      if(opts?.listeningCue)sendState(true);
     }
 
     function goPrev() {
+      if(opts?.listeningCue)externalCue.value=null;
       if (opts?.external) return;
       const pi = nextPlayableIndex(index.value, -1);
       if (pi != null) {
         index.value = pi;
         onSlideChange();
       }
+      if(opts?.listeningCue)sendState(true);
     }
 
     function jumpTo(i: number) {
+      if(opts?.listeningCue)externalCue.value=null;
       if (opts?.external) return;
       if (i < 0 || i >= items.value.length) return;
       if (items.value[i]?.type === 'section') {
@@ -152,6 +157,7 @@ export function createPlaybackEngine(channelId: string, opts?: { defaultMode?: M
         index.value = i;
       }
       onSlideChange();
+      if(opts?.listeningCue)sendState(true);
     }
 
     function setMode(m: Mode) {
@@ -166,8 +172,10 @@ export function createPlaybackEngine(channelId: string, opts?: { defaultMode?: M
     }
 
     function toggleBlank() {
+      if(opts?.listeningCue)externalCue.value=null;
       if (opts?.external) return;
       blanked.value = !blanked.value;
+      if(opts?.listeningCue)sendState(true);
     }
 
     function onSlideChange() {
@@ -181,6 +189,7 @@ export function createPlaybackEngine(channelId: string, opts?: { defaultMode?: M
     }
 
     const projectionState = computed<ProjectionState>(() => ({
+      ...(opts?.listeningCue&&externalCue.value?{cue:externalCue.value}:{}),
       channelId,
       playlistId: content.playlistForChannel(channelId)?.id ?? null,
       index: index.value,
@@ -192,16 +201,17 @@ export function createPlaybackEngine(channelId: string, opts?: { defaultMode?: M
       durationMs: totalMs.value,
     }));
 
-    function sendState() {
-      if (opts?.external) return;
-      broadcast({ t: 'state', channel: channelId, payload: { ...projectionState.value, elapsedMs: elapsedMs.value } });
+    function sendState(manual=false) {
+      if (opts?.external||opts?.listeningCue&&externalCue.value) return;
+      broadcast({ t: 'state', channel: channelId, payload: { ...projectionState.value, elapsedMs: elapsedMs.value,...(manual&&opts?.listeningCue?{listeningManual:true}:{}) } });
       broadcast({ t: 'tick', channel: channelId, elapsedMs: elapsedMs.value, remainingMs: remainingMs.value });
     }
-    function applyExternal(state: ProjectionState) { if (opts?.external) { externalCue.value=state.cue??null;blanked.value=state.blanked;mode.value='manual';playing.value=false; } }
+    function applyExternal(state: ProjectionState) { if (opts?.external||opts?.listeningCue) { externalCue.value=state.cue??null;blanked.value=state.blanked;mode.value='manual';playing.value=false; } }
     function applyRemotePresentation(state: ProjectionState) {
       if (opts?.external || state.channelId !== channelId || state.playlistId !== content.playlistForChannel(channelId)?.id) return;
       const requested = presentationItem(items.value, state);
       if (state.itemId && !requested) return;
+      if(opts?.listeningCue)externalCue.value=null;
       timer.stop(); mode.value = 'manual'; playing.value = false;
       index.value = requested ? items.value.indexOf(requested) : Math.max(0, Math.min(items.value.length - 1, Number.isInteger(state.index) ? state.index : 0));
       blanked.value = state.blanked;

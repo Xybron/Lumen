@@ -13,8 +13,8 @@ Chrome, FFmpeg or a terminal to operate their station.
 2. Run the installer, then open **Lumen** from the Start menu or desktop shortcut.
    The application starts its local server automatically.
 3. Sign into the new station with **admin / admin**. Open your profile menu,
-   choose **Team & roles**, and change that password.
-4. Open **profile image → Data settings → Import**, choose your `.lumen` file,
+   choose **My account**, and change that password.
+4. Open **profile image → Settings → Data & defaults → Open data settings → Import**, choose your `.lumen` file,
    select **Preview file**, review the selected content, then **Import selected**.
 5. Connect your camera through its capture card. In Studio, add a Camera source,
    allow camera access, select the card and check its preview. Device selections
@@ -42,7 +42,7 @@ do not disable Gatekeeper globally.
 
 ## Move your library from the development Mac
 
-In the existing Lumen station, open **profile image → Data settings → Export**.
+In the existing Lumen station, open **profile image → Settings → Data & defaults → Open data settings → Export**.
 Select the Bibles, songs, media, presentations, scenes and other content you want
 to take, then export the `.lumen` file. Copy it to the destination computer and
 import it there. Accounts and device-specific camera/microphone selections remain
@@ -84,8 +84,9 @@ updates and works when opening Lumen from Finder. Only the AssemblyAI key is
 read from this file; it is not sent to the interface or copied into an installer.
 A process environment key takes precedence, followed by a project-root `.env`
 key, then the station key. Listening checks the setting when starting a session.
-Choose **AssemblyAI** in Scripture listening controls;
-Notes can link to that same active transcript without another microphone stream.
+Choose **Online** in the **Lumen Listen** controls. Starting from Scripture links
+only that channel. Lyrics and individual Notes can explicitly link to the same
+audio session; unlinking the last channel stops listening.
 
 Notes is also a dedicated channel in the dock. Existing Notes-only channels
 upgrade in place, preserving their slides, private drafts and transcripts;
@@ -93,6 +94,16 @@ Notes in mixed presentations stay where they are. In Studio, use **New source �
 Lumen channel** to add Notes, select its layer, then choose **Full screen**, **Bottom** or
 **Top** in the inspector. Full screen uses the saved slide design. Bottom and
 Top use the layer's own text and background controls over the scene.
+
+The floating channel dock stays available above workspace panels, including
+Notes and nested pickers. Choose Studio or another channel directly; Notes saves
+its private draft before switching and stays open if that save fails. Unfinished
+song and slide edits are kept privately for the current signed-in session and
+return when you reopen that editor. Switching workspaces does not publish them.
+Returning to a channel with a suspended Notes workspace reopens that note,
+including its transcript panel, selected phrases, scroll positions and writing
+cursor. This view state lasts for the current signed-in session. Closing Notes
+deliberately leaves it closed on return; its saved draft remains available.
 
 Original recordings are in the `recordings` subfolder of that station folder.
 The **Recordings → Storage** window shows its exact path. To put future
@@ -129,6 +140,12 @@ publishing and recording keep their existing encoding settings. Output
 diagnostics report the negotiated codec and configured bitrate ceiling. Initial
 connection bandwidth estimation can briefly reduce resolution before full HD
 settles; a frame-rate check alone does not prove full-resolution delivery.
+The managed Mac renderer uses software WebRTC video encoding. After its full audience
+H.264 sender produces frames, it requests resolution-preserving adaptation;
+under constrained bandwidth or processing power this can reduce frame rate.
+The preference is per sender and does not change shared Program tracks,
+recording, private monitors, or other platforms. Unsupported browsers retain
+their previous adaptation policy with a bitrate-only update.
 If a connected preferred encoder repeatedly reports zero frames, the affected
 viewer retries with the browser's default codec and bitrate. That decision is
 retained for that viewer until it disconnects, while other viewers keep their
@@ -314,6 +331,10 @@ presented fps, 1920×1080 for at least 95% of the measured time, no frame gap of
 Neither short profile replaces a service-length test with the actual displays,
 capture devices and content.
 
+For repeated startup/reconnection checks, retained encoder diagnostics, and
+interpretation of frame versus heartbeat delays, see
+[Encoder reliability](ENCODER-RELIABILITY.md).
+
 ### Local Mac update retention
 
 Use `node desktop/scripts/update-mac.mjs /absolute/path/to/Lumen.app` for future
@@ -327,3 +348,37 @@ one recent working app backup and removes older timestamped app backups only.
 A pending update blocks another installation until confirmed, preventing backup
 accumulation. On a failed launch, restore the previous app; do not confirm it.
 Station-data snapshots are deliberately outside app-retention cleanup.
+
+
+### Test Scripture Follow reading
+
+In Scripture, open **Lumen Listen**, choose **Cloud**, enable **Follow reading**
+and select **Auto publish**. Start listening and cite a passage. Read the displayed
+verse through to its end; Lumen follows to the next verse. Try “next verse”,
+“go back”, “next chapter”, “previous chapter”, “let’s go to verse seven”,
+“no, verse nine”, “let’s move to chapter four” and
+“give me KJV” or “give me this in the NIV” (or another installed translation). Prepare only shows suggestions
+without publishing. Manual Scripture changes disarm Auto publish; unlink and
+relink the channel to explicitly arm it again.
+Chapter directions start at verse 1 and retain the current book and translation.
+At the first or last chapter, an unavailable chapter leaves the live passage unchanged.
+A named chapter such as “if you go to the book of Ecclesiastes 3” also starts at
+verse 1 with Follow reading enabled. Prepare only previews it; Auto publish
+updates the channel live cue. Saved live content survives app restarts until
+replaced or cleared; a new listening session does not replay old speech.
+
+While listening, the panel shows the input, current publishing mode and live
+transcript. Open **Settings** for microphone testing, local model preferences,
+and **Save last 12 seconds for review** or previously saved listening examples.
+
+### Offline operation
+
+See [Offline operation](OFFLINE.md) for local and internet-only capabilities,
+connection indicators, speech-model preparation, and offline regression checks.
+
+### Managed distribution builds
+
+Packaged builds now require a confirmed church account and a manually approved
+license. See [Distribution](DISTRIBUTION.md) for LAB setup, 30-day offline
+permission, manual releases, customer readiness and diagnostic smoke accounts.
+The local update and `--confirm-working` procedure above is unchanged.

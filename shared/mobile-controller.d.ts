@@ -10,7 +10,7 @@ export interface MobileScene {
 export type MobileSelection = CueSelection | { kind: 'presentation'; index: number };
 export interface MobileChannel {
   id: string; name: string; kind: string; revision: string;
-  live: { title: string; text: string; reference: string } | null; blanked: boolean;
+  live: { title: string; text: string; reference: string; selection?: MobileSelection } | null; blanked: boolean;
   items: { id: string; title: string; text: string; index: number }[]; versionId?: string;
   itemsTruncated?: boolean;
 }
@@ -23,6 +23,7 @@ export interface MobileSnapshot {
   channels: MobileChannel[];
 }
 export type MobileAction =
+  | { type: 'scene-take'; sceneId: string; transition: 'cut' | 'fade'; durationMs?: number }
   | { type: 'preview'; sceneId: string }
   | { type: 'take'; transition: 'cut' | 'fade'; durationMs?: number }
   | { type: 'main-audio'; muted?: boolean; volume?: number }

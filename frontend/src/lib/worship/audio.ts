@@ -1,7 +1,10 @@
 export type ListeningProcessing = 'speech' | 'mixer';
 export interface ListeningLevels { rms:number; peak:number; clipping:boolean }
 export interface ListeningInputInfo { deviceId:string; label:string; sampleRate:number; processing:ListeningProcessing }
+export type SwitchListeningInput = (deviceId:string,beforeCommit:(info:ListeningInputInfo)=>Promise<void>)=>Promise<ListeningInputInfo>;
 export interface ListeningCaptureOptions {
+  onInputControl?:(change:SwitchListeningInput)=>void;
+  onInputChanged?:()=>void;
   /** Existing Program audio. Only cloned tracks are owned/stopped by listening. */
   stream?:MediaStream;
   signal?:AbortSignal;
@@ -40,7 +43,8 @@ async function openListeningInput(deviceId:string,onSamples:(samples:Float32Arra
   if(!options.stream&&!navigator.mediaDevices?.getUserMedia)throw new Error('Listening requires localhost or HTTPS and a browser with microphone support.');
   const signal=options.signal,processing=options.processing??'speech';
   let stopped=false,stream:MediaStream|undefined,context:AudioContext|undefined,source:MediaStreamAudioSourceNode|undefined,node:AudioWorkletNode|undefined;
-  let effectiveDeviceId='',deviceCheckSequence=0;
+  let effectiveDeviceId='',deviceCheckSequence=0,switching=false;
+  let pendingStream:MediaStream|undefined;
   const ended=()=>{if(stopped)return;stop();onEnded();};
   const deviceChange=()=>{
     const sequence=++deviceCheckSequence;
@@ -62,6 +66,7 @@ async function openListeningInput(deviceId:string,onSamples:(samples:Float32Arra
     if(node){node.port.onmessage=null;node.port.close();node.disconnect();}
     source?.disconnect();
     stream?.getTracks().forEach(track=>{track.onended=null;track.stop();});
+    pendingStream?.getTracks().forEach(track=>track.stop());pendingStream=undefined;
     if(context&&context.state!=='closed')void context.close().catch(()=>{});
   };
   signal?.addEventListener('abort',stop,{once:true});
@@ -100,6 +105,33 @@ async function openListeningInput(deviceId:string,onSamples:(samples:Float32Arra
       }
     };
     options.onInfo?.({deviceId:settings.deviceId??deviceId,label:track.label||'Audio input',sampleRate,processing});
+    options.onInputControl?.(async(nextDevice,beforeCommit)=>{
+      check();if(switching)throw new Error('An audio input change is already in progress.');
+      switching=true;let acquired:MediaStream|undefined,nextSource:MediaStreamAudioSourceNode|undefined;
+      try{
+        acquired=await navigator.mediaDevices.getUserMedia(listeningAudioConstraints(nextDevice,processing));
+        pendingStream=acquired;check();
+        const nextTrack=acquired.getAudioTracks()[0];
+        if(!nextTrack||nextTrack.readyState!=='live')throw new Error('The selected audio input disconnected.');
+        const nextSettings=nextTrack.getSettings();
+        const info={deviceId:nextSettings.deviceId??nextDevice,label:nextTrack.label||'Audio input',sampleRate,processing};
+        nextSource=context!.createMediaStreamSource(acquired);
+        // Keep the current source audible to recognition until the replacement
+        // is open and the station accepts its metadata. No new session/lease.
+        await beforeCommit(info);check();
+        if(nextTrack.readyState!=='live')throw new Error('The selected audio input disconnected.');
+        source?.disconnect();stream?.getTracks().forEach(t=>{t.onended=null;t.stop();});
+        stream=acquired;source=nextSource;pendingStream=undefined;
+        nextTrack.onended=ended;
+        navigator.mediaDevices.removeEventListener?.('devicechange',deviceChange);
+        effectiveDeviceId=info.deviceId;deviceCheckSequence++;
+        if(effectiveDeviceId&&!['default','communications'].includes(effectiveDeviceId))navigator.mediaDevices.addEventListener?.('devicechange',deviceChange);
+        else effectiveDeviceId='';
+        options.onInputChanged?.();source.connect(node!);options.onInfo?.(info);
+        acquired=undefined;return info;
+      }catch(error){nextSource?.disconnect();acquired?.getTracks().forEach(t=>t.stop());throw error;}
+      finally{pendingStream=undefined;switching=false;}
+    });
     return stop;
   }catch(error){stop();throw error;}
 }
@@ -126,7 +158,7 @@ export function captureStreaming(deviceId:string,onPacket:(pcm:ArrayBuffer)=>voi
         used=0;onPacket(bytes);
       }
     }
-  },onEnded,options);
+  },onEnded,{...options,onInputChanged:()=>{used=0;options.onInputChanged?.();}});
 }
 
 /** Return false to defer a window, or a promise to hold subsequent windows until
@@ -169,7 +201,7 @@ export async function captureListening(deviceId:string,onWindow:(audio:Blob,leve
     }
     for(const sample of samples){ring[cursor]=sample;cursor=(cursor+1)%ring.length;count=Math.min(ring.length,count+1);}
     fresh+=samples.length;emit();
-  },()=>{stop();onEnded();},options);
+  },()=>{stop();onEnded();},{...options,onInputChanged:()=>{ring.fill(0);cursor=0;count=0;fresh=0;options.onInputChanged?.();}});
   if(stopped||options.signal?.aborted){stopInput();stop();return stop;}
   options.signal?.addEventListener('abort',stop,{once:true});
   return stop;

@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { nextTick, ref } from 'vue';
 import { useEventListener } from '@vueuse/core';
 import { Grid2X2, GripVertical, ArrowUpRight, Maximize2, Minimize2, Minus, RotateCcw, MoveDiagonal2 } from 'lucide-vue-next';
 import { useMultiview, useMultiviewWindow } from '@/composables/useMultiview';
 import StudioMultiview from '@/components/studio/StudioMultiview.vue';
 import { sceneShortcutProblem } from '@/lib/studio/scene-shortcuts';
+import { workspaceDockTarget } from '@/composables/useWorkspaceDock';
 
-const route = useRoute(), multiview = useMultiview();
+const multiview = useMultiview();
 const { element, style, dragging, resizing, begin, move, finish, cancel, reset, keyboard } = useMultiviewWindow();
 const isFullscreen = ref(false);
 useEventListener(document, 'fullscreenchange', () => { isFullscreen.value = !!element.value && document.fullscreenElement === element.value; });
@@ -20,30 +20,35 @@ async function toggleFullscreen() {
     board.value?.focus();
   } catch { /* The current window may not support fullscreen. */ }
 }
-async function collapse(restoreFocus = true) {
+async function collapse() {
   if (element.value && document.fullscreenElement === element.value) await document.exitFullscreen().catch(() => {});
   multiview.collapse();
-  if (restoreFocus) { await nextTick(); document.querySelector<HTMLButtonElement>('[data-multiview-trigger]')?.focus({ preventScroll: true }); }
+  await nextTick();
+  document.querySelector<HTMLButtonElement>('[data-multiview-trigger]')?.focus({ preventScroll: true });
 }
-watch(() => route.name, (name, previous) => {
-  if (name === 'studio' && previous !== 'studio') void collapse(false);
-}, { immediate: true });
 function keydown(event: KeyboardEvent) {
+  const target = event.target instanceof Element ? event.target : null;
+  const dialog = target?.closest('[role="dialog"]');
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat || event.isComposing ||
-    (event.target as Element | null)?.closest('input,textarea,select,[contenteditable="true"],[role="dialog"],[role="menu"]')) return;
+    target?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="menu"]') ||
+    (dialog && !dialog.contains(element.value))) return;
   if (event.key === 'Escape' && (dragging.value || resizing.value)) { event.preventDefault(); event.stopPropagation(); cancel(); }
   else if (event.key.toLowerCase() === 'f') { event.preventDefault(); event.stopPropagation(); void toggleFullscreen(); }
   else if (event.key === 'Escape' && !isFullscreen.value) { event.preventDefault(); event.stopPropagation(); void collapse(); }
 }
 function isolateKeys(event: KeyboardEvent) {
+  if (event.key === 'Tab') return;
   // Header/root focus must not advance or publish a channel underneath this
   // window. Only explicit configured scene chords reach the global listener.
   if (sceneShortcutProblem(event) !== null) event.stopPropagation();
 }
 </script>
 <template>
+  <!-- Share the dock's active focus scope so a workspace can stay open while
+       Multiview remains clickable, keyboard accessible and visible above it. -->
+  <Teleport :to="workspaceDockTarget">
   <section v-if="multiview.open.value" ref="element" class="floating-multiview" :class="{ 'multiview-dragging': dragging, 'multiview-resizing': resizing }"
-    :style="style" role="region" aria-label="Floating Multiview" tabindex="-1" data-testid="floating-multiview" @keydown.capture="keydown" @keydown="isolateKeys">
+    :style="style" role="region" aria-label="Floating Multiview" aria-live="off" tabindex="-1" data-workspace-utility="multiview" data-testid="floating-multiview" @keydown.capture="keydown" @keydown="isolateKeys">
     <header class="multiview-window-header">
       <button class="multiview-window-title" aria-label="Move Multiview" title="Drag to move · Arrow keys to nudge · Home to reset"
         :disabled="isFullscreen" @pointerdown="begin($event)" @pointermove="move" @pointerup="finish" @pointercancel="cancel" @lostpointercapture="finish" @keydown="keyboard($event)" @dblclick="reset">
@@ -58,9 +63,10 @@ function isolateKeys(event: KeyboardEvent) {
     <StudioMultiview ref="board" :standalone="isFullscreen" />
     <button v-if="!isFullscreen" class="multiview-window-resize" aria-label="Resize Multiview" title="Drag to resize · Arrow keys to resize" @pointerdown="begin($event, 'resize')" @pointermove="move" @pointerup="finish" @pointercancel="cancel" @lostpointercapture="finish" @keydown="keyboard($event, true)"><MoveDiagonal2 :size="12" /></button>
   </section>
+  </Teleport>
 </template>
 <style scoped>
-.floating-multiview { position: fixed; z-index: 42; display: flex; flex-direction: column; min-width: 0; overflow: hidden; background: #151619; border: 1px solid #ffffff24; border-radius: 12px; box-shadow: 0 20px 64px #0009, 0 2px 8px #0006; outline: none; }
+.floating-multiview { position: fixed; z-index: 55; pointer-events: auto; display: flex; flex-direction: column; min-width: 0; overflow: hidden; background: #151619; border: 1px solid #ffffff24; border-radius: 12px; box-shadow: 0 20px 64px #0009, 0 2px 8px #0006; outline: none; }
 .floating-multiview:focus-visible { border-color: var(--accent, #ddfb73); }
 .floating-multiview:fullscreen { inset: 0 !important; width: 100vw !important; height: 100vh !important; border: 0; border-radius: 0; background: #101113; }
 .floating-multiview > :deep(.studio-multiview) { flex: 1; overflow: hidden; }

@@ -58,9 +58,12 @@ try{
   assert.ok((await page.locator('.w-transcript').boundingBox()).height>=80,'The live words remain readable');
   await page.screenshot({path:path.join(output,'live-desktop.png'),fullPage:true});
   assert.equal((await(await request.get(`${base}/api/worship/listening/examples?channel=scripture`)).json()).length,0);
+  await page.getByRole('button',{name:'Listening settings',exact:true}).click();
   await page.getByRole('button',{name:'Save last 12 seconds for review'}).click();await until(()=>messages.some(m=>m.type==='example'),'saved example');
   const sample=messages.find(m=>m.type==='example').example;assert.equal(sample.reviewed,false);assert.equal(sample.transcript,null);
+  await page.getByRole('dialog',{name:'Listening settings',exact:true}).getByRole('button',{name:'Done',exact:true}).click();
   await page.getByRole('button',{name:'Stop listening',exact:true}).click();await until(()=>page.evaluate(()=>window.__captures.every(t=>t.readyState==='ended')),'microphone stopped');
+  await page.getByRole('button',{name:'Listening settings',exact:true}).click();
   await page.locator('summary').filter({hasText:'Saved listening examples'}).click();
   await page.getByRole('button',{name:/^Review ·/}).click();const dialog=page.getByRole('dialog',{name:'Review microphone example'});await dialog.waitFor();
   await dialog.getByLabel('Example speaker').fill('Automated browser fixture');await dialog.getByLabel('Example notes').fill('Reviewed source audio; captured excerpt still needs human annotation.');

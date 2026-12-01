@@ -51,7 +51,7 @@ export function logout(sessionId: string) {
 
 // Resolve a session id to its user, sliding the expiry's last_seen. Expired
 // sessions are deleted. This is the LOCAL authority — no network involved.
-export function sessionUser(sessionId: string | undefined): SessionUser | null {
+export function sessionUser(sessionId: string | undefined, recordActivity = true): SessionUser | null {
   if (!sessionId) return null;
   const db = getDb();
   const s = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId) as
@@ -62,7 +62,7 @@ export function sessionUser(sessionId: string | undefined): SessionUser | null {
     db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId);
     return null;
   }
-  db.prepare('UPDATE sessions SET last_seen = ? WHERE id = ?').run(new Date().toISOString(), sessionId);
+  if (recordActivity) db.prepare('UPDATE sessions SET last_seen = ? WHERE id = ?').run(new Date().toISOString(), sessionId);
   const u = db.prepare('SELECT * FROM users WHERE id = ?').get(s.user_id) as UserRow | undefined;
   return u ? toSessionUser(u) : null;
 }
@@ -84,8 +84,8 @@ export function readSession(req: Request): SessionUser | null {
 // Resolve a user from a raw Cookie header — used to authenticate WebSocket
 // connections from their upgrade request (the httpOnly cookie rides along
 // automatically; the browser JS never has to read it).
-export function userFromCookieHeader(cookieHeader: string | undefined): SessionUser | null {
-  return sessionUser(parseCookie(cookieHeader, SESSION_COOKIE));
+export function userFromCookieHeader(cookieHeader: string | undefined, recordActivity = true): SessionUser | null {
+  return sessionUser(parseCookie(cookieHeader, SESSION_COOKIE), recordActivity);
 }
 
 // Express middleware: 401 unless a valid session is present. Attaches the user.

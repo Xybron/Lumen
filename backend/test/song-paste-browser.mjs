@@ -10,6 +10,7 @@ import { chromium } from 'playwright-core';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-song-paste-'));
+const artifacts = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-song-preview-report-'));
 const port = await new Promise((resolve, reject) => {
   const listener = net.createServer();
   listener.once('error', reject);
@@ -99,7 +100,7 @@ try {
       async () =>
         (await canvas.count()) &&
         (await canvas.locator('.cue-body').textContent()) === text &&
-        (await canvas.locator('.cue-reference').textContent()) === reference,
+        (await canvas.locator('.cue-reference').allTextContents()).join('') === reference,
       'audience lyrics and section name',
     );
   }
@@ -145,8 +146,26 @@ try {
   assert.equal(await show.isChecked(), false);
   assert.equal(await previous.isDisabled(), true);
   await screenIs(preview, verse, '');
+  const centered = async label => {
+    await until(async () => preview.evaluate(el => {
+      const frame = el.getBoundingClientRect(), body = el.querySelector('.cue-body').getBoundingClientRect();
+      return Math.abs((body.top + body.bottom - frame.top - frame.bottom) / 2) < 1
+        && Math.abs((body.left + body.right - frame.left - frame.right) / 2) < 1;
+    }), label + ' is centered horizontally and vertically');
+  };
+  await centered('Blank-line preview');
+  const selectStyle = await split.evaluate(el => {
+    const s = getComputedStyle(el);
+    return { appearance:s.appearance, padding:s.paddingInlineEnd, position:s.backgroundPosition, image:s.backgroundImage };
+  });
+  assert.equal(selectStyle.appearance, 'none');
+  assert.equal(selectStyle.padding, '36px');
+  assert.ok(selectStyle.position.includes('12px') && selectStyle.image.includes('svg'), 'Inset dropdown chevron');
+  await page.screenshot({path:path.join(artifacts,'preview-blank-line.png')});
   await split.selectOption({ label: 'Every line' });
   await screenIs(preview, 'Through the open doors', '');
+  await centered('Every-line preview');
+  await page.screenshot({path:path.join(artifacts,'preview-every-line.png')});
   await next.click();
   await screenIs(preview, 'We gather with our song', '');
   await split.selectOption({ label: 'Blank line' });
@@ -172,6 +191,10 @@ try {
   await dialog.getByText('Credits', { exact: true }).click();
   await field('Writer / artist').fill('Lumen rehearsal team');
   await field('Copyright / licence credit').fill('Original rehearsal lyrics');
+  await until(async () => preview.evaluate(el => {
+    const body = el.querySelector('.cue-body').getBoundingClientRect(), credit = el.querySelector('.cue-attribution')?.getBoundingClientRect();
+    return credit && body.bottom < credit.top;
+  }), 'credits remain clear of lyrics');
   const colors = (canvas) =>
     canvas.evaluate((el) => ({
       background: getComputedStyle(el).backgroundColor,
@@ -342,6 +365,7 @@ try {
   console.log(
     'Passed: whole-song paste and edit, split modes, stepping, labels, credits, cancel, stable IDs, setlist and live isolation, reload and explicit live projection.',
   );
+  console.log('Preview screenshots:', artifacts);
   passed = true;
 } catch (error) {
   console.error(error, logs, 'Station fixture:', directory);

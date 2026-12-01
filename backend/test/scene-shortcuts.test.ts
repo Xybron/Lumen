@@ -5,6 +5,7 @@ import { initialProduction } from '../src/production-schema.js';
 
 const key = (patch: Partial<SceneShortcutKey> = {}): SceneShortcutKey => ({ code: 'Digit1', ctrlKey: true, metaKey: false, shiftKey: true, altKey: false, ...patch });
 const binding = { sceneId: 'scripture', code: 'Digit1', alt: false, transition: 'cut' as const, durationMs: 300 };
+type ShortcutRoot = Pick<Document, 'querySelector' | 'querySelectorAll'>;
 
 test('scene shortcuts require an explicit modified chord, never existing channel or typing shortcuts', () => {
   assert.equal(sceneShortcutProblem(key()), null);
@@ -47,8 +48,8 @@ test('scene binding identity survives rename and reorder and never binds an inde
   assert.equal(scenes.filter(scene => scene.id !== 'scripture').some(scene => scene.id === saved[0].sceneId), false);
 });
 test('editable surfaces, open dialogs/menus and animation rehearsals block global takes', () => {
-  const none = { querySelector: () => null } as unknown as Pick<Document, 'querySelector'>;
-  const openDialog = { querySelector: () => ({}) } as unknown as Pick<Document, 'querySelector'>;
+  const none = { querySelector: () => null } as unknown as ShortcutRoot;
+  const openDialog = { querySelector: () => ({}) } as unknown as ShortcutRoot;
   const editable = { closest: () => ({}) } as unknown as Element;
   const canvas = { closest: () => null } as unknown as Element;
   assert.equal(sceneShortcutSurfaceBlocked(null, none, false), false);
@@ -60,13 +61,38 @@ test('editable surfaces, open dialogs/menus and animation rehearsals block globa
 
 test('persistent Scripture and Lyrics results are not treated as globally open popups', () => {
   const excludesInline=(selector:string)=>selector.includes('[role="listbox"]:not([data-channel-search-results])');
-  const inlineResults={querySelector:(selector:string)=>excludesInline(selector)?null:{}} as unknown as Pick<Document,'querySelector'>;
-  const verseButton={closest:(selector:string)=>excludesInline(selector)?null:{}} as unknown as Element;
+  const inlineResults={querySelector:(selector:string)=>excludesInline(selector)?null:{}} as unknown as ShortcutRoot;
+  const verseButton={closest:(selector:string)=>selector.includes('[role="listbox"]')&&!excludesInline(selector)?{}:null} as unknown as Element;
   assert.equal(sceneShortcutSurfaceBlocked(verseButton,inlineResults,false),false);
   const input={closest:()=>({})} as unknown as Element;
   assert.equal(sceneShortcutSurfaceBlocked(input,inlineResults,false),true,'Typing still blocks scene shortcuts');
-  const popup={querySelector:()=>({})} as unknown as Pick<Document,'querySelector'>;
+  const popup={querySelector:()=>({})} as unknown as ShortcutRoot;
   assert.equal(sceneShortcutSurfaceBlocked(verseButton,popup,false),true,'Unrelated popup lists still block');
+});
+
+test('focused floating Multiview may operate inside Notes while other surfaces stay protected', () => {
+  const workspaceSelector = '.workspace-dialog-layer[role="dialog"]';
+  const utilitySelector = '[data-workspace-utility="multiview"]';
+  const workspace = {
+    matches: (selector: string) => selector === workspaceSelector,
+    contains: (element: Element) => element === utility,
+  } as unknown as Element;
+  const utility = { closest: (selector: string) => selector === workspaceSelector ? workspace : null } as unknown as Element;
+  const control = { closest: (selector: string) => selector === utilitySelector ? utility : selector === '[role="dialog"]' ? workspace : null } as unknown as Element;
+  const notes = { closest: (selector: string) => selector === '[role="dialog"]' ? workspace : null } as unknown as Element;
+  const typing = { closest: (selector: string) => selector.includes('input') ? {} : control.closest(selector) } as unknown as Element;
+  const root = (...surfaces: Element[]) => ({ querySelector: () => surfaces[0] ?? null, querySelectorAll: () => surfaces }) as unknown as ShortcutRoot;
+  assert.equal(sceneShortcutSurfaceBlocked(control, root(workspace), false), false, 'Multiview owns its focused keyboard controls');
+  assert.equal(sceneShortcutSurfaceBlocked(notes, root(workspace), false), true, 'Notes content does not inherit the exception');
+  assert.equal(sceneShortcutSurfaceBlocked(typing, root(workspace), false), true, 'Editing the Multiview fade duration cannot take a scene');
+  assert.equal(sceneShortcutSurfaceBlocked(control, root(workspace), true), true, 'Animation rehearsal still blocks takes');
+
+  const menu = { matches: () => false, contains: () => false } as unknown as Element;
+  const otherWorkspace = { matches: (selector: string) => selector === workspaceSelector, contains: () => false } as unknown as Element;
+  const arbitraryDialog = { matches: () => false, contains: () => true } as unknown as Element;
+  assert.equal(sceneShortcutSurfaceBlocked(control, root(workspace, menu), false), true, 'Open menus keep keyboard ownership');
+  assert.equal(sceneShortcutSurfaceBlocked(control, root(workspace, otherWorkspace), false), true, 'An unrelated dialog still blocks takes');
+  assert.equal(sceneShortcutSurfaceBlocked(control, root(workspace, arbitraryDialog), false), true, 'Only workspace focus scopes may be exempted');
 });
 
 test('a Take waits for target scene channel publication, but unrelated publishing or private preparation cannot block it', () => {

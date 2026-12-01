@@ -2,7 +2,7 @@
   "name": "lumen",
   "private": true,
   "version": "1.0.0",
-  "description": "Lumen — a sleek, single-operator projection & presentation platform.",
+  "description": "Lumen \u2014 a sleek, single-operator projection & presentation platform.",
   "scripts": {
     "desktop:install": "npm --prefix desktop ci",
     "desktop:prepare": "npm run build && npm --prefix desktop run prepare:bundle",
@@ -81,8 +81,13 @@
     "test:scripture:auto": "npm run build && node backend/test/scripture-auto-browser.mjs",
     "test:listening:input": "npm run build && node backend/test/listening-input-browser.mjs",
     "test:confirmations": "npm run build && node backend/test/confirmation-dialog-browser.mjs",
+    "test:accessibility": "npm run build && node backend/test/dialog-keyboard-browser.mjs && node backend/test/confirmation-dialog-browser.mjs && node backend/test/overlay-stacking-browser.mjs && node backend/test/dialog-responsive-browser.mjs && node backend/test/editor-dialog-responsive-browser.mjs && node backend/test/notes-short-viewport-browser.mjs",
     "setup:ai": "node scripts/setup-listening.mjs",
-    "install:all": "npm install && npm --prefix frontend install && npm --prefix backend install && npm --prefix watch-relay install"
+    "install:all": "npm install && npm --prefix frontend install && npm --prefix backend install && npm --prefix watch-relay install",
+    "test:offline": "npm run build && node --import ./backend/node_modules/tsx/dist/loader.mjs --test backend/test/connectivity.test.ts backend/test/offline-station.test.ts backend/test/media-status-poller.test.ts && node backend/test/offline-platform-browser.mjs && node backend/test/offline-authoring-browser.mjs",
+    "test:worship:loading": "npm run build && node backend/test/worship-loading-browser.mjs",
+    "test:navigation": "npm run build && node backend/test/platform-navigation-browser.mjs",
+    "test:timers": "npm run build && node --import ./backend/node_modules/tsx/dist/loader.mjs --test backend/test/timers.test.ts backend/test/timer-render.test.ts && node backend/test/timer-browser.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.0.1"

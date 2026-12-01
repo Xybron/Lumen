@@ -6,6 +6,7 @@ import { Music2 } from 'lucide-vue-next';
 import BackgroundLayer from '@/components/live/BackgroundLayer.vue';
 import ContentLayer from '@/components/live/ContentLayer.vue';
 import PresentationGraphics from '@/components/live/PresentationGraphics.vue';
+import TimerFace from '@/components/timer/TimerFace.vue';
 import { useContentStore } from '@/stores/content';
 import { useChannelMirror } from '@/lib/useChannelMirror';
 import { useShortcuts } from '@/lib/keyboard';
@@ -62,8 +63,8 @@ useEventListener(document, 'dblclick', () => {
       mode="out-in"
     >
       <div :key="currentItem?.id ?? 'empty'" class="absolute inset-0">
-        <BackgroundLayer :background="currentItem?.background" />
-        <ContentLayer :item="currentItem" :prayer-label="currentPrayerLabel" />
+        <TimerFace v-if="contentStore.channels.find(channel => channel.id === channelId)?.kind === 'timer'" :channel-id="channelId" />
+        <template v-else><BackgroundLayer :background="currentItem?.background" /><ContentLayer :item="currentItem" :prayer-label="currentPrayerLabel" /></template>
       </div>
     </Transition>
 

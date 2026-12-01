@@ -209,11 +209,103 @@ try {
   await page.keyboard.press('Alt+ArrowUp');
   await page.waitForTimeout(150);
   assert.equal((await studio()).revision, beforeEdge, 'Moving the first scene up is a no-op');
+
+  const menu = page.locator('[data-studio-scene-menu]');
+  async function menuAction(id, name) {
+    await card(id).click({ button: 'right' });
+    await menu.getByRole('menuitem', { name, exact: true }).click();
+  }
+  await card('camera').click({ button: 'right' });
+  await menu.waitFor();
+  await isolated('Opening a menu on another scene');
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
+  await card('camera').focus(); await page.keyboard.press('Shift+F10');
+  await menu.waitFor();
+  await page.keyboard.press('Escape');
+  await menuAction('camera', 'Rename');
+  const rename = page.getByRole('dialog', { name: 'Rename scene', exact: true });
+  await rename.getByLabel('Scene name', { exact: true }).fill('Renamed camera');
+  await rename.getByRole('button', { name: 'Save name' }).click();
+  await until(async () => (await studio()).scenes.find(scene => scene.id === 'camera').name === 'Renamed camera', 'rename the right-clicked scene');
+  await isolated('Rename');
+  await menuAction('camera', 'Move to top');
+  await persisted(['camera', 'lyrics', 'video', 'slides', 'scripture']);
+  await menuAction('camera', 'Move to bottom');
+  await persisted(filteredOrder); await isolated('Menu reorder');
+
+  const original = (await studio()).scenes.find(scene => scene.id === 'camera');
+  await menuAction('camera', 'Duplicate');
+  const copy = await until(async () => (await studio()).scenes.find(scene => scene.name === 'Renamed camera copy'), 'duplicate target');
+  assert.equal((await studio()).previewSceneId, copy.id, 'New copy opens in Preview');
+  assert.equal((await studio()).scenes.at(-2).id, original.id, 'Copy is adjacent to its original');
+  assert.deepEqual(copy.layers.map(({ id, ...layer }) => layer), original.layers.map(({ id, ...layer }) => layer));
+  assert.ok(copy.layers.every(layer => !original.layers.some(item => item.id === layer.id)), 'Copied layers have independent IDs');
+  await menuAction(copy.id, 'Delete scene');
+  const confirmation = page.getByRole('dialog', { name: 'Delete scene?', exact: true });
+  await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.ok((await studio()).scenes.some(scene => scene.id === copy.id));
+  await menuAction(copy.id, 'Delete scene');
+  await confirmation.getByRole('button', { name: 'Delete scene', exact: true }).click();
+  await until(async () => !(await studio()).scenes.some(scene => scene.id === copy.id), 'delete only the copy');
+  assert.ok((await studio()).scenes.some(scene => scene.id === original.id));
+  assert.deepEqual((await studio()).program, baseline.program, 'Duplicate/delete preserve live snapshot');
+  await menuAction('camera', 'Scene settings');
+  await until(async () => (await studio()).previewSceneId === 'camera', 'settings opens target in Preview');
+  assert.equal(await page.locator('#studio-inspector').getByLabel('Scene name', { exact: true }).inputValue(), 'Renamed camera');
+  await card(baseline.previewSceneId).click();
+  await until(async () => (await studio()).previewSceneId === baseline.previewSceneId, 'restore fixture Preview');
+
+  // Enough offscreen scenes to require a continuous hold at either edge in
+  // both layouts. Only this disposable station receives these mutations.
+  await save(state => {
+    state.scenes.push(...Array.from({ length: 16 }, (_, i) => ({ id: `extra_${i}`, name: `Service scene ${i + 1}`, background: '#141b21', layers: [] })));
+  });
+  await until(async () => (await order()).length === 21, 'long scene list');
+  for (const view of ['Show compact scene list', 'Show scene thumbnails']) {
+    await page.getByRole('button', { name: view, exact: true }).click();
+    const before = (await studio()).scenes.map(scene => scene.id), moving = before[0];
+    await sidebar.evaluate(node => { node.scrollTop = 0; });
+    const bounds = await sidebar.boundingBox();
+    const grip = await card(moving).locator('.scene-drag-handle').boundingBox();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + 12, grip.y + 12, { steps: 4 });
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height - 6, { steps: 12 });
+    await until(() => sidebar.evaluate(node => node.scrollTop > 150), `${view}: stationary bottom-edge scroll`);
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, { steps: 8 });
+    await page.waitForTimeout(100);
+    const stopped = await sidebar.evaluate(node => node.scrollTop);
+    await page.waitForTimeout(180);
+    assert.ok(Math.abs(await sidebar.evaluate(node => node.scrollTop) - stopped) < 2, 'Scrolling stops away from edge');
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height - 6, { steps: 8 });
+    await until(() => sidebar.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop < 2), `${view}: reach bottom without releasing`, 20000);
+    await page.waitForTimeout(250);
+    await page.mouse.up();
+    await persisted([...before.slice(1), moving]);
+    const afterDrop = await sidebar.evaluate(node => node.scrollTop);
+    await page.waitForTimeout(180);
+    assert.ok(Math.abs(await sidebar.evaluate(node => node.scrollTop) - afterDrop) < 2, 'Dropping stops the scroll loop');
+    await card(moving).scrollIntoViewIfNeeded();
+    const bottomGrip = await card(moving).locator('.scene-drag-handle').boundingBox();
+    await page.mouse.move(bottomGrip.x + bottomGrip.width / 2, bottomGrip.y + bottomGrip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bottomGrip.x + 12, bottomGrip.y - 12, { steps: 4 });
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 6, { steps: 12 });
+    await until(() => sidebar.evaluate(node => node.scrollTop < 2), `${view}: reach top without releasing`, 20000);
+    await page.waitForTimeout(250);
+    await page.mouse.up();
+    await persisted(before); await isolated(`${view}: long drag in both directions`);
+  }
+  await card('camera').click({ button: 'right' });
+  await menu.waitFor();
+  await page.screenshot({ path: '/private/tmp/lumen-scene-actions.png' });
+  await page.keyboard.press('Escape');
   assert.equal(await sidebar.locator('video,audio,iframe').count(), 0);
   assert.equal(requests.some(url => url.endsWith('sidebar-video.mp4')), false);
   assert.deepEqual(errors, []);
   await page.screenshot({ path: '/private/tmp/lumen-scene-sidebar.png' });
-  console.log('Passed: compact/thumbnail drag, persisted order, filtered keyboard reordering, Preview/Program/output isolation, current channel content, private/blanked cues, still media posters and no thumbnail video players.');
+  console.log('Passed: continuous edge scrolling both directions in compact/thumbnail views, stops away from edges and after drop, correct saved order, targeted right-click and keyboard menus, rename/duplicate/settings/delete confirmation, move to top/bottom, Preview/Program/output isolation, current channel content, private/blanked cues and still media posters.');
   passed = true;
 } catch (error) {
   console.error(error, logs, 'Station fixture:', dir); process.exitCode = 1;

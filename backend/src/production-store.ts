@@ -17,15 +17,23 @@ export class ProductionStore {
   private state!: ProductionState;
   private chain: Promise<unknown> = Promise.resolve();
   private mediaTransitions: MediaTransitionSnapshot[] = [];
+  private listeners = new Set<(state: ProductionState) => void>();
+  subscribe(listener: (state: ProductionState) => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
+  private publish() { const state = this.get(); this.changed(state); for (const listener of this.listeners) listener(state); }
   constructor(private dir: string, private changed: (state: ProductionState) => void = () => {},
     private cueGates: (channelIds: string[]) => Promise<NonNullable<ProductionState['programCueGates']>> = async () => [],
-    private rendererActive: () => boolean = () => false) {}
+    private rendererActive: () => boolean = () => false,
+    private assertProduction: () => void = () => {}) {}
   async init() {
     await fs.mkdir(this.dir, { recursive: true });
     try { this.state = ProductionSchema.parse(JSON.parse(await fs.readFile(path.join(this.dir, 'production.json'), 'utf8'))); }
     catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
       this.state = initialProduction();
+      if (process.env.LUMEN_DISTRIBUTION === '1') {
+        this.state.scenes = [{ id: 'scene_main', name: 'Main', background: '#101112', layers: [] }];
+        this.state.previewSceneId = 'scene_main';
+      }
       await atomicWriteJson(path.join(this.dir, 'production.json'), this.state);
     }
   }
@@ -43,7 +51,7 @@ export class ProductionStore {
   /** The transfer coordinator publishes only after all other stores commit. */
   withTransferLock<T>(operation: (session: { state: ProductionState; file: string; replaceSync(state: ProductionState): void; publish(): void }) => Promise<T>): Promise<T> {
     const run = this.chain.then(() => operation({ state: this.get(), file: path.join(this.dir, 'production.json'),
-      replaceSync: state => { this.state = structuredClone(state); }, publish: () => this.changed(this.get()) }));
+      replaceSync: state => { this.state = structuredClone(state); }, publish: () => this.publish() }));
     this.chain = run.catch(() => {});
     return run;
   }
@@ -76,7 +84,7 @@ export class ProductionStore {
           expiresAt: this.rendererActive() ? Infinity : Date.now() + parsed.data.programTransition.durationMs + 150 });
       }
       this.state = parsed.data;
-      this.changed(this.get());
+      this.publish();
       return this.get();
     });
     this.chain = run.catch(() => {});
@@ -107,6 +115,8 @@ export class ProductionStore {
     });
   }
   command(revision: number, command: StudioCommand, authorize: () => void = () => {}) {
+    const caller = authorize;
+    authorize = () => { this.assertProduction(); caller(); };
     return this.mutate(revision, async draft => {
       authorize();
       if (command.type === 'take') {

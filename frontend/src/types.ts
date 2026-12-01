@@ -26,7 +26,7 @@ export type MusicMode = 'loop' | 'playlist' | 'off';
 // *references* a playlist for its content rather than owning items directly, so
 // the deck content (playlists[]) stays the unit of record and the same playlist
 // can back more than one channel.
-export type ChannelKind = 'presentation' | 'prayer' | 'lyrics' | 'scripture' | 'announcement' | 'notes';
+export type ChannelKind = 'presentation' | 'prayer' | 'lyrics' | 'scripture' | 'announcement' | 'notes' | 'timer';
 
 export interface Background {
   kind: BackgroundKind;
@@ -79,6 +79,7 @@ export interface Channel {
   kind: ChannelKind;
   playlistId: string; // -> Playlist.id
   defaultMode?: Mode;
+  timer?: import('../../shared/timers').TimerConfig;
   presentationGraphics?: PresentationGraphics;
   presentationGraphicPresets?: Array<{ name: string; graphics: PresentationGraphics }>;
 }
@@ -204,6 +205,8 @@ export interface Content {
 
 export interface ProjectionState {
   cue?: Item | null;
+  // Explicit operator action; ordinary state sync must not disarm listening.
+  listeningManual?: boolean;
   // Present only on server-authoritative Scripture/Lyrics projection states.
   // Used to hand off a Program route and its separately delivered cue safely.
   channelRevision?: number;
@@ -244,6 +247,7 @@ export interface PresenceEntry {
 // the always-global music/content-updated/config/presence frames) route to the
 // "__global__" topic so legacy clients keep working through the transition.
 export type BroadcastMsg =
+  | { t: 'timer-state'; payload: import('../../shared/timers').TimerState }
   | { t: 'mobile-channel-state'; channel: string; payload: ProjectionState }
   | { t: 'worship-state'; channel: string; workspace: import('../../shared/worship').WorshipWorkspace }
   | { t: 'hello'; channel?: string }

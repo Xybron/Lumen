@@ -171,6 +171,15 @@ try {
   await until(() => page.locator('video').first().evaluate(video => video.readyState >= 2 && video.videoWidth === 640), 'real full-window preview');
   if (await page.getByRole('button', { name: 'Pause preview', exact: true }).isVisible()) await page.getByRole('button', { name: 'Pause preview', exact: true }).click();
   await page.getByRole('button', { name: 'Go to clip start', exact: true }).click();
+  // Space on a native control activates that control instead of playing the
+  // timeline. The focused playhead's intentional Space shortcut is tested below.
+  await page.getByRole('button', { name: 'Audio library', exact: true }).press('Space');
+  await page.locator('.nle-bin').getByRole('heading', { name: /^Audio/ }).waitFor();
+  assert.equal(await page.getByTestId('clip-preview').locator('video').first().evaluate(video => video.paused), true, 'Space on Audio library preserves paused playback');
+  await page.getByRole('button', { name: 'Media library', exact: true }).press('Space');
+  await page.locator('.nle-bin').getByRole('heading', { name: /^Project media/ }).waitFor();
+  assert.equal(await page.getByTestId('clip-preview').locator('video').first().evaluate(video => video.paused), true, 'Space on Media library preserves paused playback');
+  checks.push('Native editor buttons retain Space activation without toggling timeline playback');
   await unchangedLive('Library and full-window preview'); checks.push('Library search, grid/list, recording picker, decoded thumbnails and editor opening');
 
   // Navigation of the picture must not become a timeline edit. Keep a clean,
@@ -332,7 +341,7 @@ try {
   await page.getByLabel('Overlay text', { exact: true }).fill(pendingText);
   assert.equal(await page.getByRole('button', { name: 'Save draft', exact: true }).isEnabled(), true, 'Typing enables Save immediately without requiring a blur');
   await page.getByLabel('Overlay text', { exact: true }).press('Control+s');
-  editorDraft = await until(async () => { const saved = (await workspace()).drafts.find(item => item.id === editorDraft.id); return saved?.revision > previousRevision && saved.timeline.tracks.flatMap(track => track.items).find(item => item.kind === 'text')?.text === pendingText && await page.getByRole('button', { name: 'Save draft', exact: true }).isDisabled() && saved; }, 'Ctrl+S flushes the still-focused text field into the saved timeline');
+  editorDraft = await until(async () => { const saved = (await workspace()).drafts.find(item => item.id === editorDraft.id); return saved?.revision > previousRevision && saved.timeline.tracks.flatMap(track => track.items).find(item => item.kind === 'text')?.text === pendingText && await page.getByRole('button', { name: 'Save draft', exact: true }).isDisabled() && await page.locator('.clips-draft-state').innerText() === 'Saved' && saved; }, 'Ctrl+S flushes the still-focused text field into the saved timeline');
   assert.equal(await page.locator('.clips-draft-state').innerText(), 'Saved');
   await page.getByRole('button', { name: 'Media library', exact: true }).click();
   const importedVideoCard = page.locator('.nle-media-card').filter({ has: page.getByRole('button', { name: `Add ${videoAsset.name} to timeline`, exact: true }) });
@@ -343,6 +352,30 @@ try {
   assert.deepEqual((await workspace()).drafts.find(draft => draft.id === editorDraft.id).timeline, editorDraft.timeline);
   await unchangedLive('Import, multitrack editing, visual transforms and save/reload');
   checks.push('Private video/image/audio imports, appended video, image overlay, text styling, canvas drag/resize, per-clip audio, six-clip persistence and focused-field Ctrl+S/dirty-state regression');
+
+  // SPA returns retain layout/search under the view being left, even though
+  // Vue Router has already advanced its global route when unmount runs.
+  await page.getByRole('button', { name: 'Audio library', exact: true }).click();
+  await page.getByLabel('Search project media', { exact: true }).fill(audioAsset.name);
+  await page.getByRole('link', { name: 'Back to recordings', exact: true }).click();
+  await page.getByRole('link', { name: 'My projects', exact: true }).click();
+  await page.getByLabel('Search projects', { exact: true }).fill(editorDraft.name);
+  await page.getByRole('button', { name: 'List view', exact: true }).click();
+  await page.getByRole('link', { name: `Edit project ${editorDraft.name}`, exact: true }).click();
+  await until(() => page.getByLabel('Search project media', { exact: true }).inputValue().then(value => value === audioAsset.name), 'editor search resumes after SPA navigation');
+  assert.ok((await page.getByRole('button', { name: 'Audio library', exact: true }).getAttribute('class')).includes('active'), 'Audio tab resumes without playback');
+  assert.ok(await page.getByRole('button', { name: 'Play preview', exact: true }).isVisible());
+  await page.getByRole('link', { name: 'Back to recordings', exact: true }).click();
+  assert.equal(await page.getByLabel('Search recordings', { exact: true }).inputValue(), '', 'Project search does not leak into the recording collection');
+  await page.getByRole('link', { name: 'My projects', exact: true }).click();
+  assert.equal(await page.getByLabel('Search projects', { exact: true }).inputValue(), editorDraft.name, 'My projects remembers its own search');
+  assert.equal(await page.getByRole('button', { name: 'List view', exact: true }).getAttribute('aria-pressed'), 'true');
+  await page.getByRole('link', { name: `Edit project ${editorDraft.name}`, exact: true }).click();
+  await page.getByLabel('Search project media', { exact: true }).fill('');
+  await page.getByRole('button', { name: 'Media library', exact: true }).click();
+  await until(() => page.getByLabel('Timeline clip name', { exact: true }).isEnabled(), 'saved editor revalidated before edits');
+  assert.equal(await page.locator('.clips-draft-state').innerText(), 'Saved');
+  checks.push('Editor tab/search and collection-specific project search/layout survive SPA return with playback paused');
 
   const timelineBeforeLock = structuredClone(editorDraft.timeline), mainTrack = editorDraft.timeline.tracks[0];
   await page.getByRole('button', { name: `Lock track ${mainTrack.name}`, exact: true }).click();

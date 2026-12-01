@@ -1,6 +1,7 @@
 import type { AgentSnapshot, Content, Role, RoleGrant, User } from '@/types';
 
 const BASE = '/api';
+export class ApiError extends Error { constructor(message: string, readonly status: number) { super(message); } }
 
 export interface AdminUser extends User {
   grants: RoleGrant[];
@@ -20,7 +21,7 @@ async function json<T>(res: Response): Promise<T> {
         : res.status === 413 ? 'This file is too large to upload.'
           : res.status >= 500 ? 'Lumen had trouble completing this request. Please try again.'
             : 'Lumen could not complete this request. Please try again.';
-    throw new Error(message);
+    throw new ApiError(message, res.status);
   }
   return (await res.json()) as T;
 }
@@ -47,7 +48,7 @@ interface MediaUploadOptions {
 
 export const api = {
   async getContent(): Promise<Content> {
-    return json<Content>(await fetch(`${BASE}/content`, { credentials: 'include' }));
+    return json<Content>(await fetch(`${BASE}/content`, { credentials: 'include', signal: AbortSignal.timeout(10000) }));
   },
   async putContent(content: Content): Promise<Content> {
     return json<Content>(
@@ -62,7 +63,7 @@ export const api = {
   // Returns null on 401 (not authenticated). Throws only on network/other errors,
   // so the identity store can keep a cached session for offline-tolerant UI.
   async me(): Promise<AuthMe | null> {
-    const res = await fetch(`${BASE}/auth/me`, { credentials: 'include' });
+    const res = await fetch(`${BASE}/auth/me`, { credentials: 'include', signal: AbortSignal.timeout(8000) });
     if (res.status === 401) return null;
     return json<AuthMe>(res);
   },
@@ -78,6 +79,18 @@ export const api = {
   },
   async logout(): Promise<void> {
     await fetch(`${BASE}/auth/logout`, { method: 'POST', credentials: 'include' });
+  },
+  async updateAccountProfile(displayName: string): Promise<AuthMe> {
+    return json<AuthMe>(await fetch(`${BASE}/settings/account`, {
+      method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ displayName }), signal: AbortSignal.timeout(10000),
+    }));
+  },
+  async changeAccountPassword(currentPassword: string, newPassword: string): Promise<void> {
+    await json(await fetch(`${BASE}/settings/account/password`, {
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword, newPassword }), signal: AbortSignal.timeout(10000),
+    }));
   },
   // ── Admin: user + role management ──
   async listUsers(): Promise<{ users: AdminUser[] }> {

@@ -43,6 +43,7 @@ interface SocketMeta {
   topics: Set<string>;
   explicitSubs: boolean;
   alive: boolean;
+  output: boolean;
   user: SessionUser | null;
 }
 
@@ -51,9 +52,9 @@ function topicOf(msg: Json): string {
   return typeof msg.channel === 'string' && msg.channel ? msg.channel : GLOBAL;
 }
 
-function resolveUser(request: IncomingMessage): SessionUser | null {
+function resolveUser(request: IncomingMessage, recordActivity = true): SessionUser | null {
   try {
-    return userFromCookieHeader(request.headers.cookie);
+    return userFromCookieHeader(request.headers.cookie, recordActivity);
   } catch {
     return null;
   }
@@ -68,7 +69,7 @@ function canAuthor(m: SocketMeta, channel: string): boolean {
 // Uses noServer so multiple WebSocketServers (e.g. /ws + /agent) can share one
 // HTTP server without colliding on the 'upgrade' event — server.ts routes
 // upgrades to the right wss by path.
-export function attachWebSocket() {
+export function attachWebSocket(canProduce: () => boolean = () => true) {
   const wss = new WebSocketServer({ noServer: true });
   const meta = new WeakMap<WebSocket, SocketMeta>();
 
@@ -129,6 +130,7 @@ export function attachWebSocket() {
   // VPS → local: deliver an inbound remote message to local clients + cache it.
   function injectRemote(msg: Json) {
     const t = msg.t;
+    if (!canProduce() && ['state', 'tick', 'cmd', 'music', 'program', 'mobile-channel-state', 'timer-state'].includes(String(t))) return;
     if (t === 'state') stateByTopic.set(topicOf(msg), msg);
     else if (t === 'music') lastMusic = msg;
     else if (t === 'content-updated') lastContentUpdated = msg;
@@ -171,6 +173,7 @@ export function attachWebSocket() {
       topics: new Set([GLOBAL]),
       explicitSubs: false,
       alive: true,
+      output: new URL(request.url || '/ws', 'http://localhost').searchParams.get('surface') === 'output',
       user: resolveUser(request),
     };
     meta.set(ws, m);
@@ -197,15 +200,27 @@ export function attachWebSocket() {
         return;
       }
       const t = msg.t;
+      if (!canProduce() && ['state', 'tick', 'cmd', 'music', 'program', 'rtc-announce', 'rtc-offer', 'rtc-answer'].includes(String(t))) return;
 
       if (t === 'ping') {
-        sendJson(ws, { t: 'pong' });
+        // State frames are cached and forwarded synchronously above the next
+        // message event. Echoing a bounded nonce provides a same-socket cue
+        // barrier before an operator takes its Studio scene.
+        sendJson(ws, { t: 'pong', ...(typeof msg.nonce === 'string' && msg.nonce.length <= 128 ? { nonce: msg.nonce } : {}) });
         return;
       }
       if (t === 'auth') return; // cookie-based; the frame is a no-op at the relay
+      // Password changes revoke other local sessions. An open socket must not
+      // keep its upgrade-time authority after revocation or account changes.
+      if (m.user && typeof t === 'string' && (AUTHORING_TYPES.has(t) || t === 'claim' || t === 'takeover' || t === 'program')) {
+        // Revalidate locally without writing last_seen on every cue/timer frame.
+        // The connection handshake and normal HTTP requests record activity.
+        m.user = resolveUser(request, false);
+        if (!m.user) { broadcastPresence(); return; }
+      }
       // Only the dedicated authenticated mobile command service may originate
       // this desktop engine synchronization frame.
-      if (t === 'mobile-channel-state') return;
+      if (t === 'mobile-channel-state' || t === 'timer-state') return;
 
       if (t === 'subscribe' || t === 'unsubscribe') {
         const chans = Array.isArray(msg.channels)
@@ -296,8 +311,10 @@ export function attachWebSocket() {
   // Handle for the optional VPS bridge to integrate at the relay boundary.
   const handle: RelayHandle = {
     wss,
+    hasOutputs: () => [...wss.clients].some(client => client.readyState === WebSocket.OPEN && (!meta.get(client)?.user || meta.get(client)?.output)),
     injectRemote,
     getChannelSnapshot(channel) { const message = stateByTopic.get(channel); return message?.payload && typeof message.payload === 'object' ? structuredClone(message.payload as Json) : null; },
+    publishListeningChannel(channel,payload) { const msg={t:'state',channel,payload};injectRemote(msg);forwardLocal(msg); },
     setAuthoritativeChannel(channel,payload) { authoritative.add(channel); const msg={t:'state',channel,payload}; injectRemote(msg); forwardLocal(msg); },
     onLocalMessage(cb) {
       forwardListeners.add(cb);
@@ -310,6 +327,8 @@ export function attachWebSocket() {
 // What attachWebSocket exposes so a VPS bridge can mirror the control plane.
 export interface RelayHandle {
   wss: WebSocketServer;
+  hasOutputs?: () => boolean;
+  publishListeningChannel?(channel: string, payload: Record<string, unknown>): void;
   setAuthoritativeChannel(channel: string, payload: Record<string, unknown>): void;
   injectRemote(msg: Record<string, unknown>): void;
   getChannelSnapshot?(channel: string): Record<string, unknown> | null;

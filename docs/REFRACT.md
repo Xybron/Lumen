@@ -9,6 +9,19 @@ selection, and primary actions; it is not a panel background. Red remains a live
 recording, or error signal. Public slides and Studio scene designs retain their
 saved colours; changing the operator identity does not restyle audience content.
 
+Operator upload links, editor selection handles, clip sharing/export controls,
+focus rings and hover states use these tokens too. Content palettes and external
+service brand marks retain their own colours.
+
+Notes transcript phrases are individually selectable with mouse, touch or
+keyboard. Stable phrase IDs retain multi-selection as new speech arrives;
+selected phrases insert in transcript order at the remembered writing cursor.
+Insert into notes changes only the private draft. Undo restores the latest
+insertion until the operator edits the body again, so it cannot erase newer text.
+Clear selection and clear transcript remain separate actions. The phrase list
+scrolls independently, keeping selection actions visible. Slide updates remain
+explicit.
+
 `FacetMark.vue` supplies the inline mark. `tokens.css` defines shared surfaces
 and accent colours. The desktop icon and web favicon use the same geometry.
 
@@ -77,3 +90,21 @@ build-directory failure is not established. The temporary debugger was removed
 and the package signature verified before installation. Shared song-matching
 tests use simulated transcripts; they do not establish live-band recognition
 accuracy.
+
+## Onboarding / Refract
+
+The welcome flow preserves the separated Facet mark, lowercase wordmark, local
+Inter typeface and charcoal/citron palette. A full-viewport optical-glass artwork
+replaces the earlier split photography-and-form proposal. The setup forms sit in
+a quiet centered surface within that environment; they remain legible without
+motion or the image. The original generated artwork and its prompt live in
+`frontend/public/images/lumen-refract-onboarding*`.
+
+The desktop and mobile WebPs are approximately 79 KB and 38 KB. The welcome
+component, GSAP and Lenis load in their own asynchronous chunk. GSAP handles the
+brief entrance and bounded pointer depth; Lenis is the only wheel-smoothing
+implementation and retains native touch input. There is no Three.js scene,
+video, continuous decorative loop or remote image/font dependency. Wheel frames
+stop when scrolling settles. Motion pauses on blur/hidden documents, is bypassed
+for reduced motion, and is destroyed when the workspace opens. Output routes do
+not load the onboarding module or artwork.

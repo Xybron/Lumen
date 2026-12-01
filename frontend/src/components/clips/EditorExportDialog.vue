@@ -30,7 +30,7 @@ function useBrowserDownloads() { destination.value = { kind: 'download', name: c
 
 <template>
   <Dialog :open="open" @update:open="value => { if (!disabled && !picking) emit('update:open', value); }">
-    <DialogContent class="nle-export-dialog" @escape-key-down="event => { if (disabled || picking) event.preventDefault(); }" @interact-outside="event => { if (disabled || picking) event.preventDefault(); }">
+    <DialogContent class="nle-export-dialog" :show-close-button="!disabled && !picking" @escape-key-down="event => { if (disabled || picking) event.preventDefault(); }" @interact-outside="event => { if (disabled || picking) event.preventDefault(); }">
       <header class="nle-export-heading"><span class="nle-export-icon"><Headphones v-if="audioOnly" :size="21" :stroke-width="1.5" /><Film v-else :size="21" :stroke-width="1.5" /></span><div><DialogTitle>Export your edit</DialogTitle><DialogDescription>Choose a file for your next destination.</DialogDescription></div></header>
       <div class="nle-export-project"><strong>{{ name }}</strong><span>{{ formatClipTime(duration) }} · {{ audioOnly ? 'Audio only' : format }}</span></div>
       <form @submit.prevent="submit">

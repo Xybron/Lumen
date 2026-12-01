@@ -16,6 +16,7 @@ import { useIdentityStore } from '@/stores/identity';
 import { usePresenceStore } from '@/stores/presence';
 import { api, mediaUrl } from '@/lib/api';
 import { shortId } from '@/lib/ids';
+import { notesRoot } from '@/lib/notes-slides';
 import { presentationOutline, groupOptions, groupDescendants, orderPresentationGroups } from '@/lib/presentation-groups';
 import { probeVideoDurationMs } from '@/lib/media-duration';
 import { MAX_MEDIA_BYTES, mediaExtensions } from '@/lib/studio/media-library';
@@ -28,6 +29,13 @@ const canEdit = computed(() => !!props.channel && identity.can(props.channel.id,
 const notesMode = computed(() => props.channel?.kind === 'notes');
 const editorPlaylistId = computed(() => props.channel?.playlistId ?? null);
 const editorPlaylist = computed(() => content.playlists.find(playlist => playlist.id === editorPlaylistId.value) ?? null);
+const workspaceNote = computed(() => {
+  const items = editorPlaylist.value?.items ?? [];
+  const current = items.find(item => item.id === playback.current?.id && item.type === 'notes');
+  const note = current ?? items.find(item => item.type === 'notes');
+  return note ? notesRoot(items, note) : null;
+});
+function openNotesWorkspace() { if (canEdit.value && workspaceNote.value) emit('edit', workspaceNote.value); }
 const graphicsOpen = ref(false), chooserOpen = ref(false), selectedGroup = ref('');
 const importOpen = ref(false), importKind = ref<'pdf'|'powerpoint'>('pdf');
 const importDestination = ref<{playlistId:string;channelId:string;groupId?:string}|null>(null);
@@ -151,6 +159,7 @@ async function handleDrop(files: File[] | null) {
       </div>
       <TooltipProvider :delay-duration="350" :skip-delay-duration="100">
         <div class="presentation-editor-actions" role="group" :aria-label="notesMode ? 'Notes tools' : 'Presentation tools'">
+          <Button v-if="notesMode && workspaceNote" variant="outline" :disabled="!canEdit" aria-label="Open Notes workspace" @click="openNotesWorkspace"><NotebookPen :size="15" />Open workspace</Button>
           <div class="presentation-view-options" role="group" aria-label="Slide view">
             <Tooltip v-for="view in (['list', 'grid'] as const)" :key="view">
               <TooltipTrigger as-child>

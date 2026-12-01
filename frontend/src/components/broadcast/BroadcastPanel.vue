@@ -92,7 +92,7 @@ async function saveSettings() {
   if (success) { hydrate(); saved.value = true; }
 }
 async function prepareStart() { if (broadcast.busy || dirty.value) return; saved.value = false; const checks = await broadcast.check(); if (checks) phase.value = 'start'; }
-async function start() { if (!preflight.value?.ready || dirty.value) return; if (await broadcast.start(recordWithStream.value, title.value)) phase.value = 'main'; }
+async function start() { if (broadcast.offlineBlocked || !preflight.value?.ready || dirty.value) return; if (await broadcast.start(recordWithStream.value, title.value)) phase.value = 'main'; }
 async function stop() { if (await broadcast.stop(stopRecording.value)) phase.value = 'main'; }
 function prepareStop() { stopRecording.value = false; phase.value = 'stop'; }
 function shortcuts(event: KeyboardEvent) { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey || event.altKey)) { event.preventDefault(); event.stopPropagation(); } }
@@ -201,6 +201,7 @@ function shortcuts(event: KeyboardEvent) { if (event.key === 'Enter' && (event.c
           </section>
         </template>
         <p v-if="broadcast.snapshot?.session?.error" class="broadcast-error" role="alert"><CircleAlert :size="14" /><span>{{ broadcast.snapshot.session.error }}</span></p>
+        <p v-if="broadcast.offlineBlocked" class="broadcast-error" role="status">Offline · Online destinations need internet. Turn them off to use local Watch. Local recording remains available.</p>
         <p v-if="broadcast.error" class="broadcast-error" role="alert"><CircleAlert :size="14" /><span>{{ broadcast.error }}</span><button v-if="!config" type="button" class="broadcast-text-button" @click="broadcast.refresh()">Retry</button></p>
       </div>
       <footer v-if="config" class="broadcast-panel-footer">
@@ -208,7 +209,7 @@ function shortcuts(event: KeyboardEvent) { if (event.key === 'Enter' && (event.c
         <span v-else-if="saved && phase === 'main'" class="broadcast-footer-message is-saved" role="status"><Check :size="13" />Setup saved</span>
         <span v-else class="broadcast-footer-message"><ShieldCheck :size="13" />Program + Main audio</span>
         <div class="broadcast-footer-actions">
-          <button v-if="phase === 'start'" type="button" class="broadcast-primary" :disabled="!!broadcast.busy || !preflight?.ready || dirty" @click="start"><SkeletonIndicator v-if="broadcast.busy" /><Radio v-else :size="14" />{{ broadcast.busy === 'start' ? 'Starting stream…' : 'Go Live' }}</button>
+          <button v-if="phase === 'start'" type="button" class="broadcast-primary" :disabled="!!broadcast.busy || !preflight?.ready || dirty || broadcast.offlineBlocked" @click="start"><SkeletonIndicator v-if="broadcast.busy" /><Radio v-else :size="14" />{{ broadcast.busy === 'start' ? 'Starting stream…' : 'Go Live' }}</button>
           <button v-else-if="phase === 'stop'" type="button" class="broadcast-danger" :disabled="!!broadcast.busy" @click="stop"><SkeletonIndicator v-if="broadcast.busy" /><Square v-else :size="12" />{{ broadcast.busy === 'stop' ? 'Ending stream…' : 'End stream' }}</button>
           <template v-else>
             <button v-if="dirty" type="button" class="broadcast-secondary" :disabled="settingsDisabled || !dirty" @click="saveSettings"><SkeletonIndicator v-if="broadcast.busy === 'save'" />Save setup</button>

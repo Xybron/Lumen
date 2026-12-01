@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TimerConfigSchema } from './timer-schema.js';
 
 export const BackgroundSchema = z.object({
   kind: z.enum(['image', 'video', 'color', 'gradient']),
@@ -93,9 +94,10 @@ export const PresentationGraphicsSchema = z.object({
 export const ChannelSchema = z.object({
   id: z.string(),
   name: z.string(),
-  kind: z.enum(['presentation', 'prayer', 'lyrics', 'scripture', 'announcement', 'notes']).default('presentation'),
+  kind: z.enum(['presentation', 'prayer', 'lyrics', 'scripture', 'announcement', 'notes', 'timer']).default('presentation'),
   playlistId: z.string(),
   defaultMode: z.enum(['auto', 'manual']).optional(),
+  timer: TimerConfigSchema.optional(),
   presentationGraphics: PresentationGraphicsSchema.optional(),
   presentationGraphicPresets: z.array(z.object({ name: z.string().trim().min(1).max(48), graphics: PresentationGraphicsSchema })).max(20).optional(),
 });

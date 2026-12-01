@@ -6,6 +6,7 @@ import { SourceBank, type MediaInput, type SceneSourceBank } from './sources';
 import { blendScenes, sceneSourceWeights, transitionProgress, weightedScene, type SceneWeight } from './transition';
 import { AnimationRunTracker, sampleAnimation } from './animation';
 import { channelText, layoutChannelOverlay, type ChannelOverlayLayout } from './channel-overlay';
+import { drawTimer } from '../timer-render';
 import { drawPreparedText, measureStyledText, prepareTextLine, textFont, textMetricsKey, transformText, type PreparedTextLine, type TextOptions } from './text-style';
 import { resolveTextPadding, type TextPaddingInsets } from './text-padding';
 import { blendProgramPictures, programPictureSources, withProgramInsert, type ProgramPicture } from './program-picture';
@@ -207,6 +208,12 @@ function drawLayerContent(ctx: CanvasRenderingContext2D, layer: SceneLayer, bank
   const input = layer.sourceId ? bank.inputs.get(layer.sourceId) : undefined;
   const channel = layer.kind === 'source' && input?.source.kind === 'channel';
   const item = channel ? bank.channelItem(input) : undefined;
+  const timer = channel ? bank.timer?.(input) : undefined;
+  if (timer) {
+    ctx.save(); ctx.beginPath(); ctx.roundRect(0, 0, w, h, Math.min(layer.radius, w / 2, h / 2)); ctx.clip();
+    drawTimer(ctx, timer.snapshot.config, timer.snapshot.runtime, timer.now, w, h, layer.channelStyle === 'overlay', layer.channelStyle === 'overlay' && layer.timerUseChannelStyle === false ? layer.color : undefined);
+    ctx.restore(); return;
+  }
   // Dedicated worship channels supply content only, including legacy layers
   // that once requested a channel theme. Studio owns every design property.
   const styledText = channel && (bank.isTextChannel(input) || layer.channelStyle === 'overlay');
@@ -371,7 +378,7 @@ export class StudioCompositor {
   private sceneCanvas = document.createElement('canvas');
   private previewPaintedAt = -Infinity;
   private multiview: { canvas: HTMLCanvasElement; stream: MediaStream; paintedAt: number } | null = null;
-  private programMonitor: { canvas: HTMLCanvasElement; stream: MediaStream; paintedAt: number } | null = null;
+  private programMonitor: { canvas: HTMLCanvasElement; stream: MediaStream; requestFrame?: () => void; paintedAt: number } | null = null;
   private broadcastVideo: BroadcastVideoSource | null = null;
   private broadcastRecovery = 0;
   constructor(private state: ProductionState) {
@@ -501,7 +508,9 @@ export class StudioCompositor {
         canvas.width = PROGRAM_MONITOR_WIDTH; canvas.height = PROGRAM_MONITOR_HEIGHT;
         canvas.getContext('2d', { alpha: false })!.drawImage(this.programCanvas, 0, 0, canvas.width, canvas.height);
         // One shared, video-only operator bus. It never creates an audio route.
-        this.programMonitor = { canvas, stream: canvas.captureStream(PROGRAM_MONITOR_FRAME_RATE), paintedAt: performance.now() };
+        const capture = captureCanvasFrames(canvas, PROGRAM_MONITOR_FRAME_RATE);
+        this.programMonitor = { canvas, ...capture, paintedAt: performance.now() };
+        capture.requestFrame?.();
       }
       return this.programMonitor.stream;
     }
@@ -579,6 +588,10 @@ export class StudioCompositor {
   }
   private draw() {
     const now = performance.now();
+    try { this.drawFrame(now); }
+    finally { this.timing.recordDraw(now, performance.now()); }
+  }
+  private drawFrame(now: number) {
     const cueReady = this.bank.programCueReady(this.state.programCueGate) && this.bank.programCuesReady(this.state.programCueGates);
     if (this.cueWaitAt !== null) {
       const waitingMs = now - this.cueWaitAt;
@@ -688,7 +701,11 @@ export class StudioCompositor {
     this.broadcastVideo?.draw(now);
     if (this.programMonitor && now - this.programMonitor.paintedAt >= 1000 / PROGRAM_MONITOR_FRAME_RATE) {
       this.programMonitor.canvas.getContext('2d', { alpha: false })!.drawImage(this.programCanvas, 0, 0, PROGRAM_MONITOR_WIDTH, PROGRAM_MONITOR_HEIGHT);
-      this.programMonitor.paintedAt = now;
+      // Preserve the remainder: resetting to now can skip every third tick
+      // when the 30 fps compositor falls just short of the 15 fps interval.
+      const interval = 1000 / PROGRAM_MONITOR_FRAME_RATE;
+      this.programMonitor.paintedAt = now - (now - this.programMonitor.paintedAt) % interval;
+      this.programMonitor.requestFrame?.();
     }
     this.bank.sampleLevels();
     this.bus('program').analyser.getFloatTimeDomainData(this.masterSamples);

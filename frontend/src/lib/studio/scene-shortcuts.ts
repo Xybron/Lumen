@@ -54,9 +54,16 @@ export function normalizeSceneShortcuts(raw: unknown): SceneShortcut[] {
 /** Typing, open menus/modals and local animation rehearsal must stay local.
  * Persistent Scripture/Lyrics result lists are content, not open popups: they must
  * not disable Studio/Multiview controls elsewhere in the same workspace. */
-export function sceneShortcutSurfaceBlocked(target: Element | null, root: Pick<Document, 'querySelector'>, rehearsing: boolean): boolean {
-  return rehearsing || !!target?.closest('input, textarea, select, summary, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [role="menu"], [role="listbox"]:not([data-channel-search-results]), [role="menuitem"]') ||
-    !!root.querySelector('[role="dialog"], [role="menu"], [role="listbox"]:not([data-channel-search-results]), [data-studio-layer-menu], [data-animation-editor]');
+export function sceneShortcutSurfaceBlocked(target: Element | null, root: Pick<Document, 'querySelector' | 'querySelectorAll'>, rehearsing: boolean): boolean {
+  if (rehearsing || target?.closest('input, textarea, select, summary, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="slider"], [role="spinbutton"], [role="menu"], [role="listbox"]:not([data-channel-search-results]), [role="menuitem"]')) return true;
+  const popups = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]:not([data-channel-search-results]), [data-studio-layer-menu], [data-animation-editor]';
+  const multiview = target?.closest('[data-workspace-utility="multiview"]');
+  const workspace = '.workspace-dialog-layer[role="dialog"]';
+  if (!multiview?.closest(workspace)) return !!target?.closest('[role="dialog"]') || !!root.querySelector(popups);
+  // Floating Multiview shares the active workspace's focus scope. Its own
+  // controls may operate while Notes stays open; typing and unrelated popups
+  // still block takes. Never grant this exception to the rest of the dialog.
+  return Array.from(root.querySelectorAll(popups)).some(surface => !surface.matches(workspace) || !surface.contains(multiview));
 }
 
 /** A rapid Send live → Take must not get ahead of the cue's server commit.

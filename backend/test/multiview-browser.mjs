@@ -398,8 +398,15 @@ try {
   await page.setViewportSize({ width: 1512, height: 982 }); await settled();
   await page.getByRole('button', { name: 'Collapse Multiview', exact: true }).click(); await floating.waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: 'Open Multiview', exact: true }).click(); await floating.waitFor();
+  await settled();
+  const studioReturnBounds = await floating.boundingBox(), floatingInstance = await floating.elementHandle();
   await page.getByRole('button', { name: 'Open Production Studio', exact: true }).click();
   await page.getByRole('heading', { name: 'Production Studio', exact: true }).waitFor();
+  await floating.waitFor(); await settled();
+  assert.equal(await floatingInstance.evaluate(element => element.isConnected), true, 'Returning to Studio keeps the same Multiview window mounted');
+  assert.deepEqual(await floating.boundingBox(), studioReturnBounds, 'Returning to Studio preserves Multiview position and size');
+  // Collapse deliberately before exercising the Studio controls underneath it.
+  await page.getByRole('button', { name: 'Collapse Multiview', exact: true }).click();
   await floating.waitFor({ state: 'hidden' });
   const studioCut = page.getByRole('button', { name: 'Cut', exact: true }), studioFade = page.getByRole('button', { name: 'Fade', exact: true });
   await until(() => studioCut.isEnabled(), 'Studio Take buttons ready');
@@ -410,7 +417,7 @@ try {
   await repeatTakeKeys(page, studioCut, 'Studio after clicking Cut', ['Space', 'Shift+Space', 'Space', 'Shift+Space', 'Space', 'Shift+Space']);
   await studioFade.click();
   await repeatTakeKeys(page, studioCut, 'Studio after clicking Fade', ['Shift+Space', 'Space', 'Shift+Space', 'Space', 'Shift+Space', 'Space']);
-  checks.push('floating fullscreen, header/window keys stay isolated from the underlying Presentation, mouse/touch/keyboard movement, responsive bounds, persistent channel/reload position, explicit collapse and automatic collapse on returning to Studio');
+  checks.push('floating fullscreen, header/window keys stay isolated from the underlying Presentation, mouse/touch/keyboard movement, responsive bounds, persistent channel/reload position, explicit collapse and retained open window/position/size on returning to Studio');
 
   const standalone = await context.newPage(); standalone.on('pageerror', error => errors.push(error.message)); observeTakes(standalone);
   await standalone.goto(`${base}/studio/multiview`);

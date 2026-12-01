@@ -1,5 +1,10 @@
 import type Database from 'better-sqlite3';
 import type { ScriptureSelection } from '../../shared/worship.js';
+import { matchCrossEditionQuote } from './scripture-cross-edition.js';
+import { matchScripturePassage } from './scripture-passage-retrieval.js';
+import { matchScriptureClause } from './scripture-clause-match.js';
+import { matchScriptureEvent } from './scripture-event-retrieval.js';
+import { QUOTE_CONNECTORS as CONNECTORS, QUOTE_NEGATIONS as NEGATIONS, meaningfulQuoteWords as meaningful } from './scripture-quote-evidence.js';
 
 export interface ScriptureQuoteMatch {
   selection: ScriptureSelection | null;
@@ -7,6 +12,8 @@ export interface ScriptureQuoteMatch {
   score: number;
   eligible: boolean;
   ambiguous?: boolean;
+  /** A shared quotation prefix may be resolved by broader review evidence. */
+  reviewEvidence?: 'shared-prefix' | 'unordered-overlap';
   reason: string;
 }
 
@@ -15,19 +22,6 @@ interface Run { length: number; heard: number; verse: number }
 interface Alignment { matches: number; meaningful: number; edits: number; negationMismatch: boolean; start: number; end: number }
 interface Candidate { row: Row; tokens: string[]; run: Run; alignment: Alignment; score: number }
 
-const CONNECTORS = new Set([
-  'a','an','the','and','or','but','to','of','in','on','at','for','from','by','with','as',
-  'is','are','was','were','be','been','being','it','its','that','this','these','those',
-  'which','who','whom','whose','i','me','my','we','our','us','you','your','he','him',
-  'his','she','her','they','them','their','thy','thou','thine','thee','so','shall',
-  'have','has','had','do','does','did','will','would','should','could','can','may',
-  'might','must','unto','there','then','when','where','also','all','every','any',
-]);
-const NEGATIONS = new Set(['no','not','nor','never','neither','without','cannot','cant','dont','doesnt','didnt','wont','wouldnt','shouldnt','couldnt','isnt','wasnt','werent','arent','hasnt','hadnt','havent',
-  // The FTS unicode tokenizer splits apostrophes. Retain its boundaries while
-  // preserving the meaning of "don't", "isn't", etc. in alignment checks.
-  'don','doesn','didn','won','wouldn','shouldn','couldn','isn','wasn','weren','aren','hasn','hadn','haven',
-]);
 const MAX_HEARD_WORDS = 96;
 const MAX_VERSE_WORDS = 384;
 const CANDIDATE_LIMIT = 128;
@@ -39,7 +33,6 @@ function words(text: string, limit: number) {
   return (text.slice(0, 12000).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, limit);
 }
 function negative(tokens: string[], index: number) { return NEGATIONS.has(tokens[index]) || (tokens[index] === 'can' && tokens[index + 1] === 't'); }
-function meaningful(tokens: string[]) { return new Set(tokens.filter(word => word.length > 1 && !CONNECTORS.has(word))).size; }
 function phrase(tokens: string[]) { return `"${tokens.join(' ')}"`; }
 function phrases(tokens: string[], length: number, minimumMeaningful = 1) {
   const result = new Set<string>();
@@ -108,21 +101,32 @@ function boundaryDifference(text: string, heard: string[], verse: string[], run:
     const punctuation = source.slice(spans[left].index! + spans[left][0].length, spans[right].index!);
     return /[.!?]/.test(punctuation) || introduction && /[:;]/.test(punctuation);
   };
+  const end = run.heard + run.length;
+  let clauseEnd = heard.length;
+  for (let index = end; index + 1 < heard.length; index++) if (separated(index, index + 1)) { clauseEnd = index + 1; break; }
   const sides = [
-    { spoken: heard.slice(run.heard + run.length), expected: verse.slice(run.verse + run.length), separateSentence: separated(run.heard + run.length - 1, run.heard + run.length) },
-    { spoken: heard.slice(0, run.heard).reverse(), expected: verse.slice(0, run.verse).reverse(), separateSentence: separated(run.heard - 1, run.heard, true) },
+    { spoken: heard.slice(end), clause: heard.slice(end, clauseEnd), expected: verse.slice(run.verse + run.length), separateSentence: separated(end - 1, end), prefix: false },
+    { spoken: heard.slice(0, run.heard).reverse(), clause: heard.slice(0, run.heard).reverse(), expected: verse.slice(0, run.verse).reverse(), separateSentence: separated(run.heard - 1, run.heard, true), prefix: true },
   ];
-  for (const { spoken, expected, separateSentence } of sides) {
+  for (const { spoken, clause, expected, separateSentence, prefix } of sides) {
     if (!spoken.length || !expected.length || spoken[0] === expected[0]) continue;
     const continuation = align(spoken.slice(0, 12), expected.slice(0, 16));
     if (continuation.matches >= 2 && continuation.negationMismatch) return 'negative';
+    // A long unchanged tail does not verify a rewritten negative proposition
+    // before it. Keep this local to the same sentence and to negative wording
+    // on both sides; unrelated introductory commentary is not a contradiction.
+    if (prefix && !separateSentence && meaningful(spoken.slice(0, 12)) >= 2
+      && spoken.slice(0, 12).some(word => NEGATIONS.has(word))
+      && expected.slice(0, 16).some(word => NEGATIONS.has(word))) return 'negative';
     // Short words immediately replacing a verse ending/start are review-only.
     // Do not mistake a one-word worship interjection for a substituted noun.
-    const interjection = spoken.length === 1 && ['amen','hallelujah','church','family','friends','beloved'].includes(spoken[0]);
+    const interjection = clause.length === 1 && ['amen','hallelujah','church','family','friends','beloved'].includes(clause[0]);
     // Sentence-delimited commentary is outside the quotation, not a substituted
     // verse word. Correlated negative continuation above still needs review,
     // even if ASR inserted punctuation before it.
-    if (spoken.length <= 3 && !interjection && !separateSentence && meaningful(spoken) > 0) return 'wording';
+    // Count only the continuation in this sentence. Later narration must not
+    // turn a short changed ending into apparent unrelated sermon filler.
+    if (clause.length <= 3 && !interjection && !separateSentence && meaningful(clause) > 0) return 'wording';
   }
   return null;
 }
@@ -146,10 +150,12 @@ function matchOrderedQuote(db: Database.Database, versionId: string, text: strin
     if (!expressions.length) return;
     for (const row of select.all(expressions.join(' OR '), versionId) as Row[]) rows.set(row.id, row);
   };
-  // Exact long runs have their own query so many common short hits cannot bury
-  // them in an arbitrary initial BM25 result window. All query terms are quoted.
-  retrieve(phrases(heard, 8, 3));
+  // Every eight-word run with three distinct content words contains a four-word
+  // run with two. If the shorter query is exhaustive, another long-run query
+  // cannot add a row. At the cap, keep the independent long-run query so common
+  // short hits cannot bury a distinctive quotation. All terms remain quoted.
   retrieve(phrases(heard, 4, 2));
+  if(rows.size>=CANDIDATE_LIMIT)retrieve(phrases(heard, 8, 3));
   if (!rows.size) retrieve(phrases(heard, 3, 1));
   if (!rows.size) {
     const content = [...new Set(heard.filter(word => word.length > 1 && !CONNECTORS.has(word)))].slice(0, 24);
@@ -194,12 +200,6 @@ function matchOrderedQuote(db: Database.Database, versionId: string, text: strin
     result.reason = best.alignment.edits ? 'Possible quoted verse with different wording. Prepared for review only.' : 'Quoted phrase is too short or common for automatic publishing. Prepared for review.';
     return result;
   }
-  // If the ordered alignment extends the exact run with changed wording, it is
-  // an approximate quote, not a licence to publish its unchanged prefix.
-  if (boundary === 'wording' || best.alignment.edits && best.alignment.matches > best.run.length) {
-    result.reason = 'Possible quoted verse with different wording. Prepared for review only.';
-    return result;
-  }
   const rival = db.prepare(`SELECT 1 ${BASE} AND v.id<>? LIMIT 1`);
   const other = (expressions: string[]) => expressions.length && !!rival.get(expressions.join(' OR '), versionId, best.row.id);
   // These independent indexed probes are deliberately NOT restricted to the
@@ -209,8 +209,24 @@ function matchOrderedQuote(db: Database.Database, versionId: string, text: strin
   if (other(phrases(quote, marginLength, 2))) {
     // A near match still needs operator review, but a unique full phrase can
     // be prepared promptly once a distinguishing word arrives.
-    result.ambiguous=!!rival.get(phrase(quote),versionId,best.row.id);
+    // Approximate wording cannot distinguish near-identical references using
+    // only its unchanged prefix. Keep the same ambiguity guard for review
+    // candidates, rather than suggesting whichever common phrase ranked first.
+    result.ambiguous=!!rival.get(phrase(quote),versionId,best.row.id)||boundary==='wording'||!!best.alignment.edits;
+    result.reviewEvidence = 'shared-prefix';
     result.reason = 'Quoted wording is shared by multiple verses in this version. Choose the intended passage.';
+    return result;
+  }
+  // If the ordered alignment extends the exact run with changed wording, it is
+  // an approximate quote, not a licence to publish its unchanged prefix.
+  if (boundary === 'wording' || best.alignment.edits && best.alignment.matches > best.run.length) {
+    result.reason = 'Possible quoted verse with different wording. Prepared for review only.';
+    return result;
+  }
+  // An unchanged prefix ending at "has not" cannot certify the changed verb
+  // that follows it. The negative proposition has not actually been matched.
+  if(NEGATIONS.has(quote.at(-1)??'')&&best.run.verse+best.run.length<best.tokens.length){
+    result.reason='Possible quotation, but the negative statement is incomplete. Review the passage before sending live.';
     return result;
   }
   // Multiple independent long quotations in one window are not an instruction
@@ -231,7 +247,11 @@ function matchOrderedQuote(db: Database.Database, versionId: string, text: strin
 // This secondary retriever uses shared content words only to prepare a review
 // candidate. It is deliberately separate from the exact-quotation publisher:
 // lexical overlap is neither semantic equivalence nor recognition confidence.
-const PARAPHRASE_FILLER = new Set(['god','lord','jesus','christ','said','says','say','church','today','now','amen','hallelujah','let','listen','look','well']);
+const PARAPHRASE_FILLER = new Set(['god','lord','jesus','christ','said','says','say','church','today','now','amen','hallelujah','let','listen','look','well',
+  // Generic time/degree adverbs cannot supply the fourth identifying content
+  // word for an otherwise common devotional phrase.
+  'always','again','still','just','also','even','only',
+]);
 function contentWords(tokens:string[]) { return [...new Set(tokens.filter(word=>word.length>2&&!CONNECTORS.has(word)&&!NEGATIONS.has(word)&&!/^\d+$/.test(word)))]; }
 function matchParaphraseWords(db:Database.Database,versionId:string,heard:string[]):ScriptureQuoteMatch|null {
   const content=contentWords(heard).filter(word=>!PARAPHRASE_FILLER.has(word)).slice(0,24);
@@ -251,15 +271,104 @@ function matchParaphraseWords(db:Database.Database,versionId:string,heard:string
   return {
     selection:{kind:'scripture',versionId,book:best.row.book,chapter:best.row.chapter,verse:best.row.verse,...(best.row.endVerse!=null?{endVerse:best.row.endVerse}:{})},
     score:Math.round(Math.min(.85,best.score)*100)/100,
-    eligible:false,ambiguous:!!ambiguous,
+    eligible:false,ambiguous:!!ambiguous,reviewEvidence:'unordered-overlap',
     reason:ambiguous?'Similar wording appears in multiple passages. Review this suggestion and choose the intended verse.':'Possible paraphrase from shared distinctive words. Check the meaning and wording before sending live.',
   };
 }
 
-export function matchScriptureQuote(db:Database.Database,versionId:string,text:string):ScriptureQuoteMatch {
+// A conservative English inflection key for retrieval only. This must never
+// change the words examined by the exact-quotation publication checks above.
+function inflection(word:string) {
+  let root=word;
+  if(root.length>5&&/(?:eth|est)$/.test(root))root=root.slice(0,-3);
+  else if(root.length>5&&/ies$/.test(root))root=root.slice(0,-3)+'y';
+  else if(root.length>5&&/ing$/.test(root))root=root.slice(0,-3).replace(/([^s])\1$/,'$1');
+  else if(root.length>4&&/ed$/.test(root))root=root.slice(0,-2).replace(/([^s])\1$/,'$1');
+  else if(root.length>4&&/s$/.test(root)&&!/(?:ss|ous|is|us)$/.test(root))root=root.slice(0,-1);
+  if(root.length>=4&&root.endsWith('e'))root=root.slice(0,-1);
+  return root.length>=3?root:word;
+}
+const QUOTATION_FILLER=new Set(['god','lord','jesus','christ','church','today','now','amen','hallelujah','listen','look']);
+function quotationRoots(tokens:string[]) {
+  return [...new Set(contentWords(tokens).filter(word=>!QUOTATION_FILLER.has(word)).map(inflection))];
+}
+
+/** Short distinctive quotations can lose their exact runs to pronouns or
+ * archaic verbs (crown/crownest). Require EVERY content root, meaningful verse
+ * coverage and a unique result before preparing them. No automatic publishing,
+ * semantic claim, synonym dictionary or sermon-specific verse mapping. */
+function matchInflectedWords(db:Database.Database,versionId:string,heard:string[]):ScriptureQuoteMatch|null {
+  const language=(db.prepare('SELECT language FROM bible_versions WHERE id=?').get(versionId) as {language:string}|undefined)?.language;
+  if(!/^en(?:[-_]|$)/i.test(language??''))return null;
+  const roots=quotationRoots(heard);
+  if(roots.length<3||roots.length>16||roots.filter(root=>root.length>=4).length<2)return null;
+  const rows=db.prepare(`SELECT v.id,v.versionId,v.book,v.chapter,v.verse,v.endVerse,v.text ${BASE} ORDER BY rank,v.id LIMIT ${CANDIDATE_LIMIT+1}`)
+    .all(roots.map(root=>`${phrase([root])}*`).join(' AND '),versionId) as Row[];
+  const candidates=rows.map(row=>{
+    const verseRoots=quotationRoots(words(row.text,MAX_VERSE_WORDS));
+    return {row,coverage:roots.length/Math.max(1,verseRoots.length),all:roots.every(root=>verseRoots.includes(root))};
+  }).filter(candidate=>candidate.all&&candidate.coverage>=.35)
+    .sort((a,b)=>b.coverage-a.coverage||a.row.id-b.row.id);
+  const best=candidates[0];if(!best)return null;
+  const ambiguous=rows.length>CANDIDATE_LIMIT||!!candidates[1];
+  return {
+    selection:{kind:'scripture',versionId,book:best.row.book,chapter:best.row.chapter,verse:best.row.verse,...(best.row.endVerse!=null?{endVerse:best.row.endVerse}:{})},
+    score:Math.round(Math.min(.85,best.coverage)*100)/100,eligible:false,ambiguous,
+    reason:ambiguous?'Similar wording appears in multiple passages. Review this suggestion and choose the intended verse.':'Possible quotation with changed pronouns or word forms. Check the passage before sending live.',
+  };
+}
+
+/** Edition-local evidence is also used by the bounded cross-edition retriever. */
+export function matchScriptureQuoteInEdition(db:Database.Database,versionId:string,text:string):ScriptureQuoteMatch {
   const ordered=matchOrderedQuote(db,versionId,text);
   if(ordered.selection)return ordered;
   const heard=words(text,MAX_HEARD_WORDS+1);
   if(heard.length>MAX_HEARD_WORDS||text.length>12000)return ordered;
-  return matchParaphraseWords(db,versionId,heard)??ordered;
+  return matchParaphraseWords(db,versionId,heard)??matchInflectedWords(db,versionId,heard)??ordered;
+}
+
+/** Surrounding commentary should not hide an otherwise useful short quote.
+ * This bounded sentence pass prepares only: separating sentences must never
+ * remove a correction/negation and turn it into automatic-publication evidence. */
+function matchQuotedSentences(db:Database.Database,versionId:string,text:string):ScriptureQuoteMatch|null {
+  if(text.length>12000||words(text,385).length>384)return null;
+  const sentences=text.split(/[.!?;]+|\n\s*\n/).map(part=>part.trim()).filter(Boolean);
+  if(sentences.length<2||sentences.length>8)return null;
+  const candidates:ScriptureQuoteMatch[]=[];
+  for(const sentence of sentences){
+    const tokens=words(sentence,49);
+    if(tokens.length<4||tokens.length>48||meaningful(tokens)<2)continue;
+    // Only pay for alignment when an indexed five-word phrase exists. This
+    // review pass targets short quotations, not another broad paraphrase scan
+    // for each sentence of ordinary preaching.
+    const expressions=phrases(tokens,5,2);
+    const hasPhrase=expressions.length&&db.prepare(`SELECT 1 ${BASE} LIMIT 1`).get(expressions.join(' OR '),versionId);
+    const ordered=hasPhrase?matchOrderedQuote(db,versionId,sentence):empty('No distinctive quotation in this sentence.');
+    const candidate=ordered.selection?ordered:matchInflectedWords(db,versionId,tokens);
+    if(candidate?.selection)candidates.push(candidate);
+  }
+  if(!candidates.length)return null;
+  const references=new Set(candidates.map(candidate=>JSON.stringify(candidate.selection)));
+  const best=candidates.reduce((a,b)=>a.score>=b.score?a:b);
+  const ambiguous=references.size>1||candidates.some(candidate=>candidate.ambiguous);
+  return {...best,score:Math.min(.85,best.score),eligible:false,ambiguous,
+    reason:ambiguous?'Different passages occur within these sentences. Review the intended reference.':'Possible quotation within surrounding speech. Review the passage before sending live.'};
+}
+
+export function matchScriptureQuote(db:Database.Database,versionId:string,text:string):ScriptureQuoteMatch {
+  const selected=matchScriptureQuoteInEdition(db,versionId,text);
+  const match=matchCrossEditionQuote(db,versionId,text,selected,(edition,input)=>matchScriptureQuoteInEdition(db,edition,input));
+  if (match.selection) {
+    // Common prefixes and unordered word overlap can be reconsidered using
+    // broader passage evidence.
+    // Independent quotations, changed negatives and other established matches
+    // retain their existing selection/publication decisions.
+    if ((match.ambiguous && match.reviewEvidence === 'shared-prefix') || match.reviewEvidence === 'unordered-overlap') {
+      const passage = matchScripturePassage(db, versionId, text);
+      if (passage && !passage.ambiguous && (match.reviewEvidence === 'shared-prefix' || JSON.stringify(passage.selection) !== JSON.stringify(match.selection))) return passage;
+    }
+    return match;
+  }
+  if (match.ambiguous) return match;
+  return matchQuotedSentences(db,versionId,text) ?? matchScripturePassage(db,versionId,text) ?? matchScriptureClause(db,versionId,text) ?? matchScriptureEvent(db,versionId,text) ?? match;
 }

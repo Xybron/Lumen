@@ -13,13 +13,15 @@ import { prepareSourceSmokeRuntime } from './source-smoke-runtime.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const require = createRequire(path.join(root, 'backend/package.json'));
-const { _electron } = require('playwright-core');
+const { _electron, chromium } = require('playwright-core');
 const run = promisify(execFile);
 const args = process.argv.slice(2);
 const sourceMode = args[0] === '--source';
 const mode = sourceMode ? 'source' : 'packaged';
 const outputSeconds = Number(process.env.LUMEN_DESKTOP_OUTPUT_SECONDS ?? 12);
 assert.ok(Number.isInteger(outputSeconds) && outputSeconds >= 12 && outputSeconds <= 300, 'LUMEN_DESKTOP_OUTPUT_SECONDS must be an integer from 12 to 300 (per phase).');
+const remoteLoad = Number(process.env.LUMEN_DESKTOP_REMOTE_LOAD ?? 0);
+assert.ok(Number.isInteger(remoteLoad) && remoteLoad >= 0 && remoteLoad <= 3, 'Remote load is 0–3 isolated browser devices.');
 const outputProfile = process.env.LUMEN_DESKTOP_OUTPUT_PROFILE ?? 'continuity';
 assert.ok(['continuity', '1080p30'].includes(outputProfile), 'LUMEN_DESKTOP_OUTPUT_PROFILE must be continuity or 1080p30.');
 const defaultApp = process.platform === 'win32'
@@ -60,8 +62,12 @@ environment.PATH = process.platform === 'win32'
 const artifacts = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-desktop-checks-'));
 await fs.writeFile(path.join(artifacts, 'run.json'), JSON.stringify({ mode, outputSeconds, outputProfile, executablePath, resources, sourceLockSha256: sourceRuntime?.sourceLockSha256 }, null, 2));
 console.log(`[desktop smoke] Mode: ${mode}; output profile: ${outputProfile}; sampling: ${outputSeconds} seconds per phase; artifacts: ${artifacts}`);
+// Packaged builds use real, short-lived diagnostic licenses. There is no
+// environment switch that bypasses activation in a distributed app.
+const smokeAccounts = process.env.LUMEN_SMOKE_ACCOUNTS_FILE ? JSON.parse(await fs.readFile(process.env.LUMEN_SMOKE_ACCOUNTS_FILE, 'utf8')) : null;
+if (!sourceMode && (!Array.isArray(smokeAccounts) || smokeAccounts.length < 2)) throw new Error('Packaged smoke requires LUMEN_SMOKE_ACCOUNTS_FILE containing two approved diagnostic accounts. See docs/DISTRIBUTION.md.');
 const checks = [], errors = [], stations = [], outputContinuity = [];
-let application, page, base, log = '';
+let application, page, base, remoteBrowser, log = '';
 async function until(fn, label, timeout = 45000) {
   const deadline = Date.now() + timeout;
   let last;
@@ -188,14 +194,27 @@ async function launch(name) {
   page = await application.firstWindow({ timeout: 90000 });
   page.setDefaultTimeout(30000);
   page.on('pageerror', error => errors.push(`${name}: ${error.message}`));
-  await page.getByRole('heading', { name: 'Sign in to your station', exact: true }).waitFor({ timeout: 90000 });
+  await page.getByRole('heading', { name: sourceMode ? 'Sign in to your station' : /Your message/, exact: true }).waitFor({ timeout: 90000 });
   const url = new URL(page.url());
   assert.equal(url.hostname, '127.0.0.1');
   assert.equal(url.pathname, '/studio');
   base = url.origin;
-  await page.getByLabel('Username', { exact: true }).fill('admin');
-  await page.getByLabel('Password', { exact: true }).fill('admin');
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  const access = await (await page.request.get(base + '/api/access/status')).json();
+  assert.equal(access.managed, !sourceMode, 'Packaged smoke cannot bypass activation');
+  if (!sourceMode) assert.equal((await page.request.get(base + '/api/studio')).status(), 402, 'Production is gated until activation');
+  if (sourceMode) {
+    await page.getByLabel('Username', { exact: true }).fill('admin');
+    await page.getByLabel('Password', { exact: true }).fill('admin');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  } else {
+    const account = smokeAccounts[stations.length - 1];
+    await page.getByRole('button', { name: 'Already have an account? Sign in', exact: true }).click();
+    await page.getByLabel('Email address', { exact: true }).fill(account.email);
+    await page.getByLabel('Password', { exact: true }).fill(account.password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByRole('button', { name: 'Activate this computer', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Studio', exact: true }).click();
+  }
   await page.getByRole('heading', { name: 'Production Studio', exact: true }).waitFor();
   assert.deepEqual(await api('worship/songs'), [], 'A new package never ships the developer song library');
   assert.deepEqual((await api('studio')).sources, [], 'A new package never ships the developer capture sources');
@@ -217,7 +236,9 @@ async function close() {
 }
 async function transferDialog() {
   await page.getByRole('button', { name: /^Account menu for / }).click();
-  await page.getByRole('menuitem', { name: 'Data settings', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Data & defaults', exact: true }).click();
+  await page.getByRole('button', { name: 'Open data settings', exact: true }).click();
   const dialog = page.getByTestId('transfer-dialog');
   await dialog.waitFor();
   return dialog;
@@ -308,6 +329,9 @@ try {
   await importDialog.getByTestId('transfer-result').waitFor();
   assert.equal((await api('worship/songs')).find(value => value.id === song.id)?.title, song.title);
   await importDialog.press('Escape');
+  await page.getByRole('link', { name: 'Back to channels', exact: true }).click();
+  await page.getByRole('button', { name: 'Open Production Studio', exact: true }).click();
+  await page.getByRole('heading', { name: 'Production Studio', exact: true }).waitFor();
   pass('A second fresh installation imports the archive through Data settings');
 
   const motionPath = path.join(destinationDir, 'station', 'media', 'backgrounds', 'desktop-smoke-motion.mp4');
@@ -322,6 +346,7 @@ try {
     locked: false, x: 0, y: 0, width: 100, height: 100, opacity: 1, fit: 'cover', text: '', color: '#ffffff',
     background: '#00000000', fontSize: 72, fontWeight: 500, align: 'center', radius: 0,
   }] }];
+  if (remoteLoad) for (let i = 2; i <= 12; i++) fixture.scenes.push({ ...structuredClone(fixture.scenes[0]), id: `remote_scene_${i}`, name: `Remote preview ${i}` });
   fixture.previewSceneId = fixture.scenes[0].id;
   await api('studio', fixture, 'PUT');
   await page.getByRole('button', { name: 'Start engine', exact: true }).click();
@@ -340,7 +365,20 @@ try {
   pass('Outputs creates a desktop output window and receives the live Program feed');
   const recording = await api('studio/recordings', { name: 'Desktop smoke fixture' });
   await until(async () => (await api('studio/status')).recording?.bytes > 0, 'bundled renderer records frames', 45000);
-  await measureOutput(output, 'Output with operator controls and recording');
+  if (remoteLoad) {
+    remoteBrowser = await chromium.launch({ executablePath: resource(manifest.chromiumRelativePath), headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
+    for (let i = 0; i < remoteLoad; i++) {
+      const pair = await api('mobile/manage/pair', { name: `Smoke device ${i + 1}`, permissions: { studio: true, channels: false, audio: false } });
+      const context = await remoteBrowser.newContext({ viewport: { width: 390, height: 844 } });
+      const paired = await context.request.post(`${base}/api/mobile/session`, { headers: { Origin: base }, data: { code: pair.code, name: `Smoke device ${i + 1}` } });
+      assert.equal(paired.status(), 200);
+      const remote = await context.newPage(); await remote.goto(`${base}/remote`);
+      await until(() => remote.getByLabel('Muted live Program monitor', { exact: true }).evaluate(v => v.readyState >= 2 && !v.paused), 'remote Program monitor');
+      await until(() => remote.locator('.mobile-scene-tile canvas.painted').count().then(n => n >= 2), 'rendered remote scene previews');
+    }
+    pass(`${remoteLoad} remote device(s) monitor Program and twelve rendered scene previews alongside recording`);
+  }
+  await measureOutput(output, `Output with operator controls, recording and ${remoteLoad} remote devices`);
   const operatorWindow = await application.browserWindow(page);
   try {
     await operatorWindow.evaluate(window => window.minimize());
@@ -350,6 +388,7 @@ try {
     await operatorWindow.evaluate(window => { window.restore(); window.show(); });
     await operatorWindow.dispose();
   }
+  await remoteBrowser?.close(); remoteBrowser = undefined;
   await output.close();
   await api(`studio/recordings/${recording.id}/stop`, {});
   await until(async () => (await api('studio/recordings')).some(value => value.id === recording.id && value.status === 'complete'), 'recording finalization', 60000);
@@ -389,9 +428,14 @@ try {
   await notes.getByLabel('Notes draft text', { exact: true }).fill('Desktop verification note');
   await notes.getByLabel('Slide preview', { exact: true }).getByRole('img', { name: /Desktop verification note/ }).waitFor();
   await notes.getByRole('button', { name: 'Update slide', exact: true }).click();
+  await notes.getByRole('button', { name: 'Present now', exact: true }).click();
+  await notes.getByText('On screen · keep writing your next point', { exact: true }).waitFor();
+  assert.equal(await notes.isVisible(), true, 'Present keeps the Notes workspace open');
+  const notesProgram = await api('studio');
+  assert.ok(notesProgram.program?.layers.some(layer => notesProgram.sources.some(source => source.id === layer.sourceId && source.kind === 'channel')), 'Notes is routed to Program');
   await page.screenshot({ path: path.join(artifacts, 'desktop-notes.png') });
   await notes.getByRole('button', { name: 'Close', exact: true }).click();
-  pass('Packaged Notes opens, previews text, and applies a slide in the disposable station');
+  pass('Packaged Notes opens, previews text, updates and presents without closing the workspace');
   await close();
   assert.deepEqual(errors, [], 'No unhandled application page errors');
   pass('Desktop shutdown closes the live engine and backend');
@@ -408,6 +452,7 @@ try {
   await fs.writeFile(path.join(artifacts, 'failure.json'), JSON.stringify(diagnostics, null, 2));
   throw error;
 } finally {
+  await remoteBrowser?.close().catch(() => {});
   if (application) await application.close().catch(() => application.process().kill());
   await fs.writeFile(path.join(artifacts, 'desktop.log'), log);
   console.log(`[desktop smoke] Artifacts: ${artifacts}`);

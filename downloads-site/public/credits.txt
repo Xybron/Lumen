@@ -1,0 +1,26 @@
+Lumen — design and asset credits
+
+Lumen name, Facet mark and product artwork
+Original Lumen brand assets, reused with the product owner's authorization.
+The citron optical-glass artwork was generated for Lumen. Generation prompts
+are included in the source project's licenses/ directory.
+
+Solar icons by 480 Design, distributed through Iconify
+https://www.figma.com/community/file/1166831539721848736
+https://github.com/480-Design/Solar-Icon-Set
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/
+Icons are used as inline SVG, with site-controlled size and color.
+
+Inter Variable by the Inter Project Authors
+https://rsms.me/inter/
+SIL Open Font License 1.1; full license: /fonts/Inter-LICENSE.txt
+
+GSAP and ScrollTrigger by GreenSock / Webflow
+https://gsap.com/
+Standard license: https://gsap.com/standard-license/
+Original copyright and license headers are retained in the bundled scripts.
+
+Lenis by darkroom.engineering
+https://github.com/darkroomengineering/lenis
+MIT license; full license: /vendor/Lenis-LICENSE.txt

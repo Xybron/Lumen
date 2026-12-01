@@ -64,6 +64,9 @@ try {
   saved.playlists = [{ id: 'video_playlist', name: 'Video presentation', items: [{ id: 'video_slide', type: 'video', title: 'Welcome video', durationMs: 2000, background: { kind: 'video', src: video.libraryPath, fit: 'contain', muted: true } }] }];
   saved.music = { ...saved.music, current: audio.libraryPath, queue: [audio.libraryPath] };
   await json(await request.put(`${base}/api/content`, { data: saved }));
+  // Rehydrate the client after replacing the fixture's channels directly.
+  // Refreshing Media alone does not reload the already-mounted channel store.
+  await page.reload(); await page.getByRole('heading', { name: 'Media library', exact: true }).waitFor();
   const initialLive = live(await studio());
   const refresh = async () => { await page.getByRole('button', { name: 'Refresh media library', exact: true }).click(); await until(async () => !(await page.getByRole('button', { name: 'Refresh media library', exact: true }).isDisabled()), 'refresh finished'); };
   await refresh();
@@ -108,7 +111,7 @@ try {
   const replacementAudio = (await catalog()).find(asset => asset.libraryPath === alternateAudio.path);
   await select(replacementAudio.id); await inspector().getByRole('link', { name: /^Open Studio source:/ }).click();
   const source = page.getByRole('dialog', { name: 'Source properties', exact: true }); await source.waitFor();
-  await source.getByRole('button', { name: 'Choose from Media', exact: true }).click();
+  await source.getByRole('button', { name: 'Browse library', exact: true }).click();
   picker = page.getByRole('dialog', { name: 'Choose an audio file', exact: true }); await picker.waitFor();
   await picker.locator('[data-asset-id]').first().waitFor();
   assert.equal(await picker.locator('[data-asset-id]').count(), 2, 'Audio picker contains only shared audio files');
@@ -139,7 +142,7 @@ try {
   assert.ok((await catalog()).some(asset => asset.id === audio.id), 'Used audio survives mixed selection');
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   checks.push('Mixed video/audio bulk cleanup removes only unused selections');
-  await page.goto(base);
+  await page.goto(`${base}/studio`);
   const miniPlayer = page.locator('.music-mini-player:visible').first();
   await miniPlayer.getByTitle('Open queue', { exact: true }).click();
   const queuePopover = page.locator('[data-slot="popover-content"]').filter({ hasText: 'Music queue' });

@@ -65,6 +65,7 @@ export const LayerSchema = z.object({
   }).strict().optional(),
   radius: z.number().finite().min(0).max(200),
   channelStyle: z.enum(['slide', 'overlay']).optional(),
+  timerUseChannelStyle: z.boolean().optional(),
   mediaBackground: LayerMediaBackgroundSchema.nullable().optional(),
   animation: LayerAnimationSchema.optional(),
 }).strict();

@@ -77,12 +77,13 @@ test('one preacher stream feeds optional future-only Notes links without duplica
   saveOwner('notes-only',viewer.id);streams[0].turn(turn(4,'Target ownership changes'));
   assert.equal((await get('private','notes-only')).segments.length,0,'Changed target owner revokes its link');assert.equal(streams[0].closes,0);
   assert.equal(shared.snapshot().session?.linkedNotes,1);
+  streams[0].finishTurn=turn(5,'Final shared phrase');
   await fetch(`${endpoint('linked')}/listening/link`,{method:'DELETE',headers});
-  streams[0].turn(turn(5,'Scripture still hears me without Notes'));
-  assert.equal(shared.snapshot().session?.linkedNotes,0);assert.equal(streams[0].closes,0);assert.equal(shared.snapshot().result?.transcript,'Scripture still hears me without Notes');
+  assert.equal(shared.snapshot().session?.linkedNotes,0);assert.equal(shared.snapshot().session?.state,'finishing','Removing the last destination stops unused audio');
+  assert.equal(streams[0].finishes,1);
   const publicNow=JSON.parse(await fs.readFile(CONTENT_FILE,'utf8'));assert.deepEqual(publicNow,content,'No raw speech changes public slides');
-  streams[0].finishTurn=turn(6,'Final shared phrase');
-  const stopped=await fetch(`${base}/api/listening/shared?session=${lease.id}`,{method:'DELETE',headers});assert.equal(stopped.status,200);
-  await wait(()=>shared.snapshot().session===null,'global Stop');assert.equal(streams[0].finishes,1);assert.equal(streams[0].closes,1);assert.equal(localStarts,0);assert(!notes.hasActive());
+  await wait(()=>shared.snapshot().session===null,'last unlink drains and stops');
+  const stopped=await fetch(`${base}/api/listening/shared?session=${lease.id}`,{method:'DELETE',headers});assert.equal(stopped.status,200,'Global Stop remains idempotent after automatic stop');
+  assert.equal(streams[0].closes,1);assert.equal(localStarts,0);assert(!notes.hasActive());
   assert.equal((await(await fetch(`${endpoint('linked')}/listening/link`,{headers})).json()).linked,false,'Stopped sessions do not leave an armed link');
 });

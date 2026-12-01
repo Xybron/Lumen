@@ -27,7 +27,8 @@ export function mediaEngineEnabled(): boolean {
 async function call(path: string, init?: RequestInit): Promise<Response | null> {
   if (!CTRL) return null;
   try {
-    return await fetch(`http://${CTRL}${path}`, init);
+    const timeout = AbortSignal.timeout(5_000);
+    return await fetch(`http://${CTRL}${path}`, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
   } catch {
     return null;
   }
@@ -76,14 +77,22 @@ export function programSourceUrl(destinationId: string): string {
 
 // Poll the sidecar and republish `mediastatus` to all clients via the relay, so
 // the dashboard ON-AIR pill is live. No-op when the engine is disabled.
-export function startMediaStatusPoller(relay: RelayHandle): void {
-  if (!CTRL) {
+export function startMediaStatusPoller(relay: RelayHandle, options: { status?: () => Promise<SidecarStatus | null>; intervalMs?: number } = {}): () => void {
+  if (!CTRL && !options.status) {
     console.log('[lumen] media engine: disabled (LUMEN_MEDIA_CTRL unset)');
-    return;
+    return () => {};
   }
   console.log(`[lumen] media engine: enabled → ${CTRL}`);
-  setInterval(async () => {
-    const s = await getStatus();
-    if (s) relay.injectRemote({ t: 'mediastatus', egress: s.egress, ingest: s.ingest });
-  }, 2000);
+  let pending = false, stopped = false;
+  const timer = setInterval(async () => {
+    if (pending || stopped) return;
+    pending = true;
+    try {
+      const s = await (options.status ?? getStatus)();
+      if (s && !stopped) relay.injectRemote({ t: 'mediastatus', egress: s.egress, ingest: s.ingest });
+    } catch { /* A missing or restarting LAN sidecar must not interrupt Studio. */ }
+    finally { pending = false; }
+  }, options.intervalMs ?? 2000);
+  timer.unref();
+  return () => { stopped = true; clearInterval(timer); };
 }

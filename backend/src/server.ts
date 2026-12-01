@@ -4,7 +4,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { router } from './routes.js';
+import { userFromCookieHeader } from './auth.js';
 import { identityRouter } from './identity-routes.js';
+import { createWorkspaceSettingsRouter } from './workspace-settings.js';
+import { createAccountSettingsRouter } from './account-settings.js';
 import { createMediaRouter } from './media-routes.js';
 import { createMediaDeleteRouter } from './media-delete-routes.js';
 import { initDb } from './db.js';
@@ -13,7 +16,9 @@ import { attachAgentSocket, createAgentRouter } from './agent-ws.js';
 import { startVpsBridge } from './vps-bridge.js';
 import { startMediaStatusPoller } from './media-engine.js';
 import { createProduction } from './production.js';
+import { createTimers } from './timers.js';
 import { createWorship } from './worship.js';
+import { createAuthoringRouter } from './authoring-assist.js';
 import { createNotes } from './notes.js';
 import { SharedListeningHub } from './shared-listening.js';
 import { createPresentationDocuments } from './presentation-document-routes.js';
@@ -28,6 +33,8 @@ import { ContentSchema, type Content } from './schema.js';
 import { ensureChannels } from './migrate-content.js';
 import { migrateNotesChannel } from './notes-channel-migration.js';
 import { CONTENT_FILE } from './paths.js';
+import { ConnectivityMonitor, createConnectivityRouter } from './connectivity.js';
+import { DistributionAccess } from './distribution-access.js';
 
 async function ensureDirs() {
   await fs.mkdir(DATA_DIR, { recursive: true });
@@ -43,6 +50,7 @@ export interface LumenServerOptions {
   rendererUrl?: string;
   development?: boolean;
   productionDependencies?: Parameters<typeof createProduction>[2];
+  connectivity?: ConstructorParameters<typeof ConnectivityMonitor>[0];
 }
 
 export async function startLumenServer(options: LumenServerOptions = {}) {
@@ -66,6 +74,17 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   initDb(); // identity/ops store (SQLite at DATA_DIR/lumen.db) + seed admin
   const app = express();
   app.use(express.json({ limit: '20mb' }));
+  const access = new DistributionAccess(lease.canonical, workspace);
+  await access.init();
+  cleanup.push(() => access.close());
+  app.use('/api', access.router);
+  app.use('/api', identityRouter);
+  app.use('/api', createWorkspaceSettingsRouter(lease.canonical, workspace));
+  app.use('/api', createAccountSettingsRouter());
+  app.use('/api', access.middleware);
+  const connectivity = new ConnectivityMonitor(options.connectivity);
+  cleanup.push(() => connectivity.close());
+  app.use('/api', createConnectivityRouter(connectivity));
   app.use('/api', createTeamConfigRouter());
   app.get('/api/workspace', (_req, res) => res.set('Cache-Control', 'private, no-store').json(workspace));
 
@@ -74,13 +93,13 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   // — Express dispatches at request time.
   const server = http.createServer(app);
   cleanup.push(() => new Promise<void>(resolve => { if (!server.listening) { resolve(); return; } server.close(() => resolve()); server.closeAllConnections(); }));
-  const relay = attachWebSocket();
+  const relay = attachWebSocket(() => access.productionAllowed);
   cleanup.push(() => { for (const client of relay.wss.clients) client.terminate(); relay.wss.close(); });
   const sharedListening = new SharedListeningHub();
   cleanup.push(() => sharedListening.close());
   const worship = await createWorship(relay, sharedListening);
   cleanup.push(() => worship.close());
-  const notes = createNotes({ listener: worship.listener, library: worship.library, shared: sharedListening, otherListeningActive: worship.hasActiveListening });
+  const notes = createNotes({ relay, listener: worship.listener, library: worship.library, shared: sharedListening, otherListeningActive: worship.hasActiveListening });
   worship.setExternalListeningGuard(notes.hasActive);
   cleanup.push(() => notes.close());
   const presentationDocuments = createPresentationDocuments();
@@ -92,8 +111,17 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
     backendUrl: `http://${localHost}:${PORT}`,
     configuredUrl: options.rendererUrl ?? process.env.LUMEN_RENDERER_URL,
     development: options.development ?? (process.argv[1]?.endsWith('.ts') ?? false),
-  }, worship.sceneCueGates, options.productionDependencies);
+  }, worship.sceneCueGates, { ...options.productionDependencies, assertProduction: access.assertProduction, assertInternet: () => connectivity.assertInternet() });
   cleanup.push(() => production.close());
+  access.setStationGuards(() => {
+    if (production.busy()) return 'Stop streaming and recording, then stop the Studio engine.';
+    if (worship.hasActiveListening() || notes.hasActive() || sharedListening.snapshot().session) return 'Stop Scripture and Notes listening first.';
+    if (relay.hasOutputs?.()) return 'Close the open projection or output windows first.';
+    if (process.env.LUMEN_MEDIA_CTRL) return 'Disconnect the external media engine before releasing this station.';
+    return null;
+  }, () => {
+    for (const wss of [relay.wss, production.wss, agentWss]) for (const client of wss.clients) client.terminate();
+  });
   const dataTransfer = createDataTransferRouter(worship.library, DATA_DIR, relay, production.transfer);
   cleanup.push(() => dataTransfer.close());
   const dataClear = createDataClearRouter(worship.library, DATA_DIR, relay, production.transfer, worship.dataCleared);
@@ -119,18 +147,31 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
     }
     throw new Error('Station content changed while loading. Refresh the phone view.');
   }
+  try {
+    const timers = await createTimers({ directory: DATA_DIR, content: mobileContent, production: production.timerProduction, relay });
+    cleanup.push(() => timers.close());
+    app.use('/api', timers.router);
+  } catch (error) {
+    // A damaged timer journal must not prevent Notes, Studio or other channels
+    // from opening. Keep the original file untouched for recovery.
+    console.error('[timers] Unable to open timer storage:', error);
+    app.use('/api/timers', (_req, res) => res.status(503).json({ error: 'Timer storage could not be opened. Restart Lumen after restoring timers.json from a working station backup.' }));
+  }
   const mobile = await createMobileController({
-    workspaceId: workspace.id, production: production.mobile, worship: worship.mobile, relay,
+    assertProduction: access.assertProduction, workspaceId: workspace.id, production: production.mobile, worship: worship.mobile, relay,
     content: mobileContent,
     frontendDir: FRONTEND_DIST, allowedLocalOrigins: localOrigins, gateway: mobileGateway,
     attachProgramViewer: production.mobile.attachProgramViewer,
+    attachSceneViewer: production.mobile.attachSceneViewer,
   });
   cleanup.push(() => mobile.close());
   app.use('/api', mobile.router);
 
   // Route WebSocket upgrades by path to the right server (both use noServer).
   server.on('upgrade', (req, socket, head) => {
+    if (!access.admitted || access.releasing) { socket.destroy(); return; }
     const pathname = (req.url ?? '').split('?')[0];
+    if (!access.productionAllowed && (pathname !== '/ws' || new URL(req.url || '/', 'http://localhost').searchParams.get('surface') === 'output' || !userFromCookieHeader(req.headers.cookie, false))) { socket.destroy(); return; }
     if(pathname==='/worship/listening/stream'){
       worship.cloudWss.handleUpgrade(req,socket,head,ws=>worship.cloudWss.emit('connection',ws,req));
     } else if(pathname==='/notes/listening/stream'&&notes.cloudWss){
@@ -141,7 +182,7 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
       agentWss.handleUpgrade(req, socket, head, (ws) => agentWss.emit('connection', ws, req));
     } else if (pathname === '/studio/ws') {
       production.wss.handleUpgrade(req, socket, head, (ws) => production.wss.emit('connection', ws, req));
-    } else if (pathname === '/mobile/signal') {
+    } else if ((pathname === '/mobile/signal' || pathname === '/mobile/scenes/signal')) {
       mobile.handleUpgrade(req, socket, head);
     } else {
       socket.destroy();
@@ -149,14 +190,14 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   });
 
   startVpsBridge(relay); // no-op unless LUMEN_VPS_URL is configured
-  startMediaStatusPoller(relay); // no-op unless LUMEN_MEDIA_CTRL is configured
+  cleanup.push(startMediaStatusPoller(relay)); // no-op unless LUMEN_MEDIA_CTRL is configured
 
-  app.use('/api', identityRouter);
   app.use('/api', production.router);
   app.use('/api', dataClear.router);
   app.use('/api', dataTransfer.router);
   app.use('/api', sharedListening.router);
   app.use('/api', worship.router);
+  app.use('/api', createAuthoringRouter());
   app.use('/api', notes.router);
   app.use('/api', presentationDocuments.router);
   app.use('/api', createMediaDeleteRouter(production.media));
@@ -190,6 +231,7 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
     server.once('error', reject);
     server.listen(PORT, HOST, () => { server.off('error', reject); resolve(); });
   });
+    connectivity.start(); // Internet checks never delay local station startup.
     console.log(`[lumen] listening on http://${HOST}:${PORT}`);
     console.log(`[lumen] websocket on ws://${HOST}:${PORT}/ws`);
     console.log(`[lumen] data dir: ${DATA_DIR}`);

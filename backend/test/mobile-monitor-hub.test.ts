@@ -81,3 +81,26 @@ test('authenticated mobile monitor is silent, narrow and cannot become a public 
   phone.frame({ t: 'signal', peerId: engineId, key: `out:${PROGRAM_MONITOR_OUTPUT_ID}`, description: { type: 'answer', sdp: 'stale' } });
   assert.equal(engine.messages.length, before);
 });
+
+
+test('mobile scene atlas is private, silent and cannot signal another feed or change production', t => {
+  const state = initialProduction();
+  const hub = new ProductionHub(req => req.headers['x-engine'] === 'yes', () => state,
+    () => ({ state: 'running', fps: 30, levels: {}, sources: {}, sourceErrors: {}, recording: null }));
+  t.after(() => hub.close());
+  const engine = new Socket(); hub.wss.emit('connection', engine, { headers: { 'x-engine': 'yes' } });
+  const engineId = engine.messages[0].peerId;
+  const publicViewer = new Socket(); hub.attachOutputViewer(publicViewer as unknown as WebSocket, 'multiview');
+  assert.equal(publicViewer.readyState, WebSocket.CLOSED);
+  const phone = new Socket(); hub.attachMobileSceneViewer(phone as unknown as WebSocket);
+  assert.equal(phone.messages[0].outputId, 'multiview'); assert.equal(phone.messages[0].audioEnabled, false);
+  assert.doesNotMatch(JSON.stringify(phone.messages), /sources|scenes|recording/);
+  engine.messages = [];
+  for (const outputId of ['program', 'program-monitor', 'preview', 'recording']) phone.frame({ t: 'watch', outputId });
+  phone.frame({ t: 'take', sceneId: 'bad' });
+  phone.frame({ t: 'signal', peerId: engineId, key: 'out:program', description: { type: 'answer', sdp: 'bad' } });
+  assert.deepEqual(engine.messages, []);
+  phone.frame({ t: 'signal', peerId: engineId, key: 'out:multiview', description: { type: 'answer', sdp: 'scoped' } });
+  assert.equal(engine.messages.at(-1)?.key, 'out:multiview');
+  hub.broadcast({ t: 'state', state }); assert.equal(phone.readyState, WebSocket.OPEN);
+});

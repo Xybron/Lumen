@@ -1,0 +1,120 @@
+// Real routes and browser capture with generated audio and a deterministic ASR
+// worker. This checks session lifecycle and UI publication, not speech accuracy.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import {spawn} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {chromium} from 'playwright-core';
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
+const dir=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-local-shared-'));
+const port=await new Promise(resolve=>{const s=net.createServer();s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p));});});
+const base=`http://127.0.0.1:${port}`,words='Let us turn to John chapter three verse sixteen';
+const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^(LUMEN_|VPS_|MEDIA_ENGINE_|SUPABASE_|POWERSYNC_|VITE_|NODE_OPTIONS$|NODE_PATH$|ELECTRON_RUN_AS_NODE$)/i.test(key)));
+let server,browser,page,logs='';const errors=[];
+async function until(fn,label,timeout=25000){const end=Date.now()+timeout;let last;while(Date.now()<end){try{if(await fn())return;}catch(e){last=e;}await new Promise(r=>setTimeout(r,100));}throw Error(`${label}: ${last?.message??'timed out'}`);}
+async function json(r){assert(r.ok(),await r.text());return r.json();}
+try{
+ const worker=path.join(dir,'worker.cjs');await fs.mkdir(path.join(dir,'ai/models'),{recursive:true});await fs.writeFile(path.join(dir,'ai/models/ggml-base.en.bin'),'fixture');
+ await fs.writeFile(worker,`#!${process.execPath}\nconst http=require('node:http');const s=http.createServer((req,res)=>{req.resume();req.on('end',()=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(req.url==='/health'?{status:'ok'}:{segments:[{text:${JSON.stringify(words)},avg_logprob:-.2,no_speech_prob:.01}]}));});});s.listen(Number(process.argv[process.argv.indexOf('--port')+1]),'127.0.0.1');process.on('SIGTERM',()=>s.close(()=>process.exit()));`,{mode:0o700});
+ server=spawn(process.execPath,['backend/dist/server.js'],{cwd:root,env:{...env,HOST:'127.0.0.1',PORT:String(port),LUMEN_DATA_DIR:dir,LUMEN_RENDERER_URL:base,LUMEN_WHISPER_SERVER:worker},stdio:['ignore','pipe','pipe']});
+ for(const pipe of [server.stdout,server.stderr])pipe.on('data',b=>logs=(logs+b).slice(-15000));
+ await until(async()=>(await fetch(base+'/api/workspace')).ok,'station');
+ browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--autoplay-policy=no-user-gesture-required']});
+ const context=await browser.newContext({viewport:{width:1440,height:1000}});context.setDefaultTimeout(12000);
+ await context.addInitScript(()=>{
+  window.__captures=[];
+  navigator.mediaDevices.enumerateDevices=async()=>['default','usb','blocked','slow'].map(id=>({kind:'audioinput',deviceId:id,groupId:'fixture',label:id==='default'?'Test sound desk':id==='usb'?'USB mixer':id}));
+  navigator.mediaDevices.getUserMedia=async constraints=>{
+   const id=constraints?.audio?.deviceId?.exact||'default';
+   if(id==='blocked')throw new DOMException('Device busy','NotReadableError');
+   if(id==='slow')await new Promise(resolve=>{window.__releaseInput=resolve;});
+   const a=new AudioContext(),o=a.createOscillator(),g=a.createGain(),d=a.createMediaStreamDestination();o.frequency.value=175;g.gain.value=.15;o.connect(g);g.connect(d);o.start();await a.resume();
+   const t=d.stream.getAudioTracks()[0],stop=t.stop.bind(t);t.getSettings=()=>({deviceId:id,groupId:'fixture',channelCount:1,sampleRate:a.sampleRate});Object.defineProperty(t,'label',{value:id==='default'?'Test sound desk':id==='usb'?'USB mixer':id});t.stop=()=>{stop();void a.close();};window.__captures.push(t);return d.stream;
+  };
+ });
+ const request=context.request;
+ await json(await request.post(base+'/api/auth/login',{data:{username:'admin',password:'admin'}}));
+ await json(await request.put(base+'/api/content',{data:{version:2,updatedAt:new Date().toISOString(),settings:{},music:{mode:'off'},channels:['notes','scripture','lyrics'].map(kind=>({id:kind,name:kind[0].toUpperCase()+kind.slice(1),kind,playlistId:'p_'+kind,defaultMode:'manual'})),playlists:['notes','scripture','lyrics'].map(kind=>({id:'p_'+kind,name:kind,items:kind==='notes'?[{id:'note',type:'notes',title:'Sunday',body:'My written draft',durationMs:0,layout:'statement'}]:[]}))}}));
+ page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(base);
+ const card=page.getByRole('article',{name:/Slide \d+: Sunday/});await card.hover();await card.getByRole('button',{name:'Edit',exact:true}).click();
+ const editor=page.getByRole('dialog',{name:'Notes workspace',exact:true});await editor.getByLabel('Notes draft text',{exact:true}).waitFor();
+ await editor.getByRole('button',{name:'Open listening controls',exact:true}).click();
+ await page.getByRole('button',{name:'Local',exact:true}).click();
+ await page.getByLabel('Notes listening mode',{exact:true}).selectOption('automatic');
+ await page.getByRole('button',{name:'Start listening',exact:true}).click();await page.getByRole('button',{name:'Enable Auto publish',exact:true}).click();
+ await page.getByRole('button',{name:'Unlink this note',exact:true}).waitFor();
+ const shared=async()=>(await json(await request.get(base+'/api/listening/shared')));
+ const engine=()=>page.evaluate(()=>{const e=document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('engines').engineFor('notes');return {body:e.current.value?.body,cue:e.projectionState.value.cue};});
+ await until(async()=>(await engine()).body===words,'Notes auto publication');
+ assert.equal(await editor.getByLabel('Notes draft text',{exact:true}).inputValue(),'My written draft');
+ const switchMode=async(label,channel,mode,accept=true)=>{
+  const before=(await shared()).session;
+  await page.getByLabel(label,{exact:true}).selectOption(mode);
+  if(mode==='automatic')await page.getByRole('button',{name:accept?'Enable Auto publish':'Cancel',exact:true}).click();
+  const expected=accept?mode:before.linkedChannels.find(c=>c.channelId===channel).mode;
+  await until(async()=>(await shared()).session.linkedChannels.find(c=>c.channelId===channel)?.mode===expected,'mode updated in place');
+  await until(async()=>(await page.getByLabel(label,{exact:true}).inputValue())===expected,'mode reflected in the panel');
+  const after=(await shared()).session;assert.equal(after.id,before.id);assert.deepEqual(after.linkedChannels.map(c=>c.channelId).sort(),before.linkedChannels.map(c=>c.channelId).sort());
+  assert.equal(await page.evaluate(()=>window.__captures.filter(t=>t.readyState==='live').length),1);
+ };
+ const switchInput=async(device,notes=false,fail=false)=>{
+  const before=(await shared()).session;
+  await page.getByRole('button',{name:'Change audio input',exact:true}).click();
+  const input=page.getByLabel('Shared audio input',{exact:true});await input.selectOption(device);
+  if(fail)await page.getByRole('alert').filter({hasText:'could not be opened'}).waitFor();
+  else await until(async()=>(await shared()).session.inputLabel===(device==='usb'?'USB mixer':'Test sound desk'),'input label changed');
+  await until(async()=>!(await input.isDisabled()),'input change settled');
+  const after=(await shared()).session;assert.equal(after.id,before.id);assert.deepEqual(after.linkedChannels,before.linkedChannels);
+  assert.equal(await page.evaluate(()=>window.__captures.filter(t=>t.readyState==='live').length),1);
+  if(fail)assert.equal(after.inputLabel,before.inputLabel);
+  await page.screenshot({path:path.join(dir,`input-${notes?'notes':'channel'}-${device}.png`),fullPage:true});
+  await page.getByRole('button',{name:notes?'Back':'Done',exact:true}).click();
+  if(!notes&&!await page.getByRole('button',{name:'Close listening controls',exact:true}).count())await page.getByRole('button',{name:'Open listening controls',exact:true}).click();
+ };
+ await switchInput('usb',true);await switchInput('blocked',true,true);
+ await switchMode('Notes listening mode','notes','assisted');
+ await switchMode('Notes listening mode','notes','automatic',false);
+ await switchMode('Notes listening mode','notes','automatic');
+ await page.getByRole('button',{name:'Close listening controls',exact:true}).click();await editor.getByRole('button',{name:'Close',exact:true}).click();
+ assert.equal((await shared()).session.provider,'local');assert.equal(await page.evaluate(()=>window.__captures.filter(t=>t.readyState==='live').length),1);
+ await page.getByRole('button',{name:'Scripture — scripture',exact:true}).click();await page.getByRole('button',{name:'Open listening controls',exact:true}).click();
+ assert.equal(await page.getByRole('button',{name:'Cloud',exact:true}).count(),0,'Joining hides shared setup');
+ await page.getByRole('button',{name:'Link channel',exact:true}).click();await page.getByRole('button',{name:'Unlink channel',exact:true}).waitFor();
+ await until(async()=>(await shared()).session.linkedChannels.length===2,'two linked channels');
+ await switchInput('default');
+ await switchMode('Listening mode','scripture','automatic');await switchMode('Listening mode','scripture','assisted');
+ await page.getByRole('button',{name:'Close listening controls',exact:true}).click();
+ await page.evaluate(()=>document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('engines').engineFor('notes').jumpTo(0));
+ await until(async()=>(await shared()).session.linkedChannels.find(c=>c.channelId==='notes')?.mode==='assisted','manual Notes control disarms');
+ assert.equal((await engine()).body,'My written draft');
+ await json(await request.delete(base+'/api/notes/channels/notes/items/note/listening/link'));
+ assert.equal((await shared()).session.linkedChannels.length,1);assert.equal(await page.evaluate(()=>window.__captures.at(-1).readyState),'live');
+ const firstTurn=(await shared()).turn;await until(async()=>(await shared()).turn>firstTurn,'audio survives source unlink and editor close');
+ await page.getByRole('button',{name:'Open listening controls',exact:true}).click();await page.getByRole('button',{name:'Unlink channel',exact:true}).click();
+ await until(async()=>!(await shared()).session,'last unlink stops session');await until(()=>page.evaluate(()=>window.__captures.every(t=>t.readyState==='ended')),'capture released');
+ assert.equal(await page.evaluate(()=>window.__captures.length),3);assert.deepEqual(errors,[]);
+ await page.getByRole('button',{name:'Local',exact:true}).click();await page.getByRole('button',{name:'Start listening',exact:true}).click();
+ await page.getByRole('button',{name:'Unlink channel',exact:true}).waitFor();const scriptureSession=(await shared()).session.id;
+ await json(await request.post(base+'/api/worship/channels/lyrics/listening/link',{data:{sessionId:scriptureSession,mode:'assisted'}}));
+ await switchMode('Listening mode','scripture','automatic');await switchMode('Listening mode','scripture','assisted');
+ await page.getByRole('button',{name:'Close listening controls',exact:true}).click();await page.getByRole('button',{name:'Lyrics — lyrics',exact:true}).click();await page.getByRole('button',{name:'Open listening controls',exact:true}).click();
+ await switchMode('Listening mode','lyrics','automatic');await switchMode('Listening mode','lyrics','assisted');
+ await switchInput('usb');
+ await page.screenshot({path:path.join(dir,'linked-lyrics-mode.png'),fullPage:true});
+ await page.getByRole('button',{name:'Close listening controls',exact:true}).click();await page.getByRole('button',{name:'Scripture — scripture',exact:true}).click();await page.getByRole('button',{name:'Open listening controls',exact:true}).click();
+ await page.getByRole('button',{name:'Unlink channel',exact:true}).click();await page.getByRole('button',{name:'Link channel',exact:true}).waitFor();
+ await page.evaluate(()=>document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('worship').command('scripture',{type:'blank',value:true}));
+ assert.equal(await page.evaluate(()=>window.__captures.at(-1).readyState),'live','Manual source controls retain capture for other channels');
+ const before=(await shared()).turn;await until(async()=>(await shared()).turn>before,'source audio continues after manual command');
+ await page.getByRole('button',{name:'Change audio input',exact:true}).click();
+ await page.getByLabel('Shared audio input',{exact:true}).selectOption('slow');
+ await until(()=>page.evaluate(()=>!!window.__releaseInput),'replacement permission pending');
+ await json(await request.delete(base+`/api/listening/shared?session=${scriptureSession}`));
+ await page.evaluate(()=>window.__releaseInput());await until(()=>page.evaluate(()=>window.__captures.every(t=>t.readyState==='ended')),'second capture released');
+ assert.equal(await page.evaluate(()=>window.__captures.length),6);assert.deepEqual(errors,[]);
+ await fs.writeFile(path.join(dir,'result.json'),JSON.stringify({passed:true,checks:['Notes-first Local shared capture','Auto publish preserves draft','Notes editor close preserves capture','Scripture links without setup','Manual Notes control restores written slide and disarms','Origin unlink preserves remaining consumer','Last unlink stops capture','Manual unlinked Scripture source keeps audio for Lyrics'],errors},null,2));console.log('Passed; artifacts: '+dir);
+}catch(e){await page?.screenshot({path:path.join(dir,'failure.png'),fullPage:true}).catch(()=>{});console.error(dir,logs);throw e;}
+finally{await browser?.close();if(server?.exitCode===null){const done=new Promise(r=>server.once('exit',r));server.kill('SIGTERM');await done;}}

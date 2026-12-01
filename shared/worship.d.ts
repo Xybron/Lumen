@@ -49,6 +49,7 @@ export interface ListeningStatus {
 }
 export interface ListeningSession {
   provider?: 'local' | 'assemblyai';
+  followReading?: boolean;
   id: string; channelId: string; mode: 'assisted' | 'automatic'; language: string; commands: boolean; expiresAt: number;
 }
 export type ListeningDecision = 'listening' | 'prepared' | 'sent-live' | 'already-live' | 'partial' | 'review' | 'conflict' | 'unavailable' | 'cooldown' | 'stale';
@@ -62,6 +63,7 @@ export interface ListeningResult {
   transcript: string; elapsedMs: number; candidate: LiveCue | null; match: 'reference' | 'phrase' | 'lyrics' | 'command' | 'none';
   score: number; switched: boolean; reason: string; workspace: WorshipWorkspace;
   decision: ListeningDecision;
+  followAction?: 'reading' | 'command';
   quoteAmbiguous?: boolean;
   suggestedQuery?: string;
   recognition?: ListeningRecognition;

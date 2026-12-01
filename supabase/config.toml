@@ -1,0 +1,8 @@
+project_id = "lumen"
+
+[functions.lumen-distribution]
+enabled = true
+# Account routes verify Auth tokens in the handler; renewals verify the
+# installation secret. Public release documents are signed with Ed25519.
+verify_jwt = false
+entrypoint = "./functions/lumen-distribution/index.ts"

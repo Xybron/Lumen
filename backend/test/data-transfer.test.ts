@@ -299,3 +299,37 @@ test('v2 validates application paths and exact asset references before extractin
     assert.equal((await fs.readdir(target.root)).includes('backups'), false);
   } finally { await target.close(); }
 });
+
+test('timer imports remap action destinations and require explicit enabling on the new station', async () => {
+  const source = await fixture(), target = await fixture();
+  try {
+    const { defaultTimerConfig } = await import('../../shared/timers.js');
+    source.content.playlists.push({ id: 'timer_pl', name: 'Timer', items: [] }, { id: 'welcome_pl', name: 'Welcome', items: [] });
+    source.content.channels.push({ id: 'timer', name: 'Timer', kind: 'timer', playlistId: 'timer_pl', defaultMode: 'manual', timer: {
+      ...defaultTimerConfig(), style: 'flip', actionsEnabled: true, actions: [
+        { id: 'scene', type: 'scene', sceneId: 'celebration' },
+        { id: 'wait', type: 'wait', seconds: 2 },
+        { id: 'presentation', type: 'presentation', channelId: 'welcome' },
+        { id: 'missing', type: 'scene', sceneId: 'not_exported' },
+      ],
+    } }, { id: 'welcome', name: 'Welcome', kind: 'presentation', playlistId: 'welcome_pl', defaultMode: 'manual' });
+    await fs.writeFile(path.join(source.root, 'content.json'), JSON.stringify(source.content));
+    const sceneState = initialProduction(); sceneState.scenes = [{ ...sceneState.scenes[0], id: 'celebration', name: 'Celebration' }]; sceneState.previewSceneId = 'celebration';
+    await fs.writeFile(path.join(source.root, 'production.json'), JSON.stringify(sceneState));
+    const sourceStore = new ProductionStore(source.root), targetStore = new ProductionStore(target.root);
+    const sourceRecordings = new RecordingStore(path.join(source.root, 'recordings'), () => {}), targetRecordings = new RecordingStore(path.join(target.root, 'recordings'), () => {});
+    await Promise.all([sourceStore.init(), targetStore.init(), sourceRecordings.init(), targetRecordings.init()]);
+    const sourceTransfer = new DataTransfer(source.library, source.root, new ProductionDataTransfer(sourceStore, sourceRecordings, undefined));
+    const targetTransfer = new DataTransfer(target.library, target.root, new ProductionDataTransfer(targetStore, targetRecordings, undefined));
+    const selection = { ...none, presentations: ['timer_pl', 'welcome_pl'], scenes: ['celebration'] };
+    const archive = await sourceTransfer.export(selection), preview = await targetTransfer.preview(archive);
+    const result = await targetTransfer.import(preview.archive, selection);
+    const content = ContentSchema.parse(JSON.parse(await fs.readFile(path.join(target.root, 'content.json'), 'utf8')));
+    const timer = content.channels.find(channel => channel.kind === 'timer')!.timer!;
+    assert.equal(timer.style, 'flip'); assert.equal(timer.actionsEnabled, false);
+    assert.deepEqual(timer.actions[0], { id: 'scene', type: 'scene', sceneId: targetStore.get().scenes.find(scene => scene.name === 'Celebration')!.id });
+    assert.deepEqual(timer.actions[2], { id: 'presentation', type: 'presentation', channelId: content.channels.find(channel => channel.name === 'Welcome')!.id });
+    assert.ok(timer.actions[3].type === 'scene' && timer.actions[3].sceneId.startsWith('missing_'));
+    assert.ok(result.warnings.some(warning => warning.includes('after-timer')));
+  } finally { await source.close(); await target.close(); }
+});

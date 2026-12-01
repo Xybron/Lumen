@@ -46,7 +46,6 @@ test('shared music suggests library songs, feeds Notes, and never publishes a cu
   t.after(async () => { for (const socket of sockets) socket.terminate(); notes.close(); shared.close(); worship.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); db.close(); await fs.rm(directory, { recursive: true, force: true }); });
   const wait = async (check: () => boolean) => { for (let i = 0; i < 200; i++) { if (check()) return; await new Promise(r => setTimeout(r, 10)); } throw Error('Timed out waiting for shared stream'); };
   const start = (id: string, mode = 'assisted') => fetch(`${base}/api/worship/channels/${id}/listening`, { method: 'POST', headers: { ...headers, Origin: base }, body: JSON.stringify({ provider: 'assemblyai', mode }) });
-  assert.equal((await start('lyrics-source', 'automatic')).status, 422);
   const response = await start('lyrics-source'); assert.equal(response.status, 200);
   const lease = await response.json();
   const socket = new WebSocket(`${base.replace('http:', 'ws:')}/worship/listening/stream?channel=lyrics-source&session=${lease.id}`, { headers: { ...headers, Origin: base } }); sockets.push(socket);
@@ -55,6 +54,9 @@ test('shared music suggests library songs, feeds Notes, and never publishes a cu
   assert.equal((await start('lyrics-target')).status, 409, 'No second recognizer');
   const linked = await fetch(`${base}/api/notes/channels/notes/items/note/listening/link`, { method: 'POST', headers, body: JSON.stringify({ sessionId: lease.id }) });
   assert.equal(linked.status, 200);
+  const unlinkedEndpoint = `${base}/api/worship/channels/lyrics-target/listening/shared-result?session=${lease.id}`;
+  assert.equal((await fetch(unlinkedEndpoint,{headers})).status,409,'Unlinked channels do not receive suggestions');
+  assert.equal((await fetch(`${base}/api/worship/channels/lyrics-target/listening/link`,{method:'POST',headers,body:JSON.stringify({sessionId:lease.id})})).status,200);
   const initial = worship.library.workspace('lyrics-source');
   const target = worship.library.workspace('lyrics-target');
   for (let order = 0; order < 3; order++) streams[0].turn({ type: 'Turn', turn_order: order, end_of_turn: true, transcript: song.sections[0].text });

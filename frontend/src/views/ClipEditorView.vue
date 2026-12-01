@@ -3,7 +3,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, t
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 import { toast } from 'vue-sonner';
 import { SkeletonIndicator } from '@/components/ui/skeleton';
-import EditorSkeleton from '@/components/clips/EditorSkeleton.vue';
 import { ArrowDown, ArrowLeft, ArrowRightLeft, ArrowUp, Copy, Download, Film, FolderOpen, Layers, LockKeyhole, Maximize2, Minimize2, Music2, PanelRightClose, Plus, Save, Search, ShieldCheck, SlidersHorizontal, Type, Upload, X } from 'lucide-vue-next';
 import WorkspaceHeader from '@/components/shell/WorkspaceHeader.vue';
 import LoginGate from '@/components/shell/LoginGate.vue';
@@ -13,6 +12,8 @@ import EditorMediaThumbnail from '@/components/clips/EditorMediaThumbnail.vue';
 import EditorTransitions from '@/components/clips/EditorTransitions.vue';
 import EditorExportDialog from '@/components/clips/EditorExportDialog.vue';
 import { useIdentityStore } from '@/stores/identity';
+import { useLibraryNavigationStore } from '@/stores/library-navigation';
+import { editableKeyboardTarget, hasKeyboardPopup, interactiveKeyboardTarget, isPrimaryKey } from '@/lib/keyboard-scope';
 import { useClipDeliveryStore } from '@/stores/clip-delivery';
 import { useConfirmation } from '@/composables/useConfirmation';
 import { useAppFullscreen } from '@/composables/useAppFullscreen';
@@ -29,13 +30,16 @@ import '@/styles/clip-transitions.css';
 
 const route = useRoute(), router = useRouter(), identity = useIdentityStore(), delivery = useClipDeliveryStore(), { confirmAction } = useConfirmation();
 const mediaReturn = computed(() => mediaReturnPath(route.query));
-const workspace = ref<ClipWorkspace | null>(null), draft = ref<ClipDraft | null>(null);
-const loading = ref(true), busy = ref(false), error = ref(''), conflict = ref(false), loadFailed = ref(false), inspectorOpen = ref(window.innerWidth >= 950), mediaPanelOpen = ref(false);
+const navigationCache = useLibraryNavigationStore(), currentNavigationKey = () => `${route.params.recordingId}:${route.query.draft ?? 'new'}`;
+let navigationKey = currentNavigationKey(), navigationToken = navigationCache.generation();
+const remembered = navigationCache.editor(navigationKey);
+const workspace = ref<ClipWorkspace | null>(navigationCache.clips()), draft = ref<ClipDraft | null>(null);
+const loading = ref(true), busy = ref(false), error = ref(''), refreshError = ref(''), conflict = ref(false), loadFailed = ref(false), inspectorOpen = ref(remembered?.inspector ?? window.innerWidth >= 950), mediaPanelOpen = ref(false);
 const currentMs = ref(0), playing = ref(false), muted = ref(true), selectedId = ref<string | null>(null);
 const pendingInspector = ref(false);
-const tab = ref<'media' | 'audio' | 'text' | 'transitions' | 'drafts'>('media'), mediaFilter = ref<'all' | 'video' | 'image'>('all'), search = ref('');
+const tab = ref<'media' | 'audio' | 'text' | 'transitions' | 'drafts'>(remembered?.tab ?? 'media'), mediaFilter = ref<'all' | 'video' | 'image'>(remembered?.mediaFilter ?? 'all'), search = ref(remembered?.search ?? '');
 const exportDialogOpen = ref(false), previewRange = ref<{ start: number; end: number } | null>(null);
-const uploadInput = ref<HTMLInputElement | null>(null), importing = ref(false), importProgress = ref(0), timelineHeight = ref(340);
+const uploadInput = ref<HTMLInputElement | null>(null), importing = ref(false), importProgress = ref(0), timelineHeight = ref(remembered?.timelineHeight ?? 340);
 const fields = reactive<ClipDraftInput>({ name: '', inMs: 0, outMs: 1000, format: '16:9', fit: 'cover', positionX: .5, positionY: .5, timeline: { version: 1, background: '#000000', tracks: [] } });
 const baseline = ref(''), undo = ref<string[]>([]), redo = ref<string[]>([]), startInput = ref(''), endInput = ref('');
 const recordingId = computed(() => String(route.params.recordingId ?? ''));
@@ -58,7 +62,7 @@ const mediaItems = computed(() => {
   const imported = (workspace.value?.assets ?? []).map(item => ({ ...item, source: { kind: 'asset' as const, id: item.id }, url: clipsApi.asset(item.id), poster: '' }));
   return [...originals, ...imported].filter(item => item.name.toLowerCase().includes(search.value.toLowerCase()) && (tab.value === 'audio' ? item.kind === 'audio' : item.kind !== 'audio' && (mediaFilter.value === 'all' || item.kind === mediaFilter.value)));
 });
-let sequence = 0, workspaceReadToken = 0, poll: ReturnType<typeof setInterval> | undefined, playbackFrame = 0;
+let sequence = 0, workspaceReadToken = 0, refreshing = false, mounted = true, poll: ReturnType<typeof setInterval> | undefined, playbackFrame = 0;
 let clockStart = 0, clockOffset = 0, gesture: string | null = null, gestureTimeline: ClipDraftInput['timeline'] = undefined;
 let importController: AbortController | null = null;
 // Playback and background workspace refreshes must not reset an unfinished
@@ -213,18 +217,25 @@ function resetLocal(saved: ClipDraft | null) {
   pendingInspector.value = false; baseline.value = json(); undo.value = []; redo.value = []; selectedId.value = timeline.value.tracks[0]?.items[0]?.id ?? null; syncTrimInputs(); conflict.value = false; error.value = ''; seek(0); refreshTimelinePreviews();
 }
 async function load() {
-  const run = ++sequence, read = ++workspaceReadToken; pause(); loading.value = true; loadFailed.value = false; error.value = '';
-  try { const result = await clipsApi.workspace(); if (run !== sequence || read !== workspaceReadToken) return; workspace.value = result;
+  const run = ++sequence, read = ++workspaceReadToken, token = navigationCache.generation(), account = identity.me?.id; pause(); loading.value = true; loadFailed.value = false; error.value = ''; refreshError.value = '';
+  // Show only a previously acknowledged saved timeline while revalidating.
+  // Editing stays disabled until the station responds; unsaved drafts are never cached.
+  const savedId = typeof route.query.draft === 'string' ? route.query.draft : '';
+  const cachedDraft = savedId ? drafts.value.find(item => item.id === savedId) : null;
+  if (recording.value && (!savedId || cachedDraft)) resetLocal(cachedDraft ?? null);
+  try { const result = await clipsApi.workspace(); if (run !== sequence || read !== workspaceReadToken || account !== identity.me?.id || token !== navigationCache.generation()) return; workspace.value = result; navigationToken = token; navigationCache.saveClips(result, token);
     if (!recording.value) { loadFailed.value = true; error.value = 'This recording is no longer available on this station.'; return; }
     const id = typeof route.query.draft === 'string' ? route.query.draft : '', saved = id ? drafts.value.find(item => item.id === id) : null;
     if (id && !saved) { loadFailed.value = true; error.value = 'This draft is no longer available. Return to the recording library or create a new project.'; return; }
     resetLocal(saved ?? null); await nextTick(); if (route.query.play === '1' && !mediaReturn.value && typeof route.query.item !== 'string') togglePlay();
-  } catch (cause) { if (run === sequence) { loadFailed.value = true; error.value = (cause as Error).message; } } finally { if (run === sequence) loading.value = false; }
+  } catch (cause) { if (run === sequence && account === identity.me?.id && token === navigationCache.generation()) { loadFailed.value = true; error.value = (cause as Error).message; } } finally { if (run === sequence) loading.value = false; }
 }
 async function refresh() {
-  const run = sequence, read = ++workspaceReadToken;
-  try { const result = await clipsApi.workspace(); if (run !== sequence || read !== workspaceReadToken || !identity.isAuthenticated) return; workspace.value = result; const saved = result.drafts.find(item => item.id === draft.value?.id); if (saved && draft.value) draft.value = { ...draft.value, canEdit: saved.canEdit }; }
-  catch { /* Retain local edits through temporary station disconnects. */ }
+  if (refreshing) return; refreshing = true;
+  const run = sequence, read = ++workspaceReadToken, token = navigationCache.generation(), account = identity.me?.id;
+  try { const result = await clipsApi.workspace(); if (run !== sequence || read !== workspaceReadToken || !identity.isAuthenticated || account !== identity.me?.id || token !== navigationCache.generation()) return; workspace.value = result; refreshError.value = ''; navigationToken = token; navigationCache.saveClips(result, token); const saved = result.drafts.find(item => item.id === draft.value?.id); if (saved && draft.value) draft.value = { ...draft.value, canEdit: saved.canEdit }; }
+  catch { if (run === sequence && account === identity.me?.id && token === navigationCache.generation()) refreshError.value = 'The station could not be reached. Your current edits are still here.'; }
+  finally { refreshing = false; }
 }
 async function save(copy = false): Promise<ClipDraft | null> {
   flushActiveInspectorInput();
@@ -262,14 +273,17 @@ function tick() { if (!playing.value) return; currentMs.value = clockOffset + pe
 function togglePlay() { if (playing.value) { pause(); return; } if (duration.value < MIN_ITEM_MS) return; if (currentMs.value >= duration.value - 50) seek(0); clockStart = performance.now(); clockOffset = currentMs.value; playing.value = true; tick(); }
 async function fullscreen() { try { await toggleNativeFullscreen(); } catch { toast.error('Fullscreen is unavailable here. Open the editor in a browser window.'); } }
 function keydown(event: KeyboardEvent) {
-  if (event.defaultPrevented || event.isComposing || document.querySelector('[role="dialog"], [role="alertdialog"]') || !identity.isAuthenticated || loading.value) return;
-  const target = event.target instanceof HTMLElement ? event.target : null, input = target?.closest('input, textarea, select, [contenteditable="true"], [role="slider"]');
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void save(); return; }
+  if (event.defaultPrevented || event.isComposing || event.getModifierState('AltGraph') || hasKeyboardPopup() || !identity.isAuthenticated || loading.value) return;
+  const target = event.target instanceof HTMLElement ? event.target : null, input = target?.closest(editableKeyboardTarget);
+  if (isPrimaryKey(event, 's')) { event.preventDefault(); if (!event.repeat) void save(); return; }
   // The playhead owns its arrow keys, but it is not a text/trim field. Keep
   // playback and editing shortcuts usable immediately after dragging it.
   if (input && !target?.closest('[data-timeline-playhead]')) return;
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); event.shiftKey ? redoEdit() : undoEdit(); return; }
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd') { event.preventDefault(); duplicate(); return; }
+  // Native buttons and menus keep Space/Enter and browser commands. Timeline
+  // clips/playhead intentionally retain the editor's playback/edit shortcuts.
+  if (target?.closest(interactiveKeyboardTarget) && !target.closest('.nle-timeline-item, [data-timeline-playhead]')) return;
+  if (isPrimaryKey(event, 'z', true)) { event.preventDefault(); event.shiftKey ? redoEdit() : undoEdit(); return; }
+  if (isPrimaryKey(event, 'd')) { event.preventDefault(); if (!event.repeat) duplicate(); return; }
   if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
   const key = event.key.toLowerCase();
   if (event.code === 'Space') { event.preventDefault(); togglePlay(); }
@@ -285,18 +299,37 @@ async function mayLeave() { flushActiveInspectorInput(); if (busy.value || impor
 function beforeUnload(event: BeforeUnloadEvent) { flushActiveInspectorInput(); if (dirty.value || importing.value) { event.preventDefault(); event.returnValue = ''; } }
 onBeforeRouteLeave(mayLeave);
 onBeforeRouteUpdate(async to => { if (to.fullPath !== route.fullPath && !(to.path === route.path && to.query.draft === draft.value?.id)) return mayLeave(); });
-watch(() => [identity.ready && identity.isAuthenticated, recordingId.value, route.query.draft], ([authenticated]) => { if (authenticated) { if (typeof route.query.draft === 'string' && route.query.draft === draft.value?.id && draft.value?.recordingId === recordingId.value) return; void load(); } else { sequence++; importController?.abort(); pause(); workspace.value = null; draft.value = null; baseline.value = ''; selectedId.value = null; pendingInspector.value = false; undo.value = []; redo.value = []; busy.value = false; importing.value = false; fields.timeline = { version: 1, background: '#000000', tracks: [] }; fields.name = ''; } }, { immediate: true });
-onMounted(async () => { document.addEventListener('keydown', keydown); window.addEventListener('beforeunload', beforeUnload); if (!identity.ready) await identity.load(); poll = setInterval(() => { if (identity.isAuthenticated && !document.hidden && !loading.value) void refresh(); }, 2500); });
-onBeforeUnmount(() => { sequence++; importController?.abort(); pause(); if (poll) clearInterval(poll); document.removeEventListener('keydown', keydown); window.removeEventListener('beforeunload', beforeUnload); });
+function clearEditor() {
+  sequence++; workspaceReadToken++; importController?.abort(); pause(); workspace.value = null; draft.value = null; baseline.value = ''; selectedId.value = null; pendingInspector.value = false; undo.value = []; redo.value = []; busy.value = false; importing.value = false;
+  fields.timeline = { version: 1, background: '#000000', tracks: [] }; fields.name = ''; error.value = ''; refreshError.value = ''; exportDialogOpen.value = false; conflict.value = false; loadFailed.value = false;
+  search.value = ''; tab.value = 'media'; mediaFilter.value = 'all';
+}
+function dataCleared() { clearEditor(); if (identity.isAuthenticated) void load(); }
+function saveNavigation() { navigationCache.saveEditor(navigationKey, { tab: tab.value, search: search.value, mediaFilter: mediaFilter.value, inspector: inspectorOpen.value, timelineHeight: timelineHeight.value }, navigationToken); }
+function restoreNavigation() {
+  const key = currentNavigationKey(); if (key === navigationKey) return;
+  saveNavigation(); navigationKey = key; const state = navigationCache.editor(key);
+  if (state) { tab.value = state.tab; search.value = state.search; mediaFilter.value = state.mediaFilter; inspectorOpen.value = state.inspector; timelineHeight.value = state.timelineHeight; }
+}
+watch(() => [identity.ready && identity.isAuthenticated ? identity.me?.id : null, recordingId.value, route.query.draft], ([authenticated], previous) => {
+  if (route.name !== 'clip-editor') return;
+  restoreNavigation();
+  if (previous?.[0] && previous[0] !== authenticated) clearEditor();
+  if (authenticated) { if (typeof route.query.draft === 'string' && route.query.draft === draft.value?.id && draft.value?.recordingId === recordingId.value) return; void load(); }
+  else clearEditor();
+}, { immediate: true });
+onMounted(async () => { document.addEventListener('keydown', keydown); window.addEventListener('beforeunload', beforeUnload); window.addEventListener('lumen:data-cleared', dataCleared); await identity.ensureLoaded(); if (!mounted) return; poll = setInterval(() => { if (identity.isAuthenticated && !document.hidden && !loading.value) void refresh(); }, 2500); });
+onBeforeUnmount(() => { if (workspace.value) navigationCache.saveClips(workspace.value, navigationToken); saveNavigation(); mounted = false; sequence++; importController?.abort(); pause(); if (poll) clearInterval(poll); document.removeEventListener('keydown', keydown); window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('lumen:data-cleared', dataCleared); });
 </script>
 
 <template>
   <LoginGate v-if="identity.ready && !identity.isAuthenticated" />
   <main v-else class="clips-app clips-editor nle-editor" data-testid="clip-editor">
     <WorkspaceHeader><div class="clips-header-location"><RouterLink :to="mediaReturn ?? '/recordings'" :class="mediaReturn ? 'clip-button clip-button-quiet' : 'clip-icon-button'" :aria-label="mediaReturn ? 'Back to Media' : 'Back to recordings'"><ArrowLeft :size="16" /><span v-if="mediaReturn">Back to Media</span></RouterLink><span class="clips-header-divider" /><span class="clips-editor-recording-name" :title="recording?.name">{{ recording?.name ?? 'Clip editor' }}</span></div><div class="clips-header-actions"><span class="clips-draft-state" :class="{ 'clips-draft-unsaved': dirty }"><i />{{ draft && !draft.canEdit ? 'Read-only draft' : dirty ? 'Unsaved changes' : draft ? 'Saved' : 'New project' }}</span><button v-if="fullscreenSupported" class="clip-icon-button" :aria-label="isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'" @click="fullscreen"><Minimize2 v-if="isFullscreen" :size="15" /><Maximize2 v-else :size="15" /></button><button class="clip-icon-button" aria-label="Make a copy of this clip" title="Save independent copy" :disabled="busy || !valid || loading" @click="save(true)"><Copy :size="15" /></button><button class="clip-button" data-testid="clip-save" :disabled="busy || !valid || !editable || (!!draft && !dirty)" @click="save()"><SkeletonIndicator v-if="busy" /><Save v-else :size="13" />Save draft</button><button class="clip-button clip-button-primary" data-testid="clip-export" :disabled="busy || !valid || !editable" @click="openExport"><Download :size="13" />Export</button></div></WorkspaceHeader>
-    <EditorSkeleton v-if="(!identity.ready || loading) && !recording" :inspector-open="inspectorOpen" />
-    <div v-else-if="loadFailed || !recording || recording.status !== 'complete'" class="clips-empty"><Film :size="30" /><h2>Recording unavailable</h2><p>{{ error || 'This recording is still being prepared. You can edit it as soon as it is complete.' }}</p><div class="clips-empty-actions"><button class="clip-button" @click="load">Try again</button><RouterLink to="/recordings" class="clip-button">Recording library</RouterLink></div></div>
+    <div v-if="identity.ready && !loading && (loadFailed || !recording || recording.status !== 'complete')" class="clips-empty"><Film :size="30" /><h2>Recording unavailable</h2><p>{{ error || 'This recording is still being prepared. You can edit it as soon as it is complete.' }}</p><div class="clips-empty-actions"><button class="clip-button" @click="load">Try again</button><RouterLink to="/recordings" class="clip-button">Recording library</RouterLink></div></div>
     <div v-else class="nle-workspace">
+      <p v-if="loading || !identity.ready" class="nle-notice" role="status">Loading saved project from this station…</p>
+      <div v-if="refreshError" class="nle-notice" role="status"><span>{{ refreshError }}</span><button class="clip-link" @click="refresh">Try again</button></div>
       <div v-if="error" class="nle-notice nle-error" role="alert"><span>{{ error }}</span><template v-if="conflict"><button class="clip-link" @click="reloadDraft">Reload saved draft</button><button class="clip-link" :disabled="busy" @click="save(true)">Save a copy</button></template><button v-else class="clip-icon-button" aria-label="Dismiss error" @click="error = ''"><X :size="13" /></button></div>
       <div v-else-if="savedElsewhere" class="nle-notice"><span>A newer version was saved in another window. Your local edits are untouched.</span><button class="clip-link" @click="reloadDraft">Review latest</button></div>
       <div v-if="draft && !draft.canEdit" class="nle-notice"><LockKeyhole :size="13" /><span>{{ draft.ownerName }} owns this draft. Preview it, or make your own copy to edit.</span><button class="clip-link" :disabled="busy" @click="save(true)">Make a copy</button></div>
@@ -310,7 +343,7 @@ onBeforeUnmount(() => { sequence++; importController?.abort(); pause(); if (poll
           <div v-else-if="tab === 'text'" class="nle-bin-scroll" style="padding-top: 14px"><button class="nle-text-card" :disabled="!editable || busy" @click="addText"><span>Aa</span>Add a text layer <Plus :size="15" /></button><p class="nle-empty-note">Add titles, lower thirds and messages. Edit the text and its styling in the inspector, then drag it into position on the picture.</p></div>
           <EditorTransitions v-else-if="tab === 'transitions'" v-local-fields="`${draft?.id}:${selectedId}`" :timeline="timeline" :selected-id="selectedId" :disabled="!editable || busy" :previewing="playing && !!previewRange" @input.capture="pendingInspector = true" @change.capture="pendingInspector = false" @select="selectedId = $event" @apply="setTransition" @apply-all="setAllTransitions" @preview="previewTransition" />
           <nav v-else class="nle-bin-scroll" aria-label="Clip drafts"><RouterLink v-if="!draft" :to="draftLocation()" class="nle-draft-row active"><Plus :size="14" /><div><strong>New project</strong><small>Not saved yet</small></div></RouterLink><RouterLink v-for="item in drafts" :key="item.id" :to="draftLocation(item.id)" class="nle-draft-row" :class="{ active: item.id === draft?.id }" data-testid="clip-draft" :data-draft-id="item.id"><Film :size="14" /><div><strong>{{ item.name }}</strong><small>{{ item.format }} · {{ item.ownerName }}{{ item.canEdit ? '' : ' · Read only' }}</small></div></RouterLink><p v-if="!drafts.length" class="nle-empty-note">Save your first draft. Teammates can make independent edits from this recording.</p></nav>
-          <div v-if="tab !== 'transitions'" class="nle-bin-footer"><button class="clip-button" :disabled="!editable || importing" @click="uploadInput?.click()"><Upload :size="12" />Import media</button><a :href="clipsApi.original(recording.id)" class="clip-link"><Download :size="11" />Download original</a><small>Original media stays untouched.</small></div>
+          <div v-if="tab !== 'transitions'" class="nle-bin-footer"><button class="clip-button" :disabled="!editable || importing" @click="uploadInput?.click()"><Upload :size="12" />Import media</button><a v-if="recording" :href="clipsApi.original(recording.id)" class="clip-link"><Download :size="11" />Download original</a><small>Original media stays untouched.</small></div>
         </aside>
         <EditorPreview :timeline="timeline" :format="fields.format" :current="currentMs" :duration="duration" :playing="playing" :muted="muted" :selected-id="selectedId" :disabled="!editable || busy" :inspector-open="inspectorOpen" :source-url="sourceUrl" @play="togglePlay" @pause="pause" @seek="seek" @mute="muted = !muted" @select="select" @begin="beginGesture" @end="endGesture" @patch="rawPatch" @inspector="inspectorOpen = !inspectorOpen" @error="message => { if (!error) error = message; }" />
         <aside v-if="inspectorOpen" v-local-fields="`${draft?.id}:${selectedId}`" class="nle-inspector" aria-label="Clip properties" @input.capture="pendingInspector = true" @change.capture="pendingInspector = false"><div class="nle-heading"><h2><SlidersHorizontal :size="13" />{{ selected ? selected.item.kind === 'text' ? 'Text settings' : 'Clip settings' : 'Project settings' }}</h2><button class="clip-icon-button" aria-label="Collapse inspector" @click="inspectorOpen = false"><PanelRightClose :size="14" /></button></div><div class="nle-inspector-body">

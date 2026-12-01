@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
-import { api } from '@/lib/api';
+import { api, type AuthMe } from '@/lib/api';
 import type { Perm } from '@/lib/perm';
 import { PERM_MIN, ROLE_RANK } from '@/lib/perm';
 import type { RoleGrant, User } from '@/types';
@@ -31,42 +31,54 @@ export const useIdentityStore = defineStore('identity', () => {
     }
   }
 
-  async function load() {
-    try {
-      const data = await api.me();
-      if (data) {
-        me.value = data.user;
-        grants.value = data.grants;
-        persist(data.user);
-      } else {
-        // Explicit 401 — definitely signed out. Clear the cache.
-        me.value = null;
-        grants.value = [];
-        persist(null);
-      }
-    } catch {
-      // Network/station error — keep the cached user so the operator UI stays
-      // usable (offline tolerance). The local backend re-validates on next call.
-    } finally {
-      ready.value = true;
-    }
+  let epoch = 0, checkedAt = 0, pending: Promise<void> | undefined;
+  function load(): Promise<void> {
+    if (pending) return pending;
+    const token = epoch;
+    const request = (async () => {
+      try {
+        const data = await api.me();
+        if (token !== epoch) return;
+        me.value = data?.user ?? null;
+        grants.value = data?.grants ?? [];
+        persist(me.value);
+        checkedAt = Date.now();
+      } catch {
+        // A station/network failure is not a sign-out. Server permissions still
+        // protect every write; a confirmed 401 above clears the local identity.
+      } finally { if (token === epoch) ready.value = true; }
+    })().finally(() => { if (pending === request) pending = undefined; });
+    pending = request; return request;
   }
-
+  function ensureLoaded(): Promise<void> {
+    if (!ready.value) return load();
+    if (Date.now() - checkedAt > 30000) void load();
+    return Promise.resolve();
+  }
   async function login(username: string, password: string) {
+    const token = ++epoch; pending = undefined;
     const data = await api.login(username, password);
-    me.value = data.user;
-    grants.value = data.grants;
-    persist(data.user);
+    if (token !== epoch) return;
+    me.value = data.user; grants.value = data.grants; ready.value = true;
+    checkedAt = Date.now(); persist(data.user);
+  }
+  async function logout() {
+    const token = ++epoch; pending = undefined;
+    try { await api.logout(); }
+    finally {
+      if (token === epoch) {
+        me.value = null; grants.value = []; ready.value = true;
+        checkedAt = Date.now(); persist(null);
+      }
+    }
   }
 
-  async function logout() {
-    try {
-      await api.logout();
-    } finally {
-      me.value = null;
-      grants.value = [];
-      persist(null);
-    }
+  function acceptProfile(data: AuthMe, expectedUserId: string) {
+    if (me.value?.id !== expectedUserId || data.user.id !== expectedUserId) return;
+    // A successful edit must not be overwritten by an older identity read.
+    epoch++; pending = undefined;
+    me.value = data.user; grants.value = data.grants; ready.value = true;
+    checkedAt = Date.now(); persist(data.user);
   }
 
   const isAuthenticated = computed(() => me.value !== null);
@@ -82,5 +94,5 @@ export const useIdentityStore = defineStore('identity', () => {
     return best >= PERM_MIN[perm];
   }
 
-  return { me, grants, ready, isAuthenticated, load, login, logout, can };
+  return { me, grants, ready, isAuthenticated, load, ensureLoaded, login, logout, acceptProfile, can };
 });

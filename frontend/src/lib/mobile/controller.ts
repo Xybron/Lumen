@@ -17,15 +17,16 @@ export async function mobileRequest<T>(path: string, options: RequestInit = {}):
 export function useMobileController() {
   const session = shallowRef<MobileSessionStatus | null>(null), snapshot = shallowRef<MobileSnapshot | null>(null);
   const busy = ref(false), loading = ref(true), error = ref(''), lastReceived = ref(0), clock = ref(Date.now());
-  const visible = ref(!document.hidden), online = ref(navigator.onLine), reading = ref(false);
+  const visible = ref(!document.hidden), reading = ref(false);
   let stopped = false, polling: AbortController | null = null, timer: ReturnType<typeof setInterval> | undefined;
   let lastRenewed = 0, readSequence = 0, sessionChecking = false;
-  const fresh = computed(() => online.value && visible.value && lastReceived.value > 0 && clock.value - lastReceived.value < 4000);
+  // LAN reachability is proven by fresh station responses, not Internet hints.
+  const fresh = computed(() => visible.value && lastReceived.value > 0 && clock.value - lastReceived.value < 4000);
   const leaseOwned = computed(() => !!snapshot.value?.lease && snapshot.value.lease.deviceId === snapshot.value.device.id &&
     snapshot.value.lease.expiresAt > snapshot.value.serverTime + Math.max(0, clock.value - lastReceived.value));
   const canControl = computed(() => fresh.value && leaseOwned.value && !busy.value && !!snapshot.value?.ticket &&
     snapshot.value.ticketExpiresAt > snapshot.value.serverTime + Math.max(0, clock.value - lastReceived.value));
-  const connection = computed(() => !online.value ? 'Offline' : !visible.value ? 'Paused' : fresh.value ? 'Connected' : session.value?.paired === false ? 'Ready to pair' : loading.value ? 'Connecting' : 'Reconnecting');
+  const connection = computed(() => !visible.value ? 'Paused' : fresh.value ? 'Connected' : session.value?.paired === false ? 'Ready to pair' : loading.value ? 'Connecting' : 'Reconnecting');
   function accept(value: MobileSnapshot) {
     if (stopped) return;
     snapshot.value = value; lastReceived.value = Date.now(); clock.value = Date.now();
@@ -39,7 +40,7 @@ export function useMobileController() {
     error.value = cause instanceof Error ? cause.message : 'The station could not be reached. No action will be retried.';
   }
   async function refresh() {
-    if (stopped || busy.value || reading.value || !online.value || !visible.value || !session.value?.paired) return;
+    if (stopped || busy.value || reading.value || !visible.value || !session.value?.paired) return;
     const sequence = ++readSequence; reading.value = true;
     const request = new AbortController(); polling = request;
     const timeout = setTimeout(() => request.abort(), 3500);
@@ -50,16 +51,16 @@ export function useMobileController() {
     finally { clearTimeout(timeout); if (polling === request) polling = null; reading.value = false; loading.value = false; }
   }
   async function initialize() {
-    if (stopped || sessionChecking || !online.value || !visible.value) return;
+    if (stopped || sessionChecking || !visible.value) return;
     sessionChecking = true;
     try { session.value = await mobileRequest<MobileSessionStatus>('/session'); await refresh(); }
     catch (cause) { failure(cause); }
     finally { loading.value = false; sessionChecking = false; }
   }
   async function pair(code: string, name: string) {
-    if (busy.value || !online.value) return;
+    if (busy.value) return;
     busy.value = true; error.value = '';
-    try { session.value = await mobileRequest<MobileSessionStatus>('/session', { method: 'POST', body: JSON.stringify({ code: code.trim(), name: name.trim() || 'Phone operator' }) }); }
+    try { session.value = await mobileRequest<MobileSessionStatus>('/session', { method: 'POST', body: JSON.stringify({ code: code.trim(), name: name.trim() || 'Remote device' }) }); }
     catch (cause) { failure(cause); }
     finally { busy.value = false; }
     await refresh();
@@ -100,9 +101,9 @@ export function useMobileController() {
     return mobileRequest<MobileSearchResults>(`/search?${new URLSearchParams({ channelId, q })}`, { signal });
   }
   function connectivity() {
-    online.value = navigator.onLine; visible.value = !document.hidden;
+    visible.value = !document.hidden;
     invalidate();
-    if (online.value && visible.value) { if (session.value === null) void initialize(); else void refresh(); }
+    if (visible.value) { if (session.value === null) void initialize(); else void refresh(); }
   }
   onMounted(() => {
     void initialize();
@@ -110,7 +111,6 @@ export function useMobileController() {
     timer = setInterval(() => {
       clock.value = Date.now();
       if (session.value === null) { void initialize(); return; }
-      if (!fresh.value && !online.value) return;
       if (leaseOwned.value && fresh.value && Date.now() - lastRenewed > 10000 && !busy.value && !reading.value) void lease();
       else void refresh();
     }, 1000);

@@ -12,6 +12,8 @@ import { presentationElapsed, presentationGraphics, type PresentationClock, type
 import type { PresentationRenderContext } from '../presentation-slide';
 import { computePrayerLabels } from '../prayers';
 import { presentationItem, samePresentationItem } from '../presentation-state';
+import { startTimerClient, timerSnapshot, timerNow } from '../timer-client';
+import type { TimerSnapshot } from '../../../../shared/timers';
 
 export interface MediaInput {
   source: StudioSource;
@@ -40,6 +42,7 @@ export interface SceneSourceBank {
   channelItem(input: MediaInput): Item | undefined;
   isTextChannel(input: MediaInput): boolean;
   isNotesChannel?(input: MediaInput): boolean;
+  timer?(input: MediaInput): { snapshot: TimerSnapshot; now: number } | undefined;
   channelGraphics?(input: MediaInput): PresentationGraphicsFrame | undefined;
   channelPresentationContext?(input: MediaInput): PresentationRenderContext;
   layerBackground?(layer: SceneLayer): HTMLImageElement | HTMLVideoElement | undefined;
@@ -71,6 +74,7 @@ export class SourceBank {
   private requestedBackgroundPosters = new Set<string>();
   private loadingBackgroundPosters = false;
   constructor(readonly audio: AudioContext) {
+    startTimerClient();
     startWs();
     this.stopWs = subscribeWs(message => {
       if (message.t === 'state' && message.channel && acceptChannelProjection(message.channel, this.channelStates.get(message.channel), message.payload)) {
@@ -312,6 +316,7 @@ export class SourceBank {
   isNotesChannel(input: MediaInput): boolean {
     return this.content?.channels.find(channel => channel.id === input.source.channelId)?.kind === 'notes';
   }
+  timer(input: MediaInput) { const snapshot = input.source.channelId ? timerSnapshot(input.source.channelId) : undefined; return snapshot ? { snapshot, now: timerNow() } : undefined; }
   channelGraphics(input: MediaInput): PresentationGraphicsFrame | undefined {
     const id = input.source.channelId, channel = this.content?.channels.find(c => c.id === id);
     if (!id || !channel || this.isTextChannel(input) || channel.kind === 'notes') return;
@@ -407,6 +412,7 @@ export class SourceBank {
       inputs: this.multiviewInputs,
       image: url => this.image(url), isTextChannel: input => this.isTextChannel(input),
       isNotesChannel: input => this.isNotesChannel(input),
+      timer: input => this.timer(input),
       channelItem: input => this.channelItem(input, false),
       channelGraphics: input => this.channelGraphics(input),
       channelPresentationContext: input => this.channelPresentationContext(input),

@@ -20,7 +20,7 @@ export class StreamingQuoteContext {
     if(!newFinal)return result;
     if(versionId!==this.versionId||result.workspace.revision!==this.revision){this.fragments=[];this.versionId=versionId;this.revision=result.workspace.revision;}
     const text=result.transcript.trim(),evidence=analyzeSpokenReferences(text);
-    if(!text||result.candidate||result.switched||result.recognition?.status==='no-speech'||evidence.references.length||evidence.invalid||evidence.negated){this.fragments=[];return result;}
+    if(result.followAction||!text||result.candidate||result.switched||result.recognition?.status==='no-speech'||evidence.references.length||evidence.invalid||evidence.negated){this.fragments=[];return result;}
     if(!Number.isFinite(atMs)||words(text).length>96||text.length>12000){this.fragments=[];return result;}
     const last=this.fragments.at(-1);
     if(last&&(atMs<last.atMs||atMs-last.atMs>8000))this.fragments=[];

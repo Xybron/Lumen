@@ -35,29 +35,29 @@ export class AssemblyStream {
     let resolveReady!:()=>void;
     this.connected=new Promise<void>((resolve,reject)=>{resolveReady=resolve;this.rejectReady=reject;});
     const fail=(message:string)=>{if(this.stopped)return;this.rejectReady(new Error(message));onError(message);this.close();};
-    this.deadline=setTimeout(()=>fail('AssemblyAI did not become ready. Check your connection and API account.'),15000);
-    this.socket.on('unexpected-response',(_req,response)=>{response.resume();fail(`AssemblyAI rejected the connection (HTTP ${response.statusCode}). Check the station API key and credits.`);});
-    this.socket.on('error',()=>fail('AssemblyAI connection failed. Check internet access and restart listening.'));
-    this.socket.on('close',()=>fail('AssemblyAI disconnected. Listening has stopped.'));
+    this.deadline=setTimeout(()=>fail('Lumen Listen could not connect. Check the station connection and try again.'),15000);
+    this.socket.on('unexpected-response',(_req,response)=>{response.resume();fail(`Lumen Listen is unavailable (HTTP ${response.statusCode}). Contact your station administrator.`);});
+    this.socket.on('error',()=>fail('Lumen Listen connection failed. Check internet access and restart listening.'));
+    this.socket.on('close',()=>fail('Lumen Listen disconnected. Listening has stopped.'));
     this.socket.on('message',data=>{
       if(this.stopped)return;
-      let event:any;try{event=JSON.parse(String(data));}catch{fail('AssemblyAI returned an invalid response.');return;}
+      let event:any;try{event=JSON.parse(String(data));}catch{fail('Lumen Listen received an invalid response.');return;}
       if(event.type==='Begin'){
-        if(event.configuration?.model!==ASSEMBLYAI_MODEL||event.configuration?.voice_focus!=='near-field'){fail('AssemblyAI did not confirm the requested model and Voice Focus.');return;}
+        if(event.configuration?.model!==ASSEMBLYAI_MODEL||event.configuration?.voice_focus!=='near-field'){fail('Lumen Listen could not initialize the requested listening configuration.');return;}
         clearTimeout(this.deadline);this.ready=true;resolveReady();
       }else if(event.type==='Turn'){
-        if(!Number.isInteger(event.turn_order)||typeof event.transcript!=='string'||event.transcript.length>12000){fail('AssemblyAI returned an unsupported transcript.');return;}
+        if(!Number.isInteger(event.turn_order)||typeof event.transcript!=='string'||event.transcript.length>12000){fail('Lumen Listen received an unsupported transcript.');return;}
         onTurn(event);
-      }else if(event.type==='error'||event.error)fail('AssemblyAI could not process this stream. Check the provider account and try again.');
+      }else if(event.type==='error'||event.error)fail('Lumen Listen could not process this audio. Contact your station administrator.');
     });
   }
   send(pcm:Buffer){
-    if(this.stopped||!this.ready||this.socket.readyState!==WebSocket.OPEN)throw new Error('AssemblyAI is not connected.');
+    if(this.stopped||!this.ready||this.socket.readyState!==WebSocket.OPEN)throw new Error('Lumen Listen is not connected.');
     if(this.socket.bufferedAmount>64000)throw new Error('The network cannot keep up with microphone audio. Listening stopped.');
     this.socket.send(pcm);
   }
   finish(){
-    if(this.stopped||!this.ready||this.socket.readyState!==WebSocket.OPEN)throw new Error('AssemblyAI is not connected.');
+    if(this.stopped||!this.ready||this.socket.readyState!==WebSocket.OPEN)throw new Error('Lumen Listen is not connected.');
     this.socket.send(JSON.stringify({type:'ForceEndpoint'}));
   }
   close(){

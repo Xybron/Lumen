@@ -12,7 +12,6 @@ import { useConfirmation } from '@/composables/useConfirmation';
 import { mediaAssetUrl, mediaExtensions } from '@/lib/studio/media-library';
 import { mediaReturnPath } from '@/lib/media-navigation';
 import type { MediaLibraryAsset } from '../../../shared/media-library';
-import { Skeleton, LoadingSkeleton } from '@/components/ui/skeleton';
 import SourceCell from '@/components/switcher/SourceCell.vue';
 import SwitcherBar from '@/components/switcher/SwitcherBar.vue';
 import BroadcastButton from '@/components/broadcast/BroadcastButton.vue';
@@ -29,7 +28,6 @@ const content = useContentStore();
 const identity = useIdentityStore();
 const routing = useRoutingStore();
 const sources = useSourcesStore();
-const opening = ref(true);
 const mediaSourceOpen = ref(false), mediaSourceId = ref(''), imagePickerOpen = ref(false), pickerSourceId = ref('');
 const mediaSource = computed(() => content.content.sources.find(source => source.id === mediaSourceId.value && source.kind === 'media'));
 const sourcePreviewKind = computed(() => {
@@ -50,8 +48,8 @@ const sourcePreviewUrl = computed(() => {
 watch(() => mediaSource.value?.ref, () => { sourcePreviewFallback.value = false; });
 watch(mediaSourceOpen, value => { if (!value) imagePickerOpen.value = false; });
 const mediaReturn = computed(() => mediaReturnPath(route.query) ?? '/media');
-watch([() => route.query.source, opening, () => identity.isAuthenticated], ([value, loading]) => {
-  if (loading || !identity.isAuthenticated || typeof value !== 'string') return;
+watch([() => route.query.source, () => content.loaded, () => identity.isAuthenticated], ([value, loaded]) => {
+  if (!loaded || !identity.isAuthenticated || typeof value !== 'string') return;
   if (!identity.can('*', 'author')) { toast.error('You do not have permission to edit this source.'); return; }
   const source = content.content.sources.find(source => source.id === value && source.kind === 'media');
   if (!source) { toast.error('This media source is no longer available.'); return; }
@@ -78,10 +76,11 @@ async function removeMediaSource() {
   if (saved) { mediaSourceOpen.value = false; toast.success('Media source removed.'); }
 }
 
-onMounted(async () => {
-  try { await Promise.all([content.load(), identity.load()]); }
-  finally { opening.value = false; }
-});
+async function init() {
+  await content.ensureLoaded();
+}
+onMounted(async () => { await identity.ensureLoaded(); if(identity.isAuthenticated)void init(); });
+watch(()=>identity.isAuthenticated,value=>{if(value&&identity.ready)void init();});
 
 interface Cell {
   id: string;
@@ -143,15 +142,17 @@ async function resolveId(cell: Cell): Promise<string> {
   return cell.id;
 }
 async function preview(cell: Cell) {
+  if(!content.loaded||!identity.isAuthenticated)return;
   routing.setPreview(await resolveId(cell));
 }
 async function program_(cell: Cell) {
+  if(!content.loaded||!identity.isAuthenticated)return;
   routing.setProgram(await resolveId(cell));
 }
 
 const programCell = computed(() => cells.value.find((c) => c.isProgram) ?? null);
 const previewCell = computed(() => cells.value.find((c) => c.isPreview) ?? null);
-const canTake = computed(() => !!program.value.previewSourceId);
+const canTake = computed(() => identity.ready && identity.isAuthenticated && content.loaded && !!program.value.previewSourceId);
 </script>
 
 <template>
@@ -173,14 +174,9 @@ const canTake = computed(() => !!program.value.previewSourceId);
       Sign in on the dashboard to use the switcher.
     </div>
 
-    <LoadingSkeleton v-else-if="!identity.ready || opening" class="switcher-loading" label="Opening switcher">
-      <div class="switcher-loading-monitors" aria-hidden="true"><div v-for="n in 2" :key="n" class="switcher-loading-monitor"><Skeleton :width="68" :height="10" /><Skeleton class="switcher-loading-frame" height="auto" :radius="12" /></div></div>
-      <Skeleton :width="132" :height="10" />
-      <div class="switcher-loading-sources" aria-hidden="true"><div v-for="n in 8" :key="n" class="switcher-loading-source"><Skeleton class="switcher-loading-frame" height="auto" :radius="12" /><Skeleton :width="n%2 ? '56%' : '72%'" :height="9" /></div></div>
-      <div class="switcher-loading-bar" aria-hidden="true"><Skeleton :width="100" :height="11" /><Skeleton :width="120" :height="36" :radius="8" /></div>
-    </LoadingSkeleton>
-
     <template v-else>
+      <p v-if="content.loadError" class="switcher-local-status" role="status">{{content.loadError}} <button @click="content.load()">Retry connection</button></p>
+      <p v-else-if="!identity.ready || !content.loaded" class="switcher-local-status" role="status">Loading saved sources from this station…</p>
       <!-- Program + Preview monitors -->
       <div class="grid grid-cols-2 gap-3 shrink-0">
         <div class="relative">
@@ -192,7 +188,7 @@ const canTake = computed(() => !!program.value.previewSourceId);
             @preview="() => {}"
             @program="() => {}"
           />
-          <div v-else class="aspect-video rounded-xl bg-black border border-hair flex items-center justify-center text-white/30 text-sm">No program</div>
+          <div v-else class="aspect-video rounded-xl bg-black border border-hair flex items-center justify-center text-white/30 text-sm">{{content.loaded ? 'No program' : 'Loading Program…'}}</div>
         </div>
         <div class="relative">
           <div class="absolute -top-1 left-2 z-10 text-[10px] font-bold uppercase tracking-wide text-amber-300">Preview</div>
@@ -203,7 +199,7 @@ const canTake = computed(() => !!program.value.previewSourceId);
             @preview="() => {}"
             @program="() => {}"
           />
-          <div v-else class="aspect-video rounded-xl bg-black border border-hair flex items-center justify-center text-white/30 text-sm">No preview</div>
+          <div v-else class="aspect-video rounded-xl bg-black border border-hair flex items-center justify-center text-white/30 text-sm">{{content.loaded ? 'No preview' : 'Loading Preview…'}}</div>
         </div>
       </div>
 
@@ -220,7 +216,7 @@ const canTake = computed(() => !!program.value.previewSourceId);
             @preview="preview(c)"
             @program="program_(c)"
           />
-          <div v-if="cells.length === 0" class="col-span-full text-sm text-white/40 py-8 text-center">
+          <div v-if="content.loaded && cells.length === 0" class="col-span-full text-sm text-white/40 py-8 text-center">
             No sources. Channels appear here; open <span class="text-accent">/cam</span> on a phone to add a camera.
           </div>
         </div>
@@ -235,12 +231,5 @@ const canTake = computed(() => !!program.value.previewSourceId);
 </template>
 
 <style scoped>
-.switcher-loading { display: flex; flex-direction: column; gap: 16px; min-height: 0; flex: 1; overflow: hidden; }
-.switcher-loading-monitors { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; flex-shrink: 0; }
-.switcher-loading-monitor, .switcher-loading-source { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
-.switcher-loading-frame { aspect-ratio: 16 / 9; }
-.switcher-loading-sources { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 16px 12px; overflow: hidden; flex: 1; align-content: start; }
-.switcher-loading-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px; border: 1px solid var(--border-hair); border-radius: 12px; background: var(--surface-1); }
-@media (max-width: 1023px) { .switcher-loading-sources { grid-template-columns: repeat(3,minmax(0,1fr)); } }
-@media (max-width: 639px) { .switcher-loading-sources { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+.switcher-local-status{color:var(--text-muted);font-size:12px;padding:8px 0}.switcher-local-status button{color:var(--accent);margin-left:10px}
 </style>

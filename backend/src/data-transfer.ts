@@ -201,7 +201,7 @@ export class DataTransfer {
     return {
       bibles: this.library.versions().filter(v => v.installed).map(v => ({ id: v.id, name: v.name, detail: `${v.verseCount.toLocaleString()} verses` })),
       songs: this.allSongs().map(s => ({ id: s.id, name: s.title, detail: `${s.sections.length} sections` })),
-      presentations: value.playlists.map(p => ({ id: p.id, name: p.name, detail: `${p.items.length} slides` })),
+      presentations: value.playlists.map(p => ({ id: p.id, name: p.name, detail: value.channels.some(c => c.playlistId === p.id && c.kind === 'timer') ? 'Timer' : `${p.items.length} slides` })),
       media: await this.mediaCatalog(), settings: true, ...(this.production?.catalog() ?? { scenes: [], recordings: [], clips: [] }),
       setlists: this.setlists(value).map(s => ({ id: s.id, name: value.channels.find(c => c.id === s.id)!.name, detail: `${s.songIds.length} songs` })),
     };
@@ -338,7 +338,7 @@ export class DataTransfer {
     return { archive, createdAt, warnings: warningsFor(data), catalog: {
       bibles: data.bibles.map(v => ({ id: v.version.id, name: v.version.name, detail: `${v.verses.length.toLocaleString()} passages`, exists: bibleIds.has(v.version.id) })),
       songs: data.songs.map(v => ({ id: v.id, name: v.title, exists: songIds.has(v.id) })),
-      presentations: data.presentations.map(v => ({ id: v.playlist.id, name: v.playlist.name, detail: `${v.playlist.items.length} slides` })),
+      presentations: data.presentations.map(v => ({ id: v.playlist.id, name: v.playlist.name, detail: v.channels.some(c => c.kind === 'timer') ? 'Timer' : `${v.playlist.items.length} slides` })),
       media: data.media.map(v => ({ id: v.id, name: path.basename(v.id), bytes: v.bytes })), settings: data.settings !== null, scenes: data.studio?.scenes.map(scene => ({ id: scene.id, name: scene.name, detail: `${scene.layers.length} layers` })) ?? [], recordings: data.recordings.map(recording => ({ id: recording.id, name: recording.name, bytes: recording.bytes })), clips: data.clips?.drafts.map(draft => ({ id: draft.id, name: draft.name })) ?? [],
       setlists: data.setlists.map(s => ({ id: s.id, name: data.presentations.flatMap(p => p.channels).find(c => c.id === s.id)!.name, detail: `${s.songIds.length} songs` })),
     } };
@@ -409,7 +409,7 @@ export class DataTransfer {
           }
           rewrite.set(m.id, id);
         }
-        const next: Content = structuredClone(current), channelRewrite = new Map<string, string>();
+        const next: Content = structuredClone(current), channelRewrite = new Map<string, string>(), sceneRewrite: Record<string, string> = {};
         for (const p of presentations) {
           const playlistId = `pl_${randomUUID()}`;
           const copy = structuredClone(p.playlist); copy.id = playlistId;
@@ -422,12 +422,22 @@ export class DataTransfer {
           }
           next.playlists.push(copy);
           for (const c of p.channels) {
-            const id = `chnl_${randomUUID()}`; channelRewrite.set(c.id, id); next.channels.push({ ...c, id, playlistId, defaultMode: 'manual' });
+            const id = `chnl_${randomUUID()}`; channelRewrite.set(c.id, id); next.channels.push({ ...structuredClone(c), id, playlistId, defaultMode: 'manual' });
             next.sources.push({ id: `src_${randomUUID()}`, kind: 'channel', ref: id, label: c.name });
           }
           imported.presentations++;
         }
         if (selection.settings) { next.settings = data.settings!; imported.settings = 1; }
+        if (tx && studio) imported.scenes = await tx.importScenes(studio, { media: Object.fromEntries(rewrite), channels: Object.fromEntries(channelRewrite), scenes: sceneRewrite });
+        const importedChannels = new Set(channelRewrite.values());
+        for (const channel of next.channels) {
+          if (!importedChannels.has(channel.id) || !channel.timer) continue;
+          channel.timer.actionsEnabled = false;
+          channel.timer.actions = channel.timer.actions.map(action => action.type === 'scene'
+            ? { ...action, sceneId: sceneRewrite[action.sceneId] ?? `missing_${randomUUID()}` }
+            : action.type === 'presentation' ? { ...action, channelId: channelRewrite.get(action.channelId) ?? `missing_${randomUUID()}` } : action);
+          if (channel.timer.actions.length) warnings.push(`Review and enable the after-timer actions for “${channel.name}” on this station.`);
+        }
         const shouldWriteContent = presentations.length > 0 || selection.settings;
         if (shouldWriteContent) {
           next.updatedAt = new Date().toISOString(); ContentSchema.parse(next);
@@ -436,7 +446,6 @@ export class DataTransfer {
           try { await handle.writeFile(JSON.stringify(next, null, 2)); await handle.sync(); } finally { await handle.close(); }
         }
         if (tx) {
-          if (studio) imported.scenes = await tx.importScenes(studio, { media: Object.fromEntries(rewrite), channels: Object.fromEntries(channelRewrite) });
           const recordingMap = await tx.importRecordings(recordings.map(recording => ({ recording, path: stored.files.get(`recordings/${recording.id}/recording.webm`)! })));
           imported.recordings = Object.keys(recordingMap).length;
           if (clips) imported.clips = await tx.importClips(clips, { recordings: recordingMap, files: Object.fromEntries(stored.files), owner: context!.owner });

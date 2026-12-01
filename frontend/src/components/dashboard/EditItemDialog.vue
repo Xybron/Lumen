@@ -18,6 +18,8 @@ import BackgroundLayer from '@/components/live/BackgroundLayer.vue';
 import MediaImagePicker from '@/components/media/MediaImagePicker.vue';
 import { mediaAssetReference } from '@/lib/media-library';
 import { useIdentityStore } from '@/stores/identity';
+import { useWorkspaceNavigationGuard, workspaceNavigating } from '@/composables/useWorkspaceDock';
+import { useWorkspaceDraftCache } from '@/composables/useWorkspaceDraftCache';
 import type { MediaLibraryAsset } from '../../../../shared/media-library';
 import type { Item, ItemType } from '@/types';
 import { api, mediaUrl, type MediaLibraryFile } from '@/lib/api';
@@ -46,6 +48,8 @@ const emit = defineEmits<{
 }>();
 
 const draft = ref<Item | null>(null);
+const drafts = useWorkspaceDraftCache<Item>('slides');
+const draftCacheKey = computed(() => JSON.stringify([props.playlistId ?? '', props.item?.id]));
 const content = useContentStore();
 const playlist = computed(() => content.playlists.find(p => p.id === props.playlistId));
 const groups = computed(() => playlist.value ? groupOptions(playlist.value) : []);
@@ -84,7 +88,7 @@ watch(
   async ([open, item]) => {
     imagePickerOpen.value = false;
     if (open && item) {
-      draft.value = JSON.parse(JSON.stringify(item)) as Item;
+      draft.value = drafts.take(draftCacheKey.value) ?? JSON.parse(JSON.stringify(item)) as Item;
       draft.value.layout ??= 'general';
       listening.value = false;
       durationProbe++;
@@ -98,6 +102,17 @@ watch(
   },
   { immediate: true },
 );
+
+useWorkspaceNavigationGuard(() => {
+  if (!props.open) return true;
+  if (uploading.value || readingDuration.value) return false;
+  if (draft.value) drafts.save(draftCacheKey.value, draft.value);
+  return true;
+});
+function setOpen(value: boolean) {
+  if (!value && !workspaceNavigating.value) drafts.clear(draftCacheKey.value);
+  emit('update:open', value);
+}
 
 function changeType(type: ItemType) {
   imagePickerOpen.value = false;
@@ -235,6 +250,7 @@ function save() {
     return;
   }
   if (draft.value) emit('save', draft.value);
+  drafts.clear(draftCacheKey.value);
   emit('update:open', false);
 }
 
@@ -242,7 +258,7 @@ const COLORS = [{ color: '#0a0a0c', name: 'Midnight' }, { color: '#1e3a8a', name
 </script>
 
 <template>
-  <Dialog :open="open" @update:open="emit('update:open', $event)">
+  <Dialog :open="open" @update:open="setOpen">
     <DialogContent class="slide-editor-dialog">
       <DialogHeader class="slide-edit-header">
         <div class="editor-heading-icon"><Layers3 :size="20" /></div>
@@ -348,7 +364,7 @@ const COLORS = [{ color: '#0a0a0c', name: 'Midnight' }, { color: '#1e3a8a', name
 
       <footer class="slide-edit-footer" data-slot="dialog-footer">
         <span class="footer-note"><span />Changes stay in this editor until saved</span>
-        <div class="footer-actions"><Button variant="ghost" @click="emit('update:open', false)">Cancel</Button><Button class="editor-save" :disabled="uploading || readingDuration" @click="save">{{ uploading ? 'Uploading…' : readingDuration ? 'Reading video…' : 'Save' }}</Button></div>
+        <div class="footer-actions"><Button variant="ghost" @click="setOpen(false)">Cancel</Button><Button class="editor-save" :disabled="uploading || readingDuration" @click="save">{{ uploading ? 'Uploading…' : readingDuration ? 'Reading video…' : 'Save' }}</Button></div>
       </footer>
     </DialogContent>
   </Dialog>
@@ -356,9 +372,9 @@ const COLORS = [{ color: '#0a0a0c', name: 'Midnight' }, { color: '#1e3a8a', name
 </template>
 
 <style scoped>
-:global(.slide-editor-dialog) { width: 1180px; max-width: calc(100vw - 40px); height: min(860px, calc(100dvh - 48px)); max-height: calc(100dvh - 48px); padding: 0; gap: 0; overflow: hidden; border-radius: 16px; background: #18191c; box-shadow: 0 32px 100px #0008; transition-property: opacity, transform; }
+:global(.slide-editor-dialog) { width: 1180px; max-width: calc(100vw - 40px); height: min(860px, calc(100dvh - 48px)); max-height: calc(100dvh - 48px); padding: 0; gap: 0; overflow: hidden; border-radius: var(--radius-dialog); background: var(--surface-1); box-shadow: var(--shadow-dialog); transition-property: opacity, transform; }
 .slide-edit-header { display: flex; flex-direction: row; align-items: center; flex: 0 0 auto; gap: 12px; padding: 21px 26px; border-bottom: 1px solid #ffffff0d; text-align: left; }
-.editor-heading-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: #ffffff05; border: 1px solid #ffffff0c; color: #a7d6e5; }
+.editor-heading-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: #ffffff05; border: 1px solid #ffffff0c; color: var(--accent); }
 .editor-title { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.025em; }
 .editor-description { margin-top: 3px; font-size: 12px; color: #92969f; }
 .slide-edit-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); flex: 1 1 0%; min-height: 0; overflow: hidden; }
@@ -385,7 +401,7 @@ select.editor-input { cursor: pointer; color-scheme: dark; padding-right: 8px; }
 .type-switch { flex-wrap: wrap; }
 .type-switch button, .compact-segment button { display: flex; flex: 1 1 0%; justify-content: center; align-items: center; gap: 7px; min-width: 0; padding: 7px 9px; border: 1px solid transparent; border-radius: 5px; color: #9197a1; font-size: 12px; font-weight: 500; transition: background .15s, color .15s; }
 .type-switch button:hover, .compact-segment button:hover { color: #e3e9ef; background: #ffffff07; }
-.type-switch button[aria-pressed="true"], .compact-segment button[aria-pressed="true"] { color: #b6e8fa; border-color: #ddfb7326; background: #26343d; box-shadow: 0 1px 3px #0004; }
+.type-switch button[aria-pressed="true"], .compact-segment button[aria-pressed="true"] { color: var(--accent); border-color: #ddfb7326; background: #26343d; box-shadow: 0 1px 3px #0004; }
 .media-kind-field { grid-template-columns: 1fr 1fr; align-items: center; }
 .media-kind-field .compact-segment button { padding: 5px 8px; }
 .content-details { display: grid; grid-template-columns: minmax(0, 1fr) 118px; gap: 14px; }
@@ -399,9 +415,9 @@ select.editor-input { cursor: pointer; color-scheme: dark; padding-right: 8px; }
 .layout-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .visual-choice { display: flex; flex-direction: column; gap: 8px; padding: 7px; background: #1e2024; border: 1px solid #ffffff13; border-radius: 8px; text-align: left; color: #929ca9; transition: border-color .15s, background .15s; min-width: 0; }
 .visual-choice:hover { background: #25292e; border-color: #ffffff35; }
-.visual-choice[aria-pressed="true"] { border-color: #ddfb739c; background: #ddfb7309; color: #a6e1fc; box-shadow: 0 0 0 1px #ddfb7316; }
+.visual-choice[aria-pressed="true"] { border-color: #ddfb739c; background: #ddfb7309; color: var(--accent); box-shadow: 0 0 0 1px #ddfb7316; }
 .choice-label { display: flex; align-items: center; justify-content: space-between; gap: 3px; color: #c8cdd6; font-size: 11px; font-weight: 500; line-height: 16px; }
-[aria-pressed="true"] > .choice-label { color: #b1e3f8; }
+[aria-pressed="true"] > .choice-label { color: var(--accent); }
 .choice-description { color: #858c97; font-size: 10px; line-height: 1.45; }
 .layout-mini { position: relative; display: flex; flex-direction: column; justify-content: center; align-items: center; width: 100%; aspect-ratio: 16 / 10; padding: 10px; background: #101215; border: 1px solid #ffffff0b; border-radius: 4px; gap: 4px; overflow: hidden; }
 .mini-kicker { width: 22%; height: 2px; background: currentColor; opacity: .7; }
@@ -432,9 +448,9 @@ select.editor-input { cursor: pointer; color-scheme: dark; padding-right: 8px; }
 .media-actions, .video-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .editor-action { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid #ffffff18; border-radius: 7px; padding: 8px 11px; font-size: 11px; font-weight: 500; color: #c8cdd6; background: #ffffff03; cursor: pointer; transition: background .15s, border-color .15s; }
 .editor-action:hover { background: #ffffff08; border-color: #ffffff30; }
-.editor-action[aria-pressed="true"] { color: #9fdef8; border-color: #ddfb7355; background: #ddfb730b; }
+.editor-action[aria-pressed="true"] { color: var(--accent); border-color: #ddfb7355; background: #ddfb730b; }
 .editor-action:disabled, .is-disabled { opacity: .45; cursor: default; }
-.upload-action { color: #9edbf4; }
+.upload-action { color: var(--accent); }
 .upload-action input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
 .upload-action:focus-within { outline: 2px solid #ddfb73; outline-offset: 3px; }
 .selected-asset { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid #ffffff0b; border-radius: 6px; background: #121416; color: #8f99a7; min-width: 0; }
@@ -446,7 +462,7 @@ select.editor-input { cursor: pointer; color-scheme: dark; padding-right: 8px; }
 .media-grid button img { width: 100%; height: 100%; object-fit: cover; }
 .media-grid button:hover { border-color: #ffffff60; }
 .media-grid button[aria-pressed="true"] { border-color: #ddfb73; box-shadow: 0 0 0 1px #ddfb73; }
-.asset-check { display: grid; place-items: center; position: absolute; right: 3px; bottom: 3px; width: 16px; height: 16px; border-radius: 4px; background: #b7e7fa; color: #163345; }
+.asset-check { display: grid; place-items: center; position: absolute; right: 3px; bottom: 3px; width: 16px; height: 16px; border-radius: 4px; background: var(--accent); color: #163345; }
 .media-empty { padding: 12px; border: 1px dashed #ffffff20; border-radius: 7px; text-align: center; }
 .fit-field { gap: 10px; margin-top: 2px; }
 .fit-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
@@ -458,13 +474,13 @@ select.editor-input { cursor: pointer; color-scheme: dark; padding-right: 8px; }
 .fit-mini--fill .fit-art { height: 100%; aspect-ratio: auto; }
 .overlay-field { padding-top: 5px; gap: 13px; }
 .video-monitor { position: relative; aspect-ratio: 16 / 9; max-width: 260px; border-radius: 7px; overflow: hidden; background: black; }
-.editor-link { display: flex; align-items: center; width: fit-content; gap: 5px; font-size: 11px; color: #9edbf4; }
+.editor-link { display: flex; align-items: center; width: fit-content; gap: 5px; font-size: 11px; color: var(--accent); }
 .editor-link:hover { color: #d5f2ff; }
 .icon-action { display: grid; place-items: center; flex: 0 0 auto; padding: 8px; border-radius: 6px; color: #a4aab4; }
 .icon-action:hover { color: #fda4af; background: #fb718510; }
 .stanza-card { display: grid; gap: 8px; }
 .document-source { display: flex; gap: 9px; padding: 11px; border-radius: 7px; border: 1px solid #ddfb7322; background: #ddfb7305; color: #9aa8b6; font-size: 11px; overflow-wrap: anywhere; }
-.document-source svg { flex-shrink: 0; color: #9edbf4; }
+.document-source svg { flex-shrink: 0; color: var(--accent); }
 .document-source strong { color: #c8e3f0; font-weight: 500; }
 .document-source small { display: block; font-size: 10px; margin-top: 4px; }
 .slide-edit-preview { min-width: 0; padding: 25px 26px; border-left: 1px solid #ffffff0b; background: #121417; overflow-y: auto; scrollbar-width: thin; }
@@ -486,8 +502,8 @@ select.editor-input { cursor: pointer; color-scheme: dark; padding-right: 8px; }
 .footer-note > span { width: 5px; height: 5px; background: #6e7785; border-radius: 50%; }
 .footer-actions { display: flex; align-items: center; gap: 9px; margin-left: auto; }
 .footer-actions :deep(button) { height: 35px; padding-inline: 17px; font-size: 12px; border-radius: 7px; }
-.footer-actions :deep(.editor-save) { min-width: 84px; background: #b5e3f4; color: #182c36; border: 1px solid #c2e9f8; box-shadow: inset 0 1px #ffffff4d; }
-.footer-actions :deep(.editor-save:hover) { background: #cfedfa; }
+.footer-actions :deep(.editor-save) { min-width: 84px; background: var(--accent); color: var(--accent-foreground); border: 1px solid transparent; box-shadow: none; }
+.footer-actions :deep(.editor-save:hover) { background: var(--accent-hover); }
 button:focus-visible { outline: 2px solid #ddfb73; outline-offset: 3px; }
 @media (max-width: 1000px) and (min-width: 761px) {
   .slide-edit-body { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); }
@@ -499,7 +515,7 @@ button:focus-visible { outline: 2px solid #ddfb73; outline-offset: 3px; }
   .choice-description { font-size: 9px; }
 }
 @media (max-width: 760px) {
-  :global(.slide-editor-dialog) { width: calc(100vw - 20px); max-width: calc(100vw - 20px); height: calc(100dvh - 24px); max-height: calc(100dvh - 24px); border-radius: 12px; }
+  :global(.slide-editor-dialog) { width: calc(100vw - 20px); max-width: calc(100vw - 20px); height: calc(100dvh - 24px); max-height: calc(100dvh - 24px); border-radius: var(--radius-dialog); }
   .slide-edit-header { padding: 17px 18px; gap: 10px; }
   .editor-description { font-size: 11px; max-width: 230px; line-height: 1.5; padding-right: 10px; }
   .editor-title { font-size: 16px; }
@@ -527,5 +543,11 @@ button:focus-visible { outline: 2px solid #ddfb73; outline-offset: 3px; }
   .footer-note { display: none; }
   .footer-actions { width: 100%; justify-content: space-between; }
 }
+/* When the dock leaves little room, scroll the entire editor instead of
+   squeezing its fields between the fixed heading and actions. */
+:global(.slide-editor-dialog.workspace-dialog-compact) { display: block; height: auto; overflow-y: auto; }
+:global(.slide-editor-dialog.workspace-dialog-compact .slide-edit-body) { display: block; overflow: visible; }
+:global(.slide-editor-dialog.workspace-dialog-compact .slide-edit-fields),
+:global(.slide-editor-dialog.workspace-dialog-compact .slide-edit-preview) { overflow: visible; }
 @media (prefers-reduced-motion: reduce) { button, .editor-input, .unit-input { transition: none; } }
 </style>

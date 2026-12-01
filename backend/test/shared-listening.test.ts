@@ -57,6 +57,14 @@ test('shared listening reserves one producer and privately fans out only the lat
   await new Promise<void>(resolve=>server!.listen(0,'127.0.0.1',resolve));
   const base=`http://127.0.0.1:${(server.address() as {port:number}).port}`,url=`${base}/api/listening/shared`;
   const wait=async(fn:()=>boolean,label:string)=>{const end=Date.now()+5000;while(Date.now()<end){if(fn())return;await new Promise(resolve=>setTimeout(resolve,10));}throw new Error(`Timed out: ${label}`);};
+  const changeInput=(headers:Record<string,string>,sessionId=session.id,inputLabel='USB mixer')=>fetch(`${url}/input`,{method:'PATCH',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({sessionId,inputLabel})});
+  const beforeInput=hub.snapshot();
+  assert.equal((await changeInput({})).status,401);
+  assert.equal((await changeInput(readerHeaders)).status,403);
+  assert.equal((await changeInput(admin,randomUUID())).status,409);
+  assert.equal((await changeInput(admin,session.id,'')).status,422);
+  assert.equal((await changeInput(admin)).status,200);
+  assert.deepEqual(hub.snapshot(),{...beforeInput,session:{...beforeInput.session,inputLabel:'USB mixer'}},'Input metadata preserves links, modes, transcript and session');
   assert.equal((await fetch(url)).status,401);
   assert.equal((await fetch(`${url}/events`)).status,401);
   const view=await fetch(url,{headers:viewerHeaders});assert.equal(view.headers.get('cache-control'),'private, no-store');assert.equal((await view.json()).session,null,'A viewer cannot discover the private producer or transcript');
@@ -74,6 +82,7 @@ test('shared listening reserves one producer and privately fans out only the lat
   logout(readerLogin.sessionId);hub.publish(session.id,result('Must not leak after logout'),true,2);
   await wait(()=>streamEnded,'logout closes private event stream');await read;
   assert.equal((await fetch(`${url}?session=${session.id}`,{method:'DELETE',headers:admin})).status,200);
+  assert.equal((await changeInput(admin)).status,409,'Cannot switch a finishing session');
   assert.equal(stops,1);assert.equal(hub.snapshot().session?.state,'finishing');hub.stop(session.id);assert.equal(stops,1,'Repeated Stop is idempotent');
   hub.ready(session.id);assert.equal(hub.snapshot().session?.state,'finishing','Late ready cannot resurrect a stopped producer');
   hub.publish(session.id,result('Final words during drain'),true,2);assert.equal(hub.snapshot().result?.transcript,'Final words during drain');hub.end(session.id);

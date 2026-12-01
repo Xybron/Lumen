@@ -10,6 +10,8 @@ import { mediaAssetKind, mediaAssetReference, mediaDuration, mediaImageFormat, m
 import { MAX_MEDIA_BYTES, mediaAccept, mediaAssetUrl, mediaExtensions, mediaFileSize, mediaFormatHint } from '@/lib/studio/media-library';
 import { useConfirmation } from '@/composables/useConfirmation';
 import { useIdentityStore } from '@/stores/identity';
+import { useLibraryNavigationStore } from '@/stores/library-navigation';
+import { hasKeyboardPopup, isPrimaryKey } from '@/lib/keyboard-scope';
 import MediaAssetThumbnail from './MediaAssetThumbnail.vue';
 import MediaAssetInspectorPreview from './MediaAssetInspectorPreview.vue';
 import '@/styles/media-library.css';
@@ -19,14 +21,18 @@ const emit = defineEmits<{ select: [asset: MediaLibraryAsset]; cancel: [] }>();
 type UsageFilter = 'all' | 'used' | 'unused';
 type OriginFilter = 'all' | 'library' | 'clip';
 const identity = useIdentityStore(), route = useRoute(), { confirmAction } = useConfirmation();
-const assets = ref<MediaLibraryAsset[]>([]), loading = ref(true), refreshing = ref(false), error = ref(''), warning = ref('');
+const navigation = useLibraryNavigationStore(), cached = navigation.media();
+let navigationToken = navigation.generation();
+const browserRoot = ref<HTMLElement>();
+const confirmed = ref(false);
+const assets = ref<MediaLibraryAsset[]>(cached?.assets ?? []), loading = ref(!cached), refreshing = ref(false), error = ref(''), warning = ref(cached?.warning ?? '');
 const query = ref(''), usageFilter = ref<UsageFilter>('all'), origin = ref<OriginFilter>('all'), view = ref<'grid' | 'list'>('grid'), order = ref<'recent' | 'name'>('recent');
 const kindFilter = ref<'all' | MediaLibraryKind>('all');
 const selectedId = ref(''), selecting = ref(false), checkedIds = ref<string[]>([]), deleting = ref(false);
 const renameOpen = ref(false), renameId = ref(''), renameName = ref(''), renaming = ref(false), renameError = ref('');
 const uploading = ref(false), uploadProgress = ref(0), uploadName = ref(''), uploadNumber = ref(0), uploadTotal = ref(0), dragging = ref(false);
 const searchField = ref<HTMLInputElement>(), fileInput = ref<HTMLInputElement>(), renameField = ref<HTMLInputElement>(), inspector = ref<HTMLElement>();
-const initialLoaded = ref(false), storageReady = ref(false);
+const initialLoaded = ref(!!cached), storageReady = ref(false);
 const pickerSelectionNotice = ref(''), measuredMetadata = ref<Record<string, { width?: number; height?: number; durationMs?: number }>>({});
 const preparationState = ref<'idle' | 'checking' | 'processing' | 'ready' | 'failed'>('idle'), preparationError = ref(''), preparedPath = ref('');
 let listController: AbortController | undefined, uploadController: AbortController | undefined, poll: ReturnType<typeof setInterval> | undefined, mounted = true;
@@ -34,7 +40,7 @@ let preparationTimer: ReturnType<typeof setTimeout> | undefined, preparationEpoc
 let dragDepth = 0;
 const stateKey = computed(() => `lumen.media.library.v1.${identity.me?.id || 'signed-out'}`);
 const busy = computed(() => deleting.value || renaming.value);
-const canMutate = computed(() => identity.can('*', 'author'));
+const canMutate = computed(() => confirmed.value && !error.value && identity.can('*', 'author'));
 const allowedKinds = computed<MediaLibraryKind[]>(() => props.picker ? [...new Set<MediaLibraryKind>(props.acceptedKinds || ['image'])] : ['image', 'video', 'audio']);
 const singleKind = computed(() => allowedKinds.value.length === 1 ? allowedKinds.value[0] : null);
 const searchLabel = computed(() => singleKind.value ? `Search ${mediaKindLabel(singleKind.value, true)}` : 'Search media');
@@ -43,13 +49,14 @@ const uploadAccept = computed(() => allowedKinds.value.map(kind => mediaAccept[k
 const uploadHint = computed(() => allowedKinds.value.map(kind => mediaFormatHint[kind]).join(' · '));
 const origins = computed(() => assets.value.filter(asset => allowedKinds.value.includes(mediaAssetKind(asset))).filter(asset => !props.picker || asset.origin === 'library').filter(asset => props.picker || origin.value === 'all' || asset.origin === origin.value));
 const typedAssets = computed(() => origins.value.filter(asset => kindFilter.value === 'all' || mediaAssetKind(asset) === kindFilter.value));
-const usageKnown = (asset: MediaLibraryAsset) => !error.value && asset.usageStatus === 'known';
-const unused = (asset: MediaLibraryAsset) => usageKnown(asset) && asset.usage.length === 0;
-const counts = computed(() => ({ all: typedAssets.value.length, used: typedAssets.value.filter(asset => asset.usage.length > 0).length, unused: typedAssets.value.filter(unused).length }));
+const usageKnown = (asset: MediaLibraryAsset) => confirmed.value && !error.value && asset.usageStatus === 'known';
+const lastKnownUnused = (asset: MediaLibraryAsset) => asset.usageStatus === 'known' && asset.usage.length === 0;
+const unused = (asset: MediaLibraryAsset) => usageKnown(asset) && lastKnownUnused(asset);
+const counts = computed(() => ({ all: typedAssets.value.length, used: typedAssets.value.filter(asset => asset.usage.length > 0).length, unused: typedAssets.value.filter(lastKnownUnused).length }));
 const filters: { id: UsageFilter; label: string }[] = [{ id: 'all', label: 'All' }, { id: 'used', label: 'In use' }, { id: 'unused', label: 'Unused' }];
 const visibleAssets = computed(() => {
   const words = query.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  return typedAssets.value.filter(asset => (usageFilter.value === 'all' || (usageFilter.value === 'used' ? asset.usage.length > 0 : unused(asset))) &&
+  return typedAssets.value.filter(asset => (usageFilter.value === 'all' || (usageFilter.value === 'used' ? asset.usage.length > 0 : lastKnownUnused(asset))) &&
     words.every(word => `${mediaImageName(asset)} ${asset.name}`.toLocaleLowerCase().includes(word)))
     .sort((a, b) => order.value === 'name' ? mediaImageName(a).localeCompare(mediaImageName(b)) : (Date.parse(b.modifiedAt) || 0) - (Date.parse(a.modifiedAt) || 0) || mediaImageName(a).localeCompare(mediaImageName(b)));
 });
@@ -64,10 +71,14 @@ const selectedKind = computed(() => selected.value ? mediaAssetKind(selected.val
 const selectedPreview = computed(() => selected.value ? { ...selected.value, ...(preparedPath.value ? { playbackPath: preparedPath.value, playbackUrl: mediaAssetUrl(preparedPath.value) } : {}) } : undefined);
 const selectedMetadata = computed(() => selected.value ? { ...measuredMetadata.value[selected.value.id], ...(selected.value.width ? { width: selected.value.width } : {}), ...(selected.value.height ? { height: selected.value.height } : {}), ...(selected.value.durationMs !== undefined ? { durationMs: selected.value.durationMs } : {}) } : {});
 const preparing = computed(() => preparationState.value === 'checking' || preparationState.value === 'processing');
-const canChoose = computed(() => !!selectedPreview.value && !uploading.value && !error.value && !preparing.value && preparationState.value !== 'failed');
+const canChoose = computed(() => confirmed.value && !!selectedPreview.value && !uploading.value && !error.value && !preparing.value && preparationState.value !== 'failed');
 const selectActionLabel = computed(() => `Use ${selectedKind.value || 'media'}`);
 const renameKind = computed(() => { const asset = assets.value.find(value => value.id === renameId.value); return asset ? mediaKindLabel(mediaAssetKind(asset)) : 'media'; });
-const usageStatus = (asset: MediaLibraryAsset) => !usageKnown(asset) ? 'Usage unavailable' : asset.usage.length ? `Used in ${asset.usage.length} ${asset.usage.length === 1 ? 'place' : 'places'}` : 'Unused';
+const usageStatus = (asset: MediaLibraryAsset) => {
+  if (asset.usageStatus !== 'known') return 'Usage unavailable';
+  const label = asset.usage.length ? `Used in ${asset.usage.length} ${asset.usage.length === 1 ? 'place' : 'places'}` : 'Unused';
+  return error.value || !confirmed.value ? `Last checked: ${label.toLocaleLowerCase()}` : label;
+};
 const usageIcon = (usage: MediaUsage) => ({ source: Clapperboard, presentation: Presentation, background: Layers, program: Radio, output: Radio, routing: Clapperboard, clip: Scissors, export: Scissors, music: Music2 }[usage.type] || Link2);
 function modifiedDate(value: string) { return new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); }
 function resetFilters() { query.value = ''; usageFilter.value = 'all'; origin.value = 'all'; kindFilter.value = 'all'; }
@@ -86,6 +97,7 @@ function selectVisible() {
 }
 function changeUsage(next: UsageFilter) { usageFilter.value = next; checkedIds.value = []; }
 function statusIcon(asset: MediaLibraryAsset) { return !usageKnown(asset) ? ShieldCheck : asset.usage.length ? Link2 : CircleCheck; }
+function scrollContainer() { return browserRoot.value?.closest<HTMLElement>('.media-page-scroll'); }
 function persist() {
   if (props.picker || !storageReady.value) return;
   try { sessionStorage.setItem(stateKey.value, JSON.stringify({ query: query.value, filter: usageFilter.value, origin: origin.value, kind: kindFilter.value, view: view.value, order: order.value, selectedId: selectedId.value })); } catch { /* Storage is optional. */ }
@@ -121,12 +133,15 @@ function chooseInitialSelection() {
 async function load(quiet = false) {
   listController?.abort();
   const controller = new AbortController(); listController = controller;
+  const token = navigation.generation(), account = identity.me?.id;
+  const timeout = setTimeout(() => controller.abort(), 10000);
   if (!quiet && !initialLoaded.value) loading.value = true; else refreshing.value = true;
   try {
     const result = await mediaLibraryApi.list(controller.signal);
-    if (controller.signal.aborted || !mounted) return;
+    if (controller.signal.aborted || !mounted || account !== identity.me?.id || token !== navigation.generation()) return;
     const firstLoad = !initialLoaded.value, previousSelection = selectedId.value;
-    assets.value = result.assets; error.value = ''; warning.value = result.warning || '';
+    assets.value = result.assets; error.value = ''; warning.value = result.warning || ''; confirmed.value = true; navigationToken = token;
+    navigation.saveMedia({ assets: assets.value, warning: warning.value, scroll: scrollContainer()?.scrollTop ?? cached?.scroll ?? 0 }, token);
     if (firstLoad) chooseInitialSelection();
     initialLoaded.value = true;
     checkedIds.value = checkedIds.value.filter(id => assets.value.some(asset => asset.id === id));
@@ -140,8 +155,8 @@ async function load(quiet = false) {
           : 'The selected file is no longer available. Choose another file.';
       } else selectedId.value = visibleAssets.value[0]?.id || '';
     }
-  } catch (cause) { if (!controller.signal.aborted && mounted) error.value = (cause as Error).message; }
-  finally { if (listController === controller) { loading.value = false; refreshing.value = false; } }
+  } catch (cause) { if (mounted && listController === controller && account === identity.me?.id && token === navigation.generation()) error.value = controller.signal.aborted ? 'The station took too long to respond. Retry to refresh your media.' : (cause as Error).message; }
+  finally { clearTimeout(timeout); if (listController === controller) { loading.value = false; refreshing.value = false; } }
 }
 function openRename(asset: MediaLibraryAsset) { renameId.value = asset.id; renameName.value = mediaImageName(asset); renameError.value = ''; renameOpen.value = true; }
 async function rename() {
@@ -213,7 +228,7 @@ async function prepareSelectedVideo() {
   if (preparationTimer) clearTimeout(preparationTimer);
   preparationTimer = undefined; preparedPath.value = ''; preparationError.value = ''; preparationState.value = 'idle';
   const asset = selected.value;
-  if (!asset || mediaAssetKind(asset) !== 'video' || asset.origin !== 'library' || !/\.mov$/i.test(asset.name)) return;
+  if (!confirmed.value || !asset || mediaAssetKind(asset) !== 'video' || asset.origin !== 'library' || !/\.mov$/i.test(asset.name)) return;
   if (asset.playbackPath) { preparedPath.value = asset.playbackPath; preparationState.value = 'ready'; return; }
   preparationState.value = 'checking';
   async function check() {
@@ -229,29 +244,36 @@ async function prepareSelectedVideo() {
 }
 function choose() { if (canChoose.value && selectedPreview.value) emit('select', selectedPreview.value); }
 function visibilityChanged() { if (!document.hidden && !loading.value && !refreshing.value && !busy.value && !uploading.value) void load(true); }
+function resetBrowser() {
+  listController?.abort(); uploadController?.abort(); preparationEpoch++; if (preparationTimer) clearTimeout(preparationTimer);
+  storageReady.value = false; initialLoaded.value = false; confirmed.value = false; assets.value = []; selectedId.value = ''; checkedIds.value = []; measuredMetadata.value = {};
+  error.value = ''; warning.value = ''; renameOpen.value = false; resetFilters(); view.value = 'grid'; order.value = 'recent';
+}
+function dataCleared() { resetBrowser(); try { sessionStorage.removeItem(stateKey.value); } catch { /* Storage is optional. */ } storageReady.value = true; if (identity.isAuthenticated) void load(); }
+watch(() => identity.me?.id, () => { resetBrowser(); restore(); if (identity.isAuthenticated) void load(); }, { flush: 'sync' });
 function keyboard(event: KeyboardEvent) {
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && !renameOpen.value) { event.preventDefault(); searchField.value?.focus(); searchField.value?.select(); }
+  if (!event.repeat && isPrimaryKey(event, 'k') && !renameOpen.value && !hasKeyboardPopup()) { event.preventDefault(); searchField.value?.focus(); searchField.value?.select(); }
 }
 watch([query, usageFilter, origin, kindFilter, view, order, selectedId], persist);
 watch([query, usageFilter, origin, kindFilter], () => {
   checkedIds.value = []; pickerSelectionNotice.value = '';
   if (initialLoaded.value && !visibleAssets.value.some(asset => asset.id === selectedId.value)) selectedId.value = visibleAssets.value[0]?.id || '';
 });
-watch(() => [selected.value?.id, selected.value?.libraryPath, selected.value?.playbackPath, selected.value?.playbackUrl, selected.value?.preparation], () => { void prepareSelectedVideo(); }, { flush: 'sync' });
+watch(() => [confirmed.value, selected.value?.id, selected.value?.libraryPath, selected.value?.playbackPath, selected.value?.playbackUrl, selected.value?.preparation], () => { void prepareSelectedVideo(); }, { flush: 'sync' });
 watch(() => allowedKinds.value.join(','), () => { kindFilter.value = 'all'; if (initialLoaded.value && !visibleAssets.value.some(asset => asset.id === selectedId.value)) selectedId.value = visibleAssets.value[0]?.id || ''; });
 watch(() => props.initialAssetId, id => { if (id) { selectedId.value = id; if (initialLoaded.value && !visibleAssets.value.some(asset => asset.id === id)) resetFilters(); } });
 watch(() => route.fullPath, () => { if (!props.picker) persist(); });
 onMounted(() => {
-  restore(); void load();
-  document.addEventListener('visibilitychange', visibilityChanged); window.addEventListener('focus', visibilityChanged); window.addEventListener('lumen:library-imported', visibilityChanged);
+  restore(); if (cached) { chooseInitialSelection(); void nextTick(() => { const container = scrollContainer(); if (container && !props.initialAssetId) container.scrollTop = cached.scroll; }); } void load();
+  document.addEventListener('visibilitychange', visibilityChanged); window.addEventListener('focus', visibilityChanged); window.addEventListener('lumen:library-imported', visibilityChanged); window.addEventListener('lumen:data-cleared', dataCleared);
   if (!props.picker) window.addEventListener('keydown', keyboard);
   poll = setInterval(() => { if (!document.hidden && !loading.value && !refreshing.value && !busy.value && !uploading.value && !renameOpen.value) void load(true); }, 10000);
 });
-onBeforeUnmount(() => { mounted = false; preparationEpoch++; if (preparationTimer) clearTimeout(preparationTimer); persist(); listController?.abort(); uploadController?.abort(); if (poll) clearInterval(poll); document.removeEventListener('visibilitychange', visibilityChanged); window.removeEventListener('focus', visibilityChanged); window.removeEventListener('lumen:library-imported', visibilityChanged); window.removeEventListener('keydown', keyboard); });
+onBeforeUnmount(() => { if (!props.picker && initialLoaded.value) navigation.saveMedia({ assets: assets.value, warning: warning.value, scroll: scrollContainer()?.scrollTop ?? 0 }, navigationToken); mounted = false; preparationEpoch++; if (preparationTimer) clearTimeout(preparationTimer); persist(); listController?.abort(); uploadController?.abort(); if (poll) clearInterval(poll); document.removeEventListener('visibilitychange', visibilityChanged); window.removeEventListener('focus', visibilityChanged); window.removeEventListener('lumen:library-imported', visibilityChanged); window.removeEventListener('lumen:data-cleared', dataCleared); window.removeEventListener('keydown', keyboard); });
 </script>
 
 <template>
-  <section class="media-browser" :class="{ 'media-browser-picker': picker, 'is-dragging': dragging }" :aria-busy="loading" @dragenter="dragEnter" @dragleave="dragLeave" @dragover.prevent @drop="drop">
+  <section ref="browserRoot" class="media-browser" :class="{ 'media-browser-picker': picker, 'is-dragging': dragging }" :aria-busy="loading" @dragenter="dragEnter" @dragleave="dragLeave" @dragover.prevent @drop="drop">
     <div v-if="dragging" class="media-drop-cover"><Upload :size="34" /><strong>Drop files to add to Media</strong><span>{{ uploadHint }}</span></div>
     <header class="media-titlebar">
       <div v-if="!picker"><h1>Media library</h1><p>Images, videos and audio. One place to manage it all.</p></div>
@@ -281,7 +303,7 @@ onBeforeUnmount(() => { mounted = false; preparationEpoch++; if (preparationTime
         <aside v-if="selected" ref="inspector" class="media-inspector" :aria-label="`${capital(selectedKind || 'media')} details`" data-testid="media-inspector">
           <div class="media-eyebrow">{{ capital(selectedKind || 'media') }} details</div><MediaAssetInspectorPreview v-if="selectedPreview" :asset="selectedPreview" :preparing="preparing" :preparation-error="preparationError" @metadata="value => { measuredMetadata[value.id] = { ...measuredMetadata[value.id], ...value }; }" @retry="prepareSelectedVideo" /><h2>{{ mediaImageName(selected) }}</h2><p class="media-file-meta">{{ mediaImageFormat(selected) }} · {{ mediaFileSize(selected.bytes) }}<template v-if="selectedMetadata.width && selectedMetadata.height"> · {{ selectedMetadata.width }} × {{ selectedMetadata.height }}</template><template v-if="selectedKind !== 'image' && selectedMetadata.durationMs !== undefined"> · {{ mediaDuration(selectedMetadata.durationMs) }}</template><br />{{ selected.origin === 'clip' ? 'Clip editor · Private asset' : `Media library · Uploaded ${assetNoun(selected)}` }}<br />Added {{ modifiedDate(selected.modifiedAt) }}</p>
           <div class="media-inspector-divider" /><h3 class="media-usage-title"><component :is="statusIcon(selected)" :size="15" />{{ usageStatus(selected) }}</h3>
-          <p v-if="!usageKnown(selected)" class="media-help">Usage could not be checked. Refresh the library before deleting this file.</p>
+          <p v-if="!usageKnown(selected)" class="media-help">{{ refreshing && !error ? 'Checking current usage…' : 'Usage could not be checked. Refresh the library before deleting this file.' }}</p>
           <div v-if="selected.usage.length" class="media-usage-list"><component :is="picker ? 'div' : RouterLink" v-for="usage in selected.usage" :key="usage.id" :to="picker ? undefined : mediaUsageUrl(usage, selected.id)" class="media-usage" :class="{ 'media-usage-readonly': picker }" :aria-label="picker ? undefined : `Open ${mediaUsageLabel(usage)}: ${usage.label}. ${usage.detail}`"><component :is="usageIcon(usage)" :size="15" /><span><strong>{{ usage.label }}</strong><small>{{ mediaUsageLabel(usage) }}<span v-if="usage.live" class="media-live-badge">Live</span></small><small>{{ usage.detail }}</small></span><ArrowUpRight v-if="!picker" :size="14" /></component></div>
           <p v-else-if="usageKnown(selected)" class="media-help">No saved or live references. This file can be deleted.</p>
           <template v-if="!picker"><div class="media-inspector-divider" /><div class="media-inspector-actions"><button type="button" class="media-button" :disabled="busy || !canMutate" @click="openRename(selected)"><Pencil :size="14" />Rename</button><button type="button" class="media-button media-button-danger" :disabled="!unused(selected) || busy || !canMutate" aria-describedby="media-delete-help" @click="remove([selected])"><LoaderCircle v-if="deleting" :size="14" class="media-spin" /><Trash2 v-else :size="14" />Delete</button></div><p id="media-delete-help" class="media-help">{{ selected.usage.length ? 'Remove or replace this file in every location above before deleting it.' : !usageKnown(selected) ? 'Deletion is protected until usage can be verified.' : 'Deleting removes this file and its thumbnails from the station.' }}</p></template>
@@ -291,6 +313,6 @@ onBeforeUnmount(() => { mounted = false; preparationEpoch++; if (preparationTime
     </template>
     <p v-if="pickerSelectionNotice" class="media-help" role="status">{{ pickerSelectionNotice }}</p>
     <footer v-if="picker" class="media-picker-footer"><span :title="selectionLabel">{{ selectionLabel }}</span><div><button type="button" class="media-button" @click="emit('cancel')">Cancel</button><button type="button" class="media-button media-button-primary" :disabled="!canChoose" @click="choose">{{ selectActionLabel }}</button></div></footer>
-    <Dialog v-if="!picker" v-model:open="renameOpen"><DialogContent class="media-rename-dialog" @open-auto-focus="event => { event.preventDefault(); nextTick(() => renameField?.focus()); }"><DialogHeader><DialogTitle>Rename {{ renameKind }}</DialogTitle><DialogDescription>Give this file a recognizable name in your library.</DialogDescription></DialogHeader><form @submit.prevent="rename"><label class="media-rename-label">Display name<input ref="renameField" v-model="renameName" maxlength="160" autocomplete="off" :disabled="renaming" /></label><p v-if="renameError" class="media-rename-error" role="alert">{{ renameError }}</p><DialogFooter><button type="button" class="media-button" :disabled="renaming" @click="renameOpen = false">Cancel</button><button type="submit" class="media-button media-button-primary" :disabled="renaming || !renameName.trim()"><LoaderCircle v-if="renaming" :size="14" class="media-spin" />Save name</button></DialogFooter></form></DialogContent></Dialog>
+    <Dialog v-if="!picker" :open="renameOpen" @update:open="value => { if (!renaming) renameOpen = value; }"><DialogContent class="media-rename-dialog" :show-close-button="!renaming" @escape-key-down="renaming && $event.preventDefault()" @interact-outside="renaming && $event.preventDefault()" @open-auto-focus="event => { event.preventDefault(); nextTick(() => renameField?.focus()); }"><DialogHeader><DialogTitle>Rename {{ renameKind }}</DialogTitle><DialogDescription>Give this file a recognizable name in your library.</DialogDescription></DialogHeader><form @submit.prevent="rename"><label class="media-rename-label">Display name<input ref="renameField" v-model="renameName" maxlength="160" autocomplete="off" :disabled="renaming" /></label><p v-if="renameError" class="media-rename-error" role="alert">{{ renameError }}</p><DialogFooter><button type="button" class="media-button" :disabled="renaming" @click="renameOpen = false">Cancel</button><button type="submit" class="media-button media-button-primary" :disabled="renaming || !renameName.trim()"><LoaderCircle v-if="renaming" :size="14" class="media-spin" />Save name</button></DialogFooter></form></DialogContent></Dialog>
   </section>
 </template>

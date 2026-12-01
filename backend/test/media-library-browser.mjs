@@ -97,7 +97,7 @@ try {
   await inspector().getByRole('link', { name: /^Open Studio source:/ }).click();
   const sourceDialog = page.getByRole('dialog', { name: /Source properties|Edit source/ });
   await sourceDialog.waitFor();
-  await sourceDialog.getByRole('button', { name: 'Choose from Media', exact: true }).click();
+  await sourceDialog.getByRole('button', { name: 'Browse library', exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Choose an image', exact: true }); await picker.waitFor();
   await tile(images['picker-removed'].id, picker).locator('.media-asset-button').click();
   const removedChoice = await request.post(`${base}/api/media-library/delete`, { data: { ids: [images['picker-removed'].id] } });

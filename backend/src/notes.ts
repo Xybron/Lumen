@@ -1,6 +1,7 @@
 import { Router, raw, type Request, type Response, type NextFunction } from 'express';
 import fs from 'node:fs/promises';
 import { readFileSync, statSync } from 'node:fs';
+import type { RelayHandle } from './ws.js';
 import type { IncomingMessage } from 'node:http';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -21,8 +22,8 @@ import { SharedListeningHub } from './shared-listening.js';
 
 const route=(fn:(req:Request,res:Response)=>Promise<unknown>|unknown)=>(req:Request,res:Response,next:NextFunction)=>{Promise.resolve().then(()=>fn(req,res)).catch(next);};
 interface Lease extends NotesListeningSession { provider:'local'|'assemblyai';userId:string;lastSequence:number;previousText:string;busy:boolean;origin:string;starting:boolean }
-interface TranscriptLink { channelId:string;itemId:string;sessionId:string;userId:string;cookie:string|undefined;afterTurn:number;lastFinalTurn:number;lastSegment?:NotesSegment }
-export function createNotes(options:{listener:LocalListener;otherListeningActive:()=>boolean;library?:WorshipLibrary;shared?:SharedListeningHub;cloudOptions?:Pick<AssemblyBridgeOptions,'key'|'createStream'>}) {
+interface TranscriptLink { mode:'assisted'|'automatic';channelId:string;itemId:string;sessionId:string;userId:string;cookie:string|undefined;afterTurn:number;lastFinalTurn:number;previousText?:string;lastSegment?:NotesSegment }
+export function createNotes(options:{relay?:RelayHandle;listener:LocalListener;otherListeningActive:()=>boolean;library?:WorshipLibrary;shared?:SharedListeningHub;cloudOptions?:Pick<AssemblyBridgeOptions,'key'|'createStream'>}) {
   const store=new NotesStore(path.join(DATA_DIR,'notes.db')),router=Router();
   const shared=options.shared??new SharedListeningHub(),links=new Map<string,TranscriptLink>();
   const linkKey=(channelId:string,itemId:string)=>JSON.stringify([channelId,itemId]);
@@ -55,7 +56,12 @@ export function createNotes(options:{listener:LocalListener;otherListeningActive
     notesItem(streamingContent(),link.channelId,link.itemId);
     const owner=loadOwners()[link.channelId];if(owner&&owner!==user.id)throw new ProductionError(409,'Control of these Notes changed.');
   }
-  function updateLinkedCount(){const session=shared.snapshot().session;if(session)shared.setLinkedCount(session.id,[...links.values()].filter(link=>link.sessionId===session.id).length);}
+  function updateLinkedCount(){
+    const session=shared.snapshot().session;if(!session)return;
+    const current=[...links.values()].filter(link=>link.sessionId===session.id),modes:Record<string,'assisted'|'automatic'>={};
+    for(const link of current)if(modes[link.channelId]!=='automatic')modes[link.channelId]=link.mode;
+    shared.setNoteLinks(session.id,current.map(link=>link.channelId),current.length,modes);
+  }
   function pruneLinks(snapshot=shared.snapshot()){
     let changed=false;
     for(const [key,link] of links){
@@ -71,26 +77,42 @@ export function createNotes(options:{listener:LocalListener;otherListeningActive
       if(link.sessionId!==snapshot.session.id||snapshot.turn<=link.lastFinalTurn)continue;
       // Snapshot metadata updates and duplicate final events must not append twice.
       link.lastFinalTurn=snapshot.turn;
-      try{checkLink(link,snapshot.session);link.lastSegment=store.appendSegment(link.channelId,link.itemId,link.sessionId,snapshot.turn,snapshot.result.transcript,true);}
+      try{
+        checkLink(link,snapshot.session);
+        const text=snapshot.session.provider==='local'?novelNotesText(link.previousText??'',snapshot.result.transcript):snapshot.result.transcript;
+        link.previousText=snapshot.result.transcript;
+        link.lastSegment=store.appendSegment(link.channelId,link.itemId,link.sessionId,snapshot.turn,text,snapshot.session.provider==='assemblyai'||snapshot.trustedFinal!==true);
+        if(link.mode==='automatic'&&snapshot.trustedFinal&&snapshot.session.state!=='finishing'&&text.trim()){
+          const item=notesItem(streamingContent(),link.channelId,link.itemId);
+          options.relay?.publishListeningChannel?.(link.channelId,{channelId:link.channelId,playlistId:null,index:0,mode:'manual',playing:false,blanked:false,startedAt:null,durationMs:0,cue:{...item,id:`listen_${link.sessionId}_${snapshot.turn}`,type:'notes',body:text.slice(0,2000),durationMs:0}});
+        }
+      }
       catch{links.delete(key);}
     }
     updateLinkedCount();
   }
   const unsubscribe=shared.subscribe(consume);
-  const linkTimer=setInterval(()=>pruneLinks(),2000);linkTimer.unref();
-  function addLink(channelId:string,itemId:string,cookie:string|undefined,userId:string,sessionId:string){
+  const unsubscribeManual=options.relay?.onLocalMessage?.(message=>{
+    if(message.t!=='state'||!message.channel||typeof message.payload!=='object'||!message.payload||'cue' in message.payload||!('listeningManual' in message.payload)||message.payload.listeningManual!==true)return;
+    let changed=false;for(const link of links.values())if(link.channelId===message.channel&&link.mode==='automatic'){link.mode='assisted';changed=true;}
+    if(changed)updateLinkedCount();
+  });
+  const linkTimer=setInterval(()=>{hasActive();pruneLinks();},2000);linkTimer.unref();
+  function addLink(channelId:string,itemId:string,cookie:string|undefined,userId:string,sessionId:string,mode:'assisted'|'automatic'='assisted'){
     pruneLinks();
     const snapshot=shared.snapshot();
     if(!snapshot.session||snapshot.session.id!==sessionId)throw new ProductionError(409,'That listening session has ended. Start listening before linking Notes.');
     const key=linkKey(channelId,itemId),previous=links.get(key);
-    if(previous?.sessionId===sessionId){checkLink(previous,snapshot.session);return;}
-    const link:TranscriptLink={channelId,itemId,cookie,userId,sessionId,afterTurn:snapshot.turn,lastFinalTurn:snapshot.turn};
+    if(mode==='automatic'&&!options.relay?.publishListeningChannel)throw new ProductionError(409,'Notes Auto publish is not available on this station.');
+    if(mode==='automatic'&&[...links.values()].some(link=>link.channelId===channelId&&link.itemId!==itemId&&link.mode==='automatic'))throw new ProductionError(409,'Only one note per channel can Auto publish.');
+    if(previous?.sessionId===sessionId){checkLink(previous,snapshot.session);previous.mode=mode;previous.lastFinalTurn=snapshot.turn;updateLinkedCount();return;}
+    const link:TranscriptLink={mode,channelId,itemId,cookie,userId,sessionId,afterTurn:snapshot.turn,lastFinalTurn:snapshot.turn};
     checkLink(link,snapshot.session);links.set(key,link);updateLinkedCount();
   }
   function stopLease(current=lease){
     if(!current||lease!==current)return;
     lease=null;
-    if(current.provider==='assemblyai'){cloud?.stop(current.channelId);matching?.stop(current.channelId);shared.end(current.id);}
+    if(current.provider==='assemblyai'){cloud?.stop(current.channelId);matching?.stop(current.channelId);}shared.end(current.id);
   }
   const hasActive=()=>{
     if(lease?.provider==='assemblyai'&&!lease.starting&&matching){
@@ -114,13 +136,13 @@ export function createNotes(options:{listener:LocalListener;otherListeningActive
     return user.id;
   }
   const cloud=options.library&&matching?createAssemblyBridge({
-    ...options.cloudOptions,sessions:matching,library:options.library,authorize:authorizeCloud,drainOnStop:true,
+    ...options.cloudOptions,sessions:matching,library:options.library,authorize:authorizeCloud,drainOnStop:true,matchEnabled:(channel,session)=>!!shared.linked(session,channel),
     onReady(_channel,session){shared.ready(session);},
     onClose(channelId,sessionId){if(lease?.channelId===channelId&&lease.id===sessionId)lease=null;shared.end(sessionId);},
-    onResult({channel,session,turn,result}){
+    onResult({channel,session,turn,result,trustedFinal}){
       const current=lease;
       if(!current||current.id!==session)return;
-      shared.publish(session,result,!!turn.end_of_turn,turn.turn_order);
+      shared.publish(session,result,!!turn.end_of_turn,turn.turn_order,trustedFinal);
       const segment=links.get(linkKey(channel,current.itemId))?.lastSegment;
       if(segment?.sessionId!==session||segment.sequence!==turn.turn_order||!turn.end_of_turn)return;
       return segment?{segment}:undefined;
@@ -157,7 +179,7 @@ export function createNotes(options:{listener:LocalListener;otherListeningActive
   }
   function linkResponse(channelId:string,itemId:string,after:number){
     pruneLinks();const link=links.get(linkKey(channelId,itemId));
-    return {clearedThrough:store.clearedThrough(channelId,itemId),sessionId:link?.sessionId??null,linked:!!link,afterTurn:link?.afterTurn??-1,segments:store.segmentsSince(channelId,itemId,after)};
+    return {clearedThrough:store.clearedThrough(channelId,itemId),sessionId:link?.sessionId??null,linked:!!link,mode:link?.mode??'assisted',afterTurn:link?.afterTurn??-1,segments:store.segmentsSince(channelId,itemId,after)};
   }
   const prefix='/notes/channels/:channelId/items/:itemId';
   router.delete(`${prefix}/transcript`,requireSession,route(async(req,res)=>{
@@ -170,60 +192,66 @@ export function createNotes(options:{listener:LocalListener;otherListeningActive
   router.put(`${prefix}`,requireSession,route(async(req,res)=>{const a=await authorize(req,true),input=z.object({revision:z.number().int().nonnegative(),draft:NotesDraftSchema}).strict().parse(req.body),transcript=z.enum(['include','omit']).default('include').parse(req.query.transcript);res.json(store.saveDraft(a.channelId,a.itemId,input.revision,input.draft,transcript!=='omit'));}));
   router.get(`${prefix}/listening/link`,requireSession,route(async(req,res)=>{const a=await authorize(req),after=z.coerce.number().int().nonnegative().parse(req.query.after??0);res.json(linkResponse(a.channelId,a.itemId,after));}));
   router.post(`${prefix}/listening/link`,requireSession,route(async(req,res)=>{
-    const a=await authorize(req,true),input=z.object({sessionId:z.string().uuid()}).strict().parse(req.body);
-    if(lease?.provider==='local')throw new ProductionError(409,'Stop local Notes transcription before linking the shared transcript.');
+    const a=await authorize(req,true),input=z.object({sessionId:z.string().uuid(),mode:z.enum(['assisted','automatic']).default('assisted')}).strict().parse(req.body);
     const snapshot=shared.snapshot();if(snapshot.session?.state==='finishing')throw new ProductionError(409,'Listening is finishing. Start a new session before linking Notes.');
     store.get(a.channelId,a.itemId,initialDraft(a));
-    addLink(a.channelId,a.itemId,req.headers.cookie,a.user.id,input.sessionId);res.json(linkResponse(a.channelId,a.itemId,0));
+    addLink(a.channelId,a.itemId,req.headers.cookie,a.user.id,input.sessionId,input.mode);res.json(linkResponse(a.channelId,a.itemId,0));
+  }));
+  router.patch(`${prefix}/listening/link`,requireSession,route(async(req,res)=>{
+    const a=await authorize(req,true),input=z.object({sessionId:z.string().uuid(),mode:z.enum(['assisted','automatic'])}).strict().parse(req.body);
+    pruneLinks();const link=links.get(linkKey(a.channelId,a.itemId)),snapshot=shared.snapshot();
+    if(!link||link.sessionId!==input.sessionId||snapshot.session?.id!==input.sessionId||snapshot.session.state==='finishing')throw new ProductionError(409,'This note is no longer linked to that listening session.');
+    if(link.userId!==a.user.id)throw new ProductionError(403,'Only the operator who linked this note can change its mode.');
+    addLink(a.channelId,a.itemId,req.headers.cookie,a.user.id,input.sessionId,input.mode);res.json(linkResponse(a.channelId,a.itemId,0));
   }));
   router.delete(`${prefix}/listening/link`,requireSession,route(async(req,res)=>{
     const a=await authorize(req,true);links.delete(linkKey(a.channelId,a.itemId));updateLinkedCount();res.json({sessionId:null,linked:false,afterTurn:-1,segments:[]});
   }));
   router.post(`${prefix}/listening`,requireSession,route(async(req,res)=>{
-    const a=await authorize(req,true),input=z.object({provider:z.enum(['local','assemblyai']).default('local')}).strict().parse(req.body??{});
+    const a=await authorize(req,true),input=z.object({provider:z.enum(['local','assemblyai']).default('local'),mode:z.enum(['assisted','automatic']).default('assisted'),inputLabel:z.string().max(200).optional()}).strict().parse(req.body??{});
     if(hasActive()||options.otherListeningActive()||shared.snapshot().session)throw new ProductionError(409,'A listener is already active. Link to its transcript or stop it before starting another.');
     const current:Lease={id:randomUUID(),channelId:a.channelId,itemId:a.itemId,userId:a.user.id,provider:input.provider,expiresAt:Date.now()+120000,lastSequence:-1,previousText:'',busy:false,origin:req.get('origin')??`${req.protocol}://${req.get('host')}`,starting:true};lease=current;
     try {
       if(input.provider==='assemblyai'){
-        if(!cloud||!matching||!options.library)throw new ProductionError(409,'AssemblyAI is not available in Notes on this station.');
-        if(!await(options.cloudOptions?.key??assemblyKey)())throw new ProductionError(409,'Add ASSEMBLYAI_API_KEY to the station .env and try again.');
+        if(!cloud||!matching||!options.library)throw new ProductionError(409,'Lumen Listen is not available in Notes on this station.');
+        if(!await(options.cloudOptions?.key??assemblyKey)())throw new ProductionError(409,'Lumen Listen is not configured. Contact your station administrator.');
         if(!options.library.versions().some(version=>version.id===options.library!.workspace(a.channelId).versionId&&version.installed))throw new ProductionError(409,'Install a Bible version before listening for scripture in Notes.');
       }else await options.listener.start();
       await authorize(req,true);if(lease!==current||res.destroyed)throw new ProductionError(409,'Notes listening start was cancelled.');
       if(input.provider==='assemblyai'){
         const matchLease=matching!.start(a.channelId,a.user.id,{provider:'assemblyai',mode:'assisted',commands:false,language:'en'});
         current.id=matchLease.id;
-        shared.reserve({id:current.id,channelId:a.channelId,source:'notes',ownerId:a.user.id,provider:'assemblyai',startedAt:Date.now()},()=>{if(!cloud!.finish(current.channelId))stopLease(current);});
-        store.get(a.channelId,a.itemId,initialDraft(a));
-        addLink(a.channelId,a.itemId,req.headers.cookie,a.user.id,current.id);
       }
+      shared.reserve({id:current.id,channelId:a.channelId,source:'notes',ownerId:a.user.id,provider:input.provider,inputLabel:input.inputLabel,startedAt:Date.now()},()=>{if(input.provider==='local'||!cloud!.finish(current.channelId))stopLease(current);});
+      store.get(a.channelId,a.itemId,initialDraft(a));
+      addLink(a.channelId,a.itemId,req.headers.cookie,a.user.id,current.id,input.mode);
+      if(input.provider==='local')shared.ready(current.id);
       current.starting=false;current.expiresAt=Date.now()+45000;res.json(publicLease(current));
     }catch(error){stopLease(current);throw error;}
   }));
   router.delete(`${prefix}/listening`,requireSession,route(async(req,res)=>{
     const id=z.string().uuid().parse(req.query.session);
-    if(lease?.provider==='assemblyai'&&lease.id===id){authorizeProducerRequest(req);check(req,id);stopLease();}
+    if(lease?.id===id){authorizeProducerRequest(req);check(req,id);stopLease();}
     else{const a=await authorize(req);if(lease?.id===id&&lease.userId===a.user.id&&lease.channelId===a.channelId&&lease.itemId===a.itemId)stopLease();}
     res.json({ok:true});
   }));
-  router.post(`${prefix}/listening/heartbeat`,requireSession,route(async(req,res)=>{const id=z.string().uuid().parse(req.body.sessionId);if(lease?.provider==='assemblyai'&&lease.id===id)authorizeProducerRequest(req);else await authorize(req,true);const current=check(req,id);if(current.provider==='assemblyai')matching!.renew(current.channelId,current.id,current.userId);current.expiresAt=Date.now()+45000;res.json(publicLease(current));}));
+  router.post(`${prefix}/listening/heartbeat`,requireSession,route(async(req,res)=>{const id=z.string().uuid().parse(req.body.sessionId);if(lease?.id===id)authorizeProducerRequest(req);else await authorize(req,true);const current=check(req,id);if(current.provider==='assemblyai')matching!.renew(current.channelId,current.id,current.userId);current.expiresAt=Date.now()+45000;res.json(publicLease(current));}));
   router.post(`${prefix}/listening/audio`,requireSession,raw({type:'audio/wav',limit:'400kb'}),route(async(req,res)=>{
-    const a=await authorize(req,true),current=check(req,z.string().uuid().parse(req.query.session)),sequence=z.coerce.number().int().nonnegative().parse(req.query.sequence);
-    if(current.provider==='assemblyai')throw new ProductionError(409,'AssemblyAI Notes listening uses the realtime audio connection.');
-    if(sequence<=current.lastSequence)return res.json(store.get(a.channelId,a.itemId));
+    authorizeProducerRequest(req);const current=check(req,z.string().uuid().parse(req.query.session)),sequence=z.coerce.number().int().nonnegative().parse(req.query.sequence);
+    if(current.provider==='assemblyai')throw new ProductionError(409,'Lumen Listen uses the realtime audio connection.');
+    if(sequence<=current.lastSequence)return res.json(store.get(current.channelId,current.itemId));
     if(sequence!==current.lastSequence+1)throw new ProductionError(409,'An audio window is missing. Restart Notes listening.');
     if(current.busy)throw new ProductionError(409,'The previous Notes audio window is still being processed.');
     if(!Buffer.isBuffer(req.body))throw new ProductionError(422,'An audio/wav body is required.');
     current.busy=true;
     try {
       const result=await options.listener.transcribe(req.body,'en');
-      await authorize(req,true);check(req,current.id);
-      const text=result.recognition?.status==='no-speech'?'':novelNotesText(current.previousText,result.text);
-      const document=store.append(a.channelId,a.itemId,current.id,sequence,text,result.recognition?.status!=='clear');
+      authorizeProducerRequest(req);check(req,current.id);
       current.lastSequence=sequence;current.previousText=result.text;current.expiresAt=Date.now()+45000;
-      res.json(document);
+      shared.publish(current.id,{transcript:result.recognition?.status==='no-speech'?'':result.text,elapsedMs:result.elapsedMs,recognition:result.recognition,candidate:null,match:'none',score:0,switched:false,decision:'listening',reason:'Shared transcript',workspace:options.library?.workspace(current.channelId)??{channelId:current.channelId,revision:0,versionId:'KJV',setlist:[],recent:[],live:null,blanked:false,theme:{background:'#111',color:'#fff',size:'lg',align:'center'}}},true,sequence,result.recognition?.status==='clear');
+      res.json(store.get(current.channelId,current.itemId));
     } finally {current.busy=false;}
   }));
   router.use((error:Error,_req:Request,res:Response,_next:NextFunction)=>{res.status(error instanceof ProductionError?error.status:error instanceof z.ZodError?422:500).json({error:error instanceof z.ZodError?error.issues[0].message:error.message});});
-  return {router,hasActive,cloudWss:cloud?.wss,close(){clearInterval(linkTimer);unsubscribe();links.clear();stopLease();cloud?.close();if(!options.shared)shared.close();store.close();}};
+  return {router,hasActive,cloudWss:cloud?.wss,close(){clearInterval(linkTimer);unsubscribe();unsubscribeManual?.();links.clear();stopLease();cloud?.close();if(!options.shared)shared.close();store.close();}};
 }

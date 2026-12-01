@@ -1,7 +1,7 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import { defineStore } from 'pinia';
 import { toast } from 'vue-sonner';
-import { studioApi } from '@/lib/studio/api';
+import { studioApi, studioRequest } from '@/lib/studio/api';
 import { useContentStore } from '@/stores/content';
 import { useIdentityStore } from '@/stores/identity';
 import { StudioPeer, StudioSignal } from '@/lib/studio/signal';
@@ -24,6 +24,7 @@ export const useStudioStore = defineStore('studio', () => {
   const state = shallowRef<ProductionState | null>(null);
   const status = ref<StudioStatus>({ state: 'offline', fps: 0, levels: {}, sources: {}, sourceErrors: {}, recording: null });
   const recordings = ref<StudioRecording[]>([]);
+  const loadError = ref(''), statusError = ref(''), statusLoaded = ref(false);
   const loading = ref(true), saving = ref(0), engineBusy = ref(false), recordingBusy = ref(false);
   const selectedLayerId = ref<string | null>(null);
   const connectedSources = ref<string[]>([]);
@@ -33,7 +34,7 @@ export const useStudioStore = defineStore('studio', () => {
   // Socket permissions are captured at connection time. Refresh them when the
   // operator or their access changes, never merely because a workspace mounts.
   watch([() => identity.ready ? identity.me?.id ?? null : null,
-    () => identity.ready && identity.can('*', 'author')], () => signal.reconnect());
+    () => identity.ready && identity.can('*', 'author')], () => signal.reconnect(), { flush: 'sync' });
   const selectedScene = computed(() => state.value?.scenes.find(s => s.id === state.value?.previewSceneId) ?? null);
   const selectedLayer = computed(() => selectedScene.value?.layers.find(l => l.id === selectedLayerId.value) ?? null);
   // A session-only layer clipboard. Each Copy owns a separate entry so a
@@ -56,16 +57,25 @@ export const useStudioStore = defineStore('studio', () => {
   // an older response must not roll the editor back to a previous revision.
   let confirmedState: ProductionState | null = null;
   function acceptState(document: ProductionState) {
+    loadError.value = '';
     if (confirmedState && document.revision <= confirmedState.revision) return;
     confirmedState = document;
     state.value = document;
   }
 
+  let statusVersion = 0;
+  function acceptStatus(engine: StudioStatus) {
+    statusVersion++;
+    status.value = engine;
+    statusLoaded.value = true;
+    statusError.value = '';
+  }
   signal.subscribe(m => {
+    if (!identity.ready || !identity.isAuthenticated) return;
     if (m.state) acceptState(m.state);
     if (m.status) {
       const old = status.value.recording;
-      status.value = m.status;
+      acceptStatus(m.status);
       if (old?.id !== m.status.recording?.id || old?.status !== m.status.recording?.status) void refreshRecordings();
     }
     if (m.t === 'error' && m.error) toast.error(m.error);
@@ -81,23 +91,69 @@ export const useStudioStore = defineStore('studio', () => {
   signal.onConnected = () => { for (const sourceId of captures.keys()) signal.send({ t: 'publish', sourceId }); };
   signal.onDisconnected = () => { for (const capture of captures.values()) { capture.peer?.close(); capture.peer = null; } };
 
-  async function load() {
-    loading.value = !state.value;
-    try {
-      const [document, engine] = await Promise.all([studioApi.get(), studioApi.status()]);
-      acceptState(document);
-      status.value = engine;
-    }
-    catch (e) { toast.error((e as Error).message); }
-    finally { loading.value = false; }
+  let readGeneration = 0, readAt = 0;
+  let stateRead: Promise<void> | undefined, statusRead: Promise<void> | undefined, recordingsRead: Promise<void> | undefined;
+  function refreshStatus() {
+    if (statusRead) return statusRead;
+    const generation = readGeneration, version = statusVersion;
+    const request = studioRequest<StudioStatus>('/status', { signal: AbortSignal.timeout(8000) })
+      .then(engine => { if (generation === readGeneration && version === statusVersion) acceptStatus(engine); })
+      .catch(error => {
+        if (generation === readGeneration && version === statusVersion) statusError.value = error instanceof Error ? error.message : 'Could not check the engine.';
+      })
+      .finally(() => { if (statusRead === request) statusRead = undefined; });
+    statusRead = request;
+    return request;
   }
-  function enqueue(operation: () => Promise<void>) {
+  // Saved scenes can render independently of engine telemetry and recordings.
+  // Explicit load remains a real read for mutation/conflict recovery.
+  function load(): Promise<void> {
+    if (stateRead) return stateRead;
+    const generation = readGeneration;
+    loading.value = !state.value;
+    loadError.value = '';
+    void refreshStatus();
+    const request = studioRequest<ProductionState>('', { signal: AbortSignal.timeout(8000) })
+      .then(document => { if (generation === readGeneration) { acceptState(document); readAt = Date.now(); } })
+      .catch(error => { if (generation === readGeneration) loadError.value = error instanceof Error ? error.message : 'Could not load Studio from this station.'; })
+      .finally(() => { if (stateRead === request) { stateRead = undefined; loading.value = false; } });
+    stateRead = request;
+    return request;
+  }
+  function ensureLoaded(): Promise<void> {
+    if (!state.value) return load();
+    if (Date.now() - readAt > 15000) void load();
+    return Promise.resolve();
+  }
+  watch(() => identity.me?.id, (id, previous) => {
+    if (id === previous) return;
+    readGeneration++;
+    stateRead = statusRead = recordingsRead = undefined;
+    readAt = 0;
+    state.value = confirmedState = null;
+    recordings.value = [];
+    selectedLayerId.value = null;
+    layerClipboard.value = null;
+    pendingPreviewSelection = null;
+    pendingEdits.clear();
+    loadError.value = statusError.value = '';
+    statusLoaded.value = loading.value = false;
+    status.value = { state: 'offline', fps: 0, levels: {}, sources: {}, sourceErrors: {}, recording: null };
+  }, { flush: 'sync' });
+  function enqueue(operation: (isCurrent: () => boolean) => Promise<void>) {
+    const generation = readGeneration;
+    const isCurrent = () => generation === readGeneration;
     saving.value++;
-    const run = writes.then(operation).catch(async error => {
+    const run = writes.then(() => { if (isCurrent()) return operation(isCurrent); }).catch(async error => {
+      if (!isCurrent()) return;
       // Discard only the failed optimistic edit, not the mounted workspace.
       // Focused property inputs retain their own in-progress draft.
       state.value = confirmedState;
-      toast.error(error.message); await load(); throw error;
+      toast.error(error.message);
+      // A navigation read that began before this failure cannot recover it.
+      await stateRead;
+      if (isCurrent()) await load();
+      throw error;
     })
       .finally(() => saving.value--);
     writes = run.catch(() => {});
@@ -113,21 +169,26 @@ export const useStudioStore = defineStore('studio', () => {
     // different property or a command is an ordering boundary, never crossed.
     pendingEdits.clear();
     const entry = { mutator, promise: Promise.resolve() };
-    entry.promise = enqueue(async () => {
+    entry.promise = enqueue(async isCurrent => {
       if (liveKey && pendingEdits.get(liveKey) === entry) pendingEdits.delete(liveKey);
       if (!state.value) return;
       const next = structuredClone(state.value); entry.mutator(next);
       // Make the draft visible immediately while serializing writes. The
       // server still owns Program snapshots, routing and persistent Main audio.
       state.value = next;
-      acceptState(await studioApi.save(next));
+      const saved = await studioApi.save(next);
+      if (isCurrent()) acceptState(saved);
     });
     if (liveKey) pendingEdits.set(liveKey, entry);
     return entry.promise;
   }
   function command(command: StudioCommand) {
     pendingEdits.clear();
-    return enqueue(async () => { if (state.value) acceptState(await studioApi.command(state.value.revision, command)); });
+    return enqueue(async isCurrent => {
+      if (!state.value) return;
+      const saved = await studioApi.command(state.value.revision, command);
+      if (isCurrent()) acceptState(saved);
+    });
   }
   function setMainAudio(sourceId: string | null) { return command({ type: 'set-main-audio', sourceId }); }
   function saveAnimationPreset(name: string, animation: LayerAnimation) {
@@ -155,14 +216,19 @@ export const useStudioStore = defineStore('studio', () => {
   function reorderScene(id: string, targetId: string, placement: 'before' | 'after') {
     return edit(draft => { draft.scenes = reorderScenes(draft.scenes, id, targetId, placement); });
   }
-  async function addScene(duplicate = false) {
-    const id = shortId('scene'), selected = selectedScene.value;
+  async function addScene(duplicate = false, sourceSceneId = selectedScene.value?.id) {
+    const id = shortId('scene'), selected = state.value?.scenes.find(scene => scene.id === sourceSceneId);
+    if (duplicate && !selected) return;
     const scene: StudioScene = duplicate && selected ? { ...structuredClone(selected), id, name: `${selected.name.slice(0, 95)} copy`, layers: selected.layers.map(l => ({ ...l, id: shortId('layer') })) } :
       { id, name: 'Untitled scene', background: '#141b21', layers: [] };
     const selection = { id };
     pendingPreviewSelection = selection;
     try {
-      await edit(d => { d.scenes.push(scene); d.previewSceneId = id; });
+      await edit(d => {
+        const sourceIndex = duplicate ? d.scenes.findIndex(item => item.id === sourceSceneId) : -1;
+        d.scenes.splice(sourceIndex < 0 ? d.scenes.length : sourceIndex + 1, 0, scene);
+        d.previewSceneId = id;
+      });
       selectedLayerId.value = null;
     } finally { if (pendingPreviewSelection === selection) pendingPreviewSelection = null; }
   }
@@ -352,7 +418,9 @@ export const useStudioStore = defineStore('studio', () => {
     const channelKind = source.kind === 'channel' ? useContentStore().content?.channels.find(c => c.id === source.channelId)?.kind : undefined;
     const textChannel = ['scripture', 'lyrics'].includes(channelKind ?? '');
     const notesChannel = channelKind === 'notes';
+    const timerChannel = channelKind === 'timer';
     const layer = newLayer({ name: source.name, kind: 'source', sourceId: source.id, x: 0, y: 0, width: 100, height: 100,
+      ...(timerChannel ? { channelStyle: 'overlay' as const, x: 8, y: 72, width: 42, height: 16, background: '#00000000' } : {}),
       ...(textChannel ? { channelStyle: 'overlay' as const, fontSize: 68 } : {}),
       ...(notesChannel ? { channelStyle: 'slide' as const, fontSize: 54, background: '#11151be6', align: 'left' as const } : {}) });
     await edit(d => {
@@ -361,7 +429,7 @@ export const useStudioStore = defineStore('studio', () => {
       if (scene && !['audio', 'microphone'].includes(source.kind)) {
         // Text sources belong above the camera; new media backgrounds stay
         // behind existing text and graphics. Operators can reorder either.
-        if (textChannel || notesChannel) scene.layers.push(layer);
+        if (textChannel || notesChannel || timerChannel) scene.layers.push(layer);
         else scene.layers.unshift(layer);
       }
     });
@@ -451,7 +519,9 @@ export const useStudioStore = defineStore('studio', () => {
       if (!captures.has(presentationMusicId)) publishCapture(presentationMusicId,
         new MediaStream(stream.getAudioTracks().map(track => track.clone())));
       try {
-        if (status.value.state !== 'running') status.value = await studioApi.start();
+        if (!statusLoaded.value) await refreshStatus();
+        if (!statusLoaded.value) throw new Error('Could not verify the engine. Try again when the station is connected.');
+        if (status.value.state !== 'running') acceptStatus(await studioApi.start());
         authorize();
       } catch (error) { disconnectSource(presentationMusicId); throw error; }
     })().finally(() => { musicPublication = null; });
@@ -531,18 +601,33 @@ export const useStudioStore = defineStore('studio', () => {
   }
   function updateSource(id: string, patch: Partial<StudioSource>) { return edit(d => { const source = d.sources.find(s => s.id === id); if (source) Object.assign(source, patch); }); }
   async function toggleEngine() {
+    if (engineBusy.value) return;
     engineBusy.value = true;
-    try { status.value = status.value.state === 'running' ? await studioApi.stop() : await studioApi.start(); }
-    catch (e) { toast.error((e as Error).message); status.value = await studioApi.status(); }
+    try {
+      if (!statusLoaded.value) await refreshStatus();
+      if (!statusLoaded.value) throw new Error('Could not verify the engine. Try again when the station is connected.');
+      acceptStatus(status.value.state === 'running' ? await studioApi.stop() : await studioApi.start());
+    }
+    catch (e) { toast.error((e as Error).message); await refreshStatus(); }
     finally { engineBusy.value = false; }
   }
-  async function refreshRecordings() { try { recordings.value = await studioApi.recordings(); } catch { /* sign-in gate */ } }
+  async function refreshRecordings() {
+    if(recordingsRead)return recordingsRead;
+    const generation=readGeneration;
+    const request=studioRequest<StudioRecording[]>('/recordings',{signal:AbortSignal.timeout(8000)})
+      .then(value=>{if(generation===readGeneration)recordings.value=value;}).catch(()=>{})
+      .finally(()=>{if(recordingsRead===request)recordingsRead=undefined;});
+    recordingsRead=request;return request;
+  }
   async function toggleRecord() {
+    if (recordingBusy.value) return;
     recordingBusy.value = true;
     try {
+      if (!statusLoaded.value) await refreshStatus();
+      if (!statusLoaded.value) throw new Error('Could not verify recording status. Try again when the station is connected.');
       if (status.value.recording) await studioApi.stopRecording(status.value.recording.id);
       else await studioApi.record(`Service ${new Date().toLocaleString().replace(/[/,:]/g, '-')}`);
-      status.value = await studioApi.status(); await refreshRecordings();
+      acceptStatus(await studioApi.status()); await refreshRecordings();
     } catch (e) { toast.error((e as Error).message); }
     finally { recordingBusy.value = false; }
   }
@@ -550,7 +635,7 @@ export const useStudioStore = defineStore('studio', () => {
   window.addEventListener('beforeunload', e => {
     if (captures.size) { e.preventDefault(); e.returnValue = ''; }
   });
-  return { state, status, loading, saving, recordings, engineBusy, recordingBusy, selectedLayerId, selectedScene, selectedLayer, connectedSources, animationPresets, canPasteLayer, copiedLayerName,
+  return { state, status, statusLoaded, loading, loadError, statusError, ensureLoaded, saving, recordings, engineBusy, recordingBusy, selectedLayerId, selectedScene, selectedLayer, connectedSources, animationPresets, canPasteLayer, copiedLayerName,
     load, edit, command, selectScene, reorderScene, addScene, removeScene, updateScene, addLayer, updateLayer, updateLayerMediaBackground, updateLayerTextEffect, updateLayerTextPadding, removeLayer, moveLayer, copyLayer, pasteLayer, duplicateLayer, reorderLayer, arrangeLayer, alignLayer, presetLayer, nudgeLayer, addSource, removeSource, updateSource,
     connectSource, disconnectSource, sourceStream, cameraStreams, inputSelection, saveSourceProperties, setMainAudio, publishPresentationMusic, toggleEngine, refreshRecordings, toggleRecord, recoverRecording,
     saveAnimationPreset, renameAnimationPreset, deleteAnimationPreset, applyAnimationPreset };

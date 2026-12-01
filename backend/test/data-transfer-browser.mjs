@@ -28,6 +28,8 @@ const sourceImage = 'media/backgrounds/portable-image.png', orphanImage = 'media
 const none = () => ({ bibles: [], songs: [], presentations: [], media: [], scenes: [], recordings: [], setlists: [], clips: [], settings: false });
 const zero = () => ({ bibles: 0, songs: 0, presentations: 0, media: 0, scenes: 0, recordings: 0, setlists: 0, clips: 0, settings: 0 });
 const stations = [], errors = [], takes = [], checks = [];
+const explicitMusicStarts = [];
+let musicPlayRequested = false;
 let browser, sourcePage, targetPage;
 
 async function until(fn, label, timeout = 15000) {
@@ -135,7 +137,8 @@ async function startStation(name, source) {
     if (request.method() !== 'POST') return;
     const url = new URL(request.url());
     if (/\/command$/.test(url.pathname) && request.postDataJSON()?.command?.type === 'take') takes.push(url.pathname);
-    if (/\/studio\/(start|broadcast\/start|recordings)$/.test(url.pathname)) takes.push(url.pathname);
+    if (url.pathname === '/api/studio/engine/start' && musicPlayRequested) { explicitMusicStarts.push(url.pathname); return; }
+    if (/\/studio\/((engine\/)?start|broadcast\/start|recordings)$/.test(url.pathname)) takes.push(url.pathname);
   });
   return station;
 }
@@ -158,13 +161,31 @@ async function openTransfer(current) {
   await account.waitFor();
   await until(() => account.locator('img').evaluate(image => image.complete && image.naturalWidth > 0), 'generated profile image loads');
   await account.click();
-  await current.getByRole('menuitem', { name: 'Data settings', exact: true }).click();
+  await current.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await current.getByRole('button', { name: 'Data & defaults', exact: true }).click();
+  await current.getByRole('button', { name: 'Open data settings', exact: true }).click();
   const dialog = current.getByTestId('transfer-dialog'); await dialog.waitFor();
   await focusedInside(dialog); return dialog;
+}
+async function returnToChannels(current) {
+  await current.getByRole('heading', { name: 'Library & recovery', exact: true }).waitFor();
+  assert.equal(new URL(current.url()).pathname, '/settings', 'Closing data settings stays in the unified Settings workspace');
+  await current.getByRole('link', { name: 'Back to channels', exact: true }).click();
+  await current.waitForURL(url => url.pathname === '/');
+}
+async function returnToRecordings(current) {
+  await returnToChannels(current);
+  await current.getByRole('button', { name: 'More Program controls', exact: true }).click();
+  await current.getByRole('button', { name: 'Recordings', exact: true }).click();
+  await current.getByRole('heading', { name: 'All recordings', exact: true }).waitFor();
 }
 async function selectItem(dialog, category, id, checked) {
   await dialog.getByTestId(`transfer-category-${category}`).click();
   await dialog.getByTestId(`transfer-item-${category}-${id}`).setChecked(checked);
+}
+async function selectMusicMode(popover, name) {
+  const mode = popover.getByRole('button', { name, exact: true });
+  await mode.focus(); await mode.press('Enter');
 }
 async function uploadPreview(station, dialog, filename) {
   await dialog.getByTestId('transfer-import-tab').click();
@@ -206,7 +227,7 @@ try {
   const download = await downloadReady; assert.match(download.suggestedFilename(), /\.lumen$/i);
   const archive = path.join(artifacts, 'portable-fixtures.lumen'); await download.saveAs(archive);
   assert.equal(await download.failure(), null); assert.ok((await fs.stat(archive)).size > 0);
-  checks.push('Profile menu uses the generated avatar and opens Data settings; selected records stream through a native .lumen download');
+  checks.push('Profile menu opens unified Settings and Data settings; selected records stream through a native .lumen download');
 
   await targetPage.goto(target.base); await targetPage.getByRole('heading', { name: 'Find a song', exact: true }).waitFor();
   await targetPage.getByRole('heading', { name: retainedSong.title, exact: true }).waitFor();
@@ -244,12 +265,13 @@ try {
   assert.deepEqual(result.imported, { ...zero(), bibles: 1, songs: 1, presentations: 1, media: 1 });
   assert.ok(result.backupPath && path.resolve(result.backupPath).startsWith(target.dir + path.sep), 'Backup belongs to the disposable destination');
   await fs.stat(result.backupPath);
-  await until(async () => !(await targetDialog.getByTestId('transfer-import').count()) || !(await targetDialog.getByTestId('transfer-import').isEnabled()), 'completed import cannot apply twice');
+  await until(() => targetDialog.getByTestId('transfer-import').evaluateAll(buttons => buttons.every(button => button.disabled)), 'completed import cannot apply twice');
   await targetPage.screenshot({ path: path.join(artifacts, 'import-complete.png'), fullPage: true });
   await targetDialog.press('Escape'); await targetDialog.waitFor({ state: 'hidden' });
+  await returnToChannels(targetPage);
   await targetPage.getByRole('heading', { name: songOne.title, exact: true }).waitFor();
   assert.equal(await targetPage.getByRole('heading', { name: songTwo.title, exact: true }).count(), 0);
-  assert.equal(await targetPage.evaluate(() => window.__transferDocumentIdentity), documentIdentity, 'Open library refreshes without a page reload');
+  assert.equal(await targetPage.evaluate(() => window.__transferDocumentIdentity), documentIdentity, 'Returning from Settings refreshes the library without a page reload');
 
   const currentContent = await json(target, 'content'), songs = await json(target, 'worship/songs');
   assert.deepEqual(songs.map(value => value.id).sort(), [retainedSong.id, songOne.id].sort());
@@ -310,6 +332,7 @@ try {
   assert.deepEqual(await json(target, 'content'), beforeMalformed);
   assert.deepEqual(await json(target, 'worship/songs'), songs);
   await errorDialog.press('Escape');
+  await returnToChannels(targetPage);
   checks.push('Malformed archive shows a useful error and cannot be applied');
 
   async function userContext(username, admin = false, role = 'viewer') {
@@ -352,7 +375,7 @@ try {
   // Hold responses long enough for several real slider gestures to arrive
   // before the first save finishes. Serialized saves must retain the last
   // gesture and reuse each acknowledged content version, rather than collide.
-  await targetPage.getByRole('button', { name: `${importedChannel.name} — presentation`, exact: true }).click();
+  await targetPage.getByRole('button', { name: 'Open Production Studio', exact: true }).click();
   const music = targetPage.locator('.music-mini-player:visible'), volume = music.getByRole('slider');
   await volume.waitFor();
   const volumeResponses = []; let activeSaves = 0;
@@ -420,8 +443,9 @@ try {
   assert.equal(extendedResult.imported.settings, 0);
   await extendedDialog.getByTestId('transfer-result').waitFor();
   await extendedDialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await returnToRecordings(targetPage);
   await targetPage.getByRole('heading', { name: 'Portable synthetic recording', exact: true }).waitFor();
-  assert.equal(await targetPage.evaluate(() => window.__recordingDocument), recordingDocument, 'Open Recordings refreshes after import without navigation');
+  assert.equal(await targetPage.evaluate(() => window.__recordingDocument), recordingDocument, 'Returning to Recordings after import preserves the document without a page reload');
   const importedProduction = await json(target, 'studio'), importedClips = await json(target, 'clips'), extendedContent = await json(target, 'content');
   const importedScene = importedProduction.scenes.find(value => value.name === 'Portable studio scene');
   const importedRecording = importedClips.recordings.find(value => value.name === 'Portable synthetic recording');
@@ -478,6 +502,7 @@ try {
   assert.ok(cleared.backupPath.startsWith(target.dir + path.sep)); await fs.stat(cleared.backupPath);
   await clearDialog.getByTestId('transfer-clear-result').waitFor();
   await clearDialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await returnToRecordings(targetPage);
   await until(async () => (await targetPage.getByRole('heading', { name: 'Portable synthetic recording', exact: true }).count()) === 0, 'Recordings refreshes after clear');
   assert.equal(await targetPage.evaluate(() => window.__recordingDocument), recordingDocument);
   const afterClearClips = await json(target, 'clips'), afterClearStudio = await json(target, 'studio');
@@ -499,8 +524,7 @@ try {
   wave.writeUInt16LE(2, 32); wave.writeUInt16LE(16, 34); wave.write('data', 36); wave.writeUInt32LE(wave.length - 44, 40);
   const clearAudioFile = path.join(artifacts, 'selected-audio.wav'), keepAudioFile = path.join(artifacts, 'retained-audio.wav');
   await fs.writeFile(clearAudioFile, wave); await fs.writeFile(keepAudioFile, wave);
-  await targetPage.goto(target.base);
-  await targetPage.getByRole('button', { name: `${importedChannel.name} — presentation`, exact: true }).click();
+  await targetPage.getByRole('link', { name: 'Back to Studio', exact: true }).click();
   const audioPlayer = targetPage.locator('.music-mini-player:visible');
   await audioPlayer.getByTitle('Open queue', { exact: true }).click();
   const queuePopover = targetPage.locator('[data-slot="popover-content"]:visible').filter({ has: targetPage.getByRole('heading', { name: 'Music queue', exact: true }) });
@@ -508,16 +532,26 @@ try {
   const queuedMusic = await until(async () => { const music = (await json(target, 'content')).music; return music.queue.length === 2 ? music : null; }, 'two synthetic tracks finish uploading');
   const selectedAudio = queuedMusic.queue.find(value => value.endsWith('-selected-audio.wav')), retainedAudio = queuedMusic.queue.find(value => value.endsWith('-retained-audio.wav'));
   assert.ok(selectedAudio && retainedAudio);
-  await queuePopover.getByRole('button', { name: 'Playlist', exact: true }).click();
+  await selectMusicMode(queuePopover, 'Playlist');
   await until(async () => (await json(target, 'content')).music.mode === 'playlist', 'playlist mode saves');
   await targetPage.keyboard.press('Escape');
-  await audioPlayer.getByTitle('Play', { exact: true }).click();
-  await until(() => targetPage.evaluate(selected => {
-    const element = window.__observedAudio.find(audio => audio.currentSrc.endsWith(selected));
-    if (!element || element.paused) return false;
-    window.__clearedAudioElement = element; return true;
-  }, selectedAudio), 'selected queued audio is playing');
-  await audioPlayer.getByTitle('Pause', { exact: true }).waitFor();
+  // Music now feeds Program from Studio. Keep real browser audio and queue
+  // behavior, but stub only its explicit engine start so no output engine runs.
+  const stoppedStatus = await json(target, 'studio/status');
+  await targetPage.route(`${target.base}/api/studio/engine/start`, route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ ...stoppedStatus, state: 'running' }),
+  }));
+  musicPlayRequested = true;
+  try {
+    await audioPlayer.getByRole('button', { name: 'Play music', exact: true }).click();
+    await until(() => targetPage.evaluate(selected => {
+      const element = window.__observedAudio.find(audio => audio.currentSrc.endsWith(selected));
+      if (!element || element.paused) return false;
+      window.__clearedAudioElement = element; return true;
+    }, selectedAudio), 'selected queued audio is playing');
+  } finally { musicPlayRequested = false; }
+  assert.equal(explicitMusicStarts.length, 1, 'Only the deliberate Play starts the mocked music engine');
+  await audioPlayer.getByRole('button', { name: 'Pause music', exact: true }).waitFor();
   const audioClearDialog = await openTransfer(targetPage);
   await audioClearDialog.getByTestId('transfer-clear-tab').click();
   await selectItem(audioClearDialog, 'media', selectedAudio, true);
@@ -532,27 +566,36 @@ try {
   await audioClearDialog.getByTestId('transfer-clear-result').waitFor();
   await audioClearDialog.getByRole('button', { name: 'Done', exact: true }).click();
   await until(() => targetPage.evaluate(() => window.__clearedAudioElement?.paused && window.__clearedAudioElement.getAttribute('src') === null), 'clearing releases the removed Audio source');
+  await returnToChannels(targetPage);
+  await targetPage.getByRole('button', { name: 'Open Production Studio', exact: true }).click();
   const afterAudioClear = (await json(target, 'content')).music;
   assert.deepEqual(afterAudioClear.queue, [retainedAudio]); assert.equal(afterAudioClear.current, undefined); assert.equal(afterAudioClear.mode, 'off');
-  assert.equal(await audioPlayer.getByTitle('Play', { exact: true }).isEnabled(), false);
+  assert.equal(await audioPlayer.getByRole('button', { name: 'Play music', exact: true }).isEnabled(), true, 'The retained queue is still playable');
   await fs.stat(path.join(target.dir, retainedAudio)); await assert.rejects(fs.stat(path.join(target.dir, selectedAudio)), { code: 'ENOENT' });
   let removedTrackReloads = 0;
   const observeRemovedReload = request => { if (new URL(request.url()).pathname === `/${selectedAudio}`) removedTrackReloads++; };
   targetPage.on('request', observeRemovedReload);
   await audioPlayer.getByTitle('Open queue', { exact: true }).click();
-  await queuePopover.getByRole('button', { name: 'Playlist', exact: true }).click();
+  await selectMusicMode(queuePopover, 'Playlist');
   await until(async () => (await json(target, 'content')).music.mode === 'playlist', 'retained queue mode saves');
-  await targetPage.keyboard.press('Escape'); await audioPlayer.getByTitle('Play', { exact: true }).click();
-  await until(() => targetPage.evaluate(retained => window.__clearedAudioElement?.currentSrc.endsWith(retained) && !window.__clearedAudioElement.paused, retainedAudio), 'Play uses retained audio after clear');
+  await targetPage.keyboard.press('Escape');
+  musicPlayRequested = true;
+  try {
+    await audioPlayer.getByRole('button', { name: 'Play music', exact: true }).click();
+    await until(() => targetPage.evaluate(retained => window.__clearedAudioElement?.currentSrc.endsWith(retained) && !window.__clearedAudioElement.paused, retainedAudio), 'Play uses retained audio after clear');
+  } finally { musicPlayRequested = false; }
   assert.equal(removedTrackReloads, 0, 'Play cannot resurrect the removed cached audio');
   targetPage.off('request', observeRemovedReload);
+  await audioPlayer.getByRole('button', { name: 'Pause music', exact: true }).click();
   await audioPlayer.getByTitle('Open queue', { exact: true }).click();
-  await queuePopover.getByRole('button', { name: 'Off', exact: true }).click(); await targetPage.keyboard.press('Escape');
+  await selectMusicMode(queuePopover, 'Single'); await targetPage.keyboard.press('Escape');
   await until(() => targetPage.evaluate(() => window.__clearedAudioElement?.paused), 'synthetic audio playback stops at test end');
   checks.push('Clearing selected playing audio removes it from the queue, releases its Audio source, retains other tracks, and Play loads the retained track without resurrecting deleted media');
 
   assert.deepEqual(errors, []); assert.equal(takes.length, 0);
-  console.log(JSON.stringify({ checks, pageErrors: errors.length, implicitTakes: takes.length, artifacts }, null, 2));
+  assert.notEqual((await json(target, 'studio/status')).state, 'running', 'Explicit music starts never run the real output engine');
+  assert.deepEqual((await json(target, 'studio')).program, originalStudio.program, 'Music testing preserves the held Program scene');
+  console.log(JSON.stringify({ checks, pageErrors: errors.length, implicitTakes: takes.length, mockedMusicStarts: explicitMusicStarts.length, artifacts }, null, 2));
 } catch (error) {
   for (const [name, current] of [['source', sourcePage], ['target', targetPage]]) await current?.screenshot({ path: path.join(artifacts, `${name}-failure.png`), fullPage: true }).catch(() => {});
   console.error(error);

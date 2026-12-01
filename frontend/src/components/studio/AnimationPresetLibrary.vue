@@ -95,7 +95,7 @@ async function remove() {
           <p v-if="!filtered.length" class="animation-preset-empty">No matching presets.</p>
         </div>
         <div v-if="selected && selectedAnimation" class="animation-preset-detail">
-          <div class="animation-preset-preview" aria-label="Preset animation preview"><svg viewBox="0 0 1920 1080" aria-hidden="true"><path d="M960 0V1080M0 540H1920" stroke="#ffffff0c" stroke-width="3" /><g :transform="previewTransform" :opacity="pose.opacity"><rect x="-330" y="-148" width="660" height="296" rx="35" fill="#253d4a" stroke="#7dd3fc55" stroke-width="4" /><text x="0" y="26" text-anchor="middle" fill="#e1f4fc" font-family="system-ui, sans-serif" font-size="94" font-weight="500">Lumen</text></g></svg><span>PREVIEW ONLY</span></div>
+          <div class="animation-preset-preview" aria-label="Preset animation preview"><svg viewBox="0 0 1920 1080" aria-hidden="true"><path d="M960 0V1080M0 540H1920" stroke="#ffffff0c" stroke-width="3" /><g :transform="previewTransform" :opacity="pose.opacity"><rect x="-330" y="-148" width="660" height="296" rx="35" fill="var(--surface-3)" stroke="var(--selection-border)" stroke-width="4" /><text x="0" y="26" text-anchor="middle" fill="var(--text-primary)" font-family="system-ui, sans-serif" font-size="94" font-weight="500">Lumen</text></g></svg><span>PREVIEW ONLY</span></div>
           <div class="animation-preset-transport"><button class="s-button" :aria-label="playing ? 'Pause preset preview' : 'Play preset preview'" @click="play"><Pause v-if="playing" :size="12" /><Play v-else :size="12" />{{ playing ? 'Pause' : 'Preview' }}</button><output>{{ Math.round(elapsed) }} / {{ total }} ms</output></div>
           <input class="animation-preset-playhead" aria-label="Preset preview playhead" type="range" min="0" :max="total" :value="elapsed" @input="seek" />
           <h3>{{ selected.name }}</h3><p class="animation-preset-metadata">{{ selected.animation.keyframes.length }} keyframes · {{ selected.animation.easing.replaceAll('-', ' ') }}</p>
@@ -153,7 +153,7 @@ async function remove() {
 .animation-preset-content .animation-preset-footer { justify-content: space-between; padding-top: 15px; border-top: 1px solid #ffffff12; }
 .animation-preset-content .animation-preset-footer > span { font-size: 10px; color: #f4f4f560; }
 .animation-preset-content .studio-error { overflow-wrap: anywhere; margin: 12px 0 0; }
-.studio-dialog.animation-preset-dialog { width: min(700px, calc(100vw - 32px)); max-width: calc(100vw - 24px); min-width: 0; box-sizing: border-box; padding: 24px !important; border-radius: var(--radius-panel) !important; gap: 15px; }
+.studio-dialog.animation-preset-dialog { width: min(700px, calc(100vw - 32px)); max-width: calc(100vw - 24px); min-width: 0; box-sizing: border-box; padding: 24px !important; border-radius: var(--radius-dialog) !important; gap: 15px; }
 .studio-dialog.animation-preset-dialog.animation-preset-save-dialog { width: min(440px, calc(100vw - 32px)); }
 @media (max-width: 520px) { .animation-preset-content .animation-preset-browser { grid-template-columns: minmax(0, 1fr); gap: 14px; } .animation-preset-content .animation-preset-list { max-height: 145px; } .studio-dialog.animation-preset-dialog { padding: 20px !important; } }
 </style>

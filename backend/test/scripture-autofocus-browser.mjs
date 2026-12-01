@@ -84,11 +84,13 @@ try {
   const lyricsChip = () => page.getByRole('button', { name: 'Lyrics — lyrics', exact: true });
   async function focused(label) {
     await until(async () => await input().count() === 1 && await active(input()), label);
-    assert.equal(await input().evaluate(element => element.selectionStart === element.selectionEnd), true, 'An empty search receives a caret, not an unrelated selected control');
+    assert.equal(await input().evaluate(element => element.selectionStart === element.selectionEnd), true, 'The search receives a caret, not an unrelated selected control');
   }
   async function typeSearch(query, reference) {
     // Native keyboard input, with no input.click/fill/focus, proves the gesture
     // actually lets a newly arrived operator start typing immediately.
+    // Re-entered channels retain their query; replace it using the focused keyboard.
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
     await page.keyboard.type(query);
     await until(async () => (await page.locator('.w-verse-result').allInnerTexts()).some(text => text.includes(reference)), `native typing resolves ${reference}`);
     assert.equal(await input().inputValue(), query);
@@ -118,14 +120,15 @@ try {
 
   const firstLoad = await holdChannel();
   await page.goto(base); await firstLoad.wait();
-  assert.equal(await input().count(), 0, 'Before delayed channel load, the search does not exist yet');
-  await firstLoad.release(); await focused('direct initial load focuses Scripture once its search mounts');
+  await focused('direct initial load exposes and focuses Scripture before channel data arrives');
+  assert.equal(await page.locator('.w-loading-layout').count(), 0, 'Delayed data never replaces the workspace chrome');
+  await firstLoad.release();
   await typeSearch('jn3 17', 'John 3:17');
   assert.equal(await active(input()), true, 'Search-result arrival leaves the already focused input in place');
   await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
   await until(async () => (await page.getByTestId('prepared-cue').innerText()).includes('John 3:17'), 'keyboard-only preparation from initial autofocus');
   assert.equal(await active(input()), true, 'Keyboard preparation retains search focus');
-  checks.push('Delayed direct load autofocuses the rendered Scripture search; native typing, arrows and Enter immediately work without a click');
+  checks.push('Delayed direct load immediately exposes and autofocuses Scripture search; native typing, arrows and Enter work without a click');
 
   // Focus is an entry convenience, not an ongoing effect: queries, result
   // arrivals, draft responses and public state updates must not take it back.
@@ -169,12 +172,15 @@ try {
   await page.reload(); await focused('reloading directly into Scripture autofocuses');
   checks.push('Lyrics remains unchanged; re-entering from Lyrics, another Scripture channel, Studio or a direct reload always focuses the new Scripture search');
 
-  // User intent during loading consumes the one-time request. Keeping a modal
-  // open (and then closing it) must not let a late response re-arm autofocus.
+  // Search is already mounted before the data arrives. Keeping a modal open
+  // (and then closing it) must not let a late response re-arm autofocus.
   for (const kind of ['menu', 'dialog', 'header', 'multiview']) {
     await lyrics();
     const delayed = await holdChannel();
-    await scriptureChip('Main Scripture').click(); await delayed.wait();
+    // A reload resets in-memory caches and starts on the first Scripture
+    // channel, keeping the delayed-data focus scenario deterministic.
+    await page.reload(); await delayed.wait();
+    await focused('fresh delayed Scripture entry initially focuses search');
     let focusedControl;
     if (kind === 'menu') {
       focusedControl = page.getByRole('button', { name: 'Add channel', exact: true });
@@ -207,7 +213,8 @@ try {
 
   // An abandoned channel load must not move focus in the next channel.
   await lyrics(); const abandoned = await holdChannel();
-  await scriptureChip('Main Scripture').click(); await abandoned.wait();
+  await page.reload(); await abandoned.wait();
+  await focused('fresh delayed entry before leaving Scripture');
   await lyrics(); const lyricsInput = page.getByLabel('Search songs', { exact: true });
   await lyricsInput.click(); await page.keyboard.type('grace');
   await abandoned.release(); await page.waitForTimeout(200); await settle();
@@ -216,8 +223,7 @@ try {
   checks.push('Leaving before loading finishes cancels the old focus request without stealing focus in the next channel');
 
   await scriptureChip('Main Scripture').click(); await focused('fresh entry after cancellation focuses normally');
-  await page.keyboard.type('jn3 16');
-  await until(async () => (await page.locator('.w-verse-result').allInnerTexts()).some(text => text.includes('John 3:16')), 'final focused search');
+  await typeSearch('jn3 16', 'John 3:16');
   await page.screenshot({ path: path.join(dir, 'scripture-autofocus.png'), fullPage: true });
   assert.equal(publications.length, 0, 'Focus, typing, preparing and channel navigation never publish Scripture or switch Studio scenes');
   assert.deepEqual(await production(), initialStudio, 'Program, Preview, output routing and persistent Main audio remain untouched');

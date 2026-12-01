@@ -11,14 +11,14 @@ import { useEnginesStore } from '@/stores/engines';
 import { usePresenceStore } from '@/stores/presence';
 import { useConnection } from '@/lib/ws';
 import ChannelView from '@/views/ChannelView.vue';
-import ChannelNav from '@/components/shell/ChannelNav.vue';
 import LoginGate from '@/components/shell/LoginGate.vue';
 import WorkspaceHeader from '@/components/shell/WorkspaceHeader.vue';
-import WorkspaceSkeleton from '@/components/shell/WorkspaceSkeleton.vue';
 import WorshipView from '@/views/WorshipView.vue';
+import TimerView from '@/views/TimerView.vue';
 import EditItemDialog from '@/components/dashboard/EditItemDialog.vue';
 import MediaMusicQueueDialog from '@/components/media/MediaMusicQueueDialog.vue';
 import { useContentStore } from '@/stores/content';
+import { useWorshipStore } from '@/stores/worship';
 import { mediaReturnPath } from '@/lib/media-navigation';
 import type { Item } from '@/types';
 import '@/styles/workspaces.css';
@@ -29,8 +29,7 @@ const presence = usePresenceStore();
 const connection = useConnection();
 const content = useContentStore();
 const route = useRoute(), router = useRouter();
-const openingContent = ref(!content.channels.length);
-const contentReady = ref(false);
+const contentReady = computed(() => identity.ready && content.loaded);
 const mediaReturn = computed(() => mediaReturnPath(route.query));
 const mediaEditOpen = ref(false), mediaEditItem = ref<Item | null>(null);
 const mediaMusicOpen = ref(false), mediaMusicTrack = ref('');
@@ -38,15 +37,23 @@ const mediaEditDestination = ref<{ playlistId: string; channelId: string | null 
 const channel = computed(() => content.channels.find(c => c.id === engines.focusedChannelId));
 const isWorshipChannel = computed(() => !!channel.value && ['scripture', 'lyrics'].includes(channel.value.kind));
 
-onMounted(() => { void identity.load(); });
-// Only the shell's initial read gates mounting. ChannelView also refreshes
-// content on mount, so its reads must not tear down and remount the workspace.
-watch(() => identity.isAuthenticated, value => {
-  if (!value) { contentReady.value = false; mediaEditOpen.value = false; mediaMusicOpen.value = false; return; }
-  contentReady.value = false;
-  openingContent.value = !content.channels.length;
-  void content.load().finally(() => { openingContent.value = false; contentReady.value = true; });
+onMounted(() => { void identity.ensureLoaded(); });
+watch([() => identity.ready, () => identity.me?.id], ([ready, id]) => {
+  if (!ready || !id) { mediaEditOpen.value = false; mediaMusicOpen.value = false; return; }
+  void content.ensureLoaded();
 }, { immediate: true });
+
+// Warm the two local worship workspaces after the shell is usable. These
+// read-only requests never gate navigation, prepare a cue, or start listening.
+const worship=useWorshipStore();
+watch([contentReady,()=>identity.me?.id],([ready])=>{
+  if(!ready||!identity.isAuthenticated)return;
+  for(const kind of ['scripture','lyrics']){
+    const target=content.channels.find(channel=>channel.kind===kind&&identity.can(channel.id,'view'));
+    if(target)void worship.load(target.id).catch(()=>{});
+    if(target&&kind==='scripture')void worship.ensureVersions().catch(()=>{});
+  }
+});
 
 // Resolve the authoring destination before deciding which channel workspace to
 // mount. The previously focused channel may be Scripture/Lyrics. Opening a
@@ -117,24 +124,32 @@ watch(connection, (status) => {
 
 <template>
   <LoginGate v-if="identity.ready && !identity.isAuthenticated" />
-  <WorkspaceSkeleton v-else-if="!identity.ready || openingContent" />
-  <div v-else-if="identity.isAuthenticated" class="lumen-shell">
+  <div v-else class="lumen-shell">
     <WorkspaceHeader class="lumen-header-channel">
       <div v-if="mediaReturn" class="lumen-channel-actions">
         <RouterLink v-if="mediaReturn" :to="mediaReturn" class="media-return-link"><ArrowLeft :size="14" />Back to Media</RouterLink>
       </div>
     </WorkspaceHeader>
     <main class="lumen-main">
+      <section v-if="!contentReady" class="channel-opening panel" aria-label="Local workspace" role="status">
+        <h1>Workspace</h1>
+        <p>{{ content.loadError || (!identity.ready ? 'Connecting to this station…' : 'Opening local channels…') }}</p>
+        <button v-if="content.loadError" type="button" class="w-button" :disabled="content.loading" @click="content.load()">Retry local content</button>
+      </section>
+      <template v-else>
+      <p v-if="content.loadError" class="channel-refresh-error" role="status">Could not refresh from the station. Showing the last loaded workspace. <button type="button" :disabled="content.loading" @click="content.load()">Retry</button></p>
       <WorshipView v-if="isWorshipChannel && channel" :key="channel.id" :channel="channel" />
+      <TimerView v-else-if="channel?.kind === 'timer'" :channel="channel" />
       <ChannelView v-else />
+      </template>
     </main>
-    <ChannelNav />
     <EditItemDialog v-model:open="mediaEditOpen" :item="mediaEditItem" @save="saveMediaEdit" />
     <MediaMusicQueueDialog v-model:open="mediaMusicOpen" :track="mediaMusicTrack" />
   </div>
 </template>
 
 <style scoped>
+.channel-opening{margin:12px;padding:24px;align-self:start}.channel-opening h1{font-size:16px;margin-bottom:12px}.channel-opening p,.channel-refresh-error{font-size:12px;color:var(--text-muted);line-height:1.6}.channel-opening button{margin-top:16px}.channel-refresh-error{padding:8px 16px;flex-shrink:0}.channel-refresh-error button{color:var(--accent);margin-left:8px}
 .media-return-link { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); white-space: nowrap; font-size: 12px; }
 .media-return-link:hover { text-decoration: underline; }
 </style>

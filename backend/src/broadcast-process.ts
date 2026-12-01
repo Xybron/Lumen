@@ -77,8 +77,12 @@ export function broadcastEncoderArguments(profile: BroadcastProfile, encoder: St
     '-map_metadata', '-1', '-progress', 'pipe:3', '-stats_period', '0.5', '-nostats', '-mpegts_flags', '+resend_headers',
     '-muxdelay', '0', '-muxpreload', '0', '-flush_packets', '1', '-f', 'mpegts', 'pipe:1'];
 }
+// Audio can precede the first H.264 parameter sets during capture startup or
+// reconnection. FLV needs those dimensions before writing its header. Permit
+// three seconds of media analysis, still capped at 1 MiB; this is a probe budget,
+// not a wall-clock sleep, and does not change steady-state buffering or retries.
 export const broadcastRemuxInput = () => ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-threads', '1',
-  '-protocol_whitelist', 'pipe', '-format_whitelist', 'mpegts', '-probesize', '1048576', '-analyzeduration', '1000000', '-f', 'mpegts', '-i', 'pipe:0',
+  '-protocol_whitelist', 'pipe', '-format_whitelist', 'mpegts', '-probesize', '1048576', '-analyzeduration', '3000000', '-f', 'mpegts', '-i', 'pipe:0',
   '-map', '0:v:0', '-map', '0:a:0', '-sn', '-dn', '-c', 'copy', '-map_metadata', '-1', '-max_muxing_queue_size', '128',
   '-progress', 'pipe:3', '-stats_period', '0.5', '-nostats'];
 export function broadcastRtmpsArguments(target: string): string[] {

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { X } from 'lucide-vue-next';
 import { useMediaQuery } from '@vueuse/core';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 
 import PlaylistRail from '@/components/dashboard/PlaylistRail.vue';
 import TransportBar from '@/components/dashboard/TransportBar.vue';
@@ -18,6 +19,8 @@ import { useEnginesStore } from '@/stores/engines';
 import { useIdentityStore } from '@/stores/identity';
 import { usePresenceStore } from '@/stores/presence';
 import { useChannelKeyboard } from '@/composables/useChannelKeyboard';
+import { workspaceNavigating } from '@/composables/useWorkspaceDock';
+import { useNotesWorkspaceResume } from '@/composables/useNotesWorkspaceResume';
 import { orderPresentationGroups } from '@/lib/presentation-groups';
 import { notesRoot, notesSeries, replaceNotesSeries } from '@/lib/notes-slides';
 import type { Item } from '@/types';
@@ -26,6 +29,9 @@ const content = useContentStore();
 const engines = useEnginesStore();
 const identity = useIdentityStore();
 const presence = usePresenceStore();
+const notesResume = useNotesWorkspaceResume();
+const workspaceReady = ref(content.loaded);
+const pendingResume = ref<string | null>(null);
 
 // The focused channel drives the editor (kind, name, default new-slide type).
 const channel = computed(() => content.channels.find((c) => c.id === engines.focusedChannelId) ?? null);
@@ -44,28 +50,28 @@ const settingsOpen = ref(false);
 
 const playlistsSheetOpen = ref(false);
 const upNextSheetOpen = ref(false);
-const animateSheets = ref(false);
 const mdUp = useMediaQuery('(min-width: 768px)');
 const lgUp = useMediaQuery('(min-width: 1024px)');
+const playlistDesktop = ref<HTMLElement | null>(null), playlistMobile = ref<HTMLElement | null>(null), playlistParking = ref<HTMLElement | null>(null);
+const upcomingDesktop = ref<HTMLElement | null>(null), upcomingMobile = ref<HTMLElement | null>(null), upcomingParking = ref<HTMLElement | null>(null);
+// Move each existing rail into its mobile modal without remounting it or losing
+// an in-progress name/editor when the viewport changes.
+const playlistTarget = computed(() => (lgUp.value ? playlistDesktop.value : playlistsSheetOpen.value ? playlistMobile.value : null) ?? playlistParking.value);
+const upcomingTarget = computed(() => (mdUp.value ? upcomingDesktop.value : upNextSheetOpen.value ? upcomingMobile.value : null) ?? upcomingParking.value);
 
 watch([lgUp, mdUp], () => {
   // Breakpoint changes are immediate layout changes, not drawer gestures. A
   // resized desktop panel must never animate across the mobile workspace.
-  animateSheets.value = false;
   playlistsSheetOpen.value = false;
   upNextSheetOpen.value = false;
 });
 
-const showBackdrop = computed(
-  () => (playlistsSheetOpen.value && !lgUp.value) || (upNextSheetOpen.value && !mdUp.value),
-);
 function closeSheets() {
-  animateSheets.value = true;
   playlistsSheetOpen.value = false;
   upNextSheetOpen.value = false;
 }
-function openPlaylists() { animateSheets.value = true; playlistsSheetOpen.value = true; }
-function openUpNext() { animateSheets.value = true; upNextSheetOpen.value = true; }
+function openPlaylists() { playlistsSheetOpen.value = true; }
+function openUpNext() { upNextSheetOpen.value = true; }
 
 function openEdit(item: Item) {
   if (!channel.value || !identity.can(channel.value.id, 'author') || presence.controlledByOther(channel.value.id)) return;
@@ -99,10 +105,38 @@ async function commitNotes(items: Item[]): Promise<boolean> {
   return saved;
 }
 
+function resumeNotesOnEntry() {
+  if (!workspaceReady.value || workspaceNavigating.value || !identity.ready || !identity.isAuthenticated) return;
+  const channelId = pendingResume.value;
+  if (!channelId || channel.value?.id !== channelId) return;
+  // Consume this entry even when there is no suspended editor. Closing Notes
+  // explicitly, or a later content refresh, must not open it again.
+  pendingResume.value = null;
+  const saved = notesResume.peek(channelId);
+  if (!saved) return;
+  const playlist = content.playlistForChannel(channelId);
+  const item = playlist?.items.find(slide => slide.id === saved.itemId && slide.type === 'notes');
+  if (!identity.can(channelId, 'author') || presence.controlledByOther(channelId)
+    || !playlist || playlist.id !== saved.playlistId || !item || notesRoot(playlist.items, item).id !== saved.itemId) {
+    notesResume.clear(channelId);
+    return;
+  }
+  if (!notesOpen.value && !editOpen.value) openEdit(item);
+}
+
+watch(() => channel.value?.id, id => {
+  pendingResume.value = id ?? null;
+  resumeNotesOnEntry();
+}, { immediate: true, flush: 'post' });
+// The dock first closes the outgoing panels, then changes channel/route. Wait
+// until that transaction ends so its close pass cannot dismiss the resumed note.
+watch([workspaceNavigating, workspaceReady, () => identity.ready, () => identity.isAuthenticated], resumeNotesOnEntry, { flush: 'post' });
+
 useChannelKeyboard({ onToggleShortcuts: () => (shortcutsOpen.value = !shortcutsOpen.value) });
 
 onMounted(async () => {
-  await content.load();
+  await content.ensureLoaded();
+  workspaceReady.value = content.loaded;
 });
 </script>
 
@@ -114,28 +148,7 @@ onMounted(async () => {
       <TransportBar @open-playlists="openPlaylists" @open-upnext="openUpNext" />
     </div>
 
-    <!-- Playlist rail. In-grid on lg+; slides in from the left on smaller. -->
-    <div
-      :inert="!lgUp && !playlistsSheetOpen"
-      :aria-hidden="!lgUp && !playlistsSheetOpen ? true : undefined"
-      @keydown.esc.stop="playlistsSheetOpen = false"
-      :class="[
-        'lg:relative lg:z-auto lg:translate-x-0 lg:h-auto lg:w-auto lg:shadow-none',
-        'fixed inset-y-0 left-0 z-50 w-[280px] max-w-[85vw] p-2 sm:p-3 lg:p-0 min-h-0 min-w-0',
-        animateSheets ? 'transition-transform duration-200 ease-out-cubic' : '',
-        playlistsSheetOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0',
-      ]"
-    >
-      <PlaylistRail @open-settings="settingsOpen = true; closeSheets()" />
-      <button
-        v-if="!lgUp && playlistsSheetOpen"
-        class="absolute top-3 -right-8 h-8 w-8 rounded-lg bg-zinc-900 border border-hair text-white/85 hover:text-white hover:bg-zinc-800 flex items-center justify-center transition-colors"
-        @click="playlistsSheetOpen = false"
-        aria-label="Close playlists"
-      >
-        <X :size="14" />
-      </button>
-    </div>
+    <div v-if="lgUp" ref="playlistDesktop" class="min-h-0 min-w-0 flex flex-col" />
 
     <!-- Keep the editor and its mobile controls in one grid column. -->
     <div class="presentation-center flex flex-col gap-2 sm:gap-3 min-h-0 min-w-0">
@@ -143,39 +156,23 @@ onMounted(async () => {
       <ChannelEditor :channel="channel" @edit="openEdit" @open-shortcuts="shortcutsOpen = true" />
     </div>
 
-    <!-- Up-next rail. In-grid on md+; slides in from the right on mobile. -->
-    <div
-      :inert="!mdUp && !upNextSheetOpen"
-      :aria-hidden="!mdUp && !upNextSheetOpen ? true : undefined"
-      @keydown.esc.stop="upNextSheetOpen = false"
-      :class="[
-        'md:relative md:z-auto md:translate-x-0 md:h-auto md:w-auto md:shadow-none',
-        'fixed inset-y-0 right-0 z-50 w-[320px] max-w-[88vw] p-2 sm:p-3 md:p-0 min-h-0 min-w-0',
-        animateSheets ? 'transition-transform duration-200 ease-out-cubic' : '',
-        upNextSheetOpen ? 'translate-x-0' : 'translate-x-full md:translate-x-0',
-      ]"
-    >
-      <UpNextRail />
-      <button
-        v-if="!mdUp && upNextSheetOpen"
-        class="absolute top-3 -left-8 h-8 w-8 rounded-lg bg-zinc-900 border border-hair text-white/85 hover:text-white hover:bg-zinc-800 flex items-center justify-center transition-colors"
-        @click="upNextSheetOpen = false"
-        aria-label="Close upcoming slides"
-      >
-        <X :size="14" />
-      </button>
-    </div>
+    <div v-if="mdUp" ref="upcomingDesktop" class="min-h-0 min-w-0 flex flex-col" />
 
-    <Transition
-      enter-active-class="transition-opacity duration-200 ease-out-cubic"
-      enter-from-class="opacity-0"
-      enter-to-class="opacity-100"
-      leave-active-class="transition-opacity duration-150 ease-out-cubic"
-      leave-from-class="opacity-100"
-      leave-to-class="opacity-0"
-    >
-      <div v-if="showBackdrop" class="fixed inset-0 z-40 bg-black/55 backdrop-blur-sm" @click="closeSheets" />
-    </Transition>
+    <Dialog :open="!lgUp && playlistsSheetOpen" @update:open="playlistsSheetOpen = $event">
+      <DialogContent position="left" :show-close-button="false">
+        <div class="flex items-center justify-between gap-3"><DialogTitle>Playlists</DialogTitle><button type="button" class="channel-rail-close" aria-label="Close playlists" @click="playlistsSheetOpen = false"><X :size="16" /></button></div>
+        <div ref="playlistMobile" class="min-h-0 flex-1 flex flex-col" />
+      </DialogContent>
+    </Dialog>
+    <Dialog :open="!mdUp && upNextSheetOpen" @update:open="upNextSheetOpen = $event">
+      <DialogContent position="right" :show-close-button="false">
+        <div class="flex items-center justify-between gap-3"><DialogTitle>Up next</DialogTitle><button type="button" class="channel-rail-close" aria-label="Close upcoming slides" @click="upNextSheetOpen = false"><X :size="16" /></button></div>
+        <div ref="upcomingMobile" class="min-h-0 flex-1 flex flex-col" />
+      </DialogContent>
+    </Dialog>
+    <div ref="playlistParking" hidden /><div ref="upcomingParking" hidden />
+    <Teleport v-if="playlistTarget" :to="playlistTarget"><PlaylistRail @open-settings="settingsOpen = true; closeSheets()" /></Teleport>
+    <Teleport v-if="upcomingTarget" :to="upcomingTarget"><UpNextRail /></Teleport>
 
     <EditItemDialog v-model:open="editOpen" :item="editing" :playlist-id="editDestination?.playlistId" @save="saveEdit" />
     <NotesWorkspaceDialog v-model:open="notesOpen" :channel="editingChannel" :item="editing" :series="editingSeries" :commit="commitNotes" />
@@ -186,6 +183,9 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.channel-rail-close{display:grid;place-items:center;flex-shrink:0;width:32px;height:32px;border-radius:7px;color:var(--text-muted);background:var(--surface-2)}
+.channel-rail-close:hover{color:var(--text-primary);background:var(--bg-hover)}
+.channel-rail-close:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .presentation-workspace {
   height: 100%;
   width: 100%;

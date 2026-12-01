@@ -5,9 +5,20 @@ export class ProgramFrameTiming {
   pauses = 0;
   longestPauseMs = 0;
   lastPauseAt: number | null = null;
+  longestDrawMs = 0;
+  slowDraws = 0;
+  lastSlowDrawAt: number | null = null;
   private previous: number | null = null;
   private sampledAt = 0;
   private frames = 0;
+
+  // A long gap between completed frames can happen outside drawing (for
+  // example while WebRTC closes an encoder). Measure actual draw work too.
+  recordDraw(startedAt: number, completedAt: number) {
+    const elapsed = completedAt - startedAt;
+    this.longestDrawMs = Math.max(this.longestDrawMs, Math.round(elapsed * 10) / 10);
+    if (elapsed >= 100) { this.slowDraws++; this.lastSlowDrawAt = Date.now(); }
+  }
 
   record(now: number) {
     if (this.previous === null) {
