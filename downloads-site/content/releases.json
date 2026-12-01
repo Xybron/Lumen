@@ -29,10 +29,10 @@
       "requirements": "macOS 13 or later",
       "extension": "dmg",
       "version": "1.1.2",
-      "url": null,
-      "sha256": null,
-      "sizeBytes": null,
-      "publishedAt": null
+      "url": "https://lumen-downloads.pages.dev/downloads/v1.1.2/Lumen-1.1.2-mac-arm64.dmg",
+      "sha256": "695966a2e3efabe3788d976894cc93becbde9b05507dd103cd5dc0515f21df86",
+      "sizeBytes": 861415134,
+      "publishedAt": "2026-12-01"
     },
     {
       "id": "mac-x64",
