@@ -1,6 +1,5 @@
 {
   "name": "lumen-downloads",
-  "account_id": "d55fad446c1f3ef3b668eeb8127f7c55",
   "pages_build_output_dir": "./dist",
   "compatibility_date": "2026-12-01",
   "r2_buckets": [
