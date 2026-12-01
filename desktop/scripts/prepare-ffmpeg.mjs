@@ -18,7 +18,7 @@ const sourceCatalog = [
   { id: 'nasm', file: 'nasm-2.16.03.tar.xz', url: 'https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/nasm-2.16.03.tar.xz', sha256: '1412a1c760bbd05db026b6c0d1657affd6631cd0a63cddb6f73cc6d4aa616148' },
   // macOS supplies libz as an operating-system library. Windows gets a static
   // build instead of depending on an MSYS2 DLL on the installed machine.
-  { id: 'zlib', platforms: ['win32'], file: 'zlib-1.3.2.tar.xz', url: 'https://zlib.net/zlib-1.3.2.tar.xz', sha256: 'd7a0654783a4da529d1bb793b7ad9c3318020af77667bcae35f95d0e42a792f3' },
+  { id: 'zlib', platforms: ['win32'], file: 'zlib-1.4.tar.xz', url: 'https://zlib.net/zlib-1.4.tar.xz', sha256: '4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c' },
 ];
 export const shellQuote = value => `'${String(value).replaceAll("'", "'\\''")}'`;
 const exists = file => fs.access(file).then(() => true, () => false);
