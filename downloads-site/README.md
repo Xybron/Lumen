@@ -1,7 +1,7 @@
 # Lumen downloads
 
-A standalone, static download website for Lumen. Built for Cloudflare Pages from
-its own GitHub repository. This project does not include the desktop app, its
+A standalone download website for Lumen, built for Cloudflare Pages. The page
+is static; one read-only Pages Function streams installers from R2. This project does not include the desktop app, its
 backend, credentials, operator data or installer binaries.
 
 ## Repository arrangement
@@ -11,9 +11,9 @@ self-contained, so it can move to its own repository later without changing the
 application. Keep the Lumen repository private: Cloudflare can build a repository
 you grant it access to, while serving the resulting website publicly.
 
-For public installer downloads, use public Cloudflare R2 objects on a download
-domain or a separate public GitHub Releases repository. Release assets in a
-private GitHub repository require access to that repository.
+Installers live in the private `lumen-releases` R2 bucket in the same Cloudflare
+account as this Pages project. Public downloads use `/downloads/vVERSION/FILENAME`
+on this site. No public source repository or public R2 development URL is needed.
 
 Website deployment remains a separate step from committing and pushing this
 source. Publishing the website does not publish an app update or approve a license.
@@ -66,25 +66,37 @@ to `downloads-site/*` so unrelated app changes do not rebuild the website.
 
 Cloudflare automatically builds later pushes to the connected production branch.
 The included `_headers` applies security and cache headers to the static files.
-There are no Pages Functions, Worker bindings or environment secrets to set up.
+`wrangler.jsonc` binds `INSTALLERS` to `lumen-releases` in the downloads account.
+The binding requires no API secret in the website. `_routes.json` invokes the
+function only for `/downloads/*`, keeping page and asset requests static.
 
 [Cloudflare static-site deployment guide](https://developers.cloudflare.com/pages/framework-guides/deploy-anything/)
 
 ## Add real installers
 
-**The delivered configuration intentionally has no installer URLs.** The Mac
-Apple-silicon build is listed as 1.1.2; Intel Mac and Windows remain in preparation.
+Each target is published independently; Intel Mac and Windows remain in preparation
+until their native builds and installation checks pass.
 Do not mark a target available until its actual installer has been built,
 installed and checked on the intended platform. The page shows “Installer coming
 soon” for unpublished targets, never a pretend download button.
 
 Keep installers out of this Git repository and the Pages build. Pages has a
-**25 MiB limit per asset**, so desktop installers belong in GitHub Releases or
-Cloudflare R2. A GitHub Release asset must be under 2 GiB. If necessary use R2
-for a larger build.
+**25 MiB limit per asset**, so desktop installers belong in Cloudflare R2.
+Upload large files with an S3 multipart client, using a short-lived Object Read
+& Write credential limited to `lumen-releases`. Store the checksum in the
+object's custom metadata as `sha256`; the download function refuses objects
+without it. Never overwrite a published versioned key or commit upload credentials.
+Revoke the temporary credential and remove its local copy after verification.
+
+For example, the object key `v1.1.2/Lumen-1.1.2-mac-arm64.dmg` is served at
+`https://lumen-downloads.pages.dev/downloads/v1.1.2/Lumen-1.1.2-mac-arm64.dmg`.
+The route supports GET, HEAD, byte ranges, ETags, attachment filenames and a
+checksum response header. It provides no upload, listing or administration route.
+Download the entire hosted object and verify its SHA-256 before enabling its button.
+The route never buffers the full installer in memory.
 
 - [Cloudflare Pages file limits](https://developers.cloudflare.com/pages/platform/limits/#file-size)
-- [GitHub Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases)
+- [Cloudflare R2 bindings](https://developers.cloudflare.com/pages/functions/bindings/#r2-buckets)
 
 For each target you publish, update its entry in `content/releases.json`:
 
@@ -125,6 +137,12 @@ npm run build
 complete installer entry are configured. It validates metadata, not a hosted
 binary. Download the published file in a signed-out browser, verify its checksum,
 and test installation before announcing it.
+
+The local static preview does not execute Pages Functions. To test the handler,
+run `npm test`; to check its Cloudflare compilation, run `wrangler pages functions
+build functions` from this folder. Public endpoint verification is also required
+after deployment. R2 storage/operation usage and Pages Function requests should
+be monitored in the downloads account; do not assume hosting is unlimited.
 
 ## Connect the app's update banner
 

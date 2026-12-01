@@ -15,8 +15,39 @@ database migrations or start streams. Cloudflare Workers cannot replace the
 Node/Chromium/FFmpeg production engine simply by uploading the existing backend.
 
 Native macOS/Windows build, signing and the desktop updater are separate work.
-They are deliberately not enabled here. Eventually desktop updates should be
+They are deliberately not enabled by this cloud workflow. The manual Windows
+candidate workflow below is a separate, gated build. Desktop updates should be
 versioned releases installed off-air, not automatic replacements during service.
+
+## Windows installer candidates
+
+`.github/workflows/windows-installer.yml` is manual-only and stays disabled until
+`LUMEN_WINDOWS_FREE_CI_ENABLED=true`. Before enabling it, verify **remaining free
+Actions minutes and artifact storage allowance**, and **blocked overage spending**
+in the repository owner's GitHub billing settings. This variable is an owner
+attestation, not a billing API check. The dispatch also requires the free-allowance
+checkbox, the `prod` branch and `BUILD LUMEN WINDOWS`.
+
+The job uses one standard `windows-2022` runner with a 90-minute hard timeout,
+no build caches and one-day installer artifact retention. A timeout caps job
+duration; it does not itself prevent charges. Check the current Windows usage
+multiplier and remaining allowance before every run. Do not use larger runners.
+
+Before dispatch, create two disposable LAB diagnostic accounts with manually
+approved, short-lived licenses as described in `DISTRIBUTION.md`. Store only their
+`[{"email":"...","password":"..."}, ...]` array in the repository Actions secret
+`LUMEN_SMOKE_ACCOUNTS_JSON`; never store a database service key in this workflow.
+Remove the diagnostic accounts/licenses and the Actions secret after testing.
+
+The workflow builds native Windows dependencies and the NSIS installer, then
+checks the packaged app's activation, Notes, recording and output using isolated
+stations. Only successful runs upload the EXE, checksums and source-revision
+provenance. No station data, credentials or test screenshots are uploaded.
+Download the candidate within one day, test its install/launch on Windows, then
+upload the verified EXE to the private `lumen-releases` R2 bucket and enable its
+entry in `downloads-site/content/releases.json`. CI does not publish to R2 or
+change download buttons automatically. Unsigned builds remain early access;
+the virtual audio driver needs Microsoft's production signing before general use.
 
 ## Branch and release rules
 

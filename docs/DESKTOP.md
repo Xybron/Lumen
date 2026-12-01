@@ -168,6 +168,9 @@ Install these on the Windows build computer:
 - Visual Studio 2022 Build Tools with **Desktop development with C++**, including
   the MSVC compiler and a Windows SDK. This compiles the bundled Whisper runtime;
   people installing Lumen do not need a compiler.
+- The VS2022-compatible Windows Driver Kit (26100), its Visual Studio integration,
+  ATL/Spectre libraries, and NSIS on PATH for the virtual-device package. The
+  unsigned development driver cannot be installed as a production audio driver.
 - [MSYS2](https://www.msys2.org/) in its default `C:\msys64` folder. Its MinGW
   compiler builds the bundled FFmpeg and codecs from the included source set.
 
@@ -193,7 +196,7 @@ each command only after the preceding command succeeds:
 
 ```powershell
 cd $HOME
-git clone --branch codex/windows-church-test https://github.com/Xybron/Lumen.git
+git clone --branch prod https://github.com/Xybron/Lumen.git
 cd Lumen
 node --version
 cmake --version
@@ -204,6 +207,8 @@ npm.cmd --prefix backend ci
 npm.cmd run desktop:install
 npm.cmd run desktop:test
 npm.cmd run desktop:package
+# Set LUMEN_SMOKE_ACCOUNTS_FILE to two approved diagnostic accounts first;
+# see docs/DISTRIBUTION.md. Do not use operator credentials.
 npm.cmd run desktop:smoke
 ```
 
@@ -225,7 +230,7 @@ application.
 When the build and smoke check succeed, the installer is:
 
 ```text
-desktop\dist\Lumen-1.0.0-win-x64-setup.exe
+desktop\dist\Lumen-<version>-win-x64-setup.exe
 ```
 
 `desktop\dist\SHA256SUMS.txt` contains its checksum. Run the installer on the
