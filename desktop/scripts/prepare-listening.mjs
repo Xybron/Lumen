@@ -62,6 +62,7 @@ export async function prepareListening(resourcesDir, cacheDir) {
     '-DGGML_METAL=OFF', '-DGGML_BLAS=OFF', '-DWHISPER_BUILD_TESTS=OFF',
     '-DWHISPER_BUILD_SERVER=ON', '-DWHISPER_CURL=OFF', '-DWHISPER_BUILD_IS_DEV=OFF',
     // Baseline instructions work on laptops unlike a build tuned to the runner CPU.
+    '-DGGML_SSE42=OFF', '-DGGML_BMI2=OFF',
     '-DGGML_AVX=OFF', '-DGGML_AVX2=OFF', '-DGGML_FMA=OFF', '-DGGML_F16C=OFF',
   ];
   await run(cmake, ['-S', source, '-B', build, ...flags]);
