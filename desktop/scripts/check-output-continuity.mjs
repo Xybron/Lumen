@@ -33,7 +33,7 @@ const environment = Object.fromEntries(Object.entries(process.env).filter(([key]
   !/^(LUMEN_|VITE_|VPS_|MEDIA_ENGINE_|SUPABASE_|POWERSYNC_|NODE_OPTIONS$|ELECTRON_RUN_AS_NODE$)/i.test(key)));
 Object.assign(environment, { NODE_ENV: 'test', HOST: '127.0.0.1', PORT: String(port),
   LUMEN_DATA_DIR: path.join(directory, 'station'), LUMEN_CHROME_PATH: process.env.LUMEN_CHROME_PATH || chromium.executablePath() });
-let backend, application, page, logs = '', cookie;
+let backend, application, page, logs = '', cookie, profileFinished;
 const samples = [], errors = [];
 const run = promisify(execFile);
 async function machineSample(phase) {
@@ -97,7 +97,13 @@ try {
   await fs.mkdir(media, { recursive: true });
   await run(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30',
     '-t', '6', '-an', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-pix_fmt', 'yuv420p', path.join(media, 'motion.mp4')]);
-  backend = spawn(process.execPath, ['backend/dist/server.js'], { cwd: root, env: environment, stdio: ['ignore', 'pipe', 'pipe'] });
+  backend = spawn(process.execPath, ['--require', path.join(root, 'desktop/scripts/output-diagnostic-profile.cjs'), 'backend/dist/server.js'],
+    { cwd: root, env: environment, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+  profileFinished = new Promise(resolve => backend.on('message', message => {
+    if (!['backend-loop', 'backend-profile'].includes(message?.diagnostic)) return;
+    console.log(JSON.stringify(message));
+    if (message.diagnostic === 'backend-profile') resolve();
+  }));
   for (const stream of [backend.stdout, backend.stderr]) stream.on('data', data => { logs = (logs + data).slice(-12000); });
   await until(async () => (await fetch(`${base}/api/studio/status`)).ok, 'isolated backend');
   const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: 'admin' }) });
@@ -151,7 +157,15 @@ try {
   await operator.dispose();
   await measure(output, 'operator restored');
   await api(`studio/recordings/${recording.id}/stop`, {});
-  await until(async () => (await api('studio/recordings')).some(value => value.id === recording.id && value.status === 'complete'), 'recording finalization');
+  let lastRecordingState;
+  await until(async () => {
+    const current = (await api('studio/recordings')).find(value => value.id === recording.id);
+    if (current?.status !== lastRecordingState) {
+      lastRecordingState = current?.status;
+      console.log(JSON.stringify({ recording: lastRecordingState, bytes: current?.bytes, error: current?.error }));
+    }
+    return current?.status === 'complete';
+  }, 'recording finalization');
   const response = await fetch(`${base}/api/studio/recordings/${recording.id}/download`, { headers: { cookie } });
   assert.ok(response.ok);
   const file = path.join(directory, 'recording.webm');
@@ -170,6 +184,10 @@ try {
   console.error(logs.replace(/eyJ[A-Za-z0-9_.-]{25,}/g, '[redacted JWT]').replace(/Bearer\s+\S+/gi, 'Bearer [redacted]'));
   process.exitCode = 1;
 } finally {
+  if (backend?.connected) {
+    backend.send('finish-output-profile');
+    await Promise.race([profileFinished, new Promise(resolve => setTimeout(resolve, 15000))]);
+  }
   await api('studio/engine/stop', {}).catch(() => {});
   await application?.close().catch(() => application.process().kill());
   if (backend && backend.exitCode === null) {
