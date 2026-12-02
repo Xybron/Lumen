@@ -39,6 +39,12 @@ const samples = [], errors = [];
 const run = promisify(execFile);
 async function machineSample(phase) {
   console.log(JSON.stringify({ machine: phase, freeMemory: os.freemem(), totalMemory: os.totalmem(), availableCpus: os.availableParallelism(), backendExit: backend?.exitCode }));
+  if (process.platform === 'win32') {
+    // Diagnostic process totals only: no command lines, paths or account names.
+    const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      "Get-Process | Where-Object { $_.ProcessName -in @('node','electron','chrome','ffmpeg','MsMpEng') } | Select-Object Id,ProcessName,CPU,WorkingSet64,PriorityClass | ConvertTo-Json -Compress"], { timeout: 15000 }).catch(() => ({ stdout: 'null' }));
+    try { console.log(JSON.stringify({ processLoad: phase, processes: JSON.parse(stdout) })); } catch { /* evidence must not prevent cleanup */ }
+  }
 }
 async function until(fn, label, timeout = 45000) {
   const deadline = Date.now() + timeout;
@@ -147,6 +153,7 @@ try {
   const output = await opening;
   output.on('pageerror', error => errors.push(error.message));
   await until(() => output.locator('video').evaluate(video => video.readyState >= 2 && video.videoWidth > 0), 'Program receiver');
+  await measure(output, 'before recording');
   const recording = await api('studio/recordings', { name: 'Generated diagnostic' });
   await until(async () => (await api('studio/status')).recording?.bytes > 0, 'recording frames');
   await measure(output, 'operator visible');
@@ -172,13 +179,14 @@ try {
   const file = path.join(directory, 'recording.webm');
   await pipeline(Readable.fromWeb(response.body), createWriteStream(file));
   await run(ffmpeg, ['-v', 'error', '-i', file, '-f', 'null', '-'], { timeout: 45000 });
+  await measure(output, 'after recording');
   assert.deepEqual(errors, []);
   for (const sample of samples) {
     assert.equal(sample.paused, false, sample.phase);
     assert.ok(sample.presentedFps >= 20, `${sample.phase}: ${sample.presentedFps.toFixed(1)} fps below 20 fps floor`);
     assert.ok(sample.longestGapMs < 1000, sample.phase);
   }
-  console.log('[output diagnostic] PASS: three output phases and playable recording; source diagnostic only');
+  console.log('[output diagnostic] PASS: output before, during and after playable recording; source diagnostic only');
 } catch (error) {
   console.error('[output diagnostic]', error.stack, error.cause);
   await machineSample('failure');
