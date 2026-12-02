@@ -15,9 +15,10 @@ import { outputDiagnosticSummary } from './output-diagnostic-summary.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const arguments_ = process.argv.slice(2);
-assert.ok(arguments_.length === 0 || arguments_.length === 1 && arguments_[0] === '--software-encoder');
+assert.ok(arguments_.every(value => ['--software-encoder', '--software-canvas'].includes(value)));
 const softwareEncoder = arguments_.includes('--software-encoder');
-if (softwareEncoder) assert.ok(process.platform === 'win32' && process.env.CI === 'true', 'Encoder comparison only runs in the disposable Windows CI build');
+const softwareCanvas = arguments_.includes('--software-canvas');
+if (softwareEncoder || softwareCanvas) assert.ok(process.platform === 'win32' && process.env.CI === 'true', 'Graphics comparisons only run in the disposable Windows CI build');
 const builtBackend = path.join(root, 'backend/dist/production.js');
 let originalBackend;
 const require = createRequire(path.join(root, 'backend/package.json'));
@@ -93,12 +94,34 @@ async function measure(output, phase) {
   console.log(JSON.stringify({ phase, ...sample, before: performanceDetails(before), after: performanceDetails(after) }));
 }
 try {
-  if (softwareEncoder) {
+  if (process.platform === 'win32') {
+    for (const mode of softwareCanvas ? ['default', 'software-canvas'] : ['default']) {
+      const probe = await chromium.launch({ executablePath: environment.LUMEN_CHROME_PATH, headless: true,
+        args: mode === 'software-canvas' ? ['--disable-gpu'] : [] });
+      try {
+        const session = await probe.newBrowserCDPSession();
+        const { gpu } = await session.send('SystemInfo.getInfo');
+        console.log(JSON.stringify({ graphicsProbe: mode, devices: gpu.devices.map(({ vendorId, deviceId, vendorString, deviceString, driverVendor, driverVersion }) =>
+          ({ vendorId, deviceId, vendorString, deviceString, driverVendor, driverVersion })), features: gpu.featureStatus,
+          renderer: gpu.auxAttributes?.glRenderer, softwareRendering: gpu.auxAttributes?.softwareRendering }));
+      } finally { await probe.close(); }
+    }
+  }
+  if (softwareEncoder || softwareCanvas) {
     originalBackend = await fs.readFile(builtBackend, 'utf8');
+    let modified = originalBackend;
     const originalFlag = "process.platform === 'darwin' ? ',webrtc-hw-encoding' : ''";
-    assert.equal(originalBackend.split(originalFlag).length, 2, 'Expected one existing platform-specific WebRTC flag');
-    await fs.writeFile(builtBackend, originalBackend.replace(originalFlag, "',webrtc-hw-encoding'"));
-    console.log('[output diagnostic] Temporary software WebRTC encoder comparison; source and release behavior remain unchanged');
+    if (softwareEncoder) {
+      assert.equal(modified.split(originalFlag).length, 2, 'Expected one existing platform-specific WebRTC flag');
+      modified = modified.replace(originalFlag, "',webrtc-hw-encoding'");
+    }
+    if (softwareCanvas) {
+      const launchArguments = "args: ['--autoplay-policy=no-user-gesture-required'";
+      assert.equal(modified.split(launchArguments).length, 2, 'Expected one production renderer launch');
+      modified = modified.replace(launchArguments, "args: ['--disable-gpu', '--autoplay-policy=no-user-gesture-required'");
+    }
+    await fs.writeFile(builtBackend, modified);
+    console.log(JSON.stringify({ graphicsComparison: { softwareEncoder, softwareCanvas }, scope: 'Temporary diagnostic build only; never installer qualification' }));
   }
   const media = path.join(environment.LUMEN_DATA_DIR, 'media/backgrounds');
   await fs.mkdir(media, { recursive: true });
