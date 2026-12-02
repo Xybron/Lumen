@@ -13,6 +13,12 @@ import { pipeline } from 'node:stream/promises';
 import { createWriteStream } from 'node:fs';
 
 const root = path.resolve(import.meta.dirname, '../..');
+const arguments_ = process.argv.slice(2);
+assert.ok(arguments_.length === 0 || arguments_.length === 1 && arguments_[0] === '--software-encoder');
+const softwareEncoder = arguments_.includes('--software-encoder');
+if (softwareEncoder) assert.ok(process.platform === 'win32' && process.env.CI === 'true', 'Encoder comparison only runs in the disposable Windows CI build');
+const builtBackend = path.join(root, 'backend/dist/production.js');
+let originalBackend;
 const require = createRequire(path.join(root, 'backend/package.json'));
 const { chromium, _electron } = require('playwright-core');
 const ffmpeg = require('ffmpeg-static');
@@ -30,6 +36,14 @@ Object.assign(environment, { NODE_ENV: 'test', HOST: '127.0.0.1', PORT: String(p
 let backend, application, page, logs = '', cookie;
 const samples = [], errors = [];
 const run = promisify(execFile);
+async function machineSample(phase) {
+  let processes;
+  if (process.platform === 'win32') {
+    const result = await run('powershell.exe', ['-NoProfile', '-Command', 'Get-Process -Name chrome,electron,node -ErrorAction SilentlyContinue | Select-Object ProcessName,CPU,WorkingSet64,PrivateMemorySize64 | ConvertTo-Json -Compress'], { timeout: 15000 }).catch(() => null);
+    if (result) { try { processes = JSON.parse(result.stdout); } catch { /* Preserve the original failure. */ } }
+  }
+  console.log(JSON.stringify({ machine: phase, freeMemory: os.freemem(), totalMemory: os.totalmem(), backendExit: backend?.exitCode, processes }));
+}
 async function until(fn, label, timeout = 45000) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
@@ -39,12 +53,13 @@ async function until(fn, label, timeout = 45000) {
   throw new Error(`Timed out: ${label}`);
 }
 async function api(endpoint, data, method = data === undefined ? 'GET' : 'POST') {
-  const response = await fetch(`${base}/api/${endpoint}`, { method, headers: { cookie, ...(data === undefined ? {} : { 'Content-Type': 'application/json' }) },
+  const response = await fetch(`${base}/api/${endpoint}`, { method, headers: { cookie, Connection: 'close', ...(data === undefined ? {} : { 'Content-Type': 'application/json' }) },
     ...(data === undefined ? {} : { body: JSON.stringify(data) }), signal: AbortSignal.timeout(45000) });
   assert.ok(response.ok, `${method} ${endpoint}: ${response.status}`);
   return response.json();
 }
 async function measure(output, phase) {
+  await machineSample(phase);
   const before = await api('studio/diagnostics');
   const sample = await output.locator('video').evaluate(video => new Promise(resolve => {
     const start = performance.now(), initial = video.getVideoPlaybackQuality();
@@ -76,6 +91,13 @@ async function measure(output, phase) {
   console.log(JSON.stringify({ phase, ...sample, before: performanceDetails(before), after: performanceDetails(after) }));
 }
 try {
+  if (softwareEncoder) {
+    originalBackend = await fs.readFile(builtBackend, 'utf8');
+    const originalFlag = "process.platform === 'darwin' ? ',webrtc-hw-encoding' : ''";
+    assert.equal(originalBackend.split(originalFlag).length, 2, 'Expected one existing platform-specific WebRTC flag');
+    await fs.writeFile(builtBackend, originalBackend.replace(originalFlag, "',webrtc-hw-encoding'"));
+    console.log('[output diagnostic] Temporary software WebRTC encoder comparison; source and release behavior remain unchanged');
+  }
   const media = path.join(environment.LUMEN_DATA_DIR, 'media/backgrounds');
   await fs.mkdir(media, { recursive: true });
   await run(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30',
@@ -148,7 +170,8 @@ try {
   }
   console.log('[output diagnostic] PASS: three output phases and playable recording; source diagnostic only');
 } catch (error) {
-  console.error('[output diagnostic]', String(error));
+  console.error('[output diagnostic]', error.stack, error.cause);
+  await machineSample('failure');
   console.error(logs.replace(/eyJ[A-Za-z0-9_.-]{25,}/g, '[redacted JWT]').replace(/Bearer\s+\S+/gi, 'Bearer [redacted]'));
   process.exitCode = 1;
 } finally {
@@ -159,4 +182,5 @@ try {
     await Promise.race([new Promise(resolve => backend.once('exit', resolve)), new Promise(resolve => setTimeout(resolve, 5000))]);
   }
   await fs.rm(directory, { recursive: true, force: true });
+  if (originalBackend !== undefined) await fs.writeFile(builtBackend, originalBackend);
 }

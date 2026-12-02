@@ -12,6 +12,10 @@ on:
         description: 'Type CHECK LUMEN OUTPUTS (prod only)'
         type: string
         required: true
+      software_encoder_only:
+        description: 'Diagnostic comparison only: disable WebRTC hardware encoding in the temporary build'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -49,6 +53,12 @@ jobs:
           npm.cmd run build
           if ($LASTEXITCODE -ne 0) { throw 'Application build failed' }
       - name: Measure isolated output and recording
+        env:
+          SOFTWARE_ENCODER_ONLY: ${{ inputs.software_encoder_only }}
         run: |
-          node desktop/scripts/check-output-continuity.mjs
+          if ($env:SOFTWARE_ENCODER_ONLY -eq 'true') {
+            node desktop/scripts/check-output-continuity.mjs --software-encoder
+          } else {
+            node desktop/scripts/check-output-continuity.mjs
+          }
           if ($LASTEXITCODE -ne 0) { throw 'Output diagnostic failed; this workflow never qualifies an installer for release' }
