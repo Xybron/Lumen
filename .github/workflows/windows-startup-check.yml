@@ -1,0 +1,46 @@
+name: Windows startup diagnostic
+
+on:
+  workflow_dispatch:
+    inputs:
+      free_allowance_confirmed:
+        description: 'I checked remaining included compute/storage and blocked Actions overage spending'
+        type: boolean
+        required: true
+        default: false
+      confirmation:
+        description: 'Type CHECK LUMEN WINDOWS (prod only)'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  startup:
+    if: >-
+      github.repository == 'Xybron/Lumen' && github.ref == 'refs/heads/prod' &&
+      vars.LUMEN_WINDOWS_FREE_CI_ENABLED == 'true' &&
+      inputs.free_allowance_confirmed && inputs.confirmation == 'CHECK LUMEN WINDOWS'
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+          architecture: x64
+          package-manager-cache: false
+      - name: Install diagnostic tools
+        shell: pwsh
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: |
+          foreach ($directory in @('backend', 'desktop')) {
+            npm.cmd --prefix $directory ci --no-audit --no-fund
+            if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed: $directory" }
+          }
+      - name: Diagnose isolated desktop startup
+        run: node desktop/scripts/check-electron-startup.mjs
