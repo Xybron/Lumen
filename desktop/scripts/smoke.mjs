@@ -68,7 +68,14 @@ console.log(`[desktop smoke] Mode: ${mode}; output profile: ${outputProfile}; sa
 const smokeAccounts = process.env.LUMEN_SMOKE_ACCOUNTS_FILE ? JSON.parse(await fs.readFile(process.env.LUMEN_SMOKE_ACCOUNTS_FILE, 'utf8')) : null;
 if (!sourceMode && (!Array.isArray(smokeAccounts) || smokeAccounts.length < 2)) throw new Error('Packaged smoke requires LUMEN_SMOKE_ACCOUNTS_FILE containing two approved diagnostic accounts. See docs/DISTRIBUTION.md.');
 const checks = [], errors = [], stations = [], outputContinuity = [];
-let application, page, base, remoteBrowser, log = '';
+let application, page, base, remoteBrowser, diagnosticCookie, log = '';
+async function independentDiagnostic(endpoint) {
+  if (!base || !diagnosticCookie) return null;
+  const response = await fetch(`${base}/api/${endpoint}`, {
+    headers: { Cookie: diagnosticCookie }, signal: AbortSignal.timeout(8000),
+  });
+  return response.ok ? response.json() : null;
+}
 async function until(fn, label, timeout = 45000) {
   const deadline = Date.now() + timeout;
   let last;
@@ -244,6 +251,13 @@ async function launch(name) {
     await page.getByRole('button', { name: 'Open Studio', exact: true }).click();
   }
   await page.getByRole('heading', { name: 'Production Studio', exact: true }).waitFor();
+  // Keep failure evidence independent of the operator's renderer/HTTP pool.
+  // These are the real activated session cookies, held only in test memory.
+  const diagnosticWindow = await application.browserWindow(page);
+  try {
+    diagnosticCookie = await diagnosticWindow.evaluate(async (window, url) =>
+      (await window.webContents.session.cookies.get({ url })).map(cookie => `${cookie.name}=${cookie.value}`).join('; '), base);
+  } finally { await diagnosticWindow.dispose(); }
   assert.deepEqual(await api('worship/songs'), [], 'A new package never ships the developer song library');
   assert.deepEqual((await api('studio')).sources, [], 'A new package never ships the developer capture sources');
   const userData = await application.evaluate(({ app }) => app.getPath('userData'));
@@ -476,7 +490,7 @@ try {
 } catch (error) {
   // Preserve the engine and receiving-window state before teardown so a
   // missing Program feed can be distinguished from a packaging failure.
-  const diagnostics = { error: String(error), pageErrors: errors, status: await api('studio/status').catch(() => null), engine: await api('studio/diagnostics').catch(() => null), windows: [] };
+  const diagnostics = { error: String(error), pageErrors: errors, status: await independentDiagnostic('studio/status').catch(() => null), engine: await independentDiagnostic('studio/diagnostics').catch(() => null), windows: [] };
   console.error(`[desktop smoke] Failure performance: ${JSON.stringify(outputDiagnosticSummary(diagnostics.engine))}`);
   for (const window of application?.windows() ?? []) {
     diagnostics.windows.push(await window.evaluate(() => ({ url: location.href, text: document.body.innerText.slice(0, 3000),
