@@ -74,8 +74,8 @@ function only for `/downloads/*`, keeping page and asset requests static.
 
 ## Add real installers
 
-Each target is published independently; Intel Mac and Windows remain in preparation
-until their native builds and installation checks pass.
+Each target is published independently after its native build and installation
+checks pass.
 Do not mark a target available until its actual installer has been built,
 installed and checked on the intended platform. The page shows “Installer coming
 soon” for unpublished targets, never a pretend download button.
