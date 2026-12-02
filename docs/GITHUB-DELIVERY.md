@@ -28,6 +28,14 @@ test connection without building codecs, accessing accounts or uploading files.
 It does not qualify an installer for distribution. The full installer workflow
 also runs this check before compiling its native runtimes.
 
+`windows-output-check.yml` provides a separate, manual source diagnostic with a
+20-minute cap and the same free-only gate. It measures generated Program motion
+while recording with the operator visible, minimized and restored, and logs
+renderer health and encoder statistics. It uses an isolated local station without
+cloud credentials, native codec compilation or uploaded artifacts. This makes
+video regressions quicker to investigate; it never qualifies an installer for
+distribution or replaces the installed-app checks.
+
 `.github/workflows/windows-installer.yml` is manual-only and stays disabled until
 `LUMEN_WINDOWS_FREE_CI_ENABLED=true`. Before enabling it, verify **remaining free
 Actions compute and artifact storage allowance**, and **blocked overage spending**

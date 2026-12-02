@@ -1,0 +1,54 @@
+name: Windows output diagnostic
+
+on:
+  workflow_dispatch:
+    inputs:
+      free_allowance_confirmed:
+        description: 'I checked remaining included compute/storage and blocked Actions overage spending'
+        type: boolean
+        required: true
+        default: false
+      confirmation:
+        description: 'Type CHECK LUMEN OUTPUTS (prod only)'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  output:
+    if: >-
+      github.repository == 'Xybron/Lumen' && github.ref == 'refs/heads/prod' &&
+      vars.LUMEN_WINDOWS_FREE_CI_ENABLED == 'true' &&
+      inputs.free_allowance_confirmed && inputs.confirmation == 'CHECK LUMEN OUTPUTS'
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+          architecture: x64
+          package-manager-cache: false
+      - name: Install locked diagnostic dependencies
+        run: |
+          foreach ($directory in @('.', 'frontend', 'backend', 'desktop')) {
+            npm.cmd --prefix $directory ci --no-audit --no-fund
+            if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed: $directory" }
+          }
+          node backend/node_modules/playwright-core/cli.js install chromium
+          if ($LASTEXITCODE -ne 0) { throw 'Chromium installation failed' }
+      - name: Build the source application
+        run: |
+          npm.cmd run build
+          if ($LASTEXITCODE -ne 0) { throw 'Application build failed' }
+      - name: Measure isolated output and recording
+        run: |
+          node desktop/scripts/check-output-continuity.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Output diagnostic failed; this workflow never qualifies an installer for release' }

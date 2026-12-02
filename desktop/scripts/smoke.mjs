@@ -128,6 +128,7 @@ async function measureOutput(output, phase, durationMs = outputSeconds * 1000) {
   // Print only performance fields, never station/session details. CI logs must
   // retain the evidence even when the disposable runner fails a frame gate.
   const performance = {
+    diagnostics: diagnostics.rendererDiagnostics, health: diagnostics.rendererHealth,
     timing: renderer?.timing,
     recording: renderer?.recording?.state,
     peers: renderer?.peers?.map(peer => ({
