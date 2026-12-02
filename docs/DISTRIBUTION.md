@@ -179,6 +179,36 @@ The packaged binary always enforces activation, including smoke mode. Delete the
 diagnostic workspaces and Auth users, temporary credentials and station folders
 after the check. Source-only smoke runs retain the isolated development login.
 
+## Private Windows hardware validation
+
+A `HARDWARE-TEST` installer from the private repository is for verification on an
+available Windows PC. It is not a public release. Its `windows-candidate.json`
+retains the CI measurements and explicitly denies public distribution.
+
+The portable test kit contains `Start-Lumen-Test.cmd`,
+`windows-hardware-test.mjs`, and the smoke script/support modules in `checks/`.
+Place these beside the exact installer, `windows-candidate.json` and the supplied
+temporary `windows-test-accounts.json`. Credentials remain a separate private
+file and are never included in Git or GitHub artifacts.
+
+1. Install that exact EXE on Windows 10 or 11, then close Lumen.
+2. Double-click `Start-Lumen-Test.cmd`. For a custom installation, drag the
+   installed `Lumen.exe` onto the command file instead.
+3. Let the automated windows finish. The kit uses Lumen's bundled Node and
+   Playwright, so development tools are not needed. It verifies the installer
+   checksum, then checks fresh activation, native runtimes, camera setup,
+   export/import, Program, recording, Notes and shutdown. Each output phase is
+   sampled for 30 seconds with the unchanged continuity thresholds.
+4. Review `results/<run>/hardware-result.json`. This contains the installer hash,
+   source revision, measured frame delivery and basic hardware specifications.
+   `local-test.log` remains private because it can contain local paths.
+
+Use two approved temporary accounts with no active installations, never the
+operator's live account. Remove their licenses and credentials after validation.
+The generated test does not open physical camera/microphone inputs or broadcast
+to an external service. Follow it with a supervised check of the actual display,
+audio/camera devices and intended test stream before a broad release.
+
 ## Moving to a dedicated Supabase project
 
 Apply the committed migrations and deploy `supabase/functions/lumen-distribution`.
