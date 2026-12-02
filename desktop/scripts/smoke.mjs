@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { prepareSourceSmokeRuntime } from './source-smoke-runtime.mjs';
+import { outputDiagnosticSummary } from './output-diagnostic-summary.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const require = createRequire(path.join(root, 'backend/package.json'));
@@ -476,11 +477,13 @@ try {
   // Preserve the engine and receiving-window state before teardown so a
   // missing Program feed can be distinguished from a packaging failure.
   const diagnostics = { error: String(error), pageErrors: errors, status: await api('studio/status').catch(() => null), engine: await api('studio/diagnostics').catch(() => null), windows: [] };
+  console.error(`[desktop smoke] Failure performance: ${JSON.stringify(outputDiagnosticSummary(diagnostics.engine))}`);
   for (const window of application?.windows() ?? []) {
     diagnostics.windows.push(await window.evaluate(() => ({ url: location.href, text: document.body.innerText.slice(0, 3000),
       videos: [...document.querySelectorAll('video')].map(video => ({ readyState: video.readyState, width: video.videoWidth, height: video.videoHeight, paused: video.paused, error: video.error?.message })) })).catch(cause => ({ error: String(cause) })));
   }
   await fs.writeFile(path.join(artifacts, 'failure.json'), JSON.stringify(diagnostics, null, 2));
+  console.error(`[desktop smoke] Failure receivers: ${JSON.stringify(diagnostics.windows.map(window => ({ videos: window.videos })))}`);
   throw error;
 } finally {
   await remoteBrowser?.close().catch(() => {});

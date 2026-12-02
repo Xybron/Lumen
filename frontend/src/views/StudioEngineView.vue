@@ -21,6 +21,7 @@ const outputEncodingPolicy = new OutputEncodingPolicy();
 const inputOwners = new Map<string, StudioPeer>();
 let recorder: MediaRecorder | null = null;
 let currentRecording: StudioRecording | null = null;
+let recordingDiagnostic: (() => object) | null = null;
 const startupController = new AbortController();
 const heartbeat = createRendererHeartbeat({
   send: async abort => {
@@ -123,15 +124,27 @@ function startRecording(recording: StudioRecording) {
   if (recorder || !compositor) return;
   currentRecording = recording;
   let sequence = 0, queuedBytes = 0, failed = '', chain = Promise.resolve();
+  let savedChunks = 0, producedBytes = 0, emptyChunks = 0, lastChunkAt = 0, uploadStartedAt = 0, uploadAttempts = 0;
   const started = performance.now();
   try {
     const mimeType = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
     if (!mimeType) throw new Error('This renderer does not support WebM recording.');
     recorder = new MediaRecorder(compositor.stream('program'), { mimeType, videoBitsPerSecond: 6_000_000, audioBitsPerSecond: 192_000 });
     const active = recorder;
+    // Read on demand; no extra timer, frame work or media copies. Retain the
+    // last attempt so an encoder stall differs from a stalled storage upload.
+    recordingDiagnostic = () => ({
+      encoderState: active.state, mimeType: active.mimeType, ageMs: performance.now() - started,
+      producedChunks: sequence, producedBytes, emptyChunks, savedChunks, queuedBytes, uploadAttempts,
+      lastChunkAgeMs: lastChunkAt ? performance.now() - lastChunkAt : null,
+      uploadPendingMs: uploadStartedAt ? performance.now() - uploadStartedAt : null,
+      failed: !!failed,
+      tracks: active.stream.getTracks().map(track => ({ kind: track.kind, enabled: track.enabled, muted: track.muted, state: track.readyState })),
+    });
     active.ondataavailable = e => {
-      if (!e.data.size) return;
+      if (!e.data.size) { emptyChunks++; return; }
       const index = sequence++;
+      producedBytes += e.data.size; lastChunkAt = performance.now();
       queuedBytes += e.data.size;
       if (queuedBytes > 128 * 1024 * 1024) {
         failed = 'Recording storage is too slow. Saved chunks can be recovered.';
@@ -141,14 +154,15 @@ function startRecording(recording: StudioRecording) {
         if (failed) return;
         for (let attempt = 0; ; attempt++) {
           try {
+            uploadStartedAt = performance.now(); uploadAttempts++;
             await studioRequest(`/engine/recordings/${recording.id}/chunks/${index}`, {
               method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: e.data,
             });
-            queuedBytes -= e.data.size; break;
+            queuedBytes -= e.data.size; savedChunks++; break;
           } catch (error) {
             if (attempt >= 4) throw error;
             await new Promise(resolve => setTimeout(resolve, 500 * 2 ** attempt));
-          }
+          } finally { uploadStartedAt = 0; }
         }
       }).catch(error => {
         failed = `Recording upload failed: ${(error as Error).message}`;
@@ -189,7 +203,7 @@ onMounted(async () => {
       closedPeers: closedPeers.map(peer => ({ ...peer, videoEncoding: { ...peer.videoEncoding } })),
       audioState: compositor?.audio.state, audioTime: compositor?.audio.currentTime,
       mediaStartup: { attempts: prepared.attempts, waitMs: prepared.waitMs },
-      recording: { id: currentRecording?.id ?? null, state: recorder?.state ?? null },
+      recording: { id: currentRecording?.id ?? null, state: recorder?.state ?? null, ...recordingDiagnostic?.() },
       broadcast: { id: broadcast.activeId, queuedBytes: broadcast.queuedBytes,
         capture: broadcast.settings ? { ...broadcast.settings, videoEncoder: broadcast.videoEncoder, effectiveFrameRate: compositor?.broadcastFrameRate } : null },
       inputs: [...(compositor?.bank.inputs.values() ?? [])].map(input => ({

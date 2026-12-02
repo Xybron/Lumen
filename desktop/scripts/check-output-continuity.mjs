@@ -11,6 +11,7 @@ import { promisify } from 'node:util';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createWriteStream } from 'node:fs';
+import { outputDiagnosticSummary } from './output-diagnostic-summary.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const arguments_ = process.argv.slice(2);
@@ -181,6 +182,7 @@ try {
 } catch (error) {
   console.error('[output diagnostic]', error.stack, error.cause);
   await machineSample('failure');
+  console.error(JSON.stringify({ failurePerformance: outputDiagnosticSummary(await api('studio/diagnostics').catch(() => null)) }));
   console.error(logs.replace(/eyJ[A-Za-z0-9_.-]{25,}/g, '[redacted JWT]').replace(/Bearer\s+\S+/gi, 'Bearer [redacted]'));
   process.exitCode = 1;
 } finally {
