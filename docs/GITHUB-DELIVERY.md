@@ -36,6 +36,15 @@ cloud credentials, native codec compilation or uploaded artifacts. This makes
 video regressions quicker to investigate; it never qualifies an installer for
 distribution or replaces the installed-app checks.
 
+Both Windows media test steps set their own PowerShell process to **Normal**
+priority before launching Node/Electron. GitHub's hosted worker otherwise
+inherits **BelowNormal**, which can starve the station backend while Chromium's
+normal-priority video encoders saturate the test machine. Diagnostics retain the
+actual backend priority and CPU load. This matches an ordinary desktop launch;
+it does not raise app priority above normal, change the installed app, or relax
+the output/recording checks. See the
+[runner priority explanation](https://github.com/actions/runner-images/issues/7663).
+
 `.github/workflows/windows-installer.yml` is manual-only and stays disabled until
 `LUMEN_WINDOWS_FREE_CI_ENABLED=true`. Before enabling it, verify **remaining free
 Actions compute and artifact storage allowance**, and **blocked overage spending**

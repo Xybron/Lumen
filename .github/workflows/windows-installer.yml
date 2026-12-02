@@ -104,6 +104,13 @@ jobs:
         env:
           SMOKE_ACCOUNTS: ${{ secrets.LUMEN_SMOKE_ACCOUNTS_JSON }}
         run: |
+          # GitHub's Windows worker starts steps BelowNormal. The installed
+          # app must be tested at the normal priority of a desktop launch.
+          $testProcess = [System.Diagnostics.Process]::GetCurrentProcess()
+          Write-Host "Media test inherited priority: $($testProcess.PriorityClass)"
+          $testProcess.PriorityClass = 'Normal'
+          if ($testProcess.PriorityClass -ne 'Normal') { throw 'Cannot establish normal desktop test priority' }
+          Write-Host "Media test priority: $($testProcess.PriorityClass)"
           $accountsFile = Join-Path $env:RUNNER_TEMP 'lumen-smoke-accounts.json'
           try {
             [IO.File]::WriteAllText($accountsFile, $env:SMOKE_ACCOUNTS)
