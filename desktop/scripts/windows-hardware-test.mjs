@@ -28,6 +28,16 @@ export async function verifyHardwareCandidate(folder) {
   return candidate;
 }
 
+export async function verifyInstalledApp(folder, resources, candidate) {
+  const expected = JSON.parse(await fs.readFile(path.join(folder, 'windows-installed-checksums.json'), 'utf8'));
+  assert.equal(expected.installerSha256, candidate.sha256, 'Installed-file evidence belongs to a different installer');
+  assert.equal(expected.sourceCommit, candidate.sourceCommit, 'Installed-file evidence belongs to a different revision');
+  assert.match(expected.appArchiveSha256, /^[a-f0-9]{64}$/);
+  const actual = await fileSha256(path.join(resources, 'app.asar'));
+  assert.equal(actual, expected.appArchiveSha256, 'The installed app differs from this test build. Install the supplied EXE first.');
+  return actual;
+}
+
 async function main() {
   assert.equal(process.platform, 'win32', 'Run this check on your Windows PC');
   assert.equal(process.arch, 'x64', 'This test installer requires 64-bit Windows');
@@ -43,6 +53,7 @@ async function main() {
   assert.equal(await fs.realpath(process.execPath), await fs.realpath(node), 'Use Start-Lumen-Test.cmd to run with bundled Node');
   console.log('Verifying the private installer checksum…');
   const candidate = await verifyHardwareCandidate(folder);
+  const installedAppArchiveSha256 = await verifyInstalledApp(folder, resources, candidate);
   const accountsFile = path.join(folder, 'windows-test-accounts.json');
   const accounts = JSON.parse(await fs.readFile(accountsFile, 'utf8'));
   assert.ok(Array.isArray(accounts) && accounts.length === 2 && accounts.every(account =>
@@ -67,7 +78,7 @@ async function main() {
   const report = { schemaVersion: 1, result: passed ? 'passed' : 'failed', testedAt: new Date().toISOString(),
     version: candidate.version, sourceCommit: candidate.sourceCommit, installerSha256: candidate.sha256,
     machine: { logicalCpus: os.availableParallelism(), totalMemoryBytes: os.totalmem(), processor: os.cpus()[0]?.model, windowsRelease: os.release() },
-    installedAppArchiveSha256: await fileSha256(path.join(resources, 'app.asar')), summary };
+    installedAppArchiveSha256, summary };
   await fs.writeFile(path.join(results, 'hardware-result.json'), JSON.stringify(report, null, 2));
   console.log(`\n${passed ? 'PASSED' : 'NEEDS REVIEW'} — share hardware-result.json from the latest results folder.`);
   console.log('Keep local-test.log private; it can contain local paths and diagnostic details.');

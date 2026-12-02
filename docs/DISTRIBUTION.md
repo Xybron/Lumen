@@ -187,7 +187,8 @@ retains the CI measurements and explicitly denies public distribution.
 
 The portable test kit contains `Start-Lumen-Test.cmd`,
 `windows-hardware-test.mjs`, and the smoke script/support modules in `checks/`.
-Place these beside the exact installer, `windows-candidate.json` and the supplied
+Place these beside the exact installer, `windows-candidate.json`, the kit's
+`windows-installed-checksums.json` and the supplied
 temporary `windows-test-accounts.json`. Credentials remain a separate private
 file and are never included in Git or GitHub artifacts.
 
@@ -196,7 +197,8 @@ file and are never included in Git or GitHub artifacts.
    installed `Lumen.exe` onto the command file instead.
 3. Let the automated windows finish. The kit uses Lumen's bundled Node and
    Playwright, so development tools are not needed. It verifies the installer
-   checksum, then checks fresh activation, native runtimes, camera setup,
+   checksum and the installed app against the archive extracted from that EXE,
+   then checks fresh activation, native runtimes, camera setup,
    export/import, Program, recording, Notes and shutdown. Each output phase is
    sampled for 30 seconds with the unchanged continuity thresholds.
 4. Review `results/<run>/hardware-result.json`. This contains the installer hash,

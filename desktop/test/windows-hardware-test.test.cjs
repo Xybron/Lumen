@@ -22,3 +22,18 @@ test('the portable check rejects changed installers and release/functional-failu
     await save(candidate); await fs.appendFile(installer, 'changed'); await assert.rejects(verifyHardwareCandidate(folder));
   } finally { await fs.rm(folder, { recursive: true, force: true }); }
 });
+
+test('the portable check refuses a different installed app before using test accounts', async () => {
+  const { fileSha256, verifyInstalledApp } = await import('../scripts/windows-hardware-test.mjs');
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-installed-verification-'));
+  try {
+    const resources = path.join(folder, 'resources'); await fs.mkdir(resources);
+    const archive = path.join(resources, 'app.asar'); await fs.writeFile(archive, 'exact installed app');
+    const candidate = { sha256: 'b'.repeat(64), sourceCommit: 'c'.repeat(40) };
+    const expected = { installerSha256: candidate.sha256, sourceCommit: candidate.sourceCommit, appArchiveSha256: await fileSha256(archive) };
+    const save = value => fs.writeFile(path.join(folder, 'windows-installed-checksums.json'), JSON.stringify(value));
+    await save(expected); assert.equal(await verifyInstalledApp(folder, resources, candidate), expected.appArchiveSha256);
+    await save({ ...expected, installerSha256: 'd'.repeat(64) }); await assert.rejects(verifyInstalledApp(folder, resources, candidate));
+    await save(expected); await fs.writeFile(archive, 'older installed app'); await assert.rejects(verifyInstalledApp(folder, resources, candidate));
+  } finally { await fs.rm(folder, { recursive: true, force: true }); }
+});
