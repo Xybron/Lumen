@@ -15,6 +15,7 @@ import { BroadcastVideoSource, captureCanvasFrames } from './broadcast-capture';
 import { ProgramFrameTiming } from './program-frame-timing';
 import type { BroadcastProfile } from '../../../../shared/broadcast';
 import { PROGRAM_MONITOR_OUTPUT_ID, PROGRAM_MONITOR_WIDTH, PROGRAM_MONITOR_HEIGHT, PROGRAM_MONITOR_FRAME_RATE } from '../../../../shared/program-monitor.js';
+import { operatorMonitorFrameRate } from './output-encoding';
 import { MULTIVIEW_OUTPUT_ID, MULTIVIEW_COLUMNS, MULTIVIEW_TILE_WIDTH, MULTIVIEW_TILE_HEIGHT,
   multiviewCanvasSize, multiviewSlots } from '../../../../shared/multiview-layout';
 
@@ -377,6 +378,7 @@ export class StudioCompositor {
   private programCanvas = document.createElement('canvas');
   private sceneCanvas = document.createElement('canvas');
   private previewPaintedAt = -Infinity;
+  private previewFrameRate = operatorMonitorFrameRate();
   private multiview: { canvas: HTMLCanvasElement; stream: MediaStream; paintedAt: number } | null = null;
   private programMonitor: { canvas: HTMLCanvasElement; stream: MediaStream; requestFrame?: () => void; paintedAt: number } | null = null;
   private broadcastVideo: BroadcastVideoSource | null = null;
@@ -494,7 +496,7 @@ export class StudioCompositor {
       // Projector tracks should publish the completed screen draw. Program's
       // recording track and the operator Preview retain their native cadence.
       const { stream, requestFrame } = id === 'program' || id === 'preview'
-        ? { stream: canvas.captureStream(30), requestFrame: undefined }
+        ? { stream: canvas.captureStream(id === 'preview' ? this.previewFrameRate : 30), requestFrame: undefined }
         : captureCanvasFrames(canvas, 30);
       destination.stream.getAudioTracks().forEach(t => stream.addTrack(t));
       bus = { canvas, destination, master, analyser, routes: new Map(), stream, requestFrame }; this.buses.set(id, bus);
@@ -648,9 +650,10 @@ export class StudioCompositor {
       }
       const followsProgram = id !== 'preview' && output?.mode !== 'scene';
       let painted = true;
-      if (id === 'preview' && !this.previewHasMotion(scene) && now - this.previewPaintedAt < 100) {
-        // Static Preview scenes need no full canvas repaint every Program tick.
-        // A cue arriving independently will appear within 100 ms.
+      if (id === 'preview' && ((!this.previewHasMotion(scene) && now - this.previewPaintedAt < 100)
+        || this.previewFrameRate < 30 && now - this.previewPaintedAt < 1000 / this.previewFrameRate - 1)) {
+        // Static scenes and two-core monitor budgets need fewer Preview draws.
+        // A state edit resets previewPaintedAt so controls still update promptly.
         painted = false;
       } else if (followsProgram && !output?.blanked) {
         if (bus.canvas !== this.programCanvas) {

@@ -1,9 +1,24 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { outputVideoEncoding, outputVideoCodecPreference, OutputEncodingPolicy } from '../../frontend/src/lib/studio/output-encoding.js';
+import { outputVideoEncoding, outputVideoCodecPreference, OutputEncodingPolicy, operatorMonitorFrameRate } from '../../frontend/src/lib/studio/output-encoding.js';
 import { StudioPeer } from '../../frontend/src/lib/studio/signal.js';
 import { MULTIVIEW_OUTPUT_ID } from '../../shared/multiview-layout.js';
 import { PROGRAM_MONITOR_OUTPUT_ID } from '../../shared/program-monitor.js';
+
+test('two-core monitor budget protects full audience feeds and keeps other machines unchanged', () => {
+  for (const cores of [1, 2]) {
+    const cadence = operatorMonitorFrameRate(cores);
+    assert.equal(cadence, 15);
+    const policy = new OutputEncodingPolicy('Win32', cadence);
+    assert.deepEqual(policy.configuration('operator:preview', 'preview').encoding, { maxFramerate: 15 });
+    assert.deepEqual(policy.configuration('operator:program', 'program', true).encoding, { scaleResolutionDownBy: 2, maxFramerate: 15 });
+    for (const output of ['program', 'screen_main', 'screen_stage']) {
+      assert.deepEqual(policy.configuration(`audience:${output}`, output).encoding, { maxBitrate: 8_000_000, maxFramerate: 30, scaleResolutionDownBy: 1 });
+    }
+    assert.equal(policy.configuration('phone:program', PROGRAM_MONITOR_OUTPUT_ID).encoding, undefined);
+  }
+  for (const cores of [0, NaN, 4, 8, 16]) assert.equal(operatorMonitorFrameRate(cores), 30);
+});
 
 test('only full audience feeds request the conditional HD ceiling and codec preference', () => {
   for (const output of ['program', 'screen_main', 'screen_stage']) {
