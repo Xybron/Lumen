@@ -123,8 +123,34 @@ async function measureOutput(output, phase, durationMs = outputSeconds * 1000) {
         resolutionTransitionsTruncated: resolutionChanges + 1 > resolutionTransitions.length });
     }, durationMs);
   }), durationMs);
-  outputContinuity.push({ phase, ...sample, diagnostics: await api('studio/diagnostics') });
+  const diagnostics = await api('studio/diagnostics');
+  const renderer = diagnostics.renderer;
+  // Print only performance fields, never station/session details. CI logs must
+  // retain the evidence even when the disposable runner fails a frame gate.
+  const performance = {
+    timing: renderer?.timing,
+    recording: renderer?.recording?.state,
+    peers: renderer?.peers?.map(peer => ({
+      output: peer.key, state: peer.state, scale: peer.videoScale,
+      degradationPreference: peer.videoDegradationPreference,
+      video: peer.stats?.filter(stat => stat.type === 'outbound-rtp' && stat.kind === 'video').map(stat => ({
+        framesPerSecond: stat.framesPerSecond, framesEncoded: stat.framesEncoded,
+        frameWidth: stat.frameWidth, frameHeight: stat.frameHeight,
+        totalEncodeTime: stat.totalEncodeTime, qualityLimitationReason: stat.qualityLimitationReason,
+        qualityLimitationDurations: stat.qualityLimitationDurations,
+        encoderImplementation: stat.encoderImplementation, powerEfficientEncoder: stat.powerEfficientEncoder,
+      })),
+    })),
+    processes: await application.evaluate(({ app }) => app.getAppMetrics().map(process => ({
+      type: process.type, cpu: process.cpu.percentCPUUsage, idleWakeupsPerSecond: process.cpu.idleWakeupsPerSecond,
+      workingSetSize: process.memory.workingSetSize,
+    }))),
+  };
+  outputContinuity.push({ phase, ...sample, diagnostics });
   await fs.writeFile(path.join(artifacts, 'output-continuity.json'), JSON.stringify(outputContinuity, null, 2));
+  console.log(`[desktop smoke] Output measurement: ${JSON.stringify({ phase, ...sample, performance })}`);
+}
+function validateOutput({ phase, diagnostics, ...sample }) {
   assert.equal(sample.paused, false, `${phase}: output remains playing`);
   // WebRTC may adapt its transmitted resolution under load. Report the actual
   // dimensions; frame continuity alone must not imply full-HD delivery.
@@ -388,6 +414,10 @@ try {
     await operatorWindow.evaluate(window => { window.restore(); window.show(); });
     await operatorWindow.dispose();
   }
+  await measureOutput(output, 'Output with operator restored and recording');
+  // Collect every phase before asserting so a slow receiver can be separated
+  // from a minimize-specific regression. All phases retain the same fps floor.
+  for (const sample of outputContinuity) validateOutput(sample);
   await remoteBrowser?.close(); remoteBrowser = undefined;
   await output.close();
   await api(`studio/recordings/${recording.id}/stop`, {});

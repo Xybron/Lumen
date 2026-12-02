@@ -14,6 +14,9 @@ const { registerProductionTelemetry } = require('./production-telemetry.cjs');
 const { validateSmokeDirectory } = require('./smoke-directory.cjs');
 
 app.setName('Lumen');
+// A minimized operator window must not lower the process priority of live
+// receivers. backgroundThrottling:false protects timers, not OS scheduling.
+if (process.platform === 'win32') app.commandLine.appendSwitch('disable-renderer-backgrounding');
 const smokeDirectory = process.env.LUMEN_DESKTOP_SMOKE_DIR;
 if (smokeDirectory) {
   const canonical = validateSmokeDirectory(smokeDirectory);
