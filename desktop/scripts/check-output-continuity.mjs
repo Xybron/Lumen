@@ -101,7 +101,7 @@ try {
   backend = spawn(process.execPath, ['--require', path.join(root, 'desktop/scripts/output-diagnostic-profile.cjs'), 'backend/dist/server.js'],
     { cwd: root, env: environment, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   profileFinished = new Promise(resolve => backend.on('message', message => {
-    if (!['backend-loop', 'backend-profile'].includes(message?.diagnostic)) return;
+    if (!['backend-loop', 'backend-profile', 'slow-socket-write'].includes(message?.diagnostic)) return;
     console.log(JSON.stringify(message));
     if (message.diagnostic === 'backend-profile') resolve();
   }));
