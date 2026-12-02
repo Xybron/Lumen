@@ -43,4 +43,9 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed: $directory" }
           }
       - name: Diagnose isolated desktop startup
-        run: node desktop/scripts/check-electron-startup.mjs
+        shell: pwsh
+        run: |
+          node --test desktop/test/smoke-directory.test.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Temporary station isolation checks failed' }
+          node desktop/scripts/check-electron-startup.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop startup diagnostic failed' }

@@ -21,6 +21,13 @@ versioned releases installed off-air, not automatic replacements during service.
 
 ## Windows installer candidates
 
+For early launch failures, `windows-startup-check.yml` runs a separate,
+manual-only diagnostic with a ten-minute cap and the same free-allowance gate.
+It checks temporary-profile isolation, the desktop entry point and the Electron
+test connection without building codecs, accessing accounts or uploading files.
+It does not qualify an installer for distribution. The full installer workflow
+also runs this check before compiling its native runtimes.
+
 `.github/workflows/windows-installer.yml` is manual-only and stays disabled until
 `LUMEN_WINDOWS_FREE_CI_ENABLED=true`. Before enabling it, verify **remaining free
 Actions compute and artifact storage allowance**, and **blocked overage spending**

@@ -78,6 +78,11 @@ jobs:
           npm.cmd run desktop:test
           if ($LASTEXITCODE -ne 0) { throw 'Desktop checks failed' }
 
+      - name: Check desktop startup before compiling native runtimes
+        run: |
+          node desktop/scripts/check-electron-startup.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop startup diagnostic failed' }
+
       - name: Build the Windows installer and bundled native runtimes
         env:
           LUMEN_MSYS2_ROOT: ${{ steps.msys.outputs.msys2-location }}

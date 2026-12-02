@@ -4,7 +4,6 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, desktopCapturer, shell, sessi
 const fs = require('node:fs/promises');
 const syncFs = require('node:fs');
 const path = require('node:path');
-const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const { isLocalUrl, isExternalUrl, isPreviewUrl, canGrantPermission, childEnvironment, runtimePaths, availablePort } = require('./runtime.cjs');
@@ -12,15 +11,12 @@ const { registerVirtualDevices } = require('./virtual-devices.cjs');
 const { preventDisplaySleepWhileLive } = require('./power.cjs');
 const { registerDisplayOutputs } = require('./display-outputs.cjs');
 const { registerProductionTelemetry } = require('./production-telemetry.cjs');
+const { validateSmokeDirectory } = require('./smoke-directory.cjs');
 
 app.setName('Lumen');
 const smokeDirectory = process.env.LUMEN_DESKTOP_SMOKE_DIR;
 if (smokeDirectory) {
-  const canonical = syncFs.realpathSync(smokeDirectory);
-  const temporary = syncFs.realpathSync(os.tmpdir());
-  if (!path.isAbsolute(smokeDirectory) || !canonical.startsWith(temporary + path.sep) || !path.basename(canonical).startsWith('lumen-desktop-smoke-')) {
-    throw new Error('Desktop smoke tests require their own lumen-desktop-smoke-* temporary directory.');
-  }
+  const canonical = validateSmokeDirectory(smokeDirectory);
   syncFs.mkdirSync(path.join(canonical, 'app'), { recursive: true });
   app.setPath('userData', path.join(canonical, 'app'));
   // Smoke tests must never open the operator's camera or microphone.
