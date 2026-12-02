@@ -69,13 +69,23 @@ Remove the diagnostic accounts/licenses and the Actions secret after testing.
 The workflow builds native Windows dependencies and the NSIS installer, installs
 the EXE into a temporary directory on the disposable runner, then checks the
 installed app's activation, Notes, recording and output using isolated
-stations. Only successful runs upload the EXE, checksums and source-revision
+stations. In the default `release` mode, only successful runs upload the EXE, checksums and source-revision
 provenance. No station data, credentials or test screenshots are uploaded.
 Download the candidate within one day, upload it to the private `lumen-releases`
 R2 bucket, verify the complete hosted download, then enable its
 entry in `downloads-site/content/releases.json`. CI does not publish to R2 or
 change download buttons automatically. Unsigned builds remain early access;
 the virtual audio driver needs Microsoft's production signing before general use.
+
+When an actual Windows PC is available for validation, the manual `hardware-test`
+purpose can retain a **private** installer after all installed functional checks
+pass, even if the hosted runner fails the unchanged output frame-rate check.
+Recording must finalize and decode, Notes must present, and shutdown must pass.
+The job remains failed when its smoke check failed. The artifact name includes
+`HARDWARE-TEST`, and its provenance records `publicDistributionAllowed: false`
+and the measured output results. It cannot be published to R2 or connected to a
+download button without passing validation on the real PC. Functional failures,
+missing reports and incomplete output measurements never produce a candidate.
 
 ## Branch and release rules
 

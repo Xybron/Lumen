@@ -13,8 +13,6 @@ import { prepareSourceSmokeRuntime } from './source-smoke-runtime.mjs';
 import { outputDiagnosticSummary } from './output-diagnostic-summary.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const require = createRequire(path.join(root, 'backend/package.json'));
-const { _electron, chromium } = require('playwright-core');
 const run = promisify(execFile);
 const args = process.argv.slice(2);
 const sourceMode = args[0] === '--source';
@@ -40,6 +38,10 @@ const resources = sourceRuntime?.resources ?? (process.platform === 'darwin'
   ? path.resolve(executablePath, '../../Resources')
   : path.join(path.dirname(executablePath), 'resources'));
 const manifest = JSON.parse(await fs.readFile(path.join(resources, 'runtime-manifest.json'), 'utf8'));
+// Packaged checks can run from a small portable test kit using the installer’s
+// own Node and Playwright. The real-PC test needs no developer tool installation.
+const require = createRequire(path.join(sourceMode ? root : path.join(resources, 'lumen'), 'backend/package.json'));
+const { _electron, chromium } = require('playwright-core');
 assert.equal(manifest.platform, process.platform, 'Smoke testing must use a native package');
 assert.equal(manifest.arch, process.arch, 'Smoke testing must use the matching architecture');
 function resource(relative) {
@@ -69,6 +71,15 @@ const smokeAccounts = process.env.LUMEN_SMOKE_ACCOUNTS_FILE ? JSON.parse(await f
 if (!sourceMode && (!Array.isArray(smokeAccounts) || smokeAccounts.length < 2)) throw new Error('Packaged smoke requires LUMEN_SMOKE_ACCOUNTS_FILE containing two approved diagnostic accounts. See docs/DISTRIBUTION.md.');
 const checks = [], errors = [], stations = [], outputContinuity = [];
 let application, page, base, remoteBrowser, diagnosticCookie, log = '';
+let validationStage = 'functional';
+async function writeSmokeResult(result) {
+  if (!process.env.LUMEN_SMOKE_RESULT_FILE) return;
+  await fs.writeFile(process.env.LUMEN_SMOKE_RESULT_FILE, JSON.stringify({
+    schemaVersion: 1, mode, platform: process.platform, arch: process.arch, result,
+    validationStage, functionalChecksPassed: validationStage === 'output-continuity', outputProfile,
+    checks, outputContinuity: outputContinuity.map(({ diagnostics, ...sample }) => sample),
+  }, null, 2), { mode: 0o600 });
+}
 async function independentDiagnostic(endpoint) {
   if (!base || !diagnosticCookie) return null;
   const response = await fetch(`${base}/api/${endpoint}`, {
@@ -431,9 +442,8 @@ try {
     await operatorWindow.dispose();
   }
   await measureOutput(output, 'Output with operator restored and recording');
-  // Collect every phase before asserting so a slow receiver can be separated
-  // from a minimize-specific regression. All phases retain the same fps floor.
-  for (const sample of outputContinuity) validateOutput(sample);
+  // Finish the functional checks before validating the measured frame rates.
+  // A constrained test machine must still prove recording, Notes and shutdown.
   await remoteBrowser?.close(); remoteBrowser = undefined;
   await output.close();
   await api(`studio/recordings/${recording.id}/stop`, {});
@@ -485,9 +495,15 @@ try {
   await close();
   assert.deepEqual(errors, [], 'No unhandled application page errors');
   pass('Desktop shutdown closes the live engine and backend');
+  validationStage = 'output-continuity';
+  // Every phase retains the same floor; hardware-test artifacts never turn a
+  // failed output check into a release qualification or a successful smoke run.
+  for (const sample of outputContinuity) validateOutput(sample);
+  await writeSmokeResult('passed');
   console.log(JSON.stringify({ result: 'PASS', mode, checks, versions,
     outputContinuity: outputContinuity.map(({ diagnostics, ...sample }) => sample), artifacts, stations }, null, 2));
 } catch (error) {
+  await writeSmokeResult('failed');
   // Preserve the engine and receiving-window state before teardown so a
   // missing Program feed can be distinguished from a packaging failure.
   const diagnostics = { error: String(error), pageErrors: errors, status: await independentDiagnostic('studio/status').catch(() => null), engine: await independentDiagnostic('studio/diagnostics').catch(() => null), windows: [] };

@@ -12,6 +12,11 @@ on:
         description: 'Type BUILD LUMEN WINDOWS (prod only)'
         type: string
         required: true
+      purpose:
+        description: 'Release qualification, or a private installer for an available Windows PC'
+        type: choice
+        options: ['release', 'hardware-test']
+        default: 'release'
 
 permissions:
   contents: read
@@ -101,6 +106,8 @@ jobs:
           if (!(Test-Path (Join-Path $installDir 'Lumen.exe'))) { throw 'The installer did not produce Lumen.exe' }
 
       - name: Test the installed application with isolated stations
+        id: installed
+        continue-on-error: ${{ inputs.purpose == 'hardware-test' }}
         env:
           SMOKE_ACCOUNTS: ${{ secrets.LUMEN_SMOKE_ACCOUNTS_JSON }}
         run: |
@@ -116,6 +123,8 @@ jobs:
             [IO.File]::WriteAllText($accountsFile, $env:SMOKE_ACCOUNTS)
             $env:SMOKE_ACCOUNTS = $null
             $env:LUMEN_SMOKE_ACCOUNTS_FILE = $accountsFile
+            $env:LUMEN_SMOKE_RESULT_FILE = Join-Path $env:RUNNER_TEMP 'lumen-smoke-summary.json'
+            Remove-Item $env:LUMEN_SMOKE_RESULT_FILE -ErrorAction SilentlyContinue
             node desktop/scripts/smoke.mjs --app (Join-Path $env:RUNNER_TEMP 'lumen-installed/Lumen.exe')
             if ($LASTEXITCODE -ne 0) { throw 'Packaged Windows checks failed; do not distribute this installer' }
           } finally {
@@ -123,15 +132,31 @@ jobs:
           }
 
       - name: Record candidate provenance
+        env:
+          BUILD_PURPOSE: ${{ inputs.purpose }}
         run: |
-          $version = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
-          $installer = Get-Item "desktop/dist/Lumen-$version-win-x64-setup.exe"
-          @{ version=$version; sourceCommit=$env:GITHUB_SHA; runId=$env:GITHUB_RUN_ID; platform='win32'; arch='x64'; sha256=(Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower(); sizeBytes=$installer.Length; installedSmoke='passed'; status='candidate-awaiting-hosted-checksum-verification'; signing='unsigned-early-access' } | ConvertTo-Json | Set-Content desktop/dist/windows-candidate.json
+          @'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import crypto from 'node:crypto';
+          import { windowsCandidatePolicy } from './desktop/scripts/windows-candidate-policy.mjs';
+          const summary = JSON.parse(fs.readFileSync(path.join(process.env.RUNNER_TEMP, 'lumen-smoke-summary.json'), 'utf8'));
+          const policy = windowsCandidatePolicy(process.env.BUILD_PURPOSE || 'release', summary);
+          const { version } = JSON.parse(fs.readFileSync('desktop/package.json', 'utf8'));
+          const installer = `desktop/dist/Lumen-${version}-win-x64-setup.exe`;
+          const hash = crypto.createHash('sha256');
+          for await (const bytes of fs.createReadStream(installer)) hash.update(bytes);
+          fs.writeFileSync('desktop/dist/windows-candidate.json', JSON.stringify({ version, sourceCommit: process.env.GITHUB_SHA,
+            runId: process.env.GITHUB_RUN_ID, platform: 'win32', arch: 'x64', sha256: hash.digest('hex'), sizeBytes: fs.statSync(installer).size,
+            ...policy, signing: 'unsigned-early-access', smokeSummary: summary }, null, 2));
+          console.log(`Candidate status: ${policy.status}; public distribution allowed: ${policy.publicDistributionAllowed}`);
+          '@ | node --input-type=module
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate evidence is incomplete; do not retain the installer' }
 
       - name: Keep only the tested installer and checksums for one day
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: lumen-windows-${{ github.sha }}
+          name: lumen-windows-${{ inputs.purpose == 'hardware-test' && 'HARDWARE-TEST-' || '' }}${{ github.sha }}
           path: |
             desktop/dist/Lumen-*-win-x64-setup.exe
             desktop/dist/SHA256SUMS.txt
@@ -139,6 +164,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+
+      - name: Keep a failed installed smoke check visible
+        if: steps.installed.outcome == 'failure'
+        run: throw 'Installed output check failed. Any retained hardware-test artifact is private and must not be published.'
 
       - name: Remove temporary diagnostic credentials
         if: always()
