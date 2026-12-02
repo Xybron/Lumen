@@ -230,6 +230,7 @@ export type StudioSignalMessage = {
   candidate?: RTCIceCandidateInit;
   state?: ProductionState;
   status?: StudioStatus;
+  heartbeat?: Pick<StudioStatus, 'fps' | 'levels' | 'sources' | 'sourceErrors' | 'backgroundErrors'> & { mediaSettledRevision?: number | null };
   recording?: StudioRecording;
   // Renderer-only broadcast commands. Streaming consumes the same final
   // Program stream but has an encoder lifetime independent of recording.

@@ -44,6 +44,12 @@ export class StudioSignal {
     this.socket.onerror = () => this.socket?.close();
   }
   send(message: StudioSignalMessage) { if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message)); }
+  sendHeartbeat(heartbeat: NonNullable<StudioSignalMessage['heartbeat']>) {
+    // Never queue old liveness reports behind signaling/media congestion.
+    if (this.socket?.readyState !== WebSocket.OPEN || this.socket.bufferedAmount !== 0) return false;
+    this.socket.send(JSON.stringify({ t: 'heartbeat', heartbeat }));
+    return true;
+  }
   subscribe(listener: (message: StudioSignalMessage) => void) { this.listeners.add(listener); return () => this.listeners.delete(listener); }
   reconnect() { this.socket?.close(); }
   close() { this.stopped = true; clearTimeout(this.retry); this.socket?.close(); this.listeners.clear(); }

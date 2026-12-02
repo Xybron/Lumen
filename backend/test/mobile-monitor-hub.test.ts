@@ -6,6 +6,7 @@ import { WebSocket } from 'ws';
 import { ProductionHub } from '../src/production-hub.js';
 import { initialProduction } from '../src/production-schema.js';
 import { PROGRAM_MONITOR_OUTPUT_ID } from '../../shared/program-monitor.js';
+import { rendererHeartbeatSchema } from '../src/renderer-heartbeat-schema.js';
 
 class Socket extends EventEmitter {
   readyState = WebSocket.OPEN;
@@ -16,6 +17,30 @@ class Socket extends EventEmitter {
   terminate() { this.close(); }
   frame(value: unknown) { this.emit('message', Buffer.from(JSON.stringify(value))); }
 }
+
+test('only the current authenticated renderer can report validated liveness over signaling', t => {
+  const state = initialProduction();
+  const status = { state: 'running' as const, fps: 30, levels: {}, sources: {}, sourceErrors: {}, recording: null };
+  const hub = new ProductionHub(req => req.headers['x-engine'] === 'yes', () => state, () => status);
+  t.after(() => hub.close());
+  const received: unknown[] = [];
+  hub.onEngineHeartbeat = input => { received.push(rendererHeartbeatSchema.parse(input)); };
+  const engine = new Socket(), anonymous = new Socket(), output = new Socket(), phone = new Socket();
+  hub.wss.emit('connection', engine, { headers: { 'x-engine': 'yes' } });
+  hub.wss.emit('connection', anonymous, { headers: {} });
+  hub.attachOutputViewer(output as unknown as WebSocket, 'screen_main');
+  hub.attachMobileProgramViewer(phone as unknown as WebSocket);
+  const heartbeat = { fps: 30, levels: { master: .5 }, sources: { camera: 'ready' }, sourceErrors: {}, mediaSettledRevision: 12 };
+  for (const socket of [anonymous, output, phone]) socket.frame({ t: 'heartbeat', heartbeat });
+  assert.deepEqual(received, [], 'Viewer and controller channels cannot keep a failed engine alive');
+  for (const forged of [{ ...heartbeat, state: 'running' }, { ...heartbeat, recording: null }, { ...heartbeat, fps: -1 }, { ...heartbeat, levels: { master: 2 } }]) engine.frame({ t: 'heartbeat', heartbeat: forged });
+  assert.deepEqual(received, [], 'Malformed measurements and production-control fields are rejected');
+  engine.frame({ t: 'heartbeat', heartbeat });
+  assert.deepEqual(received, [{ ...heartbeat, backgroundErrors: {} }]);
+  engine.close();
+  engine.frame({ t: 'heartbeat', heartbeat });
+  assert.equal(received.length, 1, 'Late messages from a closed engine cannot refresh liveness');
+});
 
 test('meter fanout updates controllers but only engine or audio changes wake projector clients', t => {
   const state = initialProduction();

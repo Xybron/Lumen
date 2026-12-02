@@ -23,7 +23,14 @@ let recorder: MediaRecorder | null = null;
 let currentRecording: StudioRecording | null = null;
 const startupController = new AbortController();
 const heartbeat = createRendererHeartbeat({
-  send: abort => studioRequest('/engine/heartbeat', { method: 'POST', body: JSON.stringify(compositor!.status()), signal: abort }),
+  send: async abort => {
+    const status = compositor!.status();
+    // Keep liveness on the authenticated signaling connection, away from the
+    // HTTP pool used by media reads and recording uploads. HTTP is a bounded
+    // fallback while that connection opens or reconnects.
+    if (signal?.sendHeartbeat(status)) return;
+    await studioRequest('/engine/heartbeat', { method: 'POST', body: JSON.stringify(status), signal: abort });
+  },
   onError: error => console.warn('Renderer heartbeat:', error),
   signal: startupController.signal,
 });

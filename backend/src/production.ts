@@ -22,6 +22,7 @@ import { createOutputDelivery } from './output-delivery.js';
 import { createExternalOutput } from './output-external.js';
 import { rendererFailureMessage, RendererStartupError, resolveRendererOrigin, waitForStationEngine, type RendererAttempt, type RendererOriginOptions } from './renderer-startup.js';
 import { createRendererDiagnosticsSampler, retainCurrentRendererDiagnostics } from './renderer-diagnostics.js';
+import { rendererHeartbeatSchema } from './renderer-heartbeat-schema.js';
 import { RendererHealthDiagnostics } from './renderer-health.js';
 import type { ProductionState, StudioStatus } from '../../shared/production.js';
 import type { BroadcastSnapshot } from '../../shared/broadcast.js';
@@ -413,19 +414,15 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
     stopping = false; publishStatus(); res.json(snapshot());
   }));
 
-  const heartbeatSchema = z.object({
-    fps: z.number().finite().min(0).max(240),
-    levels: z.record(z.number().finite().min(0).max(1)),
-    sources: z.record(z.enum(['ready', 'missing', 'loading', 'error'])),
-    sourceErrors: z.record(z.string().max(500)),
-    backgroundErrors: z.record(z.string().max(500)).default({}),
-    mediaSettledRevision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable().optional(),
-  });
-  router.post('/studio/engine/heartbeat', requireEngine, asyncRoute(async (req, res) => {
-    const { mediaSettledRevision, ...data } = heartbeatSchema.parse(req.body); lastHeartbeat = Date.now();
+  function receiveHeartbeat(input: unknown) {
+    const { mediaSettledRevision, ...data } = rendererHeartbeatSchema.parse(input); lastHeartbeat = Date.now();
     rendererHealth.heartbeat(data.fps);
     if (mediaSettledRevision != null) store.releaseMediaTransitions(mediaSettledRevision);
-    status = { ...status, ...data }; publishStatus(); res.json({ ok: true });
+    status = { ...status, ...data }; publishStatus();
+  }
+  hub.onEngineHeartbeat = receiveHeartbeat;
+  router.post('/studio/engine/heartbeat', requireEngine, asyncRoute(async (req, res) => {
+    receiveHeartbeat(req.body); res.json({ ok: true });
   }));
   router.get('/studio/engine/bootstrap', requireEngine, (_req, res) => res.json(store.get()));
   router.get('/studio/recordings', requireSession, (_req, res) => res.json(recordings.list()));

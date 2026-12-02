@@ -23,6 +23,7 @@ export class ProductionHub {
   private engine: Peer | null = null;
   private heartbeat: ReturnType<typeof setInterval>;
   onEngineGone: () => void = () => {};
+  onEngineHeartbeat: (data: unknown) => void = () => {};
   constructor(
     private isEngine: (req: IncomingMessage) => boolean,
     private state: () => ProductionState,
@@ -120,6 +121,10 @@ export class ProductionHub {
       try {
         const m = JSON.parse(raw.toString());
         if (!m || typeof m !== 'object') return;
+        if (m.t === 'heartbeat') {
+          if (peer.engine && this.engine === peer) this.onEngineHeartbeat(m.heartbeat);
+          return;
+        }
         if (peer.outputScope) {
           if (Date.now() - frameWindow > 10000) { frameWindow = Date.now(); frameCount = 0; }
           if (++frameCount > 120) { ws.close(1008, 'Output signaling rate exceeded'); return; }

@@ -37,12 +37,7 @@ let backend, application, page, logs = '', cookie;
 const samples = [], errors = [];
 const run = promisify(execFile);
 async function machineSample(phase) {
-  let processes;
-  if (process.platform === 'win32') {
-    const result = await run('powershell.exe', ['-NoProfile', '-Command', 'Get-Process -Name chrome,electron,node -ErrorAction SilentlyContinue | Select-Object ProcessName,CPU,WorkingSet64,PrivateMemorySize64 | ConvertTo-Json -Compress'], { timeout: 15000 }).catch(() => null);
-    if (result) { try { processes = JSON.parse(result.stdout); } catch { /* Preserve the original failure. */ } }
-  }
-  console.log(JSON.stringify({ machine: phase, freeMemory: os.freemem(), totalMemory: os.totalmem(), backendExit: backend?.exitCode, processes }));
+  console.log(JSON.stringify({ machine: phase, freeMemory: os.freemem(), totalMemory: os.totalmem(), availableCpus: os.availableParallelism(), backendExit: backend?.exitCode }));
 }
 async function until(fn, label, timeout = 45000) {
   const deadline = Date.now() + timeout;

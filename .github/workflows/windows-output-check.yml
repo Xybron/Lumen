@@ -50,6 +50,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Chromium installation failed' }
       - name: Build the source application
         run: |
+          node backend/node_modules/tsx/dist/cli.mjs --test backend/test/mobile-monitor-hub.test.ts backend/test/renderer-heartbeat-transport.test.ts backend/test/renderer-heartbeat.test.ts backend/test/renderer-health.test.ts
+          if ($LASTEXITCODE -ne 0) { throw 'Renderer liveness checks failed' }
           npm.cmd run build
           if ($LASTEXITCODE -ne 0) { throw 'Application build failed' }
       - name: Measure isolated output and recording
