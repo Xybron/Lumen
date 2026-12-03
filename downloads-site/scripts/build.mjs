@@ -58,7 +58,7 @@ export async function build({
     "Lumen logo and the words ‘Make room for the message’ beside four citron-green refracted glass facets on charcoal.";
   const socialUrl = config.siteUrl ? new URL("/", config.siteUrl).href : "";
   const socialImageUrl = config.siteUrl
-    ? new URL("/images/lumen-social-card-v1.jpg", config.siteUrl).href
+    ? new URL("/images/lumen-social-card-v2.jpg", config.siteUrl).href
     : "";
   const replacements = {
     MARK: mark,

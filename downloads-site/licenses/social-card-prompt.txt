@@ -1,4 +1,8 @@
 Lumen social preview — built-in image generation
+Version 2: remove the printed website address; all other branding is retained.
+
+VERSION 2 EDIT
+Edit this Lumen social-sharing card. Remove ONLY the small website address "lumen-downloads.pages.dev" near the bottom left, replacing it with the identical seamless clean charcoal background. Keep all other elements precisely the same: logo shape, white lumen wordmark, two-line headline "Make room for" / "the message.", supporting line "Lyrics, scripture, screens & sound.", typography, color, lighting, all four green glass facets on the right, shadows, framing. No website address, URL, additional text or watermark anywhere. Preserve the wide 1200:630 composition and opaque background.
 Reference artwork: public/images/lumen-glass.webp
 Reference mark: exact Facet path rasterized from public/favicon.svg
 
