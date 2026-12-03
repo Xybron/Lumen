@@ -87,7 +87,7 @@ export async function build({
       .map(card)
       .join(""),
     SOCIAL_META: config.siteUrl
-      ? `<link rel="canonical" href="${e(new URL("/", config.siteUrl).href)}"><meta property="og:url" content="${e(new URL("/", config.siteUrl).href)}"><meta property="og:image" content="${e(new URL("/images/lumen-service-natural-1600.webp", config.siteUrl).href)}">`
+      ? `<link rel="canonical" href="${e(new URL("/", config.siteUrl).href)}"><meta property="og:url" content="${e(new URL("/", config.siteUrl).href)}"><meta property="og:image" content="${e(new URL("/images/lumen-service-team-1600.webp", config.siteUrl).href)}">`
       : "",
   };
   let html = await fs.readFile(path.join(root, "src/index.html"), "utf8");

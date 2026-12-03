@@ -55,3 +55,13 @@ third parties to reuse Lumen's brand assets in unrelated products.
   Their trademarks remain with their respective owners. Apple uses the site's
   neutral light foreground; Windows retains the supplied blue mark.
 - Download-section glass reuses the original transparent loop documented above.
+## Team preparation header
+
+- `public/images/lumen-service-team-{1600,800}.webp`: original photograph-style
+  image generated with the built-in image tool on December 3, 2026. Two options
+  were shown; the user selected the two-volunteer preparation scene.
+- Exact prompts: `practical-header-options-prompts.txt`. Fictional people in a
+  practical church setup, not customer evidence. The source was resized and
+  encoded to WebP quality 86; the two responsive assets total about 137 KB.
+- Natural-hero assets remain as earlier artwork; the team image is now used by
+  the hero and social sharing metadata.

@@ -4,15 +4,15 @@
   "releaseDate": "2026-12-03",
   "channel": "Early access",
   "releaseTitle": "More room for your message.",
-  "releaseSummary": "A richer Notes workspace, scheduled timers and consistent backgrounds for a calmer service.",
+  "releaseSummary": "Keep your notes together, set timers ahead of time and give your slides a consistent look.",
   "changes": [
     {
       "title": "Your notes, together.",
-      "description": "Browse the visual Notes library, return to private drafts and transcripts, and create shareable designs. Data exports now include your saved Notes content and creative sets."
+      "description": "Find past messages in your Notes library, pick up where you left off and create designs to share. Your backups now include saved notes and designs."
     },
     {
       "title": "Plan the moment.",
-      "description": "Schedule countdowns and count-up timers, choose what happens when they finish, and use the same built-in backgrounds in Notes, Presentation, Timer and Studio."
+      "description": "Set a timer to start automatically and choose what happens when it ends. Match your slides with the same background choices across Lumen."
     }
   ],
   "downloads": [

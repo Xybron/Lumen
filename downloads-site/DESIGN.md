@@ -54,3 +54,18 @@ unavailable. Account approval is explained once below the choices. Remove
 checksum controls and prominent update-management copy from the visitor flow;
 release integrity metadata and delivery validation remain in the system.
 Existing GSAP reveals and Lenis remain the only motion tools; no new WebGL.
+## First-visit language and team preparation
+
+Keep the current full-width composition, neutral charcoal, citron accents,
+Inter hierarchy, section sequence and GSAP/Lenis motion. Replace the hero with
+the user-selected photograph of two volunteers preparing together. The laptop,
+small mixer and church room communicate a practical use case; a fine green
+refraction stays at the edge. Generate two original photo directions for review,
+then bundle the selected image in responsive WebP sizes. No Three.js is needed.
+
+Explain outcomes before product terminology: “share it live online” in place of
+“configured destination,” “computer” in place of “station,” and plain setup steps.
+Keep exact menu names where they help someone act, and retain license approval,
+computer compatibility, offline limits and installation cautions in clear terms.
+Keep publisher/signing implementation details and internal export terminology
+out of the first-visit flow. This copy pass changes no product behavior.

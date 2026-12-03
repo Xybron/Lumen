@@ -118,3 +118,18 @@ of this website deployment.
 - No page-script errors were captured. Chrome's automation extension logged a
   transition-recording error; it did not affect the page or tested interactions.
 - No real installer was downloaded and no app or operator data was modified.
+## Welcoming copy and selected team header
+
+- Reviewed all page copy, including hidden story panels and FAQ answers. Replaced
+  production jargon with plain tasks and shorter setup steps while keeping
+  compatibility, license approval, offline limits and useful menu names clear.
+- Generated two practical photographic header options with restrained green
+  refractions. The user selected the two-volunteer scene. Responsive WebPs are
+  800×450 (37,936 bytes) and 1600×900 (99,454 bytes); social metadata matches.
+- Chrome review at 1512×949, 390×844 and 320×780: new photo loads, headline and
+  controls remain readable, no horizontal overflow, and the phone crop keeps
+  both volunteers' faces visible. Setup link opens the revised license FAQ.
+- All 14 existing tests, production build and release validation pass. Installer
+  entries are identical to the previous commit. No changes to motion logic or
+  dependencies; GSAP/Lenis and the existing static/reduced-motion fallbacks remain.
+- Only website content and assets changed. No operator data or app files changed.
