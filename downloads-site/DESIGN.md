@@ -44,3 +44,13 @@ small editorial accents near setup, release and answer sections. Numbered setup
 steps, a typographic release masthead and a centered final invitation give the
 lower page a varied rhythm. Accents have bounded scroll-linked movement on fine
 pointers only. Exact new image briefs: licenses/natural-hero-and-accents-prompts.txt.
+
+Download refinement: a clear, horizontal platform chooser leads into generous
+installer cards. Original Apple and Windows marks from Iconify SVG Logos make
+the operating systems immediately recognizable. Neutral charcoal, white type,
+and one small glass accent connect this practical section to the hero. Available
+downloads have a clear primary action; unpublished builds remain visibly
+unavailable. Account approval is explained once below the choices. Remove
+checksum controls and prominent update-management copy from the visitor flow;
+release integrity metadata and delivery validation remain in the system.
+Existing GSAP reveals and Lenis remain the only motion tools; no new WebGL.

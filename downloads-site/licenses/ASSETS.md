@@ -45,3 +45,13 @@ third parties to reuse Lumen's brand assets in unrelated products.
 - Built-in image generation tool, December 3, 2026. Exact prompts are preserved in
   `natural-hero-and-accents-prompts.txt`. WebP quality 86, alpha quality 100.
 - The service photograph depicts fictional people; it is not customer evidence.
+
+## Platform recognition
+
+- Apple and Microsoft Windows marks are sourced from Iconify SVG Logos
+  (`@iconify-json/logos` 1.2.21, Gil Barbara, CC0-1.0). Only the two required SVG
+  shapes are embedded during the build. No icon CDN requests are made.
+- The marks label the corresponding installer choices, not customers or partners.
+  Their trademarks remain with their respective owners. Apple uses the site's
+  neutral light foreground; Windows retains the supplied blue mark.
+- Download-section glass reuses the original transparent loop documented above.

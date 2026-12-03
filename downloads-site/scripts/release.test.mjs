@@ -133,7 +133,12 @@ test("static build works without JavaScript and never invents download links", a
     assert.ok(html.includes("?file=mac&amp;version=1.1.2"));
     assert.ok(html.includes("&lt;img src=x onerror=alert(1)&gt;"));
     assert.ok(!html.includes("<img src=x"));
-    assert.ok(html.includes('value="' + "a".repeat(64) + '" readonly'));
+    assert.ok(!html.includes("Verify your download"));
+    assert.ok(!html.includes("copy-checksum"));
+    const manifest = JSON.parse(
+      await fs.readFile(path.join(output, "releases.json"), "utf8"),
+    );
+    assert.equal(manifest.downloads[0].sha256, "a".repeat(64));
     for (const match of html.matchAll(/(?:src|href)="(\/[^"#?]+)"/g)) {
       await fs.access(path.join(output, match[1]));
     }

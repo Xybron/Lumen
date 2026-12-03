@@ -91,7 +91,7 @@
     });
     hint.textContent =
       selected === "mac"
-        ? "Choose the chip in your Mac. Find it in Apple menu → About This Mac."
+        ? "Choose your Mac’s chip. Find it in Apple menu → About This Mac."
         : "For a Windows PC with a 64-bit Intel or AMD processor.";
     window.ScrollTrigger?.refresh();
   }
@@ -159,31 +159,6 @@
     .forEach((details) =>
       details.addEventListener("toggle", () => window.ScrollTrigger?.refresh()),
     );
-
-  const toast = document.querySelector(".toast");
-  let toastTimer;
-  function announce(message) {
-    clearTimeout(toastTimer);
-    toast.textContent = message;
-    toast.hidden = false;
-    toastTimer = setTimeout(() => {
-      toast.hidden = true;
-    }, 4500);
-  }
-  document.querySelectorAll(".copy-checksum").forEach((button) => {
-    button.hidden = false;
-    button.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(button.dataset.copy);
-        announce("Checksum copied.");
-      } catch {
-        const input = button.parentElement.querySelector("input");
-        input.focus();
-        input.select();
-        announce("Checksum selected. Use your device’s Copy command.");
-      }
-    });
-  });
 
   // All content and download links are usable before this enhancement runs.
   // Touch and reduced-motion visitors keep native scrolling.
@@ -374,8 +349,6 @@
     headerFrame = 0;
     suspended = true;
     disposeMotion();
-    clearTimeout(toastTimer);
-    toast.hidden = true;
   });
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) {

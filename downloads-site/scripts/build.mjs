@@ -25,8 +25,30 @@ export async function build({
     if (!solar.icons[name]) throw new Error(`Unknown Solar icon: ${name}`);
     return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${solar.icons[name].body}</svg>`;
   };
-  const card = (d) =>
-    `<article class="download-card" data-target="${e(d.id)}"><p class="target-tag">Selected for this update</p><div class="download-card-symbol">${icon(d.platform === "darwin" ? "laptop-linear" : "monitor-linear")}</div><h4>${e(d.name)}</h4><p class="download-chip">${e(d.chip)}</p><dl><div><dt>System</dt><dd>${e(d.requirements)}</dd></div><div><dt>Version</dt><dd>${d.version ? e(d.version) : "In preparation"}</dd></div><div><dt>Installer</dt><dd>${available(d) ? `${d.extension.toUpperCase()} · ${fileSize(d.sizeBytes)}` : `${d.extension.toUpperCase()} · Not published yet`}</dd></div></dl>${available(d) ? `<a class="button button-primary installer-link" href="${e(d.url)}" data-version="${e(d.version)}" aria-label="Download Lumen ${e(d.version)} for ${e(d.name)}">${icon("download-minimalistic-linear")}Download for ${d.platform === "darwin" ? "Mac" : "Windows"}</a><p class="download-card-status">Published ${e(d.publishedAt)} · ${e(config.channel)}</p><details class="download-metadata"><summary>Verify your download</summary><div class="checksum"><input aria-label="SHA-256 checksum for ${e(d.name)}" value="${e(d.sha256)}" readonly spellcheck="false"><button type="button" class="copy-checksum" data-copy="${e(d.sha256)}" aria-label="Copy SHA-256 checksum for ${e(d.name)}" hidden>${icon("copy-linear")}</button></div><p>Compare this SHA-256 value with the downloaded installer.</p></details>` : '<button type="button" class="button download-unavailable" disabled>Installer coming soon</button><p class="download-card-status">This build has not been published for download.</p>'}</article>`;
+  const logos = JSON.parse(
+    await fs.readFile(
+      path.join(root, "node_modules/@iconify-json/logos/icons.json"),
+      "utf8",
+    ),
+  );
+  const brand = (name) => {
+    const logo = logos.icons[name];
+    if (!logo || !["apple", "microsoft-windows-icon"].includes(name))
+      throw new Error(`Unknown platform logo: ${name}`);
+    return `<svg class="brand-icon brand-${name}" viewBox="0 0 ${logo.width || logos.width || 256} ${logo.height || logos.height || 256}" aria-hidden="true" focusable="false">${logo.body}</svg>`;
+  };
+  const card = (d) => {
+    const published = available(d);
+    return `<article class="download-card${published ? " is-available" : " is-pending"}" data-target="${e(d.id)}">
+      <p class="target-tag">Selected for this computer</p>
+      <div class="download-card-top">${brand(d.platform === "darwin" ? "apple" : "microsoft-windows-icon")}<span class="download-state">${published ? "Available now" : "In preparation"}</span></div>
+      <div class="download-card-body">
+        <div class="download-identity"><h4>${e(d.name)}</h4><p class="download-chip">${e(d.chip)}</p></div>
+        <dl><div><dt>Requires</dt><dd>${e(d.requirements)}</dd></div><div><dt>Installer</dt><dd>${published ? `${d.extension.toUpperCase()} · ${fileSize(d.sizeBytes)}` : d.extension.toUpperCase()}</dd></div></dl>
+      </div>
+      <div class="download-card-footer">${published ? `<a class="button button-primary installer-link" href="${e(d.url)}" data-version="${e(d.version)}" aria-label="Download Lumen ${e(d.version)} for ${e(d.name)}">${icon("download-minimalistic-linear")}Download for ${d.platform === "darwin" ? "Mac" : "Windows"}</a><p class="download-card-status">Version ${e(d.version)} · ${e(config.channel)}</p>` : '<button type="button" class="button download-unavailable" disabled>Coming soon</button><p class="download-card-status">This installer is not available yet.</p>'}</div>
+    </article>`;
+  };
   const mark =
     '<svg class="mark" viewBox="0 0 62 62" fill="currentColor" aria-hidden="true" focusable="false"><path d="M0 0H28V10C28 20 20 28 10 28H0Z M34 0H40C52 0 62 10 62 22V28H34Z M0 50C0 41 7 34 16 34H28V62H12C5 62 0 57 0 50Z M34 62V58C34 45 45 34 58 34H62V62Z"/></svg>';
   const replacements = {
@@ -64,15 +86,13 @@ export async function build({
       .filter((d) => d.platform === "win32")
       .map(card)
       .join(""),
-    AVAILABILITY_NOTE: config.downloads.some(available)
-      ? "Choose the installer for your production computer. Downloading Lumen does not activate a license."
-      : "We’re preparing the installers for this release. Download links will appear here when each build is ready. Already have Lumen? Keep using your installed version unless the app asks you to update.",
     SOCIAL_META: config.siteUrl
       ? `<link rel="canonical" href="${e(new URL("/", config.siteUrl).href)}"><meta property="og:url" content="${e(new URL("/", config.siteUrl).href)}"><meta property="og:image" content="${e(new URL("/images/lumen-service-natural-1600.webp", config.siteUrl).href)}">`
       : "",
   };
   let html = await fs.readFile(path.join(root, "src/index.html"), "utf8");
   html = html
+    .replace(/\{\{BRAND:([a-z-]+)\}\}/g, (_match, name) => brand(name))
     .replace(/\{\{ICON:([a-z-]+)\}\}/g, (_match, name) => icon(name))
     .replace(/\{\{([A-Z_]+)\}\}/g, (_match, name) => {
       if (!(name in replacements))

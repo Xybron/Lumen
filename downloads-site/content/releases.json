@@ -4,7 +4,7 @@
   "releaseDate": "2026-12-03",
   "channel": "Early access",
   "releaseTitle": "More room for your message.",
-  "releaseSummary": "A richer Notes workspace, scheduled timers and consistent backgrounds. Update when you’re ready; your station stays yours.",
+  "releaseSummary": "A richer Notes workspace, scheduled timers and consistent backgrounds for a calmer service.",
   "changes": [
     {
       "title": "Your notes, together.",
@@ -13,10 +13,6 @@
     {
       "title": "Plan the moment.",
       "description": "Schedule countdowns and count-up timers, choose what happens when they finish, and use the same built-in backgrounds in Notes, Presentation, Timer and Studio."
-    },
-    {
-      "title": "Update on your terms.",
-      "description": "Version 1.1.3 is optional. Finish your session, quit Lumen and replace the app in Applications. Your existing notes, media, scenes and activation remain on this computer."
     }
   ],
   "downloads": [

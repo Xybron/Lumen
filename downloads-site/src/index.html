@@ -470,21 +470,26 @@
         id="downloads"
         aria-labelledby="downloads-title"
       >
-        <div class="section-top reveal">
+        <div class="download-heading reveal">
           <div>
             <p class="eyebrow">GET LUMEN</p>
-            <h2 id="downloads-title">Ready for your next service?</h2>
+            <h2 id="downloads-title">
+              Your next service.<br /><em>Starts here.</em>
+            </h2>
+            <p>Bring Lumen to the computer behind your service.</p>
           </div>
-          <p>
-            Choose the computer you’ll use at church.<br
-              class="desktop-break"
-            />
-            We’ll help you find the right installer.
-          </p>
+          <img
+            class="glass-accent download-accent"
+            src="/images/lumen-glass-orbit-320.webp"
+            width="320"
+            height="213"
+            alt=""
+            loading="lazy"
+            decoding="async"
+          />
         </div>
-        <div class="download-layout reveal">
-          <aside class="download-sidebar">
-            <p class="section-label">Choose your computer</p>
+        <div class="download-station reveal">
+          <div class="download-toolbar">
             <div
               class="platform-tabs"
               role="tablist"
@@ -499,7 +504,7 @@
                 aria-selected="true"
                 data-platform="mac"
               >
-                {{ICON:laptop-linear}}macOS
+                {{BRAND:apple}}<span>Mac</span>
               </button>
               <button
                 type="button"
@@ -510,26 +515,14 @@
                 tabindex="-1"
                 data-platform="windows"
               >
-                {{ICON:monitor-linear}}Windows
+                {{BRAND:microsoft-windows-icon}}<span>Windows</span>
               </button>
             </div>
-            <p class="platform-hint" id="platform-hint">
-              Choose the installer that matches your production computer.
-            </p>
-            <a class="text-link" href="#which-computer"
-              >Not sure which one you need?</a
-            >
-            <div class="license-note">
-              {{ICON:key-minimalistic-linear}}
-              <p>
-                <strong>Before your first service</strong>You’ll need a
-                confirmed account and an approved workspace license.
-                <a class="text-link" href="#activation-help"
-                  >How approval works</a
-                >
-              </p>
-            </div>
-          </aside>
+            <a class="text-link" href="#which-computer">Help me choose</a>
+          </div>
+          <p class="platform-hint" id="platform-hint">
+            Choose the installer that matches your production computer.
+          </p>
           <div class="download-panels">
             <div
               id="panel-mac"
@@ -537,7 +530,7 @@
               data-panel="mac"
               aria-labelledby="tab-mac"
             >
-              <h3 class="fallback-heading">Lumen for macOS</h3>
+              <h3 class="fallback-heading">Lumen for Mac</h3>
               {{MAC_DOWNLOADS}}
             </div>
             <div
@@ -549,17 +542,14 @@
               <h3 class="fallback-heading">Lumen for Windows</h3>
               {{WINDOWS_DOWNLOADS}}
             </div>
-            <p class="availability-note">{{AVAILABILITY_NOTE}}</p>
           </div>
-        </div>
-        <div class="download-assurances reveal">
-          <span>{{ICON:shield-check-linear}}Local notes and media</span
-          ><span
-            >{{ICON:wi-fi-router-minimalistic-linear}}Local features work
-            offline after activation</span
-          ><span
-            >{{ICON:refresh-linear}}Update when your service is finished</span
-          >
+          <div class="download-license">
+            {{ICON:key-minimalistic-linear}}
+            <p>
+              A confirmed account and approved workspace license are required.
+            </p>
+            <a class="text-link" href="#activation-help">How to get started</a>
+          </div>
         </div>
       </section>
 
@@ -637,18 +627,6 @@
             >
           </li>
         </ol>
-        <div class="updating-note reveal">
-          {{ICON:refresh-linear}}
-          <div>
-            <h3>Already using Lumen?</h3>
-            <p>
-              Finish your service, stop recording and streaming, then quit Lumen
-              before installing the new version. Your notes, media and settings
-              stay in place. A station export gives you an extra backup.
-            </p>
-          </div>
-          <a class="text-link" href="#update-help">Updating your app</a>
-        </div>
       </section>
 
       <section
@@ -820,9 +798,8 @@
                 installation. Keep using your existing audio inputs for now.
               </p>
               <p>
-                Install only a build supplied by Lumen. Check its published
-                SHA-256 checksum if you need to verify the file, and keep your
-                computer’s security protections enabled.
+                Install only a build supplied by Lumen. Keep your computer’s
+                security protections enabled.
               </p>
             </div>
           </details>
@@ -863,6 +840,5 @@
         ><a href="/credits.txt">Credits</a><span>© {{YEAR}} Lumen</span>
       </div>
     </footer>
-    <div class="toast" role="status" aria-live="polite" hidden></div>
   </body>
 </html>

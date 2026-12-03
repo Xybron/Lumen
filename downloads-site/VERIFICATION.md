@@ -100,3 +100,21 @@ of this website deployment.
   `licenses/natural-hero-and-accents-prompts.txt`.
 - Corrected duplicate anchor offsets: CSS scroll-padding is the single source
   used by both Lenis and native scrolling.
+
+## Download chooser refinement
+
+- Replaced the download sidebar with a compact Mac/Windows chooser and aligned
+  installer cards. Apple and Windows SVG Logos are bundled locally; the existing
+  transparent glass orbit provides a small accent beside the heading.
+- Removed the update-management promotional copy, checksum disclosure and copy
+  controls. Installer URLs, checksums, sizes, requirements and availability match
+  the previous release manifest exactly; release validation is unchanged.
+- Production build, all 14 tests, release metadata validation and diff whitespace
+  checks pass. The static build still exposes every installer without JavaScript.
+- Chrome visual review at 1512×949, 834×1112, 390×844 and 320×780. Mac cards stack
+  on phones, both platform logos remain clear, and no horizontal overflow or
+  broken images were found. ArrowRight selects Windows; the unavailable Windows
+  installer remains disabled. “Help me choose” opens the correct FAQ.
+- No page-script errors were captured. Chrome's automation extension logged a
+  transition-recording error; it did not affect the page or tested interactions.
+- No real installer was downloaded and no app or operator data was modified.

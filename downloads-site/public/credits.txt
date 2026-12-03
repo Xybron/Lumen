@@ -7,6 +7,12 @@ illustrations. People are fictional, not customers, staff or endorsers.
 The optical glass loop and stacked plates are original AI-generated accents.
 Exact generation prompts are included in the source project's licenses/ directory.
 
+Apple and Windows platform marks
+SVG Logos by Gil Barbara, through Iconify (@iconify-json/logos, CC0-1.0)
+https://github.com/gilbarbara/logos
+Marks identify compatible operating systems. Apple and Windows are trademarks
+of their respective owners; no endorsement or affiliation is implied.
+
 Solar icons by 480 Design, distributed through Iconify
 https://www.figma.com/community/file/1166831539721848736
 https://github.com/480-Design/Solar-Icon-Set
