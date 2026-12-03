@@ -6,6 +6,7 @@ import { useConfirmation } from '@/composables/useConfirmation';
 import { shortId } from '@/lib/ids';
 import { validateDraft, type TeamResource } from './model';
 import type { Item } from '@/types';
+import { isBackgroundGradient } from '../../../../shared/backgrounds.js';
 
 const itemKeys = ['type', 'title', 'body', 'reference', 'subtitle', 'durationMs', 'color', 'typography', 'stanzas'] as const;
 const layerKeys = ['name', 'kind', 'visible', 'locked', 'x', 'y', 'width', 'height', 'opacity', 'fit', 'text', 'color', 'background', 'fontSize', 'fontWeight', 'align', 'radius', 'animation'] as const;
@@ -37,7 +38,7 @@ export async function captureStationDrafts(save: (draft: Partial<TeamResource> &
     const scene = studio.selectedScene;
     const layers = scene.layers.filter(layer => layer.kind !== 'source').map(layer => ({ id: crypto.randomUUID(), ...pick(layer as unknown as Record<string, unknown>, layerKeys) }));
     await verifyWorkspace(); assertWorkspaceCurrent();
-    await save({ kind: 'scene', name: scene.name, document: { schemaVersion: 1, background: scene.background, layers } }); count++;
+    await save({ kind: 'scene', name: scene.name, document: { schemaVersion: 1, background: scene.background, ...(scene.backgroundGradient ? { backgroundGradient: scene.backgroundGradient } : {}), layers } }); count++;
     assertWorkspaceCurrent();
   }
   if (!count) throw new Error('No editable channel or Preview scene is available to share.');
@@ -59,6 +60,7 @@ export async function applyStationDraft(resource: TeamResource, verifyWorkspace:
     const sceneId = shortId('scene');
     const layers = Array.isArray(resource.document.layers) ? resource.document.layers as Record<string, unknown>[] : [];
     const scene = { id: sceneId, name: resource.name.slice(0, 100), background: String(resource.document.background ?? '#151619'),
+      ...(isBackgroundGradient(resource.document.backgroundGradient) ? { backgroundGradient: resource.document.backgroundGradient } : {}),
       layers: layers.filter(layer => layer.kind === 'text' || layer.kind === 'shape').map(layer => newLayer({ ...pick(layer, layerKeys), id: shortId('layer') })) };
     // Do not select Preview, Take, route outputs or modify an audio/source field.
     await studio.edit(draft => { assertWorkspaceCurrent(); draft.scenes.push(scene); });

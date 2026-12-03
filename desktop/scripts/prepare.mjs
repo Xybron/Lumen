@@ -96,6 +96,8 @@ const { prepareDocuments } = await import('./prepare-documents.mjs');
 const documents = await prepareDocuments(resources, cache);
 const { prepareVirtualDevices } = await import('./prepare-virtual-devices.mjs');
 await prepareVirtualDevices();
+const { prepareScreenSources } = await import('./prepare-screen-sources.mjs');
+await prepareScreenSources(resources);
 
 const lumen = path.join(resources, 'lumen');
 const backend = path.join(lumen, 'backend');

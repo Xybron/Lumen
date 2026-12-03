@@ -1,3 +1,4 @@
+import { nextNotesSlideIndex } from '../../shared/notes-navigation.js';
 import express, { Router, type Request, type Response, type NextFunction } from 'express';
 import https from 'node:https';
 import type { IncomingMessage } from 'node:http';
@@ -9,6 +10,7 @@ import os from 'node:os';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
+import { isBackgroundGradient } from '../../shared/backgrounds.js';
 import { parseCookie, readSession, sessionUser, userCan, SESSION_COOKIE, type SessionUser } from './auth.js';
 import { loadOwners } from './presence.js';
 import { ProductionError } from './production-store.js';
@@ -64,7 +66,9 @@ const loopback = (value: string | undefined) => value === '127.0.0.1' || value =
 function cookieValue(header: string | undefined, name: string) { try { return parseCookie(header, name); } catch { return undefined; } }
 const color = (value: string, fallback: string) => /^#[\da-f]{3,8}$/i.test(value) ? value : fallback;
 function safeScene(scene: StudioScene): MobileScene {
-  return { id: scene.id, name: scene.name, background: color(scene.background, '#15181b'), layers: scene.layers.filter(layer => layer.visible && layer.kind !== 'source').map(layer => ({
+  return { id: scene.id, name: scene.name, background: color(scene.background, '#15181b'),
+    ...(isBackgroundGradient(scene.backgroundGradient) ? { backgroundGradient: scene.backgroundGradient } : {}),
+    layers: scene.layers.filter(layer => layer.visible && layer.kind !== 'source').map(layer => ({
     id: layer.id, text: layer.kind === 'text' ? layer.text.slice(0, 500) : '', x: layer.x, y: layer.y, width: layer.width, height: layer.height,
     color: color(layer.color, '#ffffff'), background: color(layer.background, '#00000000'), fontSize: layer.fontSize, align: layer.align, opacity: layer.opacity,
   })) };
@@ -209,7 +213,10 @@ export async function createMobileController(options: MobileControllerOptions) {
         if (action.type === 'channel-take') {
           if (action.selection.kind !== 'presentation') throw new ProductionError(422, 'Choose a presentation item.');
           index = action.selection.index;
-        } else if (action.type === 'channel-step') { index += action.direction; while (items[index]?.type === 'section') index += action.direction; }
+        } else if (action.type === 'channel-step') {
+          if (channel.channel.kind === 'notes') index = nextNotesSlideIndex(items, index, action.direction) ?? -1;
+          else { index += action.direction; while (items[index]?.type === 'section') index += action.direction; }
+        }
         if (!items[index] || items[index].type === 'section') throw new ProductionError(409, 'No playable item at that position.');
         guard();
         const payload = { channelId: channel.channel.id, playlistId: channel.channel.playlistId, index, mode: 'manual', playing: false,

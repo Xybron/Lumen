@@ -9,8 +9,9 @@ import type { Content, Channel } from './schema.js';
 import type { RelayHandle } from './ws.js';
 import type { TimerAction } from '../../shared/timers.js';
 import type { StudioScene } from '../../shared/production.js';
+import { timerScheduledStart } from '../../shared/timers.js';
 
-export async function createTimers(options: { directory: string; content(): Promise<Content>; production: ProductionStore; relay: RelayHandle }) {
+export async function createTimers(options: { directory: string; content(): Promise<Content>; production: ProductionStore; relay: RelayHandle; prepareProgram?(req?: Request): Promise<void>; programReady?(): boolean }) {
   const { production, relay } = options;
   const programToken = () => { const state = production.get(); return `${state.programTransition?.id ?? ''}:${state.program?.id ?? ''}:${state.channelInsert?.id ?? ''}`; };
   function guard(expected: string) { if (programToken() !== expected) throw new ProductionError(409, 'Program changed. Remaining actions were stopped.'); }
@@ -52,11 +53,34 @@ export async function createTimers(options: { directory: string; content(): Prom
   const store = new TimerStore(options.directory, {
     channels: async () => (await options.content()).channels,
     visible: id => programChannelVisible(production.get(), id), programToken, execute,
+    presentTimer: async (id, expected) => {
+      if (options.programReady && !options.programReady()) throw new ProductionError(409, 'The engine is stopped. Start the engine and send the timer to Program.');
+      const channel = (await options.content()).channels.find(channel => channel.id === id && channel.kind === 'timer');
+      if (!channel) throw new ProductionError(404, 'This timer is no longer available.');
+      const sceneId = await sceneFor(channel, expected);
+      await production.command(production.get().revision, { type: 'take', sceneId, transition: 'cut', swapPreview: false }, () => guard(expected));
+    },
     changed: payload => relay.injectRemote({ t: 'timer-state', payload }),
   });
   await store.init();
+  const prepared = new Set<string>();
   let ticking = false;
-  const tick = () => { if (ticking) return; ticking = true; void store.tick().catch(error => console.error('[timers]', error.message)).finally(() => { ticking = false; }); };
+  const tick = () => {
+    // Re-prepare future automatic outputs after a station restart, without
+    // blocking the clock queue or repeatedly overriding a manual engine stop.
+    const armed = store.snapshot().timers.filter(timer => timer.runtime.schedule?.status === 'armed' && timer.config.schedule?.takeOnStart);
+    const keys = new Set(armed.map(timer => `${timer.channelId}:${timer.runtime.generation}`));
+    for (const key of prepared) if (!keys.has(key)) prepared.delete(key);
+    for (const timer of armed) {
+      const key = `${timer.channelId}:${timer.runtime.generation}`;
+      if (!prepared.has(key)) {
+        prepared.add(key);
+        if (!options.programReady?.() && timer.runtime.schedule!.startAt > Date.now()) void options.prepareProgram?.().catch(error => console.error('[timers] Scheduled output preparation failed:', error.message));
+      }
+    }
+    if (ticking) return; ticking = true;
+    void store.tick().catch(error => console.error('[timers]', error.message)).finally(() => { ticking = false; });
+  };
   const interval = setInterval(tick, 200); interval.unref();
   const unsubscribe = production.subscribe(tick);
   const router = Router();
@@ -68,7 +92,25 @@ export async function createTimers(options: { directory: string; content(): Prom
   router.get('/timers', route(async (_req, res) => { await store.tick(); res.set('Cache-Control', 'no-store').json(store.snapshot()); }));
   router.post('/timers/:id/command', requireSession, route(async (req, res) => {
     const id = String(req.params.id); authorize(req, id);
-    res.json(await store.command(id, TimerCommandSchema.parse(req.body)));
+    const command = TimerCommandSchema.parse(req.body);
+    let programPrepared = false;
+    if (command.type === 'arm' || command.type === 'start') {
+      const config = (await options.content()).channels.find(channel => channel.id === id && channel.kind === 'timer')?.timer;
+      if (config?.schedule?.takeOnStart && (command.type === 'arm' || store.snapshot().timers.find(timer => timer.channelId === id)?.runtime.schedule?.status === 'armed')) {
+        authorize(req, id, true);
+        if (command.type === 'arm') {
+          const at = timerScheduledStart(config, Date.now());
+          if (at === null || !Number.isFinite(at) || at <= Date.now()) throw new ProductionError(422, 'Choose a future start time before arming.');
+        }
+        // Engine startup must not hold the timer command queue: other timers
+        // and the renderer's initial timer-state request continue normally.
+        await options.prepareProgram?.(req); programPrepared = true;
+      }
+    }
+    res.json(await store.command(id, command, async config => {
+      authorize(req, id, !!config.schedule?.takeOnStart);
+      if (config.schedule?.takeOnStart && !programPrepared) throw new ProductionError(409, 'Program settings changed. Check the timer and arm it again.');
+    }));
   }));
   router.post('/timers/:id/present', requireSession, route(async (req, res) => {
     const id = String(req.params.id); authorize(req, id, true);

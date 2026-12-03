@@ -4,13 +4,35 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'self'; script-src 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Share a screen or window</title>
+  <title>Screen share</title>
   <link rel="stylesheet" href="picker.css">
 </head>
 <body>
-  <header><h1>Share a screen or window</h1><p>Choose what Lumen will capture.</p></header>
-  <main id="sources" aria-label="Screens and windows"></main>
-  <footer><label id="audio-option" hidden><input id="audio" type="checkbox"> Include system audio</label><button id="cancel" type="button">Cancel</button></footer>
+  <header>
+    <div class="heading-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="13" rx="2"/><path d="M8 21h8M12 16v5M9 9l3-3 3 3M12 6v7"/></svg></div>
+    <div><h1>Choose what to share</h1><p>A single window, or your entire screen.</p></div>
+    <button id="close" class="icon-button" type="button" aria-label="Close screen sharing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+  </header>
+  <div class="tools">
+    <div class="tabs" role="group" aria-label="Source type"><button id="windows" type="button" aria-pressed="true">Windows <span id="window-count">0</span></button><button id="screens" type="button" aria-pressed="false">Screens <span id="screen-count">0</span></button></div>
+    <div class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="search" type="search" aria-label="Find a window or screen" placeholder="Find a window…" autocomplete="off"></div>
+    <button id="refresh" type="button" class="icon-button" aria-label="Refresh" title="Refresh windows and screens"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-1l2 3M4 15l2 3a7 7 0 0 0 12-1"/></svg></button>
+  </div>
+  <p id="status" class="status" role="status" aria-live="polite"></p>
+  <div class="content">
+    <main id="sources" aria-label="Available windows" aria-busy="true"></main>
+    <section id="empty" class="empty" hidden>
+      <div class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 22h8M12 18v4M3 8h18"/></svg></div>
+      <h2 id="empty-title">Finding your windows</h2><p id="empty-copy"></p>
+      <div id="permission" hidden>
+        <ol><li>Open Screen &amp; System Audio Recording.</li><li>Enable Lumen, then quit and reopen the app.</li></ol>
+        <button id="settings" type="button" class="primary">Open System Settings <span aria-hidden="true">↗</span></button>
+        <details><summary>Already enabled?</summary><p>After a local app update, macOS may still remember the previous version. Turn Lumen off and on again here, then quit and reopen Lumen. If access stays blocked, remove its old entry and add Lumen from Applications.</p></details>
+      </div>
+      <button id="retry" type="button" hidden>Try again</button>
+    </section>
+  </div>
+  <footer><div class="selection"><span id="selection">Select a window to share</span><label id="audio-option" hidden><input id="audio" type="checkbox"> Include system audio</label></div><button id="cancel" type="button">Cancel</button><button id="share" type="button" class="primary" disabled>Share window</button></footer>
   <script src="picker.js"></script>
 </body>
 </html>

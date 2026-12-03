@@ -46,7 +46,7 @@ async function copy(value: string, label: string) {
   catch { error.value = 'Clipboard access is unavailable. Select and copy the value below.'; }
 }
 async function revoke(id: string, deviceName: string) {
-  if (!await confirmAction({ title: `Disconnect ${deviceName}?`, description: 'This device loses its station access immediately. Your desktop, scenes, stream and Main audio will not change.', confirmLabel: 'Disconnect device', tone: 'danger' })) return;
+  if (!await confirmAction({ title: 'Disconnect device?', items: [{ name: deviceName, description: 'Connected device', kind: 'device' }], description: 'This device loses its station access immediately. Your desktop, scenes, stream and Main audio will not change.', confirmLabel: 'Disconnect device', tone: 'danger' })) return;
   busy.value = true; error.value = '';
   try { await mobileRequest(`/manage/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }); }
   catch (cause) { error.value = cause instanceof Error ? cause.message : 'Could not disconnect the device.'; }

@@ -95,6 +95,25 @@ try {
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   await page.getByRole('heading', { name: 'Workspace overview', exact: true }).waitFor();
   await page.locator('[name="churchName"]').fill('Offline Church'); await page.locator('[name="churchLocation"]').fill('Accra');
+  const logoInput=page.getByLabel('Church logo image',{exact:true});
+  const brandPreview=page.getByRole('region',{name:'Notes branding preview',exact:true});
+  const readyPreview=()=>until(async()=>await brandPreview.locator('.recap-stage').getAttribute('data-preview-state')==='ready','branding preview ready');
+  await readyPreview();
+  await logoInput.setInputFiles({name:'invalid.png',mimeType:'image/png',buffer:Buffer.from('not an image')});
+  await page.getByText('This image could not be opened. Choose another logo.',{exact:true}).waitFor();
+  const beforeLogoWrites=mutations.length;
+  await logoInput.setInputFiles({name:'church.png',mimeType:'image/png',buffer:picture});
+  await page.getByRole('button',{name:'Replace church logo',exact:true}).locator('img').waitFor();
+  await readyPreview();
+  const logoDraft=await page.locator('.settings-logo-drop img').getAttribute('src');
+  assert.equal(mutations.length,beforeLogoWrites,'Choosing a logo only updates the unsaved draft');
+  for(const format of ['PDF','Images']){
+    await brandPreview.getByRole('button',{name:format,exact:true}).click();await readyPreview();
+    const frame=page.frameLocator('.settings-brand-preview iframe[title="Designed recap preview"]');
+    assert.equal(await frame.locator('.sheet').first().locator('.logo').getAttribute('src'),logoDraft);
+    assert(await frame.locator('.sheet').first().locator('.credit-mark path').count());
+  }
+  await page.screenshot({path:path.join(artifacts,'church-branding-preview.png'),fullPage:true});
   const workspaceForm = page.locator('[aria-labelledby="settings-overview-title"] form');
   const beforeSaveBounds = await workspaceForm.boundingBox();
   await page.getByRole('button', { name: 'Save changes', exact: true }).click();
@@ -115,6 +134,17 @@ try {
   await workspaceToast.waitFor({ state: 'hidden' });
   const savedWorkspace = await json(await request.get(base + '/api/settings/workspace'));
   await page.reload(); await until(async () => await page.locator('[name="churchName"]').inputValue() === 'Offline Church', 'saved details after reload');
+  assert(savedWorkspace.workspace.logo.startsWith('data:image/png;base64,'));
+  assert.equal(await page.locator('.settings-logo-drop img').getAttribute('src'),savedWorkspace.workspace.logo);
+  await page.getByRole('button',{name:'Remove logo',exact:true}).click();
+  assert.equal(await page.locator('.settings-logo-drop img').count(),0);
+  await workspaceForm.getByRole('button',{name:'Cancel',exact:true}).click();
+  assert.equal(await page.locator('.settings-logo-drop img').getAttribute('src'),savedWorkspace.workspace.logo,'Cancel restores the saved logo');
+  const dropped=await page.evaluateHandle(bytes=>{const transfer=new DataTransfer();transfer.items.add(new File([new Uint8Array(bytes)],'dropped-church.png',{type:'image/png'}));return transfer;},[...picture]);
+  await page.locator('.settings-logo-drop').dispatchEvent('drop',{dataTransfer:dropped});await dropped.dispose();
+  await until(()=>page.locator('.settings-logo-field').getAttribute('aria-busy').then(value=>value==='false'),'drop finishes');
+  assert.equal(await page.locator('.settings-logo-drop img').getAttribute('src'),logoDraft,'Drop follows the same image normalization');
+  checks.push('Church logo validates uploads, previews both export formats, saves offline, survives reload, supports drop and restores on Cancel');
   checks.push('Offline settings open through the account menu, save locally, reload, and do not initialize cloud preparation');
 
   await page.locator('[name="churchName"]').fill('Unsaved operator draft');
@@ -216,6 +246,8 @@ try {
   await operatorPage.getByRole('heading', { name: 'Workspace overview', exact: true }).waitFor();
   await until(async () => await operatorPage.locator('[name="churchName"]').inputValue() === 'Updated by another administrator', 'operator reads same workspace');
   assert(await operatorPage.locator('[name="churchName"]').isDisabled());
+  assert(await operatorPage.getByRole('button',{name:'Replace church logo',exact:true}).isDisabled());
+  assert(await operatorPage.getByRole('button',{name:'Remove logo',exact:true}).isDisabled());
   assert.equal(await operatorPage.getByRole('button', { name: 'Save changes', exact: true }).count(), 0);
   const operatorLicense = await json(await operatorContext.request.get(base + '/api/settings/workspace'));
   assert.deepEqual(operatorLicense.license, savedWorkspace.license, 'Both individual accounts share the church license record');

@@ -52,7 +52,7 @@ function styleFor(layer: SceneLayer) {
 }
 </script>
 <template>
-  <div class="scene-poster" :style="{ background: scene.background }" aria-hidden="true">
+  <div class="scene-poster" :style="{ backgroundColor: scene.background, backgroundImage: scene.backgroundGradient || undefined }" aria-hidden="true">
     <div v-for="layer in layers" :key="layer.id" class="poster-layer" :data-layer-id="layer.id" :style="styleFor(layer)">
       <img v-if="layer.mediaBackground && backgroundPoster(layer)" class="layer-media-background" :src="backgroundPoster(layer)" :style="{ objectFit: layer.mediaBackground.fit }" loading="lazy" decoding="async" draggable="false" alt="" />
       <div v-if="layer.mediaBackground?.dim" class="layer-media-dim" :style="{ opacity: layer.mediaBackground.dim }" />

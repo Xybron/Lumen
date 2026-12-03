@@ -11,6 +11,8 @@ export interface ChurchWorkspaceProfile {
   id: string;
   name: string;
   location: string;
+  /** Normalized PNG data, configured by a workspace administrator. */
+  logo?: string;
   revision: number;
   updatedAt: string;
   mode: 'local' | 'provisioned';
@@ -29,4 +31,6 @@ export interface WorkspaceSettingsUpdate {
   revision: number;
   name: string;
   location: string;
+  /** Normalized PNG data, configured by a workspace administrator. */
+  logo?: string;
 }

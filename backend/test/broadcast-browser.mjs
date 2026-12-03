@@ -68,7 +68,7 @@ async function unifiedSetup(target, label) {
   assert.equal(await dialog(target).getByRole('button', { name: 'Overview', exact: true }).count(), 0);
   assert.equal(await dialog(target).getByRole('button', { name: 'Setup', exact: true }).count(), 0);
   assert.equal(await dialog(target).getByLabel('Stream quality', { exact: true }).isVisible(), true, `${label}: quality is available in the default setup view`);
-  assert.equal(await dialog(target).getByLabel('Record with stream', { exact: true }).isVisible(), true, `${label}: the per-session recording choice is available without navigation`);
+  assert.equal(await dialog(target).getByRole('region', { name: 'Recording for this stream', exact: true }).isVisible(), true, `${label}: recording intent or the current recording is visible without navigation`);
 }
 async function navigate(target, url) { await target.evaluate(async path => { await document.querySelector('#app').__vue_app__.config.globalProperties.$router.push(path); }, url); await until(() => new URL(target.url()).pathname === url, `Operator route ${url}`); }
 async function publicPixel(color) {
@@ -233,7 +233,7 @@ try {
   await unifiedSetup(page, 'Desktop initial setup');
   assert.equal(await dialog(page).getByRole('button', { name: 'Save setup', exact: true }).count(), 0, 'Unchanged setup has no redundant Save action');
   assert.equal(await dialog(page).getByRole('button', { name: 'Refresh stream checks', exact: true }).isVisible(), true);
-  assert.equal(await dialog(page).getByLabel('Record new streams by default', { exact: true }).isVisible(), false, 'Station-wide defaults remain tucked into their disclosure');
+  assert.equal(await dialog(page).getByLabel('Record new streams by default', { exact: true }).count(), 0, 'Recording no longer has a hidden station default');
   assert.equal(await dialog(page).locator('.broadcast-program-monitor video').count(), 0, 'Opening Go Live with an offline engine does not create a monitor or start production');
   assert.equal((await status()).state, 'offline', 'Opening Go Live never starts an offline engine');
   const initialReadiness = (await snapshot()).preflight;
@@ -246,7 +246,7 @@ try {
   await page.setViewportSize({ width: 1512, height: 982 });
   const initialStartWrites = mutations.filter(value => value.pathname.endsWith('/broadcast/start')).length;
   await dialog(page).getByRole('button', { name: 'Review stream', exact: true }).click(); await dialog(page).getByRole('heading', { name: 'Ready to go live?', exact: true }).waitFor();
-  assert.equal(await dialog(page).getByRole('button', { name: 'Go Live', exact: true }).isDisabled(), true, 'Readiness blocker prevents the final Go Live action');
+  assert.equal(await dialog(page).getByRole('button', { name: 'Go live without recording', exact: true }).isDisabled(), true, 'Readiness blocker prevents the final Go Live action');
   assert.equal(mutations.filter(value => value.pathname.endsWith('/broadcast/start')).length, initialStartWrites, 'Reviewing a blocked setup never starts publishing');
   await page.screenshot({ path: path.join(directory, 'go-live-readiness-blocked.png'), fullPage: true });
   await dialog(page).getByRole('region', { name: 'Confirm stream start', exact: true }).waitFor();
@@ -268,17 +268,11 @@ try {
   assert.equal((await snapshot()).config.watch.enabled, false, 'Inline destination controls remain local edits until saved');
   assert.equal(await dialog(page).getByRole('button', { name: 'Review stream', exact: true }).isDisabled(), true, 'Unsaved setup cannot silently become the live destination set');
   await dialog(page).getByLabel('Stream quality', { exact: true }).selectOption('1080p');
-  await dialog(page).getByText('Station defaults', { exact: true }).click();
-  const recordingDefault = dialog(page).getByLabel('Record new streams by default', { exact: true });
-  await recordingDefault.waitFor({ state: 'visible' });
-  assert.equal(await recordingDefault.isChecked(), true);
-  await recordingDefault.uncheck();
-  assert.equal(await dialog(page).getByLabel('Record with stream', { exact: true }).isChecked(), true, 'Changing a station default never silently changes the current session recording choice');
+  await dialog(page).getByRole('radio', { name: 'Stream and record', exact: true }).check();
   await new Promise(resolve => setTimeout(resolve, 6500));
-  assert.equal(await dialog(page).getByLabel('Stream quality', { exact: true }).inputValue(), '1080p', 'Background status polling preserves the unsaved quality choice');
-  assert.equal(await dialog(page).getByLabel('Enable Lumen Watch destination', { exact: true }).isChecked(), true, 'Background polling preserves the unsaved Watch toggle');
-  assert.equal(await recordingDefault.isChecked(), false, 'Background polling preserves the unsaved station recording default');
-  assert.equal(await dialog(page).getByLabel('Record with stream', { exact: true }).isChecked(), true, 'Per-session recording stays independent of saved-default hydration');
+  assert.equal(await dialog(page).getByLabel('Stream quality', { exact: true }).inputValue(), '1080p', 'Background polling preserves unsaved quality');
+  assert.equal(await dialog(page).getByLabel('Enable Lumen Watch destination', { exact: true }).isChecked(), true);
+  assert.equal(await dialog(page).getByRole('radio', { name: 'Stream and record', exact: true }).isChecked(), true, 'Polling preserves explicit consent within the current attempt');
   if (!await dialog(page).getByLabel('YouTube stream key', { exact: true }).isVisible()) await dialog(page).getByRole('button', { name: 'Configure YouTube destination', exact: true }).click();
   assert.equal(await dialog(page).getByLabel('YouTube stream key', { exact: true }).inputValue(), privateKey, 'Background polling preserves the unsaved write-only key');
   await dialog(page).getByRole('button', { name: 'Configure Instagram destination', exact: true }).click();
@@ -286,10 +280,7 @@ try {
   assert.equal(await dialog(page).getByLabel('Instagram stream key', { exact: true }).inputValue(), instagramKey);
   await dialog(page).getByRole('button', { name: 'Configure YouTube destination', exact: true }).click();
   assert.equal((await snapshot()).config.profile, '720p', 'Quality remains saved at the original profile until explicit Save setup');
-  assert.equal((await snapshot()).config.recordOnStart, true, 'An unsaved default has not changed station settings');
-  await recordingDefault.check();
-  await dialog(page).getByText('Station defaults', { exact: true }).click();
-  assert.equal(await recordingDefault.isVisible(), false);
+  assert.equal((await snapshot()).config.recordOnStart, false, 'Per-stream consent never changes a saved default');
   await dialog(page).getByLabel('Stream quality', { exact: true }).selectOption('720p');
   await dialog(page).getByRole('button', { name: 'Save setup', exact: true }).click(); await until(async () => { const value = await snapshot(); return value.config.watch.enabled && value.config.destinations.every(destination => destination.configured && destination.enabled); }, 'masked inline destination setup is saved');
   await dialog(page).getByText('Setup saved', { exact: true }).waitFor();
@@ -312,17 +303,17 @@ try {
   await dialog(page).getByRole('button', { name: 'Copy Lumen Watch link', exact: true }).click();
   assert.deepEqual(await page.evaluate(() => window.__broadcastCopied.at(-1)), { text: `${relayOrigin}/watch/live`, active: true });
   const startWrites = mutations.filter(value => value.pathname.endsWith('/broadcast/start')).length;
-  await dialog(page).getByLabel('Record with stream', { exact: true }).uncheck();
+  await dialog(page).getByRole('radio', { name: 'Stream only', exact: true }).check();
   await dialog(page).getByRole('button', { name: 'Review stream', exact: true }).click(); await dialog(page).getByRole('heading', { name: 'Ready to go live?', exact: true }).waitFor();
-  assert.equal(await dialog(page).locator('.broadcast-confirmation dl').getByText('Local recording', { exact: true }).count(), 0, 'Unchecked recording omits the irrelevant confirmation summary row');
+  await dialog(page).getByRole('heading', { name: 'No local recording', exact: true }).waitFor();
   assert.equal(await dialog(page).getByLabel('Service recording name', { exact: true }).count(), 0, 'Unchecked recording hides the recording-name field');
   assert.equal((await status()).state, 'offline', 'Setup, sharing and review leave the offline engine untouched');
   await page.screenshot({ path: path.join(directory, 'go-live-review-no-recording.png'), fullPage: true });
   await dialog(page).getByRole('button', { name: 'Back to setup', exact: true }).click(); assert.equal(mutations.filter(value => value.pathname.endsWith('/broadcast/start')).length, startWrites);
-  checks.push('One Go Live setup view exposes quality and per-session recording without tabs; station defaults stay optional and independent, unsaved defaults/keys/toggles/quality survive polling, inline changes require explicit Save setup, all three platform keys stay write-only, readiness blocks missing destinations, and review/share never starts publishing; all platform traffic is constructor-rewritten to isolated loopback TLS receivers');
-  await dialog(page).getByLabel('Record with stream', { exact: true }).check();
+  checks.push('One Go Live setup view exposes quality and per-session recording without tabs; recording is an explicit per-stream choice, unsaved keys/toggles/quality survive polling, inline changes require explicit Save setup, all three platform keys stay write-only, readiness blocks missing destinations, and review/share never starts publishing; all platform traffic is constructor-rewritten to isolated loopback TLS receivers');
+  await dialog(page).getByRole('radio', { name: 'Stream and record', exact: true }).check();
   await dialog(page).getByRole('button', { name: 'Review stream', exact: true }).click();
-  await dialog(page).locator('.broadcast-confirmation dl').getByText('Local recording', { exact: true }).waitFor();
+  await dialog(page).getByRole('heading', { name: 'Recording will start on this station', exact: true }).waitFor();
   await dialog(page).getByLabel('Service recording name', { exact: true }).fill('Broadcast service fixture');
   await page.keyboard.press('Control+Enter'); assert.equal(mutations.filter(value => value.pathname.endsWith('/broadcast/start')).length, startWrites);
   if (process.env.LUMEN_REHEARSAL_COMPETING_ENCODE === '1') {
@@ -342,7 +333,7 @@ try {
       window.__competingEncode = { stats, stop: () => { recorder.stop(); clearInterval(timer); stream.getTracks().forEach(track => track.stop()); } };
     });
   }
-  await dialog(page).getByRole('button', { name: 'Go Live', exact: true }).click();
+  await dialog(page).getByRole('button', { name: 'Go live & record', exact: true }).click();
   const startupSamples = []; let sampledAt = 0;
   const active = await until(async () => {
     const value = await snapshot();
@@ -423,7 +414,7 @@ try {
   await dialog(operatorPage).getByRole('button', { name: 'End stream', exact: true }).click();
   await dialog(operatorPage).getByRole('region', { name: 'Confirm stream end', exact: true }).waitFor();
   assert.equal(await dialog(operatorPage).getByRole('radio', { name: 'Keep recording when ending stream', exact: true }).isChecked(), true);
-  await dialog(operatorPage).getByRole('button', { name: 'End stream', exact: true }).click(); await until(async () => (await snapshot()).session.state === 'stopped', 'operator ends the broadcast with default keep-recording');
+  await dialog(operatorPage).getByRole('button', { name: 'End stream only', exact: true }).click(); await until(async () => (await snapshot()).session.state === 'stopped', 'operator ends the broadcast with default keep-recording');
   assert.equal((await status()).recording.id, recordingId); assert.equal((await status()).state, 'running'); await until(async () => (await (await fetch(`${relayOrigin}/api/watch/live`)).json()).status === 'offline', 'independent public relay visibly goes Offline');
   assert.deepEqual(await production(), switched);
   await page.bringToFront(); await page.locator('.stream-alert').getByText('Stream ended', { exact: true }).waitFor();
@@ -435,13 +426,13 @@ try {
   const fullHdState = await production();
   await json(await admin.request.put(`${base}/api/studio/broadcast/config`, { data: { profile: '1080p' } }));
   await unifiedSetup(operatorPage, 'Operator setup after ending the stream');
-  await dialog(operatorPage).getByLabel('Record with stream', { exact: true }).uncheck();
+  await dialog(operatorPage).getByRole('heading', { name: 'A recording is already running', exact: true }).waitFor();
   await dialog(operatorPage).getByRole('button', { name: 'Review stream', exact: true }).click();
   await dialog(operatorPage).getByRole('heading', { name: 'Ready to go live?', exact: true }).waitFor();
-  assert.equal(await dialog(operatorPage).locator('.broadcast-confirmation dl').getByText('Local recording', { exact: true }).count(), 0);
+  await dialog(operatorPage).getByRole('heading', { name: 'Your current recording will continue', exact: true }).waitFor();
   assert.equal(await dialog(operatorPage).getByLabel('Service recording name', { exact: true }).count(), 0);
   assert.equal(await dialog(operatorPage).locator('.broadcast-program-monitor video').count(), 0, 'Entering confirmation releases the automatic monitor');
-  await dialog(operatorPage).getByRole('button', { name: 'Go Live', exact: true }).click();
+  await dialog(operatorPage).getByRole('button', { name: 'Go live · keep recording', exact: true }).click();
   await until(async () => (await snapshot()).session.watch.state === 'live', 'second session reuses the already-running local recording', 60000); assert.equal((await status()).recording.id, recordingId);
   const fullSize = await until(async () => (await fixtureStats()).receivers.find(value => value.name === 'youtube' && value.number === 2 && value.bytes > 10000), '1080p platform receives media');
   const fullProbe = await ff(['-hide_banner', '-i', path.join(directory, 'local-rtmps', fullSize.filename), '-t', '0.1', '-f', 'null', '-']);
@@ -454,7 +445,7 @@ try {
   assert.ok((await snapshot()).session.destinations.every(destination => destination.state === 'live' && destination.retries === 0), 'All 1080p loopback destinations stay live without retrying throughout the motion sample');
   checks.push(`${sampleSeconds}s of moving Program projection, local recording, three loopback RTMPS destinations and independent HLS at 1080p; generated stereo Main audio ${fullHdEnergy.map(value => value.toFixed(3)).join('/')}`);
   const minimumRecordingMs = Date.now() - Date.parse(active.production.recording.createdAt);
-  await dialog(operatorPage).getByRole('button', { name: 'End stream', exact: true }).click(); await dialog(operatorPage).getByRole('radio', { name: 'Stop recording when ending stream', exact: true }).check(); await dialog(operatorPage).getByRole('button', { name: 'End stream', exact: true }).click();
+  await dialog(operatorPage).getByRole('button', { name: 'End stream', exact: true }).click(); await dialog(operatorPage).getByRole('radio', { name: 'Stop recording when ending stream', exact: true }).check(); await dialog(operatorPage).getByRole('button', { name: 'End stream & recording', exact: true }).click();
   await until(async () => (await snapshot()).session.state === 'stopped' && !(await status()).recording, 'explicit stop-both ends the recording without stopping Studio');
   const recording = await until(async () => (await recordingList()).find(value => value.id === recordingId && value.status === 'complete'), 'independent local recording finalizes', 60000);
   assert.ok(recording.bytes > 10000); const file = await admin.request.get(`${base}/api/studio/recordings/${recordingId}/download`); assert.equal(file.status(), 200); const savedRecording = path.join(directory, 'actual-independent-recording.webm'); await fs.writeFile(savedRecording, await file.body());
@@ -472,16 +463,11 @@ try {
   const recordedMotion = await verifyCameraMotion(savedRecording, 'local Program recording');
   const finalFanout = await fixtureStats(); assert.equal(finalFanout.spawned.filter(value => value.kind === 'encoder').length, 2, 'Each of two broadcast sessions has one actual encoder'); assert.equal(finalFanout.spawned.filter(value => value.kind === 'youtube').length, 2); assert.equal(finalFanout.spawned.filter(value => value.kind === 'facebook').length, 2); assert.equal(finalFanout.spawned.filter(value => value.kind === 'instagram').length, 2);
   assert.deepEqual(await production(), fullHdState); assert.equal((await status()).state, 'running'); assert.deepEqual([digest(await fs.readFile(videoFile)), digest(await fs.readFile(toneFile))], sourceHashes);
-  checks.push('Recording-off confirmation hides its row/name and preserves an existing recording on restart; explicit Stop both produces a real seekable video/audio recording while Studio, scene state, original media and Main audio remain intact');
+  checks.push('Confirmation explicitly names the existing recording, hides the new-name field and preserves it on restart; explicit Stop both produces a real seekable video/audio recording while Studio, scene state, original media and Main audio remain intact');
   for (const [width, height] of [[1024, 768], [390, 844]]) {
     await operatorPage.setViewportSize({ width, height }); await panelBounds(operatorPage, `${width}px unified setup`); await unifiedSetup(operatorPage, `${width}px unified setup`);
     await operatorPage.screenshot({ path: path.join(directory, `go-live-unified-${width}.png`), fullPage: true });
-    await dialog(operatorPage).getByText('Station defaults', { exact: true }).click();
-    assert.equal(await dialog(operatorPage).getByLabel('Record new streams by default', { exact: true }).isVisible(), true);
-    assert.equal(await dialog(operatorPage).getByLabel('Record new streams by default', { exact: true }).isDisabled(), true, 'Operators can inspect but cannot alter station defaults');
-    await panelBounds(operatorPage, `${width}px optional station defaults`);
-    await operatorPage.screenshot({ path: path.join(directory, `go-live-defaults-${width}.png`), fullPage: true });
-    await dialog(operatorPage).getByText('Station defaults', { exact: true }).click();
+    assert.equal(await dialog(operatorPage).getByRole('radio', { name: 'Stream only', exact: true }).isChecked(), true);
   }
   await close(operatorPage);
   const healthFixture = await json(await admin.request.get(`${base}/api/studio/diagnostics`));

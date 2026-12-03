@@ -3,9 +3,9 @@ import { usePlaybackStore } from '@/stores/playback';
 
 // Operator keyboard shortcuts for the focused channel, scoped through the
 // playback shim (which targets the focused engine and enforces read-only).
-export function useChannelKeyboard(opts: { onToggleShortcuts: () => void }) {
+export function useChannelKeyboard(opts: { enabled?: () => boolean; onToggleShortcuts: () => void }) {
   const playback = usePlaybackStore();
-  useShortcuts({
+  const handlers = {
     Space: () => playback.toggle(),
     ArrowRight: () => playback.goNext(),
     Enter: () => playback.goNext(),
@@ -17,5 +17,6 @@ export function useChannelKeyboard(opts: { onToggleShortcuts: () => void }) {
     ...Object.fromEntries(
       Array.from({ length: 9 }, (_, i) => [String(i + 1), () => playback.jumpTo(i)]),
     ),
-  });
+  };
+  useShortcuts(Object.fromEntries(Object.entries(handlers).map(([key, handler]) => [key, () => { if (opts.enabled?.() !== false) handler(); }])));
 }

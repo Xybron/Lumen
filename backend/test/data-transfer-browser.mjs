@@ -14,6 +14,7 @@ import { chromium } from 'playwright-core';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const artifacts = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-data-transfer-'));
 const { WorshipLibrary } = await import('../dist/worship-library.js');
+const { NotesStore } = await import('../dist/notes-store.js');
 const { ContentSchema } = await import('../dist/schema.js');
 const { initialProduction } = await import('../dist/production-schema.js');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQ2kAAAAASUVORK5CYII=', 'base64');
@@ -26,7 +27,7 @@ const sourceBible = { version: { id: 'SPAN', name: 'Synthetic portable range', l
 ] };
 const sourceImage = 'media/backgrounds/portable-image.png', orphanImage = 'media/backgrounds/unselected-image.png';
 const none = () => ({ bibles: [], songs: [], presentations: [], media: [], scenes: [], recordings: [], setlists: [], clips: [], settings: false });
-const zero = () => ({ bibles: 0, songs: 0, presentations: 0, media: 0, scenes: 0, recordings: 0, setlists: 0, clips: 0, settings: 0 });
+const zero = () => ({ bibles: 0, songs: 0, presentations: 0, notes: 0, media: 0, scenes: 0, recordings: 0, setlists: 0, clips: 0, settings: 0 });
 const stations = [], errors = [], takes = [], checks = [];
 const explicitMusicStarts = [];
 let musicPlayRequested = false;
@@ -68,6 +69,17 @@ async function seed(name, source) {
     destinations: [{ id: 'existing_screen', kind: 'screen', label: 'Existing screen' }], routes: [],
     program: { programSourceId: null, previewSourceId: null },
   });
+  if (source) {
+    const slide = { id: 'portable_note', type: 'notes', title: 'Published note', body: 'Published text', durationMs: 30000, reference: '', subtitle: '' };
+    content.playlists.push({ id: 'portable_notes', name: 'Portable Notes', items: [slide] });
+    content.channels.push({ id: 'portable_notes_channel', name: 'Portable Notes', kind: 'notes', playlistId: 'portable_notes', defaultMode: 'manual' });
+    const notes = new NotesStore(path.join(dir, 'notes.db'));
+    try {
+      notes.saveDraft('portable_notes_channel', 'portable_note', 0, { title: 'Private portable note', body: 'A private draft kept separately from its published slide.', reference: 'John 3:16', layout: 'statement', background: { kind: 'image', src: sourceImage }, typography: { size: 'xl', align: 'center' } });
+      notes.appendSegment('portable_notes_channel', 'portable_note', 'fixture-session', 1, 'A saved synthetic transcript phrase.', false);
+      notes.saveRecap('portable_notes_channel', 'portable_note', 0, { content: { title: 'Portable creative set', preacher: 'Fixture speaker', mainScripture: 'John 3:16', serviceDate: '2026-12-03', sections: [{ kind: 'summary', heading: 'Summary', paragraphs: ['A saved creative set.'], points: [] }], reviewNotes: [] }, design: { theme: 'aurora', shape: 'portrait', pdfOrientation: 'portrait', logo: false, pageNumbers: true, footer: 'Fixture church' }, source: { text: 'A saved synthetic transcript phrase.', hash: 'a'.repeat(64), phrases: 1 }, model: 'fixture', generatedAt: '2026-12-03T00:00:00.000Z' });
+    } finally { notes.close(); }
+  }
   await fs.writeFile(path.join(dir, 'content.json'), JSON.stringify(content));
   if (source) {
     await fs.writeFile(path.join(dir, sourceImage), png);
@@ -526,13 +538,16 @@ try {
   await fs.writeFile(clearAudioFile, wave); await fs.writeFile(keepAudioFile, wave);
   await targetPage.getByRole('link', { name: 'Back to Studio', exact: true }).click();
   const audioPlayer = targetPage.locator('.music-mini-player:visible');
-  await audioPlayer.getByTitle('Open queue', { exact: true }).click();
+  await audioPlayer.getByRole('button', { name: 'Open music queue', exact: true }).click();
   const queuePopover = targetPage.locator('[data-slot="popover-content"]:visible').filter({ has: targetPage.getByRole('heading', { name: 'Music queue', exact: true }) });
-  await queuePopover.locator('input[type=file]').setInputFiles([clearAudioFile, keepAudioFile]);
+  await queuePopover.getByRole('button', { name: 'Add music', exact: true }).click();
+  const chooseAudio = targetPage.waitForEvent('filechooser');
+  await targetPage.getByRole('menuitem', { name: 'Upload audio', exact: true }).click();
+  await (await chooseAudio).setFiles([clearAudioFile, keepAudioFile]);
   const queuedMusic = await until(async () => { const music = (await json(target, 'content')).music; return music.queue.length === 2 ? music : null; }, 'two synthetic tracks finish uploading');
   const selectedAudio = queuedMusic.queue.find(value => value.endsWith('-selected-audio.wav')), retainedAudio = queuedMusic.queue.find(value => value.endsWith('-retained-audio.wav'));
   assert.ok(selectedAudio && retainedAudio);
-  await selectMusicMode(queuePopover, 'Playlist');
+  await selectMusicMode(queuePopover, 'Play queue');
   await until(async () => (await json(target, 'content')).music.mode === 'playlist', 'playlist mode saves');
   await targetPage.keyboard.press('Escape');
   // Music now feeds Program from Studio. Keep real browser audio and queue
@@ -575,8 +590,8 @@ try {
   let removedTrackReloads = 0;
   const observeRemovedReload = request => { if (new URL(request.url()).pathname === `/${selectedAudio}`) removedTrackReloads++; };
   targetPage.on('request', observeRemovedReload);
-  await audioPlayer.getByTitle('Open queue', { exact: true }).click();
-  await selectMusicMode(queuePopover, 'Playlist');
+  await audioPlayer.getByRole('button', { name: 'Open music queue', exact: true }).click();
+  await selectMusicMode(queuePopover, 'Play queue');
   await until(async () => (await json(target, 'content')).music.mode === 'playlist', 'retained queue mode saves');
   await targetPage.keyboard.press('Escape');
   musicPlayRequested = true;
@@ -587,10 +602,50 @@ try {
   assert.equal(removedTrackReloads, 0, 'Play cannot resurrect the removed cached audio');
   targetPage.off('request', observeRemovedReload);
   await audioPlayer.getByRole('button', { name: 'Pause music', exact: true }).click();
-  await audioPlayer.getByTitle('Open queue', { exact: true }).click();
-  await selectMusicMode(queuePopover, 'Single'); await targetPage.keyboard.press('Escape');
+  await audioPlayer.getByRole('button', { name: 'Open music queue', exact: true }).click();
+  await selectMusicMode(queuePopover, 'Play once'); await targetPage.keyboard.press('Escape');
   await until(() => targetPage.evaluate(() => window.__clearedAudioElement?.paused), 'synthetic audio playback stops at test end');
   checks.push('Clearing selected playing audio removes it from the queue, releases its Audio source, retains other tracks, and Play loads the retained track without resurrecting deleted media');
+
+  await sourcePage.goto(source.base);
+  const notesExport = await openTransfer(sourcePage);
+  await notesExport.getByTestId('transfer-clear-all').click();
+  await selectItem(notesExport, 'notes', 'portable_notes', true);
+  await notesExport.getByText('1 slide · 1 draft · 1 transcript · 1 creative set', { exact: true }).waitFor();
+  await sourcePage.screenshot({ path: path.join(artifacts, 'notes-export.png') });
+  const notesDownload = sourcePage.waitForEvent('download');
+  await notesExport.getByTestId('transfer-export').click();
+  const notesFile = path.join(artifacts, 'notes.lumen'); await (await notesDownload).saveAs(notesFile);
+  const notesImport = await openTransfer(targetPage);
+  const notesPreview = await uploadPreview(target, notesImport, notesFile);
+  assert.equal(notesPreview.catalog.notes.length, 1); assert.deepEqual(notesPreview.catalog.presentations, []);
+  await notesImport.getByTestId('transfer-category-notes').click();
+  assert.equal(await notesImport.getByTestId('transfer-item-notes-portable_notes').isChecked(), true);
+  await targetPage.setViewportSize({ width: 760, height: 600 });
+  await notesImport.getByTestId('transfer-import').scrollIntoViewIfNeeded();
+  const importBox = await notesImport.getByTestId('transfer-import').boundingBox();
+  assert.ok(importBox && importBox.y >= 0 && importBox.y + importBox.height <= 600, 'Notes import action is reachable at a short viewport');
+  await targetPage.screenshot({ path: path.join(artifacts, 'notes-import-compact.png') });
+  const notesOffset = await targetPage.evaluate(() => window.__transferResponses.length);
+  await notesImport.getByTestId('transfer-import').click();
+  const notesResult = await capturedResponse(targetPage, 'import', notesOffset); assert.equal(notesResult.imported.notes, 1);
+  await notesImport.getByTestId('transfer-result').waitFor();
+  await notesImport.getByRole('button', { name: 'Done', exact: true }).click();
+  await targetPage.setViewportSize({ width: 1512, height: 982 });
+  const afterNotes = await json(target, 'content'), notesChannel = afterNotes.channels.find(channel => channel.name === 'Portable Notes');
+  const notesSlide = afterNotes.playlists.find(playlist => playlist.id === notesChannel.playlistId).items[0];
+  const note = await json(target, `notes/channels/${notesChannel.id}/items/${notesSlide.id}`);
+  assert.equal(note.draft.body, 'A private draft kept separately from its published slide.');
+  assert.equal(note.segments[0].text, 'A saved synthetic transcript phrase.');
+  const creative = await json(target, `notes/channels/${notesChannel.id}/items/${notesSlide.id}/recaps`);
+  assert.equal(creative.recaps[0].title, 'Portable creative set'); assert.equal(creative.recaps[0].design.theme, 'aurora');
+  await targetPage.goto(`${target.base}/?channel=${encodeURIComponent(notesChannel.id)}`);
+  await targetPage.getByRole('button', { name: 'Open Notes', exact: true }).click();
+  await targetPage.getByRole('button', { name: 'Open workspace: Private portable note', exact: true }).click();
+  await targetPage.getByRole('textbox', { name: 'Notes draft text', exact: true }).waitFor();
+  assert.equal(await targetPage.getByRole('textbox', { name: 'Notes draft text', exact: true }).inputValue(), note.draft.body);
+  await targetPage.screenshot({ path: path.join(artifacts, 'notes-restored.png') });
+  checks.push('Notes export/import preserves private drafts, transcripts, creative sets, backgrounds and Notes-library navigation at desktop and short viewports');
 
   assert.deepEqual(errors, []); assert.equal(takes.length, 0);
   assert.notEqual((await json(target, 'studio/status')).state, 'running', 'Explicit music starts never run the real output engine');

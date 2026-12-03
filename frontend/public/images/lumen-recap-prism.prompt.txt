@@ -1,0 +1,9 @@
+Lumen Create & share artwork. Generated with the built-in imagegen tool.
+Selected glass-prism variation, 2026-12-02. Converted to 1200 × 800 WebP.
+
+Use case: stylized-concept.
+Asset type: premium refracted-glass artwork for the left editorial panel of Lumen's Create & share interface. This is a brand-new image, variation 2, "Glass prism".
+Primary request: three thick translucent rounded-rectangular optical-glass leaves arranged as a compact upright fan, each rotated a little from the next like the pages of an opening book. Distinct modern abstract sculpture, asymmetrical but balanced. Beautiful stepped depth and finely polished edges, rich forest-green glass transmitting pale lime light. Avoid literal readable pages, documents or lettering.
+Scene/backdrop: deep charcoal forest-green seamless studio and subtle reflective ground, spacious landscape 3:2 composition. Entire sculpture fits within upper two-thirds with comfortable margins. Lower quarter fades into dark unobtrusive negative space so this image will blend gracefully above typography in an app panel.
+Style/medium: sophisticated photorealistic 3D optical-glass product rendering. Broad soft ivory studio light, lively yet restrained pale-lime edge highlights, visible refracted patterns through the overlapping leaves and a faint caustic beneath. Palette charcoal #101713, forest #173522, lime #DFFF74. Materials clearly transparent crystal with depth, not metal, wax or opaque acrylic.
+Constraints: no text, captions, watermarks, logos, interface or border; no glitter, no rainbow color, no decorative particles. Strong readable silhouette, calm background. One compact unified composition, not a contact sheet. This variation should feel more architectural and layered than a flowing glass ribbon.

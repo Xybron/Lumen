@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { computed, nextTick, ref, watch } from 'vue';
 import { ChevronLeft, ChevronRight, LockKeyhole, Monitor, Music2 } from 'lucide-vue-next';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -176,7 +177,7 @@ async function save() {
             <div class="song-headline"><span><Monitor :size="15" aria-hidden="true" />Projection preview</span><small>16:9</small></div>
             <div class="song-screen">
               <ContentLayer v-if="previewItem" :item="previewItem" />
-              <span v-else class="song-empty">Your lyrics appear here</span>
+              <div v-else class="song-empty"><EmptyStateIcon subject="lyrics" /><span>Your lyrics appear here</span></div>
             </div>
             <div class="song-navigation">
               <button type="button" class="w-icon" aria-label="Previous section" :disabled="index === 0" @click="index--"><ChevronLeft :size="16" /></button>

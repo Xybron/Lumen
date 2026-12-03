@@ -14,7 +14,8 @@
 ):not(:where(
   .muted, .armed, .recording, .is-program, .is-live, .engine-control,
   .graphics-palette button, .graphics-gradient-palettes button,
-  .notes-themes button, .color-options button, .channel-chip > button, [data-selection-swatch]
+  .notes-themes button, .color-options button, .channel-chip > button,
+  .channel-group > button, .scene-card, .multiview-scene, [data-selection-swatch]
 )) {
   color: var(--accent) !important;
   background: var(--selection-fill) !important;

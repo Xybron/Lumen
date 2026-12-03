@@ -26,6 +26,10 @@ const gradientColors = new Map<string, number[]>();
 let colorProbe: CanvasRenderingContext2D | null = null;
 function colorChannels(color: string) {
   const cached = gradientColors.get(color); if (cached) return cached;
+  // Built-in backgrounds use opaque hex stops. They need no DOM color probe,
+  // including when the same painter renders timers on an offscreen canvas.
+  const opaqueHex = color.match(/^#([a-f\d]{6})$/i);
+  if (opaqueHex) return [0, 2, 4].map(index => parseInt(opaqueHex[1].slice(index, index + 2), 16)).concat(1);
   if (!colorProbe) { const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1; colorProbe = canvas.getContext('2d')!; }
   colorProbe.fillStyle = color;
   const normalized = String(colorProbe.fillStyle), hex = normalized.match(/^#([a-f\d]{6})$/i), rgb = normalized.match(/^rgba?\(([^)]+)\)$/);

@@ -4,7 +4,7 @@ export interface MobilePermissions { studio: boolean; channels: boolean; audio: 
 export interface MobileDevice { id: string; name: string; permissions: MobilePermissions; expiresAt: number }
 export interface MobileLease { id: string; deviceId: string; name: string; expiresAt: number }
 export interface MobileScene {
-  id: string; name: string; background: string;
+  id: string; name: string; background: string; backgroundGradient?: string;
   layers: { id: string; text: string; x: number; y: number; width: number; height: number; color: string; background: string; fontSize: number; align: 'left' | 'center' | 'right'; opacity: number }[];
 }
 export type MobileSelection = CueSelection | { kind: 'presentation'; index: number };

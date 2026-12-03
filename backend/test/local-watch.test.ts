@@ -95,7 +95,7 @@ test('a station with no saved stream setup gets normal safe defaults plus local 
   const { directory, config } = await temporaryConfig();
   const service = await createBroadcast({ dir: config.broadcastDirectory, localWatch: true, initialConfigPath: path.join(directory, 'missing-private.json') });
   try {
-    const snapshot = service.snapshot(); assert.equal(snapshot.config.profile, '720p'); assert.equal(snapshot.config.recordOnStart, true);
+    const snapshot = service.snapshot(); assert.equal(snapshot.config.profile, '720p'); assert.equal(snapshot.config.recordOnStart, false);
     assert.equal(snapshot.config.watch.enabled, true); assert.ok(snapshot.config.destinations.every(item => !item.enabled && !item.configured)); assert.equal(snapshot.session, null);
   } finally { await service.close(); await fs.rm(directory, { recursive: true, force: true }); }
 });

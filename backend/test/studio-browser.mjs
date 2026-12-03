@@ -288,7 +288,8 @@ try {
   await studioOutputsButton.click();
   const programSetup = page.getByRole('dialog', { name: 'Outputs', exact: true });
   await programSetup.waitFor();
-  await programSetup.getByRole('button', { name: 'Set up Program screen', exact: true }).click();
+  await programSetup.getByRole('button', { name: 'More Program output options', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Set up Program screen', exact: true }).click();
   await programSetup.getByRole('heading', { name: 'Program output', exact: true }).waitFor();
   const liveOpened = context.waitForEvent('page');
   await programSetup.getByRole('button', { name: 'Open output', exact: true }).click();

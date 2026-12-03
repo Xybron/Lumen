@@ -1,15 +1,18 @@
 <script setup lang="ts">
+import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { ArrowLeft, Library, Pause, Pencil, Play, Save, Search, Trash2 } from 'lucide-vue-next';
 import { useStudioStore } from '@/stores/studio';
+import { useConfirmation } from '@/composables/useConfirmation';
 import { animationFromPreset, cloneAnimation, sampleAnimation } from '@/lib/studio/animation';
 import type { LayerAnimation } from '../../../../shared/production';
 
 const props = withDefaults(defineProps<{ mode?: 'save' | 'library'; animation?: LayerAnimation; applyDisabled?: boolean; returnLabel?: string }>(), { mode: 'library', returnLabel: 'Close preset library' });
 const emit = defineEmits<{ close: []; saved: []; apply: [animation: LayerAnimation]; busy: [value: boolean] }>();
 const studio = useStudioStore();
+const { confirmAction } = useConfirmation();
 const name = ref(''), query = ref(''), selectedId = ref(''), newName = ref('');
-const error = ref(''), busy = ref(false), renaming = ref(false), deleting = ref(false);
+const error = ref(''), busy = ref(false), renaming = ref(false);
 const elapsed = ref(0), playing = ref(false);
 let timer = 0, startedAt = 0;
 const presets = computed(() => studio.animationPresets);
@@ -38,7 +41,7 @@ watch(filtered, values => {
   if (!values.some(preset => preset.id === selectedId.value)) selectedId.value = values[0]?.id ?? '';
 }, { immediate: true });
 watch([() => selected.value?.id, () => selected.value?.updatedAt], () => {
-  stop(); elapsed.value = 0; renaming.value = false; deleting.value = false; error.value = '';
+  stop(); elapsed.value = 0; renaming.value = false; error.value = '';
 });
 watch(busy, value => emit('busy', value), { flush: 'sync' });
 watch([name, newName], () => { error.value = ''; });
@@ -57,7 +60,7 @@ function apply() {
   if (busy.value || props.applyDisabled || !selected.value) return;
   emit('apply', animationFromPreset(selected.value));
 }
-function startRename() { if (!selected.value) return; newName.value = selected.value.name; deleting.value = false; renaming.value = true; error.value = ''; }
+function startRename() { if (!selected.value) return; newName.value = selected.value.name; renaming.value = true; error.value = ''; }
 async function rename() {
   if (busy.value || !selected.value || !newName.value.trim()) return;
   const id = selected.value.id;
@@ -68,9 +71,12 @@ async function rename() {
 }
 async function remove() {
   if (busy.value || !selected.value) return;
-  const id = selected.value.id;
+  const { id, name: presetName } = selected.value;
+  if (!await confirmAction({ title: 'Delete preset?', items: [{ name: presetName, description: 'Animation preset', kind: 'preset' }],
+    description: 'This preset will be removed from the library.', note: 'Animations already applied to layers will not change.', confirmLabel: 'Delete preset', tone: 'danger',
+  }) || busy.value || !presets.value.some(preset => preset.id === id)) return;
   busy.value = true; error.value = '';
-  try { await studio.deleteAnimationPreset(id); deleting.value = false; }
+  try { await studio.deleteAnimationPreset(id); }
   catch (reason) { error.value = (reason as Error).message || 'Unable to delete this preset.'; }
   finally { busy.value = false; }
 }
@@ -88,25 +94,24 @@ async function remove() {
     </div>
     <template v-else>
       <p class="animation-preset-hint">Saved to this station. Apply a copy, then tweak it independently.</p>
-      <label class="animation-preset-search"><Search :size="14" /><input v-model="query" aria-label="Search animation presets" placeholder="Search presets" :disabled="busy" /></label>
+      <label data-field-group class="animation-preset-search"><Search :size="14" /><input v-model="query" aria-label="Search animation presets" placeholder="Search presets" :disabled="busy" /></label>
       <div v-if="presets.length" class="animation-preset-browser">
         <div class="animation-preset-list" aria-label="Saved animation presets">
           <button v-for="preset in filtered" :key="preset.id" :aria-label="`Select preset ${preset.name}`" :aria-pressed="selectedId === preset.id" :disabled="busy" @click="choose(preset.id)"><Library :size="14" /><span>{{ preset.name }}<small>{{ preset.animation.durationMs }} ms<template v-if="preset.animation.delayMs"> · {{ preset.animation.delayMs }} ms delay</template></small></span></button>
-          <p v-if="!filtered.length" class="animation-preset-empty">No matching presets.</p>
+          <div v-if="!filtered.length" class="animation-preset-empty"><EmptyStateIcon subject="search" /><p>No matching presets.</p></div>
         </div>
         <div v-if="selected && selectedAnimation" class="animation-preset-detail">
           <div class="animation-preset-preview" aria-label="Preset animation preview"><svg viewBox="0 0 1920 1080" aria-hidden="true"><path d="M960 0V1080M0 540H1920" stroke="#ffffff0c" stroke-width="3" /><g :transform="previewTransform" :opacity="pose.opacity"><rect x="-330" y="-148" width="660" height="296" rx="35" fill="var(--surface-3)" stroke="var(--selection-border)" stroke-width="4" /><text x="0" y="26" text-anchor="middle" fill="var(--text-primary)" font-family="system-ui, sans-serif" font-size="94" font-weight="500">Lumen</text></g></svg><span>PREVIEW ONLY</span></div>
           <div class="animation-preset-transport"><button class="s-button" :aria-label="playing ? 'Pause preset preview' : 'Play preset preview'" @click="play"><Pause v-if="playing" :size="12" /><Play v-else :size="12" />{{ playing ? 'Pause' : 'Preview' }}</button><output>{{ Math.round(elapsed) }} / {{ total }} ms</output></div>
           <input class="animation-preset-playhead" aria-label="Preset preview playhead" type="range" min="0" :max="total" :value="elapsed" @input="seek" />
           <h3>{{ selected.name }}</h3><p class="animation-preset-metadata">{{ selected.animation.keyframes.length }} keyframes · {{ selected.animation.easing.replaceAll('-', ' ') }}</p>
-          <template v-if="deleting"><div class="animation-preset-confirm"><p>Delete “{{ selected.name }}”? Animations already applied to layers will not change.</p><div><button class="s-button" aria-label="Cancel delete preset" :disabled="busy" @click="deleting = false">Cancel</button><button class="s-button danger-text" aria-label="Confirm delete preset" :disabled="busy" @click="remove">{{ busy ? 'Deleting…' : 'Delete preset' }}</button></div></div></template>
-          <form v-else-if="renaming" class="animation-preset-rename" @submit.prevent="rename"><label class="studio-field">New preset name<input v-model="newName" aria-label="New preset name" maxlength="100" :disabled="busy" /></label><div><button type="button" class="s-button" aria-label="Cancel rename preset" :disabled="busy" @click="renaming = false">Cancel</button><button class="s-button primary" aria-label="Save preset name" :disabled="busy || !newName.trim()">{{ busy ? 'Saving…' : 'Save name' }}</button></div></form>
-          <div v-else class="animation-preset-detail-actions"><button class="s-button primary" aria-label="Apply preset" :disabled="busy || applyDisabled" @click="apply">Apply preset</button><button class="s-button animation-preset-icon" aria-label="Rename preset" title="Rename preset" :disabled="busy" @click="startRename"><Pencil :size="13" /></button><button class="s-button animation-preset-icon" aria-label="Delete preset" title="Delete preset" :disabled="busy" @click="deleting = true; error = ''"><Trash2 :size="13" /></button></div>
+          <form v-if="renaming" class="animation-preset-rename" @submit.prevent="rename"><label class="studio-field">New preset name<input v-model="newName" aria-label="New preset name" maxlength="100" :disabled="busy" /></label><div><button type="button" class="s-button" aria-label="Cancel rename preset" :disabled="busy" @click="renaming = false">Cancel</button><button class="s-button primary" aria-label="Save preset name" :disabled="busy || !newName.trim()">{{ busy ? 'Saving…' : 'Save name' }}</button></div></form>
+          <div v-else class="animation-preset-detail-actions"><button class="s-button primary" aria-label="Apply preset" :disabled="busy || applyDisabled" @click="apply">Apply preset</button><button class="s-button animation-preset-icon" aria-label="Rename preset" title="Rename preset" :disabled="busy" @click="startRename"><Pencil :size="13" /></button><button class="s-button animation-preset-icon" aria-label="Delete preset" title="Delete preset" :disabled="busy" @click="remove"><Trash2 :size="13" /></button></div>
           <p v-if="applyDisabled" class="animation-preset-hint">Unlock the selected layer to apply a preset.</p>
           <p v-if="error" class="studio-error" role="alert">{{ error }}</p>
         </div>
       </div>
-      <div v-else class="animation-preset-empty-state"><Library :size="26" /><h3>No saved presets yet</h3><p>Save an animation from the editor or inspector, then reuse it on any layer.</p></div>
+      <div v-else class="animation-preset-empty-state"><EmptyStateIcon subject="presets" /><h3>No saved presets yet</h3><p>Save an animation from the editor or inspector, then reuse it on any layer.</p></div>
       <div class="animation-preset-footer"><span>{{ presets.length }} saved {{ presets.length === 1 ? 'preset' : 'presets' }}</span><button class="s-button" :aria-label="returnLabel" :disabled="busy" @click="emit('close')"><ArrowLeft v-if="returnLabel === 'Back to animation editor'" :size="12" />{{ returnLabel === 'Back to animation editor' ? 'Back to editor' : 'Done' }}</button></div>
     </template>
   </section>
@@ -140,9 +145,8 @@ async function remove() {
 .animation-preset-content .animation-preset-detail-actions { display: flex; gap: 6px; }
 .animation-preset-content .animation-preset-detail-actions > .primary { flex: 1; }
 .animation-preset-content .animation-preset-icon { flex-shrink: 0; width: 33px; padding: 7px; }
-.animation-preset-content .animation-preset-confirm, .animation-preset-content .animation-preset-rename { padding-top: 12px; border-top: 1px solid #ffffff12; }
-.animation-preset-content .animation-preset-confirm > p { margin: 0 0 12px; color: #f4f4f59a; line-height: 1.7; font-size: 11px; }
-.animation-preset-content .animation-preset-confirm > div, .animation-preset-content .animation-preset-rename > div { display: flex; gap: 7px; justify-content: flex-end; }
+.animation-preset-content .animation-preset-rename { padding-top: 12px; border-top: 1px solid #ffffff12; }
+.animation-preset-content .animation-preset-rename > div { display: flex; gap: 7px; justify-content: flex-end; }
 .animation-preset-content .animation-preset-detail > .animation-preset-hint { margin: 10px 0 0; }
 .animation-preset-content .animation-preset-empty { font-size: 11px; color: #f4f4f56a; padding: 10px; }
 .animation-preset-content .animation-preset-empty-state { display: grid; justify-items: center; text-align: center; padding: 40px 18px; color: #f4f4f55c; }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ArrowLeft, Radio, Images, Trash2 } from 'lucide-vue-next';
@@ -65,7 +66,7 @@ async function replaceSourceImage(asset: MediaLibraryAsset) {
 }
 async function removeMediaSource() {
   const source = mediaSource.value;
-  if (!source || !identity.can('*', 'author') || !await confirmAction({ title: 'Remove media source?', description: `“${source.label || 'Media source'}” will be removed from the switcher and its output routes. If it is on Program or Preview, that selection will be cleared.`, confirmLabel: 'Remove source', tone: 'danger', note: 'The file stays in Media until you delete it there.' })) return;
+  if (!source || !identity.can('*', 'author') || !await confirmAction({ title: 'Remove media source?', items: [{ name: source.label || 'Media source', description: 'Switcher source', kind: 'source' }], description: 'This source will be removed from the switcher and its output routes. If it is on Program or Preview, that selection will be cleared.', confirmLabel: 'Remove source', tone: 'danger', note: 'The file stays in Media until you delete it there.' })) return;
   if (mediaSource.value?.id !== source.id || mediaSource.value.ref !== source.ref || !identity.can('*', 'author')) return;
   const saved = await content.save(draft => {
     draft.sources = draft.sources.filter(item => item.id !== source.id);
@@ -217,6 +218,7 @@ const canTake = computed(() => identity.ready && identity.isAuthenticated && con
             @program="program_(c)"
           />
           <div v-if="content.loaded && cells.length === 0" class="col-span-full text-sm text-white/40 py-8 text-center">
+            <EmptyStateIcon subject="studio" />
             No sources. Channels appear here; open <span class="text-accent">/cam</span> on a phone to add a camera.
           </div>
         </div>

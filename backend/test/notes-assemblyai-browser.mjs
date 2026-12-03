@@ -47,8 +47,8 @@ try{
   const openNote=async()=>{const card=page.getByRole('article',{name:/Slide \d+: Sermon notes/});await card.hover();await card.getByRole('button',{name:'Edit',exact:true}).click();await page.getByRole('dialog',{name:'Notes workspace',exact:true}).waitFor();};
   await openNote();const dialog=page.getByRole('dialog',{name:'Notes workspace',exact:true});
   assert.equal(await page.evaluate(()=>window.__captures.length),0);
-  assert.equal(await dialog.getByLabel('Private transcript text',{exact:true}).count(),0,'Manual Notes has no transcript side panel by default');
-  await dialog.getByRole('button',{name:'Show transcript',exact:true}).click();
+  assert.equal(await dialog.getByLabel('Private transcript text',{exact:true}).count(),1,'Manual Notes shows the transcript pane by default');
+  await dialog.getByRole('group',{name:'Private transcript text',exact:true}).waitFor();
   await dialog.getByRole('button',{name:'Audio settings',exact:true}).click();
   await dialog.getByRole('group',{name:'Notes recognition provider',exact:true}).getByRole('button',{name:'Cloud',exact:true}).click();
   await dialog.getByRole('button',{name:'Start shared listening',exact:true}).click();await until(()=>messages.some(message=>message.type==='ready'),'AssemblyAI ready');
@@ -85,7 +85,7 @@ try{
   checks.push('Real AssemblyAI, shared scripture matching, microphone capture, correct 1 Samuel 16:13 and manual-only reference use');
   checks.push('Closing Notes and navigating to Scripture keeps one microphone and shared transcript; global Stop finalizes and releases it');
   await page.getByRole('button',{name:'Notes microphone test — presentation',exact:true}).click();await openNote();
-  await dialog.getByRole('button',{name:'Show transcript',exact:true}).click();
+  await dialog.getByRole('group',{name:'Private transcript text',exact:true}).waitFor();
   assert.equal((await dialog.getByLabel('Private transcript text',{exact:true}).getByRole('button').allTextContents()).join('\n\n'),text,'Private transcript survives closing/reopening');
   assert.match(await dialog.getByLabel('Notes slide reference',{exact:true}).inputValue(),/1 Samuel 16:13/);
   await page.setViewportSize({width:390,height:844});

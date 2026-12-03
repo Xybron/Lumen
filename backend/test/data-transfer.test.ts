@@ -46,7 +46,7 @@ test('selective .lumen roundtrip covers more than 500 songs, source ranges, conf
     assert.equal(payload.songs.find((s: {id: string}) => s.id === 's0').showSectionLabels, undefined, 'Default songs retain the older archive shape');
     const preview = await target.transfer.preview(bytes); assert.equal(preview.catalog.songs.find(s => s.id === 's0')?.exists, true);
     const result = await target.transfer.import(preview.archive, selection);
-    assert.deepEqual(result.imported, { bibles: 1, songs: 520, presentations: 0, media: 0, settings: 0, scenes: 0, recordings: 0, setlists: 0, clips: 0 });
+    assert.deepEqual(result.imported, { bibles: 1, songs: 520, presentations: 0, notes: 0, media: 0, settings: 0, scenes: 0, recordings: 0, setlists: 0, clips: 0 });
     assert.equal(result.skipped.songs, 1); assert.equal(target.library.song('s0').sections[0].text, 'Keep the destination text');
     assert.equal(target.library.song('s520').title, 'Song s520'); assert.equal(target.library.versions().find(v => v.id === 'OTHER')?.installed, undefined);
     assert.equal(target.library.song('s520').showSectionLabels, false);
@@ -255,7 +255,7 @@ test('v2 scenes include media, channel setlists and library dependencies; record
     assert.equal((await targetTransfer.catalog()).songs.length, 0); assert.deepEqual(await fs.readdir(path.join(target.root, 'media/backgrounds')), []);
     targetAdapter.transaction = transaction;
     const result = await targetTransfer.import(preview.archive, selection);
-    assert.deepEqual(result.imported, { bibles: 1, songs: 1, presentations: 1, media: 2, scenes: 1, recordings: 1, setlists: 1, clips: 0, settings: 0 });
+    assert.deepEqual(result.imported, { bibles: 1, songs: 1, presentations: 1, notes: 0, media: 2, scenes: 1, recordings: 1, setlists: 1, clips: 0, settings: 0 });
     const afterStudio = targetStore.get(); assert.deepEqual(afterStudio.program, beforeStudio.program); assert.deepEqual(afterStudio.outputs, beforeStudio.outputs);
     const newScene = afterStudio.scenes.find(scene => scene.name === 'Portable scene')!; assert.notEqual(newScene.id, 'portable_scene');
     for (const key of Object.keys(typography) as (keyof typeof typography)[]) {

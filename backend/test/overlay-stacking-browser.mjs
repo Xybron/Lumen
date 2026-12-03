@@ -153,7 +153,7 @@ try {
   if (!baseline) {
     const dock = page.getByRole('navigation', { name: 'Channel toolbar', exact: true });
     await dock.getByRole('button', { name: 'Notes — notes', exact: true }).click();
-    await page.getByRole('button', { name: 'Open Notes workspace', exact: true }).click();
+    await page.getByRole('button',{name:/^Open workspace:/}).first().click();
     const notes = modal('Notes workspace'); await notes.waitFor();
     const body = notes.getByLabel('Notes draft text', { exact: true }), originalDraft = await body.inputValue();
     const notesTrigger = notes.getByRole('button', { name: 'Open listening controls', exact: true });
@@ -170,7 +170,7 @@ try {
       await page.keyboard.press('Escape'); await listening().waitFor({ state: 'hidden' });
       assert.equal(await notes.isVisible(), true, 'Second Escape closes only the Notes popover');
     }
-    const cleanup = notes.getByRole('button', { name: 'More AI cleanup actions', exact: true }); await cleanup.click();
+    const cleanup = notes.getByRole('button', { name: 'More intelligent cleanup actions', exact: true }); await cleanup.click();
     const cleanupItem = page.getByRole('menuitem', { name: 'Make concise', exact: true }); await cleanupItem.waitFor();
     assert.equal((await hit(cleanupItem)).receivesPointer, true, 'Cleanup menu stays above the Notes editor');
     await page.keyboard.press('Escape'); await cleanupItem.waitFor({ state: 'hidden' });

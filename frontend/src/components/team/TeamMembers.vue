@@ -14,6 +14,7 @@ async function change(member: { user_id: string; role: string; name?: string }, 
   const previous = member.role, teamId = team.teamId;
   const accepted = await confirmAction({
     title: nextRole === null ? 'Remove this teammate?' : 'Change team access?',
+    items: [{ name: label(member), description: 'Team member', kind: 'member' }],
     description: nextRole === null ? `${label(member)} will lose access to this workspace. Offline copies already saved on their device cannot be remotely erased. Station operator permissions are separate.` : `${label(member)} will become an ${nextRole}. This affects shared preparation only, not local live controls.`,
     confirmLabel: nextRole === null ? 'Remove access' : 'Change access', tone: nextRole === null ? 'danger' : 'default',
   });

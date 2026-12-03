@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { computed } from 'vue';
 import { Clock, ArrowRight, Monitor } from 'lucide-vue-next';
 import { usePlaybackStore } from '@/stores/playback';
@@ -42,7 +43,7 @@ function duration(ms: number) { return fmt(ms).replace(/^in /, ''); }
     <header class="cue-heading">
       <Monitor :size="14" class="text-white/55" />
       <h2>Channel output</h2>
-      <span class="cue-output-state" :class="{ blanked: playback.blanked }"><i />{{ playback.blanked ? 'Blanked' : playback.current ? 'Active' : 'Ready' }}</span>
+      <span class="cue-output-state" :class="{ blanked: playback.blanked, idle: !playback.current }"><i />{{ playback.blanked ? 'Blanked' : playback.current ? 'Active' : 'Ready' }}</span>
     </header>
 
     <div v-if="playback.current" class="cue-current">
@@ -71,7 +72,7 @@ function duration(ms: number) { return fmt(ms).replace(/^in /, ''); }
         />
       </div>
     </div>
-    <div v-else class="cue-idle"><Monitor :size="25" /><p>No slide is showing</p><span>Select a slide to begin.</span></div>
+    <div v-else class="cue-idle"><EmptyStateIcon subject="output" /><p>No slide is showing</p><span>Select a slide to begin.</span></div>
 
     <div class="cue-next-heading"><Clock :size="13" /><h3>Up next</h3><span>{{ playback.mode === 'auto' ? 'Scheduled' : 'Slide order' }}</span></div>
     <ul class="cue-queue">
@@ -95,7 +96,7 @@ function duration(ms: number) { return fmt(ms).replace(/^in /, ''); }
           <ArrowRight :size="13" class="cue-jump-arrow" />
         </button>
       </li>
-      <li v-if="upcoming.length === 0" class="cue-end">
+      <li v-if="upcoming.length === 0" class="cue-end" :class="{ 'cue-end-empty': !playback.current }">
         {{ playback.current ? 'End of playlist' : 'Your upcoming slides will appear here.' }}
       </li>
     </ul>
@@ -109,6 +110,7 @@ function duration(ms: number) { return fmt(ms).replace(/^in /, ''); }
 .cue-output-state { margin-left: auto; display: inline-flex; gap: 5px; align-items: center; color: #95cbb0; font-size: 9px; }
 .cue-output-state i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
 .cue-output-state.blanked { color: #dfbf83; }
+.cue-output-state.idle { color: var(--text-muted); }
 .cue-current { display: flex; flex-direction: column; gap: 11px; padding: 12px; flex-shrink: 0; }
 .cue-timing { display: flex; align-items: center; justify-content: space-between; gap: 5px; color: var(--text-muted); font-size: 9px; }
 .cue-idle { min-height: 170px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; color: var(--text-muted); font-size: 11px; }
@@ -125,6 +127,7 @@ function duration(ms: number) { return fmt(ms).replace(/^in /, ''); }
 .cue-jump-arrow { color: var(--accent); opacity: 0; flex-shrink: 0; }
 .cue-jump:hover .cue-jump-arrow, .cue-jump:focus-visible .cue-jump-arrow { opacity: 1; }
 .cue-jump:disabled { cursor: default; }
+.cue-end-empty { text-align:center; }
 .cue-end { padding: 16px 8px; font-size: 11px; color: var(--text-muted); line-height: 1.5; }
 @media (max-width: 767px) { .cue-queue { padding-bottom: 24px; } }
 </style>

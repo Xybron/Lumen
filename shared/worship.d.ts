@@ -42,7 +42,7 @@ export interface ListeningModelProfile {
   id: string; label: string; description: string; installed: boolean; downloadMiB: number; multilingual: boolean;
 }
 export interface ListeningStatus {
-  assemblyai?: {available:boolean;model:string};
+  assemblyai?: {available:boolean;model:string;reason?:string};
   state: 'unavailable' | 'stopped' | 'starting' | 'ready' | 'error'; model: string; error?: string; local: true;
   modelId: string; profiles: ListeningModelProfile[]; decoding: 'beam-search';
   speechDetection?: 'neural' | 'energy';

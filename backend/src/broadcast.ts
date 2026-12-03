@@ -129,7 +129,7 @@ export async function createBroadcast(options: {
   await fs.mkdir(directory, { recursive: true, mode: 0o700 });
   await fs.chmod(directory, 0o700);
   const health = await createBroadcastHealth(directory);
-  let config: PrivateConfig = { version: 2, profile: '720p', recordOnStart: true,
+  let config: PrivateConfig = { version: 2, profile: '720p', recordOnStart: false,
     destinations: [{ id: 'youtube', enabled: false }, { id: 'facebook', enabled: false }, { id: 'instagram', enabled: false }], watch: { enabled: false } };
   let initialized = false;
   try { config = readConfig(await fs.readFile(configPath, 'utf8')); await fs.chmod(configPath, 0o600); initialized = true; }

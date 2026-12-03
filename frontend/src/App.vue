@@ -7,6 +7,7 @@ import { toast } from 'vue-sonner';
 import ChannelNav from '@/components/shell/ChannelNav.vue';
 import { navigateWorkspace, workspaceDockVisible } from '@/composables/useWorkspaceDock';
 import SceneShortcutListener from '@/components/studio/SceneShortcutListener.vue';
+import TimerStartNotifications from '@/components/timer/TimerStartNotifications.vue';
 import StudioMultiviewOverlay from '@/components/studio/StudioMultiviewOverlay.vue';
 import ConfirmationDialog from '@/components/shell/ConfirmationDialog.vue';
 import ExportProgressOverlay from '@/components/clips/ExportProgressOverlay.vue';
@@ -50,6 +51,10 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   void fullscreen.toggle().catch(() => toast.error('Fullscreen is unavailable in this window.'));
 });
 const channelOrStudio = computed(() => route.name === 'dashboard' || route.name === 'studio');
+// Floating production tools belong to the operator session, not the current
+// editor. Use the shared operator scope so Media and utility pages cannot leave
+// the dock showing an open Multiview whose window has been unmounted.
+const floatingMultiviewSurface = computed(() => operatorSurface.value && route.name !== 'studio-multiview');
 const dockVisible = computed(() => identity.ready && identity.isAuthenticated && (channelOrStudio.value || route.name === 'media'));
 watch(dockVisible, visible => { workspaceDockVisible.value = visible; }, { immediate: true });
 const preserveStudio = computed(() => channelOrStudio.value || route.name === 'media' || route.name === 'settings' ||
@@ -73,8 +78,9 @@ const broadcastSurface = computed(() => identity.ready && identity.isAuthenticat
   </RouterView>
   </div>
   <ChannelNav v-if="dockVisible" :studio="route.name === 'studio'" :status-height="studioStatusHeight" />
-  <SceneShortcutListener v-if="identity.ready && identity.isAuthenticated && (channelOrStudio || route.name === 'studio-multiview')" />
-  <StudioMultiviewOverlay v-if="identity.ready && identity.isAuthenticated && identity.can('*', 'author') && channelOrStudio" />
+  <SceneShortcutListener v-if="identity.ready && identity.isAuthenticated && operatorSurface" />
+  <TimerStartNotifications v-if="identity.ready && identity.isAuthenticated && operatorSurface" />
+  <StudioMultiviewOverlay v-if="identity.ready && identity.isAuthenticated && identity.can('*', 'author') && floatingMultiviewSurface" />
   <ConfirmationDialog />
   <ExportProgressOverlay v-if="exportSurface" :visible="exportSurface" />
   <template v-if="broadcastSurface"><BroadcastPanel /><BroadcastAlert /><SharedOutputsDialog /></template>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { Plus, Trash2, ArrowUp, ArrowDown, Type, Layers, Code2 } from 'lucide-vue-next';
+import { isBackgroundGradient } from '../../../../shared/backgrounds.js';
 
 type DraftObject = Record<string, unknown>;
 const props = defineProps<{ kind: string; document: DraftObject; readonly?: boolean }>();
@@ -67,7 +68,7 @@ function previewStyle(entry: DraftObject) {
   <div class="team-draft-editor">
     <div class="team-draft-main">
       <div class="team-section-label"><span>{{ isScene ? 'Scene draft' : 'Content preview' }}</span><span>Not live</span></div>
-      <div class="team-draft-preview" :style="{ background: isScene ? safeColor(document.background, '#151619') : '#161e20' }" aria-label="Shared draft preview">
+      <div class="team-draft-preview" :style="{ backgroundColor: isScene ? safeColor(document.background, '#151619') : '#161e20', backgroundImage: isScene && isBackgroundGradient(document.backgroundGradient) ? document.backgroundGradient : undefined }" aria-label="Shared draft preview">
         <template v-if="isScene">
           <button v-for="(entry, index) in entries" v-show="entry.visible !== false" :key="String(entry.id ?? index)" type="button" class="team-preview-layer" :class="{ selected: selectedIndex === index }" :style="previewStyle(entry)" :aria-label="`Select ${text(entry, 'name', `layer ${index + 1}`)}`" @click="selectedIndex = index"><span>{{ entry.kind === 'source' ? text(entry, 'name', 'Station source') : text(entry, 'text') }}</span></button>
           <p v-if="!entries.length" class="team-preview-placeholder">Add a text layer to start your scene.</p>
@@ -83,7 +84,7 @@ function previewStyle(entry: DraftObject) {
       <div class="team-entry-heading"><h3><component :is="isScene ? Layers : Type" :size="15" />{{ isScene ? 'Layers' : 'Content' }}<span>{{ entries.length }}</span></h3><button type="button" class="team-icon-button" :disabled="readonly || entries.length >= 100" :aria-label="isScene ? 'Add text layer' : 'Add content'" @click="add"><Plus :size="15" /></button></div>
       <div class="team-entry-list" :aria-label="isScene ? 'Draft layers' : 'Draft content'">
         <button v-for="(entry, index) in entries" :key="String(entry.id ?? index)" type="button" class="team-entry" :class="{ selected: selectedIndex === index }" @click="selectedIndex = index"><span class="team-entry-index">{{ String(index + 1).padStart(2, '0') }}</span><span><b>{{ text(entry, isScene ? 'name' : 'title') || text(entry, 'reference') || (isScene ? 'Text layer' : `Content ${index + 1}`) }}</b><small>{{ text(entry, isScene ? 'text' : 'body').slice(0, 100) || (isScene ? text(entry, 'kind') : 'No text yet') }}</small></span></button>
-        <div v-if="!entries.length" class="team-inline-empty">{{ isScene ? 'No layers yet.' : 'No content yet.' }}</div>
+        <div v-if="!entries.length" class="team-inline-empty"><p>{{ isScene ? 'No layers yet.' : 'No content yet.' }}</p></div>
       </div>
     </div>
     <aside class="team-draft-inspector" aria-label="Draft properties">
@@ -95,7 +96,7 @@ function previewStyle(entry: DraftObject) {
         <p class="team-subtle">This changes only the editor. Save the draft to share it with your team.</p>
       </template>
       <template v-else>
-        <label v-if="isScene" class="team-field">Canvas background<div class="team-color-field"><input type="color" :value="safeColor(document.background, '#151619').slice(0, 7)" :disabled="readonly" @input="patchDocument({ background: value($event) })" /><input type="text" :value="String(document.background ?? '#151619')" :disabled="readonly" maxlength="9" @change="patchDocument({ background: value($event) })" /></div></label>
+        <label v-if="isScene" class="team-field">Canvas background<div class="team-color-field"><input type="color" :value="safeColor(document.background, '#151619').slice(0, 7)" :disabled="readonly" @input="patchDocument({ background: value($event), backgroundGradient: null })" /><input type="text" :value="String(document.background ?? '#151619')" :disabled="readonly" maxlength="9" @change="patchDocument({ background: value($event), backgroundGradient: null })" /></div></label>
         <template v-if="selected">
           <div class="team-inspector-divider" />
           <label class="team-field">{{ isScene ? 'Layer name' : 'Title' }}<input :value="text(selected, isScene ? 'name' : 'title')" :disabled="readonly" maxlength="160" @input="patchEntry(selectedIndex, { [isScene ? 'name' : 'title']: value($event) })" /></label>

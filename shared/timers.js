@@ -1,11 +1,46 @@
 /** Pure, shared clock calculations. Renderers extrapolate from station time;
  * no renderer owns a timer or fires its actions. */
+export function defaultTimerSchedule() {
+  return { mode: 'manual', anchor: 'start', at: new Date(Date.now() + 3600000).toISOString(),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', delayMs: 300000,
+    waiting: 'timer', waitingMessage: 'We’re starting soon.', takeOnStart: false };
+}
 export function defaultTimerConfig() {
   return { mode: 'countdown', durationMs: 600000, targetAt: new Date(Date.now() + 3600000).toISOString(),
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', entry: 'continue', exit: 'run',
     atZero: 'hold', endMessage: "Welcome. We're glad you're here.", warning: false, style: 'minimal', font: 'modern',
     color: '#f0f0ed', background: '#101113', heading: 'Service begins in', subheading: "We're glad you're here.",
-    showHeadings: true, actionsEnabled: false, actions: [] };
+    showHeadings: true, actionsEnabled: false, actions: [], schedule: defaultTimerSchedule() };
+}
+export function timerScheduledStart(config, now) {
+  const schedule = config.schedule;
+  if (!schedule || schedule.mode === 'manual' || !['countdown', 'elapsed'].includes(config.mode)) return null;
+  if (schedule.mode === 'delay') return now + schedule.delayMs;
+  return Date.parse(schedule.at) - (schedule.anchor === 'finish' && config.mode === 'countdown' ? config.durationMs : 0);
+}
+export function timerWaiting(config, runtime) {
+  return ['countdown', 'elapsed'].includes(config.mode) && config.schedule?.mode !== 'manual' && !!config.schedule
+    && !runtime.started && !runtime.running && !runtime.finished;
+}
+export function timerWallTime(timestamp, timeZone) {
+  if (!Number.isFinite(timestamp)) return '';
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(timestamp);
+  const get = type => parts.find(part => part.type === type)?.value;
+  return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}:${get('second')}`;
+}
+export function timerWallTimeToInstant(value, timeZone) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(value)) return null;
+  const normalized = value.length === 16 ? `${value}:00` : value;
+  const nominal = Date.parse(`${normalized}Z`);
+  if (!Number.isFinite(nominal)) return null;
+  // Probe either side of a zone transition. This rejects both missing spring
+  // times and ambiguous autumn times instead of silently picking an hour.
+  const offsets = new Set([-36, -12, 0, 12, 36].map(hours => {
+    const sample = nominal + hours * 3600000;
+    return Date.parse(`${timerWallTime(sample, timeZone)}Z`) - sample;
+  }));
+  const candidates = [...offsets].map(offset => nominal - offset).filter(at => timerWallTime(at, timeZone) === normalized);
+  return candidates.length === 1 ? candidates[0] : null;
 }
 export function timerValue(config, runtime, now) {
   if (config.mode === 'clock') return now;

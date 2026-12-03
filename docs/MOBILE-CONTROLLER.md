@@ -8,6 +8,16 @@ controller access.
 
 ## Controls
 
+On a phone, navigation sits along the bottom in portrait and moves to a side
+rail in landscape. Scene actions and channel publishing/navigation have their
+own space; scenes, search results and long passages scroll independently.
+Rotating or switching tabs retains the selected scene and prepared content.
+Quick Switch returns to Preview & Take when leaving Multiview or losing control.
+
+The header shows **Take control**, **Take over** or **In control**. Open the
+device options button (or **In control**) to see this device's permissions,
+release control, view Home Screen installation instructions or disconnect.
+
 - **Multiview:** a muted live Program monitor at 640×360 / 15 fps, plus actual
   rendered scene previews from the station's shared 320×180-per-scene atlas.
   The atlas targets at most 7.5 fps with a 1.5 Mbps ceiling per viewer and
@@ -232,6 +242,12 @@ three simultaneous Program/scene-atlas viewers, and phone/tablet/PC layouts. Scr
 under `work/remote-control/`. This is a local browser load test, not proof of
 physical-device Wi-Fi performance. Run the packaged desktop output/recording
 smoke check separately before installing.
+
+For a focused layout and control regression, run
+`LUMEN_REMOTE_UI_ONLY=1 node backend/test/mobile-controller-browser.mjs` after
+building. This covers small-phone portrait/landscape layouts, reachable touch
+targets, rotating device options, retained selections, channel actions, Main
+audio and reconnection. It skips the concurrent-viewer production load check.
 
 For combined production checks, use disposable fixtures:
 

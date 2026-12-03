@@ -5,6 +5,7 @@ import { ChevronDown, Circle, FolderOpen, Info, Maximize2, Minimize2, MonitorUp,
 import { toast } from 'vue-sonner';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import RecordingConfirmDialog from '@/components/shell/RecordingConfirmDialog.vue';
 import BroadcastButton from '@/components/broadcast/BroadcastButton.vue';
 import MobileControlButton from '@/components/mobile/MobileControlButton.vue';
 import { useAccessStore } from '@/stores/access';
@@ -19,12 +20,12 @@ const access = useAccessStore();
 const productionBlocked = computed(() => access.status?.managed && !access.status.productionAllowed);
 const broadcast = useBroadcastStore(), outputs = useOutputsStore();
 const mobile = ref<InstanceType<typeof MobileControlButton> | null>(null);
-const busy = ref(false), menu = ref(false), about = ref(false);
+const busy = ref(false), menu = ref(false), about = ref(false), recordingConfirm = ref(false);
 const canOperate = computed(() => identity.ready && identity.isAuthenticated && identity.can('*', 'author'));
 const recording = computed(() => studio.status.recording);
 const { isFullscreen, isSupported, toggle } = useAppFullscreen();
 onMounted(() => { if (canOperate.value) void studio.ensureLoaded(); });
-function dismiss() { menu.value = false; about.value = false; }
+function dismiss() { menu.value = false; about.value = false; recordingConfirm.value = false; }
 watch(() => route.fullPath, dismiss);
 onDeactivated(dismiss);
 async function run(work: () => Promise<void>) {
@@ -33,15 +34,19 @@ async function run(work: () => Promise<void>) {
   try { await work(); } catch (error) { toast.error(error instanceof Error ? error.message : 'Program controls are unavailable.'); }
   finally { busy.value = false; }
 }
+const recordingBlocked = computed(() => !canOperate.value ? 'Author access is required to record.' : productionBlocked.value ? 'Update Lumen or finish releasing this computer before recording.' : !studio.statusLoaded ? 'Waiting for this station to confirm its recording status.' : !studio.state?.program ? 'Choose a scene for Program before recording.' : '');
+watch([canOperate, recording], ([allowed, active]) => { if (!allowed || active && !busy.value) recordingConfirm.value = false; });
 function record() {
+  if (recording.value) { const id=recording.value.id; void run(async () => { await studio.stopRecording(id); }); }
+  else if (!busy.value && !recordingBlocked.value) recordingConfirm.value = true;
+}
+function confirmRecording() {
+  if (!recordingConfirm.value || busy.value || recordingBlocked.value) return;
   void run(async () => {
-    if (!studio.statusLoaded) throw new Error('Wait for this station to confirm its recording status.');
-    if (!recording.value) {
-      if (!studio.state?.program) throw new Error('Send a presentation to Program, or choose a scene in Studio first.');
-      if (studio.status.state !== 'running') await studio.toggleEngine();
-      if (studio.status.state !== 'running') return;
-    }
-    await studio.toggleRecord();
+    if (recording.value) { recordingConfirm.value=false; return; }
+    if (studio.status.state !== 'running') await studio.toggleEngine();
+    if (studio.status.state !== 'running' || recordingBlocked.value) return;
+    if (await studio.startRecording()) recordingConfirm.value=false;
   });
 }
 function toggleEngine() { menu.value = false; if (studio.statusLoaded) void run(async () => { await studio.toggleEngine(); }); }
@@ -57,6 +62,7 @@ function openMobile() { menu.value = false; mobile.value?.show(); }
     <button type="button" class="program-button outputs-button" aria-label="Open Outputs" aria-haspopup="dialog" :aria-expanded="outputs.open" @click="outputs.show()"><MonitorUp :size="15" /><span>Outputs</span><ChevronDown :size="13" /></button>
     <span class="program-actions-divider" aria-hidden="true" />
     <button type="button" class="program-button record-button" :class="{ recording: !!recording }" :disabled="(productionBlocked && studio.status.state !== 'running') || !studio.statusLoaded || busy || studio.engineBusy || studio.recordingBusy || studio.status.state === 'starting' || (!recording && !studio.state?.program) || recording?.status === 'stopping'" :aria-label="recording ? 'Stop recording Program' : 'Record Program'" :aria-pressed="!!recording" :title="productionBlocked ? 'Update Lumen or finish releasing this computer before starting production.' : !studio.statusLoaded ? 'Waiting for this station to confirm its recording status.' : recording?.status === 'stopping' ? 'Finishing recording…' : recording ? 'Recording Program · Click to stop' : 'Record Program and Main audio'" @click="record"><span v-if="recording" class="record-dot" aria-hidden="true" /><Circle v-else :size="12" /><span aria-live="polite">{{ recording?.status === 'stopping' ? 'Finishing…' : recording ? 'Recording' : 'Record' }}</span></button>
+    <RecordingConfirmDialog v-model:open="recordingConfirm" :busy="busy" :program-name="studio.state?.program?.name || 'Program'" :muted="!!studio.state?.masterMuted || studio.state?.masterVolume === 0" :blocked="recordingBlocked" @confirm="confirmRecording" />
     <BroadcastButton compact />
     <button type="button" class="program-button engine-button engine-control" :class="{ running: studio.statusLoaded && studio.status.state === 'running' }" :disabled="(productionBlocked && studio.status.state !== 'running') || !studio.statusLoaded || busy || studio.engineBusy || studio.status.state === 'starting' || !!recording || broadcast.active" :aria-label="!studio.statusLoaded ? 'Checking engine status' : studio.status.state === 'running' ? 'Stop engine' : 'Start engine'" :title="productionBlocked ? 'Update Lumen or finish releasing this computer before starting production.' : !studio.statusLoaded ? 'Waiting for this station to confirm its engine status.' : recording || broadcast.active ? 'Stop recording and broadcasting before stopping the engine.' : 'Runs the live Program picture and audio. Starts automatically when needed.'" @click="toggleEngine"><Power :size="15" /><span>{{ !studio.statusLoaded ? 'Checking engine…' : studio.engineBusy ? studio.status.state === 'running' ? 'Stopping…' : 'Starting…' : studio.status.state === 'starting' ? 'Starting…' : studio.status.state === 'running' ? 'Stop engine' : 'Start engine' }}</span></button>
     <Popover v-model:open="menu"><PopoverTrigger as-child><button type="button" class="program-button program-more" aria-label="More Program controls"><MoreHorizontal :size="17" /></button></PopoverTrigger><PopoverContent align="end" class="program-menu !p-2 w-56">

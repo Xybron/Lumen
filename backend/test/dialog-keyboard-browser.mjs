@@ -142,7 +142,7 @@ try {
   await escapeDialog(shortcuts, 'Keyboard shortcuts from dock focus'); await focused(shortcutsTrigger, 'Dock Escape restores the dialog trigger');
   checks.push('Shared dialogs have accessible names, contain Tab/Shift+Tab, isolate transport keys and restore their manual trigger after Escape');
 
-  await channel('Notes'); await page.getByRole('button', { name: 'Open Notes workspace', exact: true }).click();
+  await channel('Notes'); await page.getByRole('button',{name:/^Open workspace:/}).first().click();
   const notes = activeDialog('Notes workspace'); await notes.waitFor();
   const draft = notes.getByLabel('Notes draft text', { exact: true }), draftBefore = await draft.inputValue();
   const addChannel = dock().getByRole('button', { name: 'Add channel', exact: true });

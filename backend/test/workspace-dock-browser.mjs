@@ -50,13 +50,13 @@ try{
   page.on('request',request=>{if(request.method()==='POST'&&/\/(?:listening|engine\/start|recording\/start|command)$/.test(new URL(request.url()).pathname))outputActions.push(new URL(request.url()).pathname);});
   await page.goto(base);
   const dock=()=>page.getByRole('navigation',{name:'Channel toolbar',exact:true});
-  const channel=async name=>{await dock().getByRole('button',{name:`${name} — ${name.toLowerCase()}`,exact:true}).click();};
+  const channel=async name=>{await dock().getByRole('button',{name:`Open ${name}`,exact:true}).click();};
   const dialog=()=>page.getByRole('dialog',{name:'Notes workspace',exact:true});
   const body=()=>dialog().getByLabel('Notes draft text',{exact:true});
   let openedNotes=false;
   const openNote=async()=>{
     await channel('Notes');
-    if(!openedNotes)await page.getByRole('button',{name:'Open Notes workspace',exact:true}).click();
+    if(!openedNotes)await page.getByRole('button',{name:/^Open workspace:/}).first().click();
     await body().waitFor();openedNotes=true;
   };
   const studio=async()=>{await dock().getByRole('button',{name:'Open Production Studio',exact:true}).click();await page.waitForURL(`${base}/studio`);await page.getByRole('button',{name:'Studio guide',exact:true}).waitFor();};
@@ -66,8 +66,8 @@ try{
   assert.equal(await pointHits(dock().getByRole('button',{name:'Open Production Studio',exact:true})),true,'Dock receives pointer hits above the Notes workspace');
   await dock().getByRole('button',{name:'Open Production Studio',exact:true}).focus();
   assert.equal(await dock().getByRole('button',{name:'Open Production Studio',exact:true}).evaluate(el=>document.activeElement===el),true,'The modal focus scope allows dock controls');
-  await dock().getByRole('button',{name:'Add channel',exact:true}).click();await page.getByRole('menuitem',{name:'Scripture',exact:true}).waitFor();
-  await page.keyboard.press('Escape');await page.getByRole('menuitem',{name:'Scripture',exact:true}).waitFor({state:'hidden'});
+  await dock().getByRole('button',{name:'Add channel',exact:true}).click();await page.getByRole('menuitem',{name:'Lyrics',exact:true}).waitFor();
+  await page.keyboard.press('Escape');await page.getByRole('menuitem',{name:'Lyrics',exact:true}).waitFor({state:'hidden'});
   assert.equal(await dialog().isVisible(),true,'Closing a dock menu leaves the workspace open');
   await dock().getByRole('button',{name:'Collapse toolbar',exact:true}).click();
   await dock().getByRole('button',{name:'Expand toolbar',exact:true}).click();
@@ -89,7 +89,7 @@ try{
   const multiview=()=>page.getByRole('region',{name:'Floating Multiview',exact:true});
   const toggleMultiview=()=>dock().getByRole('button',{name:'Open Multiview',exact:true}).click();
   const longDraft=Array.from({length:45},(_,index)=>`Private point ${index+1}: retain the editor and its scroll position.`).join('\n');
-  await body().fill(longDraft);await dialog().getByRole('button',{name:'Show transcript',exact:true}).click();
+  await body().fill(longDraft);await dialog().getByRole('group',{name:'Private transcript text',exact:true}).waitFor();
   await phrases().nth(1).click();await phrases().nth(3).click({modifiers:['Shift']});
   const selectedBefore=await selected();assert.equal(selectedBefore.length,3);
   await body().evaluate(el=>{el.focus();el.setSelectionRange(150,175,'backward');el.scrollTop=250;});
@@ -131,7 +131,7 @@ try{
   const multiviewGrip=await multiview().getByRole('button',{name:'Move Multiview',exact:true}).boundingBox();
   await page.mouse.move(multiviewGrip.x+multiviewGrip.width/2,multiviewGrip.y+multiviewGrip.height/2);await page.mouse.down();
   await page.mouse.move(multiviewGrip.x+multiviewGrip.width/2-750,multiviewGrip.y+multiviewGrip.height/2,{steps:12});await page.mouse.up();
-  await page.getByRole('button',{name:'Open Notes workspace',exact:true}).click();await body().waitFor();
+  await page.getByRole('button',{name:/^Open workspace:/}).first().click();await body().waitFor();
   assert.equal(await body().inputValue(),editedDraft,'Reopening Notes restores the saved draft');
   assert.equal(await pointHits(scene('message')),true,'Already-open Multiview stays above reopened Notes');
   await scene('message').click();await until(async()=>(await production()).previewSceneId==='message','Rehosted Multiview controls remain interactive');
@@ -145,7 +145,7 @@ try{
   // boundaries. Returning to Notes must resume the editor below that window.
   const navigationDraft='Keep this private note while Multiview follows the operator.';
   await body().fill(navigationDraft);
-  if(await dialog().getByRole('button',{name:'Show transcript',exact:true}).getAttribute('aria-pressed')!=='true')await dialog().getByRole('button',{name:'Show transcript',exact:true}).click();
+  await dialog().getByRole('group',{name:'Private transcript text',exact:true}).waitFor();
   await phrases().nth(1).click();await phrases().nth(3).click({modifiers:['Shift']});
   const navigationSelection=await selected();assert.equal(navigationSelection.length,3);
   await toggleMultiview();await multiview().waitFor();
@@ -163,21 +163,26 @@ try{
     for(const dimension of ['x','y','width','height'])assert(Math.abs(current[dimension]-preservedBox[dimension])<=1,`${label}: ${dimension} stays ${preservedBox[dimension]}, got ${current[dimension]}`);
     assert.equal(await pointHits(multiview().getByRole('button',{name:'Move Multiview',exact:true})),true,`${label}: floating controls receive pointer hits`);
     await board.focus();assert.equal(await board.evaluate(el=>document.activeElement===el),true,`${label}: keyboard focus can enter Multiview`);
-    assert.equal(await dock().getByRole('button',{name:'Open Multiview',exact:true}).getAttribute('aria-expanded'),'true');
+    if(await dock().count())assert.equal(await dock().getByRole('button',{name:'Open Multiview',exact:true}).getAttribute('aria-expanded'),'true');
   };
   const visitScripture=async()=>{await channel('Scripture');await page.getByRole('heading',{name:'Find a passage',exact:true}).waitFor();};
   const visitLyrics=async()=>{await channel('Lyrics');await page.getByRole('heading',{name:'Find a song',exact:true}).waitFor();};
-  for(const [label,visit] of [['Scripture',visitScripture],['Lyrics',visitLyrics],['Studio',studio],['Notes',openNote],['Studio again',studio],['Lyrics from Studio',visitLyrics],['Scripture again',visitScripture],['Notes again',openNote]]){
+  const visitMedia=async()=>{await dock().getByRole('link',{name:'Open Media library',exact:true}).click();await page.getByRole('heading',{name:'Media library',exact:true}).waitFor();};
+  const navigate=target=>page.evaluate(target=>document.querySelector('#app').__vue_app__.config.globalProperties.$router.push(target),target);
+  const visitUtility=target=>async()=>{await navigate(target);await page.waitForURL(`${base}${target}`);};
+  for(const [label,visit] of [['Scripture',visitScripture],['Lyrics',visitLyrics],['Studio',studio],['Notes',openNote],['Media from Notes',visitMedia],['Settings',visitUtility('/settings')],['Recordings',visitUtility('/recordings')],['Clip editor',visitUtility('/recordings/missing-fixture/editor')],['Switcher',visitUtility('/switch')],['Media again',visitUtility('/media')],['Studio again',studio],['Lyrics from Studio',visitLyrics],['Scripture again',visitScripture],['Notes again',openNote]]){
     await visit();await assertWindow(label);
+    await scene('service').click();await until(async()=>(await production()).previewSceneId==='service',`${label}: scene pointer control works`);
+    await board.focus();await page.keyboard.press('Digit2');await until(async()=>(await production()).previewSceneId==='message',`${label}: scene keyboard control works`);
   }
   assert.equal(await body().inputValue(),navigationDraft,'Private Notes draft survives while the floating window stays open');
   assert.deepEqual(await selected(),navigationSelection,'Notes transcript panel and phrase selection resume below Multiview');
   assert.equal((await note()).draft.body,navigationDraft,'Navigation saves the private draft');
   await page.screenshot({path:path.join(artifacts,'multiview-preserved-after-navigation.png')});
-  checks.push('Dragged and resized Multiview stays mounted, visible, accessible and in the same place across Notes, Scripture, Lyrics and Studio; Notes resumes its draft and selected phrases');
+  checks.push('Dragged and resized Multiview stays mounted, visible, clickable and keyboard accessible across channels, Studio, Media, Settings, Recordings, Clip editor and Switcher; Notes resumes its draft and selection');
 
   await multiview().getByRole('button',{name:'Collapse Multiview',exact:true}).click();await multiview().waitFor({state:'hidden'});
-  for(const visit of [visitScripture,visitLyrics,studio,openNote]){
+  for(const visit of [visitScripture,visitLyrics,visitMedia,studio,openNote]){
     await visit();assert.equal(await multiview().count(),0,'Deliberately collapsed Multiview stays closed during navigation');
     assert.equal(await dock().getByRole('button',{name:'Open Multiview',exact:true}).getAttribute('aria-expanded'),'false');
   }
@@ -200,7 +205,7 @@ try{
   await body().fill('Private words including the newest edit.');
   await channel('Lyrics');
   assert.equal(await dialog().isVisible(),true,'A second dock action does not destroy Notes during its pending save');
-  assert.equal(await dock().getByRole('button',{name:'Notes — notes',exact:true}).getAttribute('aria-pressed'),'true','A second dock click cannot switch channels ahead of the first navigation');
+  assert.equal(await dock().getByRole('button',{name:'Open Notes',exact:true}).getAttribute('aria-pressed'),'true','A second dock click cannot switch channels ahead of the first navigation');
   releaseSave();await page.waitForURL(`${base}/studio`);await page.unroute(draftRoute);
   assert.equal((await note()).draft.body,'Private words including the newest edit.','Switching preserves the newest pending edit');
   await openNote();assert.equal(await body().inputValue(),'Private words including the newest edit.');
@@ -274,6 +279,26 @@ try{
   const finalContent=await content();assert.deepEqual(finalContent.playlists,initialContent.playlists,'Dock navigation never publishes or alters audience slides');
   assert.deepEqual((await production()).program,initialProgram,'Dock navigation does not take a scene');
   assert.deepEqual(outputActions,[],'Workspace navigation starts no microphone, engine, recording or publish command');
+  // A fresh utility-page entry must load scenes without first visiting Studio.
+  const restored=await browser.newContext({storageState:await context.storageState(),viewport:{width:1512,height:982}});
+  await restored.addInitScript(box=>localStorage.setItem('lumen.multiview.v1',JSON.stringify({open:true,box})),{x:preservedBox.x,y:preservedBox.y,width:preservedBox.width,height:preservedBox.height});
+  const fresh=await restored.newPage();fresh.on('pageerror',error=>errors.push(error.message));
+  for(const route of ['/media','/settings','/recordings']){
+    await fresh.goto(`${base}${route}`);
+    const floating=fresh.getByTestId('floating-multiview');await floating.waitFor();
+    await floating.getByTestId('multiview-scene-service').waitFor();
+    assert.equal(await floating.count(),1,`${route}: restored Multiview loads independently`);
+    const box=await floating.boundingBox();for(const dimension of ['x','y','width','height'])assert(Math.abs(box[dimension]-preservedBox[dimension])<=1,`${route}: restored ${dimension}`);
+  }
+  await fresh.goto(`${base}/studio/multiview`);await fresh.getByTestId('studio-multiview').waitFor();
+  assert.equal(await fresh.getByTestId('floating-multiview').count(),0,'Standalone Multiview is not duplicated');
+  await fresh.goto(`${base}/live/presentation`);await fresh.waitForLoadState('networkidle');
+  assert.equal(await fresh.getByTestId('floating-multiview').count(),0,'Audience outputs never show floating operator tools');
+  assert.equal((await restored.request.post(`${base}/api/auth/logout`)).status(),200);
+  await fresh.goto(`${base}/media`);await fresh.getByRole('button',{name:'Sign in',exact:true}).waitFor();
+  assert.equal(await fresh.getByTestId('floating-multiview').count(),0,'Saved open preference never exposes Multiview while signed out');
+  await restored.close();
+  checks.push('Fresh Media, Settings and Recordings restore the window and load scenes; standalone, audience outputs and signed-out pages do not duplicate or expose it');
   assert.deepEqual(errors,[],'No browser runtime errors');
   await fs.writeFile(path.join(artifacts,'report.json'),JSON.stringify({passed:true,checks,errors},null,2));
   console.log(`PASS: ${checks.length} dock/workspace checks. Artifacts: ${artifacts}`);

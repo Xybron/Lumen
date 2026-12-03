@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { computed, nextTick, ref, watch } from 'vue';
 import { Layers, Type, Square, Film, Plus, Eye, EyeOff, Lock, Unlock, Copy, CopyPlus, ClipboardPaste, Trash2, ArrowUp, ArrowDown, SlidersHorizontal, GripVertical, Camera, Monitor, Image, Presentation } from 'lucide-vue-next';
 import { useStudioStore } from '@/stores/studio';
@@ -107,7 +108,7 @@ function rowKey(event: KeyboardEvent, id: string) {
           <button class="s-icon layer-row-action" :aria-label="(layer.visible ? 'Hide ' : 'Show ') + layer.name" :title="layer.visible ? 'Hide layer' : 'Show layer'" @click.stop="run(studio.updateLayer(layer.id, { visible: !layer.visible }))"><Eye v-if="layer.visible" :size="12" /><EyeOff v-else :size="12" /></button>
         </div>
       </LayerContextMenu>
-      <div v-if="!layers.length" class="panel-empty"><Layers :size="22" /><span>This scene is empty.<br />Add an input, text, or shape.</span></div>
+      <div v-if="!layers.length" class="panel-empty"><EmptyStateIcon subject="studio" /><span>This scene is empty.<br />Add an input, text, or shape.</span></div>
     </div>
     <div class="layer-panel-footer">
       <span>{{ studio.selectedLayer?.locked ? 'Unlock to edit' : 'Top layer appears in front' }}</span>
@@ -134,7 +135,7 @@ function rowKey(event: KeyboardEvent, id: string) {
           <component :is="sourceIcon(source)" :size="17" aria-hidden="true" />
           <span>{{ source.name }}</span><Plus :size="14" aria-hidden="true" />
         </button>
-        <p v-if="!visualSources.length" class="scene-source-empty">No visual inputs yet.</p>
+        <div v-if="!visualSources.length" class="scene-source-empty"><EmptyStateIcon subject="media" /><p>No visual inputs yet.</p></div>
       </div>
       <button type="button" class="scene-source-create" @click="addOpen = false; emit('add-source')"><Plus :size="15" />Create a new source<span>Visual sources are placed in this scene</span></button>
     </DialogContent>

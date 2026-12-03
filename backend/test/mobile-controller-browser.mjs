@@ -93,7 +93,7 @@ try {
   assert.equal(await page.evaluate(() => document.cookie), '');
   assert.ok(!observed.some(name => /\/api\/(?:auth|studio|content|clips|worship)|\/studio\/ws/.test(name)), 'Phone loads only its limited APIs.');
   await page.getByRole('button', { name: 'Take control', exact: true }).click();
-  await page.getByRole('button', { name: 'Release', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'In control', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => navigator.onLine), false);
   pass('LAN pairing and control remain available when the browser reports no Internet.');
   pass('HTTPS pairing strips link secret, uses a Secure HttpOnly Strict session and changes no production settings.');
@@ -124,19 +124,39 @@ try {
   assert.equal(manifest.display, 'standalone'); assert.equal(manifest.start_url, '/remote');
   pass('A second silent shared atlas shows real inactive scenes; Home Screen manifest is served securely.');
   phase = 'responsive Cut Fade and scene controls';
-  for (const [width, height] of [[320, 700], [390, 844], [844, 390], [768, 1024], [1024, 768], [1440, 900]]) {
+  for (const [width, height] of [[320, 568], [390, 844], [568, 320], [667, 375], [844, 390], [768, 1024], [1024, 768], [1440, 900]]) {
     await page.setViewportSize({ width, height });
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `No horizontal overflow at ${width}px`);
     if (width === 844) await page.screenshot({ path: path.join(root, 'work/remote-control/remote-landscape.png') });
     const cut = page.getByRole('button', { name: 'Cut', exact: true });
     const bounds = await cut.boundingBox(); assert.ok(bounds && bounds.width >= 44 && bounds.height >= 44);
-    const regions = await page.evaluate(() => ['.remote-scenes-scroll', '.remote-take-bar', '.mobile-bottom-nav'].map(selector => { const b = document.querySelector(selector).getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; }));
-    assert.ok(regions[0].bottom <= regions[1].top + 1 && regions[1].bottom <= regions[2].top + 1 && regions[2].bottom <= height + 1, `Switch bar never covers scene grid at ${width}×${height}: ${JSON.stringify(regions)}`);
+    const regions = await page.evaluate(() => {
+      const boxes = ['.remote-scenes-scroll', '.remote-take-bar', '.mobile-bottom-nav'].map(selector => { const b=document.querySelector(selector).getBoundingClientRect(); return {left:b.left,top:b.top,right:b.right,bottom:b.bottom,width:b.width,height:b.height}; });
+      const intersects=(a,b)=>Math.max(0,Math.min(a.right,b.right)-Math.max(a.left,b.left))*Math.max(0,Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top));
+      return {boxes,overlap:intersects(boxes[0],boxes[1])+intersects(boxes[1],boxes[2])};
+    });
+    assert.ok(regions.boxes.every(b=>b.top>=0&&b.left>=0&&b.right<=width+1&&b.bottom<=height+1)&&regions.overlap<1, `Actions and navigation never cover scenes at ${width}×${height}: ${JSON.stringify(regions)}`);
+    for(const name of ['Cut','Fade 0.5s']) assert.ok(await page.getByRole('button',{name,exact:true}).evaluate(el=>{const b=el.getBoundingClientRect(),hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return b.width>=44&&b.height>=44&&(hit===el||el.contains(hit));}), `${name} reachable at ${width}×${height}`);
+    await page.screenshot({path:path.join(root,`work/remote-control/remote-scenes-${width}.png`)});
   }
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button',{name:'Remote device options',exact:true}).click();
+  const options=page.getByRole('dialog',{name:'This remote',exact:true});
+  await options.getByRole('button',{name:'Release control',exact:true}).waitFor();
+  for(const [width,height] of [[320,568],[568,320],[390,844]]) {
+    await page.setViewportSize({width,height});
+    await options.getByRole('button',{name:'Release control',exact:true}).scrollIntoViewIfNeeded();
+    assert.ok(await options.getByRole('button',{name:'Release control',exact:true}).evaluate(el=>{const b=el.getBoundingClientRect(),hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return b.y>=0&&b.bottom<=innerHeight&&(hit===el||el.contains(hit));}),'Device options remain reachable after rotation');
+  }
+  await options.getByRole('button',{name:'Release control',exact:true}).click();
+  await page.getByRole('button',{name:'Take control',exact:true}).click();
+  await page.getByRole('button',{name:'In control',exact:true}).waitFor();
   const localSelectionBaseline = await get();
   await page.getByRole('button', { name: 'Select Camera scene', exact: true }).click();
+  await page.getByRole('navigation',{name:'Remote controls'}).getByRole('button',{name:'Audio',exact:true}).click();
+  await page.getByRole('navigation',{name:'Remote controls'}).getByRole('button',{name:'Multiview',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:'Select Camera scene',exact:true}).getAttribute('aria-pressed'),'true','Scene selection survives navigation');
   assert.deepEqual(await get(), localSelectionBaseline, 'Browsing remote scenes never changes Studio Preview or Program.');
   await page.getByRole('button', { name: 'Select Scripture scene', exact: true }).click();
   await page.getByRole('button', { name: 'Cut', exact: true }).click();
@@ -220,11 +240,11 @@ try {
   await page.getByLabel('Search channel content', { exact: true }).fill('jn3 16');
   const verse = page.locator('.mobile-result').filter({ hasText: 'John 3:16' }); await verse.waitFor(); await verse.click();
   assert.equal((await request.get(`${base}/api/worship/channels/scripture`).then(response => response.json())).live, null);
-  for (const [width, height] of [[390,844], [844,390], [768,1024], [1440,900]]) {
+  for (const [width, height] of [[320,568], [390,844], [568,320], [844,390], [768,1024], [1440,900]]) {
     await page.setViewportSize({ width, height });
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    const layout = await page.evaluate(() => { const pane = document.querySelector('.remote-channel-workspace').getBoundingClientRect(); const bar = document.querySelector('.remote-publish-bar').getBoundingClientRect(); const nav = document.querySelector('.mobile-bottom-nav').getBoundingClientRect(); return { paneBottom: pane.bottom, barTop: bar.top, barBottom: bar.bottom, navTop: nav.top, navBottom: nav.bottom, overflow: document.documentElement.scrollWidth > innerWidth + 1 }; });
-    assert.ok(!layout.overflow && layout.paneBottom <= layout.barTop + 1 && layout.barBottom <= layout.navTop + 1 && layout.navBottom <= height + 1, `Scripture layout ${width}×${height}: ${JSON.stringify(layout)}`);
+    const layout = await page.evaluate(() => { const pane=document.querySelector('.remote-channel-workspace').getBoundingClientRect(),bar=document.querySelector('.remote-publish-bar').getBoundingClientRect(),nav=document.querySelector('.mobile-bottom-nav').getBoundingClientRect(); const overlap=Math.max(0,Math.min(bar.right,nav.right)-Math.max(bar.left,nav.left))*Math.max(0,Math.min(bar.bottom,nav.bottom)-Math.max(bar.top,nav.top));return {paneBottom:pane.bottom,barTop:bar.top,barBottom:bar.bottom,navBottom:nav.bottom,overlap,overflow:document.documentElement.scrollWidth>innerWidth+1}; });
+    assert.ok(!layout.overflow&&layout.paneBottom<=layout.barTop+1&&layout.barBottom<=height+1&&layout.navBottom<=height+1&&layout.overlap<1, `Scripture layout ${width}×${height}: ${JSON.stringify(layout)}`);
     await page.screenshot({ path: path.join(root, `work/remote-control/remote-scripture-${width}.png`) });
   }
   await page.setViewportSize({ width:390, height:844 });
@@ -279,6 +299,16 @@ try {
   assert.deepEqual(nav.map(item => item.text), ['Multiview', 'Channels', 'Audio']);
   assert.ok(nav.every(item => item.visibility === 'visible' && item.opacity === '1' && item.width >= 44 && item.height >= 44));
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  for(const [width,height] of [[320,568],[390,844],[568,320],[844,390]]) {
+    await page.setViewportSize({width,height});
+    const mute=page.getByRole('button',{name:'Mute Main',exact:true});
+    await mute.scrollIntoViewIfNeeded();
+    assert.ok(await mute.evaluate(el=>{const b=el.getBoundingClientRect(),hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return b.width>=44&&b.height>=44&&(hit===el||el.contains(hit));}),`Audio mute reachable at ${width}`);
+    await page.locator('#remote-main-volume').scrollIntoViewIfNeeded();
+    assert.ok(await page.locator('#remote-main-volume').evaluate(el=>{const b=el.getBoundingClientRect();return b.height>=44&&b.bottom<=innerHeight;}),`Audio fader reachable at ${width}`);
+    await page.screenshot({path:path.join(root,`work/remote-control/remote-audio-${width}.png`)});
+  }
+  await page.setViewportSize({width:390,height:844});
   await page.screenshot({ path: '/private/tmp/lumen-mobile-audio.png', fullPage: true });
   pass('Main mute/volume work without selecting another source, unmuting other audio or changing output settings.');
   phase = 'offline, takeover and revocation';

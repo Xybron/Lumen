@@ -1,6 +1,15 @@
+import { deleteNote } from './notes-deletion.js';
+import { withContentLock } from './content-writer.js';
+import { atomicWriteJson, backupContent } from './atomic.js';
+import type { Content } from './schema.js';
+import { RecapSaveSchema, RecapGenerateSchema, generateRecap } from './notes-recap.js';
+import { exportRecap } from './recap-export.js';
+import { defaultRecapDesign } from '../../shared/recap.js';
+import { WorkspaceSettingsStore } from './workspace-settings.js';
+import type { StationWorkspace } from '../../shared/workspace.js';
 import { Router, raw, type Request, type Response, type NextFunction } from 'express';
 import fs from 'node:fs/promises';
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import type { RelayHandle } from './ws.js';
 import type { IncomingMessage } from 'node:http';
 import path from 'node:path';
@@ -16,15 +25,17 @@ import type { NotesDraft, NotesListeningSession, NotesSegment } from '../../shar
 import type { SharedListeningSession, SharedListeningSnapshot } from '../../shared/listening.js';
 import type { WorshipLibrary } from './worship-library.js';
 import { ListeningSessions } from './listening-session.js';
-import { assemblyKey } from './assemblyai-stream.js';
-import { createAssemblyBridge, type AssemblyBridgeOptions } from './assemblyai-bridge.js';
+import { createAssemblyBridge,cloudAvailability, type AssemblyBridgeOptions } from './assemblyai-bridge.js';
 import { SharedListeningHub } from './shared-listening.js';
 
 const route=(fn:(req:Request,res:Response)=>Promise<unknown>|unknown)=>(req:Request,res:Response,next:NextFunction)=>{Promise.resolve().then(()=>fn(req,res)).catch(next);};
 interface Lease extends NotesListeningSession { provider:'local'|'assemblyai';userId:string;lastSequence:number;previousText:string;busy:boolean;origin:string;starting:boolean }
 interface TranscriptLink { mode:'assisted'|'automatic';channelId:string;itemId:string;sessionId:string;userId:string;cookie:string|undefined;afterTurn:number;lastFinalTurn:number;previousText?:string;lastSegment?:NotesSegment }
-export function createNotes(options:{relay?:RelayHandle;listener:LocalListener;otherListeningActive:()=>boolean;library?:WorshipLibrary;shared?:SharedListeningHub;cloudOptions?:Pick<AssemblyBridgeOptions,'key'|'createStream'>}) {
+export function createNotes(options:{recapOptions?:Parameters<typeof generateRecap>[2];workspace?:StationWorkspace;relay?:RelayHandle;listener:LocalListener;otherListeningActive:()=>boolean;library?:WorshipLibrary;shared?:SharedListeningHub;cloudOptions?:Pick<AssemblyBridgeOptions,'key'|'createStream'|'availability'>}) {
   const store=new NotesStore(path.join(DATA_DIR,'notes.db')),router=Router();
+  // A content tombstone is the durable commit point; finish any interrupted
+  // private-data cleanup before accepting requests. Never purge legacy Trash.
+  if(existsSync(CONTENT_FILE))for(const note of (JSON.parse(readFileSync(CONTENT_FILE,'utf8')) as Content).deletedNotes??[])store.deleteNotes(note.channelId,note.itemIds,note.deletedAt);
   const shared=options.shared??new SharedListeningHub(),links=new Map<string,TranscriptLink>();
   const linkKey=(channelId:string,itemId:string)=>JSON.stringify([channelId,itemId]);
   let lease:Lease|null=null;
@@ -158,7 +169,7 @@ export function createNotes(options:{relay?:RelayHandle;listener:LocalListener;o
     resNoStore(req);
     const channel=content.channels.find((value:{id:string})=>value.id===channelId);
     const items=content.playlists.find((value:{id:string})=>value.id===channel.playlistId).items;
-    return {channelId,itemId,user,item,items};
+    return {channelId,itemId,user,item,items,content:content as Content};
   }
   function initialDraft(a:Awaited<ReturnType<typeof authorize>>):NotesDraft {
     const children=a.items.filter((item:{id:string;type:string;notesSourceId?:string})=>item.id!==a.itemId&&item.type==='notes'&&item.notesSourceId===a.itemId);
@@ -182,6 +193,38 @@ export function createNotes(options:{relay?:RelayHandle;listener:LocalListener;o
     return {clearedThrough:store.clearedThrough(channelId,itemId),sessionId:link?.sessionId??null,linked:!!link,mode:link?.mode??'assisted',afterTurn:link?.afterTurn??-1,segments:store.segmentsSince(channelId,itemId,after)};
   }
   const prefix='/notes/channels/:channelId/items/:itemId';
+  router.get('/notes/channels/:channelId/library',requireSession,route(async(req,res)=>{
+    const channelId=z.string().min(1).max(160).parse(req.params.channelId),user=readSession(req);
+    if(!user||!userCan(user,channelId,'author'))throw new ProductionError(403,'An author role is required to open private notes.');
+    const content=JSON.parse(await fs.readFile(CONTENT_FILE,'utf8')),channel=content.channels?.find((value:{id:string})=>value.id===channelId);
+    if(!channel)throw new ProductionError(404,'This channel no longer exists.');
+    const ids=new Set(content.playlists?.find((value:{id:string})=>value.id===channel.playlistId)?.items?.filter((item:{type:string})=>item.type==='notes').map((item:{id:string})=>item.id));
+    const entries=store.library(channelId);
+    resNoStore(req);res.json({entries:entries.filter(entry=>ids.has(entry.itemId))});
+  }));
+  router.delete(`${prefix}`,requireSession,route(async(req,res)=>{
+    const input=z.object({contentVersion:z.string()}).strict().parse(req.body);
+    await withContentLock(async()=>{
+      const a=await authorize(req,true);
+      if(a.content.updatedAt!==input.contentVersion)throw new ProductionError(409,'Notes changed in another window. Refresh before deleting.');
+      const owned=new Set([a.itemId,...a.items.filter((item:{type:string;notesSourceId?:string})=>item.type==='notes'&&item.notesSourceId===a.itemId).map((item:{id:string})=>item.id)]);
+      pruneLinks();
+      if(hasActive()&&lease?.channelId===a.channelId&&owned.has(lease.itemId)||[...links.values()].some(link=>link.channelId===a.channelId&&owned.has(link.itemId)))throw new ProductionError(409,'Stop or unlink listening for this note before deleting it.');
+      if([...owned].some(id=>recapJobs.has(linkKey(a.channelId,id))))throw new ProductionError(409,'Wait for this note’s creative set to finish before deleting it.');
+      const state=options.relay?.getChannelSnapshot?.(a.channelId);
+      const selected=state?.itemId??a.items[Number(state?.index??-1)]?.id;
+      if(state&&!state.blanked&&owned.has(String(selected))&&(state.playing||options.relay?.hasOutputs?.()))throw new ProductionError(409,'This note is being shown. Blank Notes or present another note before deleting it.');
+      const version=new Date(Math.max(Date.now(),Date.parse(a.content.updatedAt)+1)).toISOString();
+      const deleted=deleteNote(a.content,a.channelId,a.itemId,version);
+      a.content.updatedAt=version;await backupContent();await atomicWriteJson(CONTENT_FILE,a.content);
+      store.deleteNotes(a.channelId,deleted.itemIds,version);
+      options.relay?.injectRemote({t:'content-updated',updatedAt:a.content.updatedAt});
+    });
+    resNoStore(req);res.json({deleted:true});
+  }));
+  const recapId=(req:Request)=>z.string().min(1).max(160).optional().parse(req.query.set);
+  router.get(`${prefix}/recaps`,requireSession,route(async(req,res)=>{const a=await authorize(req);res.json({recaps:store.listRecaps(a.channelId,a.itemId)});}));
+
   router.delete(`${prefix}/transcript`,requireSession,route(async(req,res)=>{
     const a=await authorize(req,true),input=z.object({throughId:z.number().int().nonnegative().safe()}).strict().parse(req.body);
     const last=store.get(a.channelId,a.itemId).segments.at(-1)?.id??store.clearedThrough(a.channelId,a.itemId);
@@ -190,6 +233,43 @@ export function createNotes(options:{relay?:RelayHandle;listener:LocalListener;o
   }));
   router.get(`${prefix}`,requireSession,route(async(req,res)=>{const a=await authorize(req);res.json(store.get(a.channelId,a.itemId,initialDraft(a)));}));
   router.put(`${prefix}`,requireSession,route(async(req,res)=>{const a=await authorize(req,true),input=z.object({revision:z.number().int().nonnegative(),draft:NotesDraftSchema}).strict().parse(req.body),transcript=z.enum(['include','omit']).default('include').parse(req.query.transcript);res.json(store.saveDraft(a.channelId,a.itemId,input.revision,input.draft,transcript!=='omit'));}));
+  const recapControllers=new Set<AbortController>(),recapJobs=new Set<string>(),recapUsage=new Map<string,number[]>();
+  const brandStore=options.workspace?new WorkspaceSettingsStore(DATA_DIR,options.workspace):null;
+  router.get(`${prefix}/recap`,requireSession,route(async(req,res)=>{const a=await authorize(req);res.json({recap:store.getRecap(a.channelId,a.itemId,recapId(req))});}));
+  router.put(`${prefix}/recap`,requireSession,route(async(req,res)=>{
+    const a=await authorize(req,true),input=RecapSaveSchema.parse(req.body);
+    res.json({recap:store.saveRecap(a.channelId,a.itemId,input.revision,{content:input.content,design:input.design},recapId(req))});
+  }));
+  router.post(`${prefix}/recap/generate`,requireSession,route(async(req,res)=>{
+    const a=await authorize(req,true),input=RecapGenerateSchema.parse(req.body),key=JSON.stringify([a.channelId,a.itemId]);
+    if(recapJobs.has(key))throw new ProductionError(409,'A recap is already being generated for this note.');
+    const previous=input.newSet?null:store.getRecap(a.channelId,a.itemId,recapId(req));
+    if((previous?.revision??0)!==input.revision)throw new ProductionError(409,'This recap changed. Reload it before generating again.');
+    const document=store.get(a.channelId,a.itemId,initialDraft(a));
+    if(input.segmentIds&&input.source!=='transcript')throw new ProductionError(400,'Choose captured phrases for a transcript selection.');
+    const selected=input.segmentIds?new Set(input.segmentIds):null;
+    const segments=selected?document.segments.filter(segment=>selected.has(segment.id)):document.segments;
+    if(selected&&segments.length!==selected.size)throw new ProductionError(409,'Some selected phrases are no longer available. Select them again.');
+    const source=input.source==='transcript'?segments.map(segment=>segment.text).join('\n\n'):(input.text??'').trim();
+    const now=Date.now();for(const [id,times] of recapUsage)if(!times.some(time=>now-time<3600000))recapUsage.delete(id);
+    const usage=(recapUsage.get(a.user.id)??[]).filter(time=>now-time<3600000);
+    if(usage.length>=20)throw new ProductionError(429,'This operator has generated 20 recaps this hour. Please try again later.');
+    const abort=new AbortController(),cancel=()=>{if(!res.writableEnded)abort.abort();};res.on('close',cancel);recapControllers.add(abort);recapJobs.add(key);recapUsage.set(a.user.id,[...usage,now]);
+    try{
+      const result=await generateRecap(source,{title:input.title,preacher:input.preacher,mainScripture:input.mainScripture,serviceDate:input.serviceDate},{...options.recapOptions,signal:abort.signal});
+      await authorize(req,true);if(abort.signal.aborted)return;
+      const recap=store.saveRecap(a.channelId,a.itemId,0,{content:result.content,design:previous?.design??{...defaultRecapDesign},generatedAt:new Date().toISOString(),model:result.model,source:{text:source,hash:result.hash,phrases:input.source==='transcript'?segments.length:0}},undefined,true);
+      res.json({recap});
+    }finally{recapControllers.delete(abort);recapJobs.delete(key);res.removeListener('close',cancel);}
+  }));
+  router.post(`${prefix}/recap/export`,requireSession,route(async(req,res)=>{
+    const a=await authorize(req),input=z.object({revision:z.number().int().positive(),format:z.enum(['images','pdf'])}).strict().parse(req.body),recap=store.getRecap(a.channelId,a.itemId,recapId(req));
+    if(!recap||recap.revision!==input.revision)throw new ProductionError(409,'Save or reload the latest recap before exporting.');
+    const branding=brandStore?(await brandStore.read()).workspace:null;
+    const abort=new AbortController(),cancel=()=>{if(!res.writableEnded)abort.abort();};res.on('close',cancel);recapControllers.add(abort);
+    try{const file=await exportRecap(recap,{name:branding?.name==='Church workspace'?'':branding?.name??'',logo:branding?.logo},input.format,abort.signal);if(!abort.signal.aborted)res.set('Content-Type',file.type).set('Content-Disposition',`attachment; filename="recap.${input.format==='pdf'?'pdf':'zip'}"; filename*=UTF-8''${encodeURIComponent(file.filename)}`).send(file.data);}
+    finally{recapControllers.delete(abort);res.removeListener('close',cancel);}
+  }));
   router.get(`${prefix}/listening/link`,requireSession,route(async(req,res)=>{const a=await authorize(req),after=z.coerce.number().int().nonnegative().parse(req.query.after??0);res.json(linkResponse(a.channelId,a.itemId,after));}));
   router.post(`${prefix}/listening/link`,requireSession,route(async(req,res)=>{
     const a=await authorize(req,true),input=z.object({sessionId:z.string().uuid(),mode:z.enum(['assisted','automatic']).default('assisted')}).strict().parse(req.body);
@@ -214,7 +294,7 @@ export function createNotes(options:{relay?:RelayHandle;listener:LocalListener;o
     try {
       if(input.provider==='assemblyai'){
         if(!cloud||!matching||!options.library)throw new ProductionError(409,'Lumen Listen is not available in Notes on this station.');
-        if(!await(options.cloudOptions?.key??assemblyKey)())throw new ProductionError(409,'Lumen Listen is not configured. Contact your station administrator.');
+        const readiness=await cloudAvailability(options.cloudOptions);if(!readiness.available)throw new ProductionError(409,readiness.reason||'Lumen Listen is not configured. Contact your station administrator.');
         if(!options.library.versions().some(version=>version.id===options.library!.workspace(a.channelId).versionId&&version.installed))throw new ProductionError(409,'Install a Bible version before listening for scripture in Notes.');
       }else await options.listener.start();
       await authorize(req,true);if(lease!==current||res.destroyed)throw new ProductionError(409,'Notes listening start was cancelled.');
@@ -253,5 +333,5 @@ export function createNotes(options:{relay?:RelayHandle;listener:LocalListener;o
     } finally {current.busy=false;}
   }));
   router.use((error:Error,_req:Request,res:Response,_next:NextFunction)=>{res.status(error instanceof ProductionError?error.status:error instanceof z.ZodError?422:500).json({error:error instanceof z.ZodError?error.issues[0].message:error.message});});
-  return {router,hasActive,cloudWss:cloud?.wss,close(){clearInterval(linkTimer);unsubscribe();unsubscribeManual?.();links.clear();stopLease();cloud?.close();if(!options.shared)shared.close();store.close();}};
+  return {router,store,hasActive,cloudWss:cloud?.wss,close(){for(const controller of recapControllers)controller.abort();clearInterval(linkTimer);unsubscribe();unsubscribeManual?.();links.clear();stopLease();cloud?.close();if(!options.shared)shared.close();store.close();}};
 }

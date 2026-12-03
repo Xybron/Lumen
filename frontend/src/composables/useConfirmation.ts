@@ -1,5 +1,10 @@
 import { getCurrentScope,onScopeDispose,readonly,shallowRef } from 'vue';
 
+export interface ConfirmationItem {
+  name:string;
+  description?:string;
+  kind?:'presentation'|'scripture'|'lyrics'|'notes'|'timer'|'scene'|'source'|'media'|'recording'|'project'|'export'|'output'|'device'|'preset'|'member';
+}
 export interface ConfirmationOptions {
   title:string;
   description:string;
@@ -8,6 +13,8 @@ export interface ConfirmationOptions {
   tone?:'default'|'danger'|'live';
   details?:string[];
   note?:string;
+  items?:ConfirmationItem[];
+  warning?:{title:string;description:string};
 }
 interface ConfirmationRequest extends ConfirmationOptions { id:number; returnFocus:HTMLElement|null }
 const current=shallowRef<ConfirmationRequest|null>(null);
@@ -32,7 +39,7 @@ function requestConfirmation(options:ConfirmationOptions,signal:AbortSignal):Pro
     const cancel=()=>settleConfirmation(id,false);
     finish=accepted=>{signal.removeEventListener('abort',cancel);resolve(accepted);};
     signal.addEventListener('abort',cancel,{once:true});
-    current.value={...options,details:options.details?[...options.details]:undefined,id,returnFocus};
+    current.value={...options,details:options.details?[...options.details]:undefined,items:options.items?.map(item=>({...item})),warning:options.warning?{...options.warning}:undefined,id,returnFocus};
   });
 }
 

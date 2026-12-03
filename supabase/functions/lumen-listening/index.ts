@@ -1,0 +1,16 @@
+import {createClient} from 'npm:@supabase/supabase-js@2.118.0';
+import {createListeningHandler} from './handler.ts';
+
+const db=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
+Deno.serve(createListeningHandler({
+  key:async()=>{
+    const {data,error}=await db.rpc('lumen_listening_key');
+    if(error)throw new Error('Listening configuration unavailable');
+    return data||undefined;
+  },
+  authorize:async(deviceId,hash,mint)=>{
+    const {data,error}=await db.rpc('lumen_listening_access',{p_device:deviceId,p_hash:hash,p_mint:mint});
+    if(error||!data)throw new Error('Listening access unavailable');
+    return data;
+  },
+}));

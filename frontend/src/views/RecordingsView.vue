@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
+import EmptyStateArtwork from '@/components/empty-state/EmptyStateArtwork.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose } from '@/components/ui/dialog';
@@ -105,7 +107,8 @@ async function deleteProject(draft: ClipDraft) {
   if (!draft.canEdit || deletingProject.value) return;
   const confirmed = await confirmAction({
     title: 'Delete project?',
-    description: `“${draft.name}” will be removed from Projects.`,
+    items: [{ name: draft.name, description: 'Clip project', kind: 'project' }],
+    description: 'This project will be removed from Projects.',
     note: 'The original recording and existing exports will stay available.',
     confirmLabel: 'Delete project', tone: 'danger',
   });
@@ -135,7 +138,8 @@ async function deleteExports(jobs: ClipExport[], all = false) {
   const count = jobs.length;
   const confirmed = await confirmAction({
     title: all ? 'Delete all exports?' : count === 1 ? 'Delete export?' : 'Delete selected exports?',
-    description: count === 1 ? `“${jobs[0].name}” will be removed from Previous exports.` :
+    items: jobs.map(job => ({ name: job.name, description: 'Export', kind: 'export' })),
+    description: count === 1 ? 'This export will be removed from Previous exports.' :
       `${count} ${all && !identity.me?.isAdmin ? 'of your ' : ''}exports will be removed from this station${all && search.value ? ', including those hidden by search' : ''}.`,
     note: 'Exports still processing will stop. Their station files will be removed. Projects, original recordings, and copies already saved to your device will stay.',
     confirmLabel: count === 1 ? 'Delete export' : `Delete ${count} exports`, tone: 'danger',
@@ -167,14 +171,15 @@ async function copyStoragePath() {
 async function deleteRecording(recording: ClipRecording) {
   if (!identity.me?.isAdmin || deleting.value) return;
   deleting.value = recording.id;
-  const selection: TransferSelection = { bibles: [], songs: [], presentations: [], media: [], scenes: [], recordings: [recording.id], setlists: [], clips: [], settings: false };
+  const selection: TransferSelection = { bibles: [], songs: [], presentations: [], notes: [], media: [], scenes: [], recordings: [recording.id], setlists: [], clips: [], settings: false };
   let token = '';
   try {
     const review = await dataTransferApi.previewClear(selection); token = review.token;
     if (review.blockers.length) { toast.error(review.blockers[0]); return; }
     const confirmed = await confirmAction({
       title: 'Delete recording?',
-      description: `“${recording.name}” will be removed from Recordings.`,
+      items: [{ name: recording.name, description: 'Recording', kind: 'recording' }],
+      description: 'This recording will be removed from Recordings.',
       note: 'A recovery copy stays in station backups, so this will not free disk space yet. Saved projects and exports using this recording must be removed first.',
       confirmLabel: 'Delete recording', tone: 'danger',
     });
@@ -260,7 +265,7 @@ onBeforeUnmount(() => { saveNavigation(navigationCollection); if (workspace.valu
         <div class="library-toolbar">
           <div v-if="collection === 'recordings'" class="library-tabs" aria-label="Filter recordings"><button :aria-pressed="filter === 'all'" :class="{ active: filter === 'all' }" @click="filter = 'all'">All recordings <span>{{ workspace?.recordings.length ?? 0 }}</span></button><button :aria-pressed="filter === 'ready'" :class="{ active: filter === 'ready' }" @click="filter = 'ready'">Ready to edit <span>{{ readyCount }}</span></button></div>
           <div v-else class="library-collection-count">{{ totalCount }} {{ collection === 'exports' ? 'exports' : 'projects' }}<span v-if="collection === 'exports' && activeExports">{{ activeExports }} in progress</span></div>
-          <div class="library-tool-options"><label class="library-search"><Search :size="15" /><input ref="searchField" v-model="search" :aria-label="collection === 'recordings' ? 'Search recordings' : collection === 'exports' ? 'Search exports' : 'Search projects'" :placeholder="collection === 'recordings' ? 'Search recordings…' : collection === 'exports' ? 'Search exports…' : 'Search projects or people…'" /><button v-if="search" class="library-search-clear" aria-label="Clear search" @click="search = ''"><X :size="12" /></button><kbd v-else>⌘ K</kbd></label><label class="library-sort"><span class="sr-only">Sort library</span><select v-model="order" aria-label="Sort library"><option value="recent">Recent first</option><option value="name">Name A–Z</option></select></label><div class="library-view-options" aria-label="Library layout"><button :aria-pressed="view === 'grid'" :class="{ active: view === 'grid' }" aria-label="Grid view" title="Grid view" @click="view = 'grid'"><Grid2X2 :size="15" /></button><button :aria-pressed="view === 'list'" :class="{ active: view === 'list' }" aria-label="List view" title="List view" @click="view = 'list'"><List :size="16" /></button></div></div>
+          <div class="library-tool-options"><label data-field-group class="library-search"><Search :size="15" /><input ref="searchField" v-model="search" :aria-label="collection === 'recordings' ? 'Search recordings' : collection === 'exports' ? 'Search exports' : 'Search projects'" :placeholder="collection === 'recordings' ? 'Search recordings…' : collection === 'exports' ? 'Search exports…' : 'Search projects or people…'" /><button v-if="search" class="library-search-clear" aria-label="Clear search" @click="search = ''"><X :size="12" /></button><kbd v-else>⌘ K</kbd></label><label class="library-sort"><span class="sr-only">Sort library</span><select v-model="order" aria-label="Sort library"><option value="recent">Recent first</option><option value="name">Name A–Z</option></select></label><div class="library-view-options" aria-label="Library layout"><button :aria-pressed="view === 'grid'" :class="{ active: view === 'grid' }" aria-label="Grid view" title="Grid view" @click="view = 'grid'"><Grid2X2 :size="15" /></button><button :aria-pressed="view === 'list'" :class="{ active: view === 'list' }" aria-label="List view" title="List view" @click="view = 'list'"><List :size="16" /></button></div></div>
         </div>
         <div class="library-scroll-area">
           <div v-if="error" class="clips-inline-error library-error" role="alert"><span>{{ error }}</span><button class="clip-button" @click="load()">Try again</button></div>
@@ -270,7 +275,7 @@ onBeforeUnmount(() => { saveNavigation(navigationCollection); if (workspace.valu
               <div class="library-card-details library-skeleton-details"><Skeleton :width="item % 2 ? '72%' : '86%'" :height="13" /><Skeleton width="54%" :height="10" /><div class="library-skeleton-footer"><Skeleton :width="80" :height="10" /><Skeleton :width="22" :height="22" :radius="5" /></div></div>
             </div>
           </LoadingSkeleton>
-          <div v-else-if="!visibleCount && !error" class="clips-empty library-empty"><Search v-if="search || filter === 'ready'" :size="30" :stroke-width="1.2" /><Download v-else-if="collection === 'exports'" :size="30" :stroke-width="1.2" /><Users v-else-if="collection === 'team'" :size="30" :stroke-width="1.2" /><Scissors v-else-if="collection === 'mine'" :size="30" :stroke-width="1.2" /><Film v-else :size="32" :stroke-width="1.2" /><h2>{{ search || filter === 'ready' ? collection === 'recordings' ? 'No matching recordings' : 'Nothing matches your search' : collection === 'mine' ? 'Your next project starts here' : collection === 'team' ? 'A space for your team’s projects' : collection === 'exports' ? 'Your finished exports will appear here' : 'Your recordings start here' }}</h2><p>{{ search || filter === 'ready' ? 'Try a different search or show everything in this collection.' : collection === 'mine' ? 'Open a recording, build your edit, and save a project to return to it later.' : collection === 'team' ? 'Projects saved by other teammates appear here. View their work or make a separate copy.' : collection === 'exports' ? 'Export a saved project from the editor to create a video or audio file.' : 'Record Program in Studio. Completed recordings appear here, ready to edit.' }}</p><button v-if="search || filter === 'ready'" class="clip-button" @click="search = ''; filter = 'all'">Clear filters</button><RouterLink v-else-if="collection !== 'recordings'" to="/recordings" class="clip-button">Browse recordings<ArrowUpRight :size="14" /></RouterLink></div>
+          <div v-else-if="!visibleCount && !error" class="clips-empty library-empty"><EmptyStateIcon v-if="search || filter === 'ready'" subject="search" /><EmptyStateArtwork v-else :subject="collection === 'team' ? 'team' : collection === 'mine' ? 'clips' : 'recordings'" /><h2>{{ search || filter === 'ready' ? collection === 'recordings' ? 'No matching recordings' : 'Nothing matches your search' : collection === 'mine' ? 'Your next project starts here' : collection === 'team' ? 'A space for your team’s projects' : collection === 'exports' ? 'Your finished exports will appear here' : 'Your recordings start here' }}</h2><p>{{ search || filter === 'ready' ? 'Try a different search or show everything in this collection.' : collection === 'mine' ? 'Open a recording, build your edit, and save a project to return to it later.' : collection === 'team' ? 'Projects saved by other teammates appear here. View their work or make a separate copy.' : collection === 'exports' ? 'Export a saved project from the editor to create a video or audio file.' : 'Record Program in Studio. Completed recordings appear here, ready to edit.' }}</p><button v-if="search || filter === 'ready'" class="clip-button" @click="search = ''; filter = 'all'">Clear filters</button><RouterLink v-else-if="collection !== 'recordings'" to="/recordings" class="clip-button">Browse recordings<ArrowUpRight :size="14" /></RouterLink></div>
           <div v-else-if="collection === 'recordings'" class="library-cards" :class="`library-view-${view}`">
             <article v-for="recording in recordings" :key="recording.id" class="library-card library-recording" data-testid="recording-card" :data-recording-id="recording.id">
               <RouterLink v-if="recording.status === 'complete'" :to="editorUrl(recording.id, undefined, true)" class="library-card-preview clips-recording-open" :aria-label="`Edit recording ${recording.name}`"><RecordingThumbnail :recording="recording" playable /></RouterLink><div v-else class="library-card-preview"><RecordingThumbnail :recording="recording" /></div>
@@ -295,7 +300,7 @@ onBeforeUnmount(() => { saveNavigation(navigationCollection); if (workspace.valu
     <Dialog v-model:open="newProjectOpen">
       <DialogContent class="library-picker" :show-close-button="false" @open-auto-focus="focusProjectSearch">
         <div class="library-picker-heading"><div><DialogTitle class="library-picker-title">Start a project</DialogTitle><DialogDescription class="library-picker-description">Choose a recording to open in the editor. Your original stays untouched.</DialogDescription></div><DialogClose class="clip-icon-button library-picker-close" aria-label="Close recording picker"><X :size="17" /></DialogClose></div>
-        <label class="library-search library-picker-search"><Search :size="15" /><input ref="newProjectField" v-model="newProjectSearch" aria-label="Find a recording for your project" placeholder="Find a recording…" /></label>
+        <label data-field-group class="library-search library-picker-search"><Search :size="15" /><input ref="newProjectField" v-model="newProjectSearch" aria-label="Find a recording for your project" placeholder="Find a recording…" /></label>
         <div class="library-picker-recordings"><RouterLink v-for="recording in availableRecordings" :key="recording.id" :to="editorUrl(recording.id)" class="library-picker-recording" @click="newProjectOpen = false"><RecordingThumbnail :recording="recording" /><span><strong>{{ recording.name }}</strong><small>{{ date(recording.createdAt) }} · {{ duration(recording.durationMs) }}</small></span><ArrowUpRight :size="15" /></RouterLink><p v-if="!availableRecordings.length" class="library-picker-no-results">No matching recordings. Try another name.</p></div>
       </DialogContent>
     </Dialog>

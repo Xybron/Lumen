@@ -67,7 +67,7 @@
 .welcome-offline svg { flex: none; }
 .welcome-offline small { color: #849277; font-size: 10px; margin-left: 3px; }
 .welcome-footer-signature { color: #8d9b80; }
-.welcome-build { white-space: nowrap; color: #8d9b80; }
+.welcome-build { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; color: var(--text-muted); font-size: 11px; }
 .welcome-spin { animation: welcome-spin 1s linear infinite; }
 @keyframes welcome-spin { to { transform: rotate(360deg); } }
 @media (max-height: 760px) and (min-width: 761px) {
@@ -103,7 +103,6 @@
   .welcome-footer { flex-wrap: wrap; justify-content: center; gap: 14px; padding: 24px; }
   .welcome-footer-signature { display: none; }
   .welcome-footer .welcome-offline { width: 100%; justify-content: center; }
-  .welcome-build { font-size: 9px; }
 }
 @media (max-width: 360px) {
   .welcome-main { padding-inline: 14px; }

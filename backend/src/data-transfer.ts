@@ -14,6 +14,8 @@ import { invalidateLyricsSearch } from './lyrics-search.js';
 import { ProductionError } from './production-store.js';
 import { MAX_ARCHIVE_BYTES, writeArchiveFile, readArchiveFile, isV2Archive, copyAssetFile, verifyAssetFile, type ArchiveAsset, type ArchiveManifest, type ArchiveSource } from './data-transfer-codec.js';
 import { PortableStudioSchema, PortableRecordingSchema, PortableClipsSchema, selectPortableStudio, selectPortableClips, portableStudioDependencies, portableClipsDependencies, portableClipFiles, type ProductionTransferAdapter, type ProductionTransferTransaction } from './production-data-transfer.js';
+import type { NotesStore } from './notes-store.js';
+import { PortableNotesSchema, exportNotes, insertNotes, isNotesPlaylist, notesDetail, notesCatalogDetail, type PortableNotes } from './notes-data-transfer.js';
 import type { TransferCatalog, TransferCounts, TransferResult, TransferSelection } from '../../shared/data-transfer.js';
 
 export const MAX_TRANSFER_COMPRESSED_BYTES = 128 * 1024 * 1024;
@@ -22,7 +24,7 @@ const MAX_ASSET_BYTES = 128 * 1024 * 1024;
 const entityId = z.string().regex(/^[\w-]{1,80}$/);
 const idList = z.array(entityId).max(100_000);
 const mediaId = z.string().max(240).refine(isMediaId, 'Unsupported or unsafe media path.');
-const SelectionSchema = z.object({ bibles: idList, songs: idList, presentations: idList, media: z.array(mediaId).max(10_000), scenes: idList.default([]), recordings: idList.default([]), setlists: idList.default([]), clips: idList.default([]), settings: z.boolean() }).strict();
+const SelectionSchema = z.object({ bibles: idList, songs: idList, presentations: idList, notes: idList.default([]), media: z.array(mediaId).max(10_000), scenes: idList.default([]), recordings: idList.default([]), setlists: idList.default([]), clips: idList.default([]), settings: z.boolean() }).strict();
 const background = BackgroundSchema.extend({ src: z.string().max(2048).refine(isMediaReference, 'Unsafe media reference.').optional(), color: z.string().max(100).optional(), gradient: z.string().max(1000).optional() }).strict();
 const item = ItemSchema.extend({
   id: entityId, title: z.string().max(1000).default(''), body: z.string().max(100_000).default(''), reference: z.string().max(1000).default(''), subtitle: z.string().max(1000).default(''),
@@ -40,6 +42,7 @@ const portableSetlist = z.object({ id: entityId, versionId: entityId, songIds: z
 const PayloadSchema = z.object({
   bibles: z.array(bible).max(200), songs: z.array(song).max(100_000),
   presentations: z.array(z.object({ playlist, channels: z.array(channel).max(1000) }).strict()).max(10_000),
+  notes: z.array(PortableNotesSchema.extend({ draft: PortableNotesSchema.shape.draft.extend({ background: background.optional() }).strict() })).max(100_000).default([]),
   media: z.array(asset).max(10_000), settings: settings.nullable(),
   studio: PortableStudioSchema.nullable().default(null), recordings: z.array(PortableRecordingSchema).max(10000).default([]), setlists: z.array(portableSetlist).max(1000).default([]), clips: PortableClipsSchema.nullable().default(null),
 }).strict();
@@ -66,8 +69,8 @@ function isMediaReference(value: string) {
 function unique(values: string[], label: string) { if (new Set(values).size !== values.length) error(`Duplicate ${label} identifiers.`); }
 function parseSelection(raw: unknown): TransferSelection {
   const parsed = SelectionSchema.safeParse(raw); if (!parsed.success) error('Invalid transfer selection.');
-  for (const key of ['bibles', 'songs', 'presentations', 'media', 'scenes', 'recordings', 'setlists', 'clips'] as const) unique(parsed.data[key], key);
-  if (!parsed.data.settings && !parsed.data.bibles.length && !parsed.data.songs.length && !parsed.data.presentations.length && !parsed.data.media.length && !parsed.data.scenes.length && !parsed.data.recordings.length && !parsed.data.setlists.length && !parsed.data.clips.length) error('Choose at least one item to transfer.');
+  for (const key of ['bibles', 'songs', 'presentations', 'notes', 'media', 'scenes', 'recordings', 'setlists', 'clips'] as const) unique(parsed.data[key], key);
+  if (!parsed.data.settings && !parsed.data.bibles.length && !parsed.data.songs.length && !parsed.data.presentations.length && !parsed.data.notes.length && !parsed.data.media.length && !parsed.data.scenes.length && !parsed.data.recordings.length && !parsed.data.setlists.length && !parsed.data.clips.length) error('Choose at least one item to transfer.');
   return parsed.data;
 }
 function select<T>(items: T[], ids: string[], getId: (item: T) => string, label: string) {
@@ -79,6 +82,9 @@ function dependencies(presentations: Payload['presentations']) {
     const src = i.background?.src; return src && isMediaId(localReference(src)) ? [localReference(src)] : [];
   })));
 }
+function notesDependencies(notes: PortableNotes[]) {
+  return notes.flatMap(note => { const src = note.draft.background?.src; return src && isMediaId(localReference(src)) ? [localReference(src)] : []; });
+}
 function decodeAsset(value: Asset) {
   if (value.data === undefined) error('The archive is missing its media content.');
   if (value.data.length % 4 !== 0 || /[^A-Za-z0-9+/=]/.test(value.data) || /=/.test(value.data.slice(0, -2))) error('Invalid media encoding.');
@@ -89,7 +95,7 @@ function decodeAsset(value: Asset) {
 function validatePayload(raw: unknown, inline = true): Payload {
   const parsed = PayloadSchema.safeParse(raw); if (!parsed.success) error('The archive contains invalid content.');
   const data = parsed.data;
-  if (inline && (data.studio || data.recordings.length || data.setlists.length || data.clips)) error('This content requires a version 2 .lumen archive.');
+  if (inline && (data.notes.length || data.studio || data.recordings.length || data.setlists.length || data.clips)) error('This content requires a version 2 .lumen archive.');
   unique(data.bibles.map(v => v.version.id.toUpperCase()), 'Bible'); unique(data.songs.map(s => s.id), 'song');
   unique(data.presentations.map(p => p.playlist.id), 'presentation'); unique(data.media.map(m => m.id), 'media');
   unique(data.presentations.flatMap(p => p.channels.map(c => c.id)), 'channel');
@@ -108,6 +114,14 @@ function validatePayload(raw: unknown, inline = true): Payload {
   }
   const assets = new Set(data.media.map(m => m.id));
   for (const id of dependencies(data.presentations)) if (!assets.has(id)) error(`The archive is missing presentation media: ${id}`);
+  unique(data.notes.map(note => JSON.stringify([note.channelId, note.itemId])), 'Notes document');
+  for (const note of data.notes) {
+    const owner = data.presentations.find(p => p.channels.some(c => c.id === note.channelId));
+    if (!owner?.playlist.items.some(item => item.id === note.itemId && item.type === 'notes')) error('A Notes document is missing its saved slide.');
+    unique(note.segments.map(segment => JSON.stringify([segment.sessionId, segment.sequence])), 'transcript phrase');
+    unique(note.creativeSets.map(recap => recap.id), 'creative set');
+  }
+  for (const id of notesDependencies(data.notes)) if (!assets.has(id)) error(`The archive is missing Notes media: ${id}`);
   for (const m of data.media) if (inline) decodeAsset(m);
   unique(data.setlists.map(s => s.id), 'setlist');
   const channelIds = new Set(data.presentations.flatMap(p => p.channels.map(c => c.id)));
@@ -130,9 +144,9 @@ function validatePayload(raw: unknown, inline = true): Payload {
   }
   return data;
 }
-function counts(): TransferCounts { return { bibles: 0, songs: 0, presentations: 0, media: 0, settings: 0, scenes: 0, recordings: 0, setlists: 0, clips: 0 }; }
+function counts(): TransferCounts { return { bibles: 0, songs: 0, presentations: 0, notes: 0, media: 0, settings: 0, scenes: 0, recordings: 0, setlists: 0, clips: 0 }; }
 function warningsFor(data: Payload) {
-  const remote = data.presentations.some(p => p.playlist.items.some(i => i.background?.src && /^https?:/.test(i.background.src)));
+  const remote = data.notes.some(note => /^https?:/.test(note.draft.background?.src ?? '')) || data.presentations.some(p => p.playlist.items.some(i => i.background?.src && /^https?:/.test(i.background.src)));
   const missingVersion = data.setlists.some(setlist => !data.bibles.some(bible => bible.version.id === setlist.versionId));
   return [...(remote ? ['External media links are preserved and still require access to their original host.'] : []), ...(data.studio ? portableStudioDependencies(data.studio).warnings : []),
     ...(missingVersion ? ['Some setlists use Bible editions that were not installed on the source station. Install those editions separately to use them here.'] : [])];
@@ -141,7 +155,7 @@ function warningsFor(data: Payload) {
 export class DataTransfer {
   private readonly previews = new WeakMap<ValidatedArchive, PreviewData>();
   private readonly root: string;
-  constructor(private readonly library: WorshipLibrary, dataDir: string, private readonly production?: ProductionTransferAdapter) { this.root = path.resolve(dataDir); }
+  constructor(private readonly library: WorshipLibrary, dataDir: string, private readonly production?: ProductionTransferAdapter, private readonly notes?: NotesStore) { this.root = path.resolve(dataDir); }
 
   private async content() {
     const target = path.join(this.root, 'content.json');
@@ -201,7 +215,8 @@ export class DataTransfer {
     return {
       bibles: this.library.versions().filter(v => v.installed).map(v => ({ id: v.id, name: v.name, detail: `${v.verseCount.toLocaleString()} verses` })),
       songs: this.allSongs().map(s => ({ id: s.id, name: s.title, detail: `${s.sections.length} sections` })),
-      presentations: value.playlists.map(p => ({ id: p.id, name: p.name, detail: value.channels.some(c => c.playlistId === p.id && c.kind === 'timer') ? 'Timer' : `${p.items.length} slides` })),
+      notes: value.playlists.filter(p => isNotesPlaylist(value, p.id)).map(p => ({ id: p.id, name: p.name, detail: notesCatalogDetail(this.notes, value, p) })),
+      presentations: value.playlists.filter(p => !isNotesPlaylist(value, p.id)).map(p => ({ id: p.id, name: p.name, detail: value.channels.some(c => c.playlistId === p.id && c.kind === 'timer') ? 'Timer' : `${p.items.length} slides` })),
       media: await this.mediaCatalog(), settings: true, ...(this.production?.catalog() ?? { scenes: [], recordings: [], clips: [] }),
       setlists: this.setlists(value).map(s => ({ id: s.id, name: value.channels.find(c => c.id === s.id)!.name, detail: `${s.songIds.length} songs` })),
     };
@@ -216,11 +231,13 @@ export class DataTransfer {
     const recordings = recordingSources.map(({ path: _path, ...recording }) => recording);
     const allSetlists = this.setlists(value);
     const setlists = select(allSetlists, [...new Set([...selection.setlists, ...studioDependencies.channelIds.filter(id => allSetlists.some(s => s.id === id))])], s => s.id, 'setlist');
-    const playlistIds = new Set(selection.presentations);
+    select(value.playlists.filter(p => isNotesPlaylist(value, p.id)), selection.notes, p => p.id, 'Notes channel');
+    const playlistIds = new Set([...selection.presentations, ...selection.notes]);
     for (const id of [...setlists.map(s => s.id), ...studioDependencies.channelIds]) {
       const required = value.channels.find(c => c.id === id); if (!required) error(`A Studio scene references a missing channel: ${id}`); playlistIds.add(required.playlistId);
     }
     const presentations = select(value.playlists, [...playlistIds], p => p.id, 'presentation').map(p => ({ playlist: p, channels: value.channels.filter(c => c.playlistId === p.id) }));
+    const notes = exportNotes(this.notes, { playlists: presentations.map(p => p.playlist), channels: presentations.flatMap(p => p.channels) });
     const songIds = [...new Set([...selection.songs, ...setlists.flatMap(s => s.songIds)])];
     const versions = this.library.versions().filter(v => v.installed);
     const bibleIds = [...new Set([...selection.bibles, ...setlists.filter(s => versions.some(v => v.id === s.versionId)).map(s => s.versionId)])];
@@ -229,7 +246,7 @@ export class DataTransfer {
       verses: (this.library.db.prepare('SELECT book,chapter,verse,endVerse,text FROM verses WHERE versionId=? ORDER BY book,chapter,verse').all(v.id) as { book: number; chapter: number; verse: number; endVerse: number | null; text: string }[]).map(({ endVerse, ...verse }) => ({ ...verse, ...(endVerse !== null ? { endVerse } : {}) })),
     }));
     const sources: ArchiveSource[] = [];
-    for (const id of new Set([...selection.media, ...dependencies(presentations), ...studioDependencies.mediaIds])) {
+    for (const id of new Set([...selection.media, ...dependencies(presentations), ...notesDependencies(notes), ...studioDependencies.mediaIds])) {
       if (!isMediaId(id)) error('Unsupported media path.');
       sources.push({ id, path: await this.safePath(id, true) });
     }
@@ -237,7 +254,7 @@ export class DataTransfer {
     // Adapter paths must obey the same root and symlink restrictions as public
     // media, including all recording and Clips parent directories.
     for (const source of sources) source.path = await this.safePath(path.relative(this.root, source.path).split(path.sep).join('/'), true);
-    const metadata = { bibles, songs: select(this.allSongs(), songIds, s => s.id, 'song'), presentations, settings: selection.settings ? value.settings : null, setlists, studio, recordings, clips: clipExport?.bundle ?? null };
+    const metadata = { bibles, songs: select(this.allSongs(), songIds, s => s.id, 'song'), presentations, notes, settings: selection.settings ? value.settings : null, setlists, studio, recordings, clips: clipExport?.bundle ?? null };
     const result = await writeArchiveFile(destination, (assets: ArchiveAsset[]) => {
       const data = validatePayload({ ...metadata, media: assets.filter(asset => isMediaId(asset.id)) }, false);
       this.validateAssets(data, assets); return data;
@@ -268,7 +285,8 @@ export class DataTransfer {
   }
   async export(raw: unknown): Promise<Buffer> {
     const selection = parseSelection(raw);
-    if (selection.scenes.length || selection.recordings.length || selection.setlists.length || selection.clips.length) {
+    const { value } = await this.content();
+    if (selection.notes.length || selection.scenes.length || selection.recordings.length || selection.setlists.length || selection.clips.length || value.playlists.some(p => selection.presentations.includes(p.id) && p.items.some(i => i.type === 'notes'))) {
       const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-buffer-export-'));
       try {
         const filename = path.join(directory, 'export.lumen'); const result = await this.exportToFile(selection, filename);
@@ -276,7 +294,6 @@ export class DataTransfer {
         return await fs.readFile(filename);
       } finally { await fs.rm(directory, { recursive: true, force: true }); }
     }
-    const { value } = await this.content();
     const versions = this.library.versions().filter(v => v.installed);
     const bibles = select(versions, selection.bibles, v => v.id, 'Bible').map(v => ({
       version: { id: v.id, name: v.name, language: v.language, attribution: v.attribution },
@@ -303,7 +320,7 @@ export class DataTransfer {
       } finally { await handle.close(); }
     }
     const payload = validatePayload({ bibles, songs: select(this.allSongs(), selection.songs, s => s.id, 'song'), presentations, media, settings: selection.settings ? value.settings : null });
-    const { studio: _studio, recordings: _recordings, setlists: _setlists, clips: _clips, ...legacyPayload } = payload;
+    const { studio: _studio, recordings: _recordings, setlists: _setlists, clips: _clips, notes: _notes, ...legacyPayload } = payload;
     const bytes = Buffer.from(JSON.stringify({ format: 'lumen', version: 1, createdAt: new Date().toISOString(), payload: legacyPayload }));
     if (bytes.length > MAX_TRANSFER_DECOMPRESSED_BYTES) error('Selected content exceeds the transfer limit.', 413);
     const compressed = gzipSync(bytes);
@@ -335,10 +352,11 @@ export class DataTransfer {
     const existing = await this.catalog();
     const bibleIds = new Set(existing.bibles.map(v => v.id)), songIds = new Set(existing.songs.map(v => v.id));
     const archive = Object.freeze({}) as ValidatedArchive; this.previews.set(archive, { payload: data, files: new Map(), assets: new Map(), ...stored });
-    return { archive, createdAt, warnings: warningsFor(data), catalog: {
+    return { archive, createdAt, warnings: [...warningsFor(data), ...(data.presentations.some(p => p.playlist.items.some(item => item.type === 'notes')) && !data.notes.length ? ['Only saved Notes slides are present in this archive; no private drafts, transcripts or creative sets were included.'] : [])], catalog: {
       bibles: data.bibles.map(v => ({ id: v.version.id, name: v.version.name, detail: `${v.verses.length.toLocaleString()} passages`, exists: bibleIds.has(v.version.id) })),
       songs: data.songs.map(v => ({ id: v.id, name: v.title, exists: songIds.has(v.id) })),
-      presentations: data.presentations.map(v => ({ id: v.playlist.id, name: v.playlist.name, detail: v.channels.some(c => c.kind === 'timer') ? 'Timer' : `${v.playlist.items.length} slides` })),
+      notes: data.presentations.filter(p => p.channels.some(c => c.kind === 'notes')).map(p => ({ id: p.playlist.id, name: p.playlist.name, detail: notesDetail(p.playlist.items.length, data.notes.filter(note => p.channels.some(c => c.id === note.channelId))) })),
+      presentations: data.presentations.filter(p => !p.channels.some(c => c.kind === 'notes')).map(v => ({ id: v.playlist.id, name: v.playlist.name, detail: v.channels.some(c => c.kind === 'timer') ? 'Timer' : `${v.playlist.items.length} slides` })),
       media: data.media.map(v => ({ id: v.id, name: path.basename(v.id), bytes: v.bytes })), settings: data.settings !== null, scenes: data.studio?.scenes.map(scene => ({ id: scene.id, name: scene.name, detail: `${scene.layers.length} layers` })) ?? [], recordings: data.recordings.map(recording => ({ id: recording.id, name: recording.name, bytes: recording.bytes })), clips: data.clips?.drafts.map(draft => ({ id: draft.id, name: draft.name })) ?? [],
       setlists: data.setlists.map(s => ({ id: s.id, name: data.presentations.flatMap(p => p.channels).find(c => c.id === s.id)!.name, detail: `${s.songIds.length} songs` })),
     } };
@@ -358,8 +376,11 @@ export class DataTransfer {
     const setlists = select(data.setlists, [...new Set([...selection.setlists, ...studioDependencies.channelIds.filter(id => data.setlists.some(s => s.id === id))])], s => s.id, 'setlist');
     const bibles = select(data.bibles, [...new Set([...selection.bibles, ...setlists.filter(s => data.bibles.some(b => b.version.id === s.versionId)).map(s => s.versionId)])], b => b.version.id, 'Bible');
     const songs = select(data.songs, [...new Set([...selection.songs, ...setlists.flatMap(s => s.songIds)])], s => s.id, 'song');
-    const presentations = select(data.presentations, [...new Set([...selection.presentations, ...[...setlists.map(s => s.id), ...studioDependencies.channelIds].map(id => data.presentations.find(p => p.channels.some(c => c.id === id))!.playlist.id)])], p => p.playlist.id, 'presentation');
-    const media = select(data.media, [...new Set([...selection.media, ...dependencies(presentations), ...studioDependencies.mediaIds])], m => m.id, 'media');
+    select(data.presentations.filter(p => p.channels.some(c => c.kind === 'notes')), selection.notes, p => p.playlist.id, 'Notes channel');
+    const presentations = select(data.presentations, [...new Set([...selection.presentations, ...selection.notes, ...[...setlists.map(s => s.id), ...studioDependencies.channelIds].map(id => data.presentations.find(p => p.channels.some(c => c.id === id))!.playlist.id)])], p => p.playlist.id, 'presentation');
+    const notes = data.notes.filter(note => presentations.some(p => p.channels.some(c => c.id === note.channelId)));
+    if (notes.length && !this.notes) error('Notes data transfer is unavailable on this station.', 409);
+    const media = select(data.media, [...new Set([...selection.media, ...dependencies(presentations), ...notesDependencies(notes), ...studioDependencies.mediaIds])], m => m.id, 'media');
     if (selection.settings && !data.settings) error('This archive has no display settings.');
     const portableFiles = [...recordings.map(recording => `recordings/${recording.id}/recording.webm`), ...(clips ? portableClipFiles(clips).map(file => file.id) : [])];
     for (const id of portableFiles) {
@@ -374,18 +395,21 @@ export class DataTransfer {
       const imported = counts(), skipped = counts(), warnings = warningsFor(data);
       const disk = await fs.statfs(this.root), libraryBytes = (await fs.stat(path.join(this.root, 'worship.db'))).size;
       const importBytes = media.reduce((sum, asset) => sum + asset.bytes, 0) + portableFiles.reduce((sum, id) => sum + stored.assets.get(id)!.bytes, 0);
-      if (importBytes + libraryBytes + 16 * 1024 * 1024 > disk.bavail * disk.bsize) error('There is not enough free disk space to import the selected content.', 507);
+      const notesBackupBytes = notes.length ? Number(this.notes!.db.pragma('page_count', { simple: true })) * Number(this.notes!.db.pragma('page_size', { simple: true })) + Buffer.byteLength(JSON.stringify(notes)) : 0;
+      if (importBytes + libraryBytes + notesBackupBytes + 16 * 1024 * 1024 > disk.bavail * disk.bsize) error('There is not enough free disk space to import the selected content.', 507);
       const backupRelative = `backups/data-transfer/${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID()}`;
       const backupPath = await this.safePath(backupRelative);
       await fs.mkdir(backupPath, { recursive: true });
       // Await the online SQLite backup before any station mutation. The final
       // synchronous transaction checks current IDs again after this await.
       await this.library.db.backup(path.join(backupPath, 'worship.db'));
+      if (notes.length) await this.notes!.db.backup(path.join(backupPath, 'notes.db'));
       await fs.writeFile(path.join(backupPath, 'content.json'), oldRaw ?? Buffer.from(JSON.stringify(current)), { flag: 'wx', mode: 0o600 });
       await fs.writeFile(path.join(backupPath, 'manifest.json'), JSON.stringify({ format: 'lumen-data-transfer-backup', createdAt: new Date().toISOString(), contentExisted: oldRaw !== null, selection }, null, 2), { flag: 'wx', mode: 0o600 });
       const apply = async (tx?: ProductionTransferTransaction) => {
       const staged: { temporary: string; target: string; id: string }[] = [], added: string[] = [], rewrite = new Map<string, string>();
       let contentTemporary: string | null = null, contentChanged = false;
+      const notesCopies: PortableNotes[] = []; let notesWritten = false;
       const contentTarget = path.join(this.root, 'content.json');
       try {
         for (const m of media) {
@@ -424,8 +448,13 @@ export class DataTransfer {
           for (const c of p.channels) {
             const id = `chnl_${randomUUID()}`; channelRewrite.set(c.id, id); next.channels.push({ ...structuredClone(c), id, playlistId, defaultMode: 'manual' });
             next.sources.push({ id: `src_${randomUUID()}`, kind: 'channel', ref: id, label: c.name });
+            for (const document of notes.filter(note => note.channelId === c.id)) {
+              const copy = structuredClone(document); copy.channelId = id; copy.itemId = itemRewrite.get(document.itemId)!;
+              if (copy.draft.background?.src) copy.draft.background.src = rewrite.get(localReference(copy.draft.background.src)) ?? copy.draft.background.src;
+              notesCopies.push(copy);
+            }
           }
-          imported.presentations++;
+          if (p.channels.some(c => c.kind === 'notes')) imported.notes++; else imported.presentations++;
         }
         if (selection.settings) { next.settings = data.settings!; imported.settings = 1; }
         if (tx && studio) imported.scenes = await tx.importScenes(studio, { media: Object.fromEntries(rewrite), channels: Object.fromEntries(channelRewrite), scenes: sceneRewrite });
@@ -465,6 +494,7 @@ export class DataTransfer {
             const state = { ...this.library.workspace(channelId), versionId: setlist.versionId, setlist: setlist.songIds, theme: setlist.theme };
             this.library.db.prepare('INSERT INTO worship_workspaces(channelId,state) VALUES(?,?)').run(channelId, JSON.stringify(state)); imported.setlists++;
           }
+          if (notesCopies.length) { this.notes!.db.transaction(() => insertNotes(this.notes!, notesCopies))(); notesWritten = true; }
           for (const s of staged) {
             // link is an atomic no-clobber publish; unlike rename, it cannot
             // overwrite a file uploaded after collision checks above.
@@ -481,6 +511,9 @@ export class DataTransfer {
         // Database.transaction rolls back all library/search writes. Restore
         // the other resources before releasing the shared content lock.
         invalidateLyricsSearch(this.library.db);
+        if (notesWritten) this.notes!.db.transaction(() => {
+          for (const note of notesCopies) this.notes!.db.prepare('DELETE FROM notes_documents WHERE channelId=? AND itemId=?').run(note.channelId, note.itemId);
+        })();
         if (contentChanged) {
           if (oldRaw) {
             const rollback = path.join(this.root, `.lumen-rollback-${randomUUID()}.tmp`);

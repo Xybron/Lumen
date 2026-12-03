@@ -52,6 +52,10 @@ export function resolveMediaUsage(content: Content, production: ProductionState,
       }
     }
   }
+  for (const note of content.notesTrash ?? []) for (const {item} of note.slides) {
+    add(mediaReferences(item.background?.src), {id:`notes-trash:${note.channelId}:${item.id}`, type:'presentation',
+      label:item.title || 'Deleted note', detail:'Saved in Notes Trash · restore to use', href:location('/', {channel:note.channelId})});
+  }
   for (const source of content.sources) if (source.kind === 'media' || source.kind === 'music') {
     add(mediaReferences(source.ref), { id: `routing:${source.id}`, type: 'routing', label: source.label || 'Media source',
       detail: 'Routing source', href: location('/switch', { source: source.id }) });

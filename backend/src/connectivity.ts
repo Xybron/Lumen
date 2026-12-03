@@ -75,6 +75,7 @@ export function broadcastRequiresInternet(snapshot: BroadcastSnapshot, destinati
  * Local model selection, Bible imports, local RTMP and LAN outputs do not. */
 export function requiresInternet(method: string, pathname: string, body?: unknown): boolean {
   if (method === 'GET' && /^\/worship\/(?:online-songs(?:\/[^/]+)?|web-songs)\/?$/.test(pathname)) return true;
+  if (method === 'POST' && /^\/notes\/channels\/[^/]+\/items\/[^/]+\/recap\/generate$/.test(pathname)) return true;
   if (method === 'POST' && /^\/worship\/(?:cleanup|song-link)\/?$/.test(pathname)) return true;
   return method === 'POST' && /^\/(?:worship\/channels\/[^/]+|notes\/channels\/[^/]+\/items\/[^/]+)\/listening\/?$/.test(pathname)
     && !!body && typeof body === 'object' && 'provider' in body && body.provider === 'assemblyai';

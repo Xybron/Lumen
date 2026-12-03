@@ -12,6 +12,8 @@ import LicenseStatus from '@/components/settings/LicenseStatus.vue';
 import { useAccessStore } from '@/stores/access';
 const access = useAccessStore();
 import AccountProfile from '@/components/settings/AccountProfile.vue';
+import WorkspaceLogoField from '@/components/settings/WorkspaceLogoField.vue';
+import WorkspaceBrandPreview from '@/components/settings/WorkspaceBrandPreview.vue';
 import { LoadingSkeleton, Skeleton, SkeletonIndicator } from '@/components/ui/skeleton';
 import { useConfirmation } from '@/composables/useConfirmation';
 import { useWorkspaceNavigationGuard } from '@/composables/useWorkspaceDock';
@@ -36,8 +38,9 @@ const navigation = ['Church workspace', 'This computer', 'Your account'].map(lab
 const section = computed<Section>(() => sections.some(item => item.id === route.query.section) ? route.query.section as Section : 'overview');
 const currentSection = computed(() => sections.find(item => item.id === section.value)!);
 const workspace = ref<WorkspaceSettingsSnapshot | null>(null), loading = ref(false), saving = ref(false), error = ref(''), conflict = ref(false);
-const draft = reactive({ name: '', location: '' });
-const dirty = computed(() => !!workspace.value && (draft.name !== workspace.value.workspace.name || draft.location !== workspace.value.workspace.location));
+const draft = reactive({ name: '', location: '', logo: '' });
+const logoBusy=ref(false);
+const dirty = computed(() => !!workspace.value && (draft.name !== workspace.value.workspace.name || draft.location !== workspace.value.workspace.location || draft.logo !== (workspace.value.workspace.logo || '')));
 const canManage = computed(() => !!identity.me?.isAdmin && workspace.value?.access.canManageWorkspace === true);
 const valid = computed(() => !!draft.name.trim() && draft.name.trim().length <= 80 && draft.location.trim().length <= 120 && !/[\u0000-\u001f\u007f]/.test(draft.name + draft.location));
 const initials = computed(() => (workspace.value?.workspace.name || 'Church workspace').split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join('').toUpperCase());
@@ -60,7 +63,7 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   if (!value) throw new Error('The station returned an incomplete response. Please try again.');
   return value as T;
 }
-function restoreDraft() { if (workspace.value) { draft.name = workspace.value.workspace.name; draft.location = workspace.value.workspace.location; } }
+function restoreDraft() { if (workspace.value) { draft.name = workspace.value.workspace.name; draft.location = workspace.value.workspace.location; draft.logo=workspace.value.workspace.logo||''; } }
 async function loadWorkspace() {
   readController?.abort(); const controller = new AbortController(); readController = controller;
   const token = ++generation, userId = identity.me?.id; if (!userId) return;
@@ -77,11 +80,11 @@ async function reloadWorkspace() {
   await loadWorkspace();
 }
 async function saveWorkspace() {
-  if (!canManage.value || !valid.value || !dirty.value || saving.value || !workspace.value) return;
+  if (!canManage.value || !valid.value || !dirty.value || saving.value || logoBusy.value || !workspace.value) return;
   saving.value = true; error.value = ''; conflict.value = false;
   const token = generation, userId = identity.me?.id;
   try {
-    const value = await request<WorkspaceSettingsSnapshot>('/api/settings/workspace', { method: 'PATCH', body: JSON.stringify({ revision: workspace.value.workspace.revision, name: draft.name.trim(), location: draft.location.trim() }), signal: AbortSignal.timeout(10000) });
+    const value = await request<WorkspaceSettingsSnapshot>('/api/settings/workspace', { method: 'PATCH', body: JSON.stringify({ revision: workspace.value.workspace.revision, name: draft.name.trim(), location: draft.location.trim(), logo: draft.logo }), signal: AbortSignal.timeout(10000) });
     if (!disposed && token === generation && userId === identity.me?.id) { workspace.value = value; restoreDraft(); toast.success('Workspace saved', { id: 'settings-workspace-saved', description: 'Church details are up to date on this station.', duration: 3500 }); }
   } catch (cause) { if (!disposed && token === generation) { error.value = (cause as Error).name === 'TimeoutError' ? 'The save could not be confirmed. Reload the latest settings before trying again.' : (cause as Error).message; conflict.value = cause instanceof SettingsError && cause.status === 409; } }
   finally { if (!disposed && token === generation) saving.value = false; }
@@ -117,7 +120,7 @@ function beforeUnload(event: BeforeUnloadEvent) { if (dirty.value || saving.valu
 useWorkspaceNavigationGuard(mayLeave);
 onBeforeRouteLeave(mayLeave);
 watch(() => identity.me?.id, id => {
-  generation++; readController?.abort(); readinessController?.abort(); toast.dismiss('settings-workspace-saved'); workspace.value = null; versions.value = null; listening.value = null; draft.name = ''; draft.location = ''; saving.value = false; readinessBusy.value = false;
+  generation++; readController?.abort(); readinessController?.abort(); toast.dismiss('settings-workspace-saved'); workspace.value = null; versions.value = null; listening.value = null; draft.name = ''; draft.location = ''; draft.logo = ''; saving.value = false; readinessBusy.value = false;
  agentsOpen.value = false; transferOpen.value = false; defaultsOpen.value = false;
   if (id) { void loadWorkspace(); void content.ensureLoaded(); if (section.value === 'offline') void loadReadiness(); }
 }, { immediate: true });
@@ -144,9 +147,17 @@ onBeforeUnmount(() => { disposed = true; generation++; readController?.abort(); 
           <div class="settings-heading"><div><p class="settings-eyebrow">Church workspace</p><h1 id="settings-overview-title">Workspace overview</h1><p>Your church identity and workspace license.</p></div><span class="settings-status settings-status-neutral"><Monitor :size="14" />{{ workspace?.workspace.mode === 'provisioned' ? 'Connected workspace' : 'Local workspace' }}</span></div>
           <LoadingSkeleton v-if="loading && !workspace" label="Loading workspace settings" class="settings-loading"><Skeleton width="45%" :height="20" /><Skeleton width="90%" :height="38" /><Skeleton width="75%" :height="38" /></LoadingSkeleton>
           <form v-if="workspace" class="settings-section" :aria-busy="saving" @submit.prevent="saveWorkspace">
-            <div class="settings-section-heading"><div class="settings-section-title"><span class="settings-section-icon"><Building2 :size="18" /></span><div><h2>Church details</h2><p>The church using this station.</p></div></div><span class="settings-scope"><HardDrive :size="13" />Saved locally</span></div>
-            <div class="settings-fields"><label class="settings-field">Church name<input v-model="draft.name" name="churchName" autocomplete="organization" maxlength="80" :disabled="!canManage || saving" required :aria-describedby="error ? 'settings-workspace-error' : undefined" /></label><label class="settings-field">Location <span class="settings-optional">Optional</span><input v-model="draft.location" name="churchLocation" autocomplete="address-level2" maxlength="120" :disabled="!canManage || saving" placeholder="City or branch" /></label></div>
-            <div class="settings-form-footer"><p v-if="!canManage" class="settings-muted">A station administrator can update these details.</p><p v-else class="settings-form-state" :data-dirty="dirty"><span class="settings-state-dot" />{{ dirty ? 'Unsaved changes' : 'Available offline' }}</p><div v-if="canManage" class="settings-actions"><button type="button" class="settings-button settings-button-quiet" :disabled="!dirty || saving" @click="restoreDraft">Cancel</button><button type="submit" class="settings-button settings-button-primary" :disabled="!dirty || !valid || saving"><SkeletonIndicator v-if="saving" /><Check v-else :size="14" />{{ saving ? 'Saving…' : 'Save changes' }}</button></div></div>
+            <div class="settings-section-heading"><div class="settings-section-title"><span class="settings-section-icon"><Building2 :size="18" /></span><div><h2>Church branding</h2><p>Your identity on sermon notes.</p></div></div><span class="settings-scope"><HardDrive :size="13" />Saved locally</span></div>
+            <div class="settings-branding-layout">
+              <div class="settings-branding-fields">
+                <label class="settings-field">Church name<input v-model="draft.name" name="churchName" autocomplete="organization" maxlength="80" :disabled="!canManage || saving" required :aria-describedby="error ? 'settings-workspace-error' : undefined" /></label>
+                <label class="settings-field">Location <span class="settings-optional">Optional</span><input v-model="draft.location" name="churchLocation" autocomplete="address-level2" maxlength="120" :disabled="!canManage || saving" placeholder="City or branch" /></label>
+                <WorkspaceLogoField v-model="draft.logo" :disabled="!canManage||saving" @busy="logoBusy=$event" />
+                <p class="settings-muted">Used automatically on Notes images and PDFs. You can hide it for individual recaps.</p>
+              </div>
+              <WorkspaceBrandPreview v-if="section==='overview'" :name="draft.name" :logo="draft.logo" />
+            </div>
+            <div class="settings-form-footer"><p v-if="!canManage" class="settings-muted">A station administrator can update these details.</p><p v-else class="settings-form-state" :data-dirty="dirty"><span class="settings-state-dot" />{{ dirty ? 'Unsaved changes' : 'Available offline' }}</p><div v-if="canManage" class="settings-actions"><button type="button" class="settings-button settings-button-quiet" :disabled="!dirty || saving || logoBusy" @click="restoreDraft">Cancel</button><button type="submit" class="settings-button settings-button-primary" :disabled="!dirty || !valid || saving || logoBusy"><SkeletonIndicator v-if="saving" /><Check v-else :size="14" />{{ saving ? 'Saving…' : 'Save changes' }}</button></div></div>
           </form>
           <div v-if="error" id="settings-workspace-error" class="settings-message settings-message-error" role="alert"><p>{{ error }}</p><button type="button" class="settings-button" :disabled="loading || saving" @click="reloadWorkspace"><RefreshCw :size="14" />{{ conflict ? 'Reload latest settings' : 'Try again' }}</button></div>
           <div class="settings-section settings-section-links"><div class="settings-section-heading"><div><h2>Your workspace</h2><p>One church workspace. One station account.</p></div></div><div class="settings-link-list"><button type="button" class="settings-link-row" @click="selectSection('license')"><span class="settings-row-icon"><KeyRound :size="18" /></span><span><strong>Workspace license</strong><small>The license for this church workspace.</small></span><ChevronRight :size="16" /></button><button type="button" class="settings-link-row" @click="selectSection('offline')"><span class="settings-row-icon"><WifiOff :size="18" /></span><span><strong>Offline readiness</strong><small>Check what’s ready without an internet connection.</small></span><ChevronRight :size="16" /></button></div></div>

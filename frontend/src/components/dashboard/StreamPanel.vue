@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { SkeletonIndicator } from '@/components/ui/skeleton';
 import { computed, ref, watch } from 'vue';
 import { Radio, Plus, Play, Square, KeyRound } from 'lucide-vue-next';
@@ -134,7 +135,7 @@ function stateColor(s: string) {
           </div>
         </div>
 
-        <div v-if="streamDests.length === 0" class="text-sm text-white/40 py-4 text-center">No stream destinations yet.</div>
+        <div v-if="streamDests.length === 0" class="text-sm text-white/40 py-4 text-center"><EmptyStateIcon subject="output" /><p>No stream destinations yet.</p></div>
 
         <div class="flex items-center gap-2">
           <span class="text-[11px] uppercase tracking-[0.12em] text-white/35">Add</span>

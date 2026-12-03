@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { computed, ref, watch } from 'vue';
 import { Keyboard, Trash2, X } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
@@ -63,7 +64,7 @@ function clearAll() { save([]); recording.value = null; }
           <label v-if="binding(scene.id)?.transition === 'fade'" class="scene-shortcut-duration"><input type="number" min="100" max="3000" step="50" :aria-label="`Fade duration for ${scene.name}`" :value="binding(scene.id)?.durationMs" @change="fadeDuration($event, scene.id)" /><span>ms</span></label>
           <button class="s-icon scene-shortcut-remove" :aria-label="`Clear shortcut for ${scene.name}`" title="Clear shortcut" :disabled="!binding(scene.id)" @click="clear(scene.id)"><Trash2 :size="14" /></button>
         </div>
-        <p v-if="!scenes.length" class="scene-shortcuts-empty">Create a Studio scene first, then assign its shortcut here.</p>
+        <div v-if="!scenes.length" class="scene-shortcuts-empty"><EmptyStateIcon subject="studio" /><p>Create a Studio scene first, then assign its shortcut here.</p></div>
       </div>
       <p v-if="error" class="scene-shortcuts-error" role="alert">{{ error }}</p>
       <div class="scene-shortcuts-hint"><kbd>{{ mac ? '⌘ ⇧ 1' : 'Ctrl + Shift + 1' }}</kbd><span>Start with 1, 2, 7, 8 or 9. Add {{ mac ? '⌥' : 'Alt' }} for more combinations. Browser and system shortcuts are reserved. Escape cancels recording.</span></div>

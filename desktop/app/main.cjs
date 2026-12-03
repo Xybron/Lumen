@@ -5,13 +5,14 @@ const fs = require('node:fs/promises');
 const syncFs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { pathToFileURL } = require('node:url');
 const { isLocalUrl, isExternalUrl, isPreviewUrl, canGrantPermission, childEnvironment, runtimePaths, availablePort } = require('./runtime.cjs');
 const { registerVirtualDevices } = require('./virtual-devices.cjs');
 const { preventDisplaySleepWhileLive } = require('./power.cjs');
 const { registerDisplayOutputs } = require('./display-outputs.cjs');
 const { registerProductionTelemetry } = require('./production-telemetry.cjs');
 const { validateSmokeDirectory } = require('./smoke-directory.cjs');
+const { createScreenPicker } = require('./screen-picker.cjs');
+const { createMacScreenSources } = require('./mac-screen-sources.cjs');
 
 app.setName('Lumen');
 // A minimized operator window must not lower the process priority of live
@@ -33,7 +34,7 @@ let mainWindow;
 let origin;
 let quitting = false;
 let quitRequested = false;
-let pickerState;
+let screenPicker;
 let sleepBlocker;
 let stopDisplaySleepProtection;
 let logFile;
@@ -84,7 +85,7 @@ async function quit() {
       }
     }
     quitting = true;
-    pickerState?.finish(null);
+    screenPicker?.close();
     virtualDevices?.close();
     displayOutputs?.close();
     productionTelemetry?.close();
@@ -118,6 +119,9 @@ function trustedSender(event) {
 }
 
 function configurePermissions(desktopSession) {
+  const captureSources = createMacScreenSources({ desktopCapturer, systemPreferences, log,
+    helperPath: path.join(app.isPackaged ? process.resourcesPath : path.join(__dirname, '../build/resources'), 'screen-share/LumenScreenSources') });
+  screenPicker = createScreenPicker({ BrowserWindow, desktopCapturer: captureSources, ipcMain, systemPreferences, shell, log });
   desktopSession.setPermissionCheckHandler((contents, permission, requestingOrigin, details) =>
     !!contents && canGrantPermission(permission, details.requestingUrl || requestingOrigin, contents.getURL(), origin));
   desktopSession.setPermissionRequestHandler((contents, permission, callback, details) => {
@@ -129,10 +133,11 @@ function configurePermissions(desktopSession) {
   });
   desktopSession.setDisplayMediaRequestHandler((request, callback) => {
     if (!request.userGesture || !request.videoRequested || !request.frame || request.frame !== request.frame.top
-      || !isLocalUrl(request.frame.url, origin) || !isLocalUrl(request.securityOrigin, origin) || pickerState) {
+      || !isLocalUrl(request.frame.url, origin) || !isLocalUrl(request.securityOrigin, origin) || screenPicker.active || quitting) {
       callback(null); return;
     }
-    void chooseDisplay(request).then(choice => {
+    const parent = BrowserWindow.getAllWindows().find(window => window.webContents.mainFrame === request.frame.top) || mainWindow;
+    void screenPicker.choose(request, parent).then(choice => {
       try {
         if (!request.frame || request.frame !== request.frame.top || !isLocalUrl(request.frame.url, origin)) callback(null);
         else callback(choice);
@@ -146,51 +151,6 @@ function configurePermissions(desktopSession) {
   });
 }
 
-async function chooseDisplay(request) {
-  const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 440, height: 260 }, fetchWindowIcons: false });
-  if (!sources.length || pickerState || quitting) return null;
-  const parent = BrowserWindow.getAllWindows().find(window => window.webContents.mainFrame === request.frame.top) || mainWindow;
-  const picker = new BrowserWindow({
-    width: 680, height: 600, minWidth: 520, minHeight: 400, title: 'Share a screen or window',
-    parent, modal: true, show: false, backgroundColor: '#17181a', autoHideMenuBar: true,
-    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false, preload: path.join(__dirname, 'picker-preload.cjs'), partition: 'lumen-picker' },
-  });
-  picker.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  picker.webContents.on('will-navigate', event => event.preventDefault());
-  const pickerSession = picker.webContents.session;
-  pickerSession.setPermissionRequestHandler((_contents, _permission, done) => done(false));
-  pickerSession.setPermissionCheckHandler(() => false);
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = value => {
-      if (settled) return; settled = true;
-      pickerState = undefined; resolve(value);
-      if (!picker.isDestroyed()) picker.destroy();
-    };
-    pickerState = { picker, sources, audio: request.audioRequested && process.platform === 'win32', finish };
-    picker.on('closed', () => finish(null));
-    picker.once('ready-to-show', () => picker.show());
-    void picker.loadFile(path.join(__dirname, 'picker.html')).catch(error => { finish(null); reject(error); });
-  });
-}
-
-function validPicker(event) {
-  return pickerState && !pickerState.picker.isDestroyed() && event.sender === pickerState.picker.webContents
-    && event.senderFrame === event.sender.mainFrame
-    && event.senderFrame.url === pathToFileURL(path.join(__dirname, 'picker.html')).href;
-}
-
-ipcMain.handle('lumen:picker:sources', event => {
-  if (!validPicker(event)) throw new Error('The screen picker is no longer active.');
-  return { audio: pickerState.audio, sources: pickerState.sources.map(source => ({ id: source.id, name: source.name, thumbnail: source.thumbnail.toDataURL() })) };
-});
-ipcMain.on('lumen:picker:choose', (event, value) => {
-  if (!validPicker(event)) return;
-  const source = pickerState.sources.find(item => item.id === value?.id);
-  if (!source) return;
-  pickerState.finish({ video: source, ...(pickerState.audio && value.audio === true ? { audio: 'loopback' } : {}) });
-});
-ipcMain.on('lumen:picker:cancel', event => { if (validPicker(event)) pickerState.finish(null); });
 ipcMain.on('lumen:open-external', (event, url) => {
   if (trustedSender(event) && isExternalUrl(url) && !isLocalUrl(url, origin)) void shell.openExternal(url).catch(error => log(`[desktop] Cannot open link: ${error.message}\n`));
 });
@@ -272,7 +232,15 @@ async function start() {
     ...(process.platform === 'darwin' ? [{ label: 'Lumen', submenu: [{ role: 'about' }, { type: 'separator' }, { label: 'Quit Lumen', accelerator: 'Cmd+Q', click: () => void quit() }] }] : []),
     { label: 'File', submenu: [{ label: 'Open data folder', click: () => void shell.openPath(stationDirectory) }, { type: 'separator' }, { label: 'Quit Lumen', accelerator: process.platform === 'darwin' ? undefined : 'Ctrl+Q', click: () => void quit() }] },
     { role: 'editMenu' },
-    { label: 'View', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
+    { label: 'View', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, {
+      label: 'Toggle Full Screen', accelerator: process.platform === 'darwin' ? 'Control+Command+F' : 'F11',
+      click: (_item, window) => {
+        if (!window || window.isDestroyed()) return;
+        // Output shortcuts must use the same mode as F/Esc and the output
+        // controls, rather than stacking native macOS fullscreen on top.
+        if (!displayOutputs.toggleFullscreen(window.webContents).managed) window.setFullScreen(!window.isFullScreen());
+      },
+    }] },
     { role: 'windowMenu' },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));

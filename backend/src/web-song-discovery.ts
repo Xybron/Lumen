@@ -72,7 +72,7 @@ export class WebSongDiscovery {
   }
   async fromLink(value: string, signal?: AbortSignal): Promise<{ song: OnlineSong; text: string }> {
     const source = pastedLyricURL(value);
-    if (!await this.dependencies.key()) throw new ProductionError(503, 'Lyrics cleanup needs a cloud connection. Ask your station administrator to enable it.');
+    if (!await this.dependencies.key()) throw new ProductionError(503, 'Intelligent cleanup needs a cloud connection. Ask your station administrator to enable it.');
     const result = await this.extract(await this.page(source, signal), null, signal);
     signal?.throwIfAborted();
     return { song: this.remember(source, result.title, result.artist), text: result.text };

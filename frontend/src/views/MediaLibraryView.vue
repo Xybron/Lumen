@@ -7,6 +7,7 @@ import LoginGate from '@/components/shell/LoginGate.vue';
 import MediaImageBrowser from '@/components/media/MediaImageBrowser.vue';
 import { useIdentityStore } from '@/stores/identity';
 import { useContentStore } from '@/stores/content';
+import { workspaceDockVisible } from '@/composables/useWorkspaceDock';
 import '@/styles/media-library.css';
 
 const identity = useIdentityStore(), content = useContentStore(), route = useRoute();
@@ -17,7 +18,7 @@ watch(() => identity.ready && identity.isAuthenticated, ready => { if (ready) vo
 
 <template>
   <LoginGate v-if="identity.ready && !identity.isAuthenticated" />
-  <main v-else class="media-app" data-testid="media-library">
+  <main v-else class="media-app" :class="{ 'media-with-dock': workspaceDockVisible }" data-testid="media-library">
     <WorkspaceHeader />
     <div class="media-page-scroll">
       <p v-if="!identity.ready" class="media-help" role="status">Connecting to this station…</p>

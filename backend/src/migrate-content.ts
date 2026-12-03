@@ -36,6 +36,8 @@ export function ensureChannels<T extends AnyContent>(raw: T): T {
     }));
   }
 
+  // Keep the existing identity and workspace; Scripture has one fixed UI name.
+  content.channels = content.channels.map(channel => channel && typeof channel === 'object' && 'kind' in channel && channel.kind === 'scripture' ? { ...channel, name: 'Scripture' } : channel);
   const channels = content.channels as Array<{ id: string }>;
 
   // One channel-source per channel so the routing matrix has stable source IDs.

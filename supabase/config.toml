@@ -6,3 +6,13 @@ enabled = true
 # installation secret. Public release documents are signed with Ed25519.
 verify_jwt = false
 entrypoint = "./functions/lumen-distribution/index.ts"
+
+[functions.lumen-listening]
+enabled = true
+# The handler validates the installation proof and active workspace entitlement.
+verify_jwt = false
+entrypoint = "./functions/lumen-listening/index.ts"
+
+[functions.lumen-authoring]
+# Uses the signed-in installation proof, checked server-side on every request.
+verify_jwt = false

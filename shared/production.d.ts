@@ -126,6 +126,7 @@ export interface StudioScene {
   id: string;
   name: string;
   background: string;
+  backgroundGradient?: string | null;
   layers: SceneLayer[]; // bottom to top
 }
 

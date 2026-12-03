@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { Plus, Clapperboard, GripVertical, ChevronsLeft, ChevronsRight, RotateCcw, Presentation, BookOpen, Music2, Grid2X2, Scissors, Images, NotebookPen, Timer } from 'lucide-vue-next';
 import {
@@ -14,14 +14,13 @@ import { useIdentityStore } from '@/stores/identity';
 import { usePresenceStore } from '@/stores/presence';
 import { useWorshipStore } from '@/stores/worship';
 import { useSharedListeningStore } from '@/stores/shared-listening';
-import ChannelChip from './ChannelChip.vue';
+import ChannelGroupPicker from '@/components/channel/ChannelGroupPicker.vue';
+import { CHANNEL_GROUPS } from '@/lib/channel-groups';
+import { useChannelOperations } from '@/composables/useChannelOperations';
 import AccountMenu from './AccountMenu.vue';
 import ConnectionStatus from './ConnectionStatus.vue';
-import { openProjection } from '@/lib/tauri';
-import type { ChannelKind } from '@/types';
 import { useFloatingDock } from '@/composables/useFloatingDock';
 import { useMultiview } from '@/composables/useMultiview';
-import { useConfirmation } from '@/composables/useConfirmation';
 import { navigateWorkspace, workspaceDockTarget, workspaceDockElement } from '@/composables/useWorkspaceDock';
 import { sceneShortcutProblem } from '@/lib/studio/scene-shortcuts';
 
@@ -34,22 +33,10 @@ watch([() => props.statusHeight, () => props.studio], fitDock, { flush: 'post' }
 watch(dock, element => { workspaceDockElement.value = element; }, { flush: 'post' });
 onUnmounted(() => { if (workspaceDockElement.value === dock.value) workspaceDockElement.value = null; });
 
-const KINDS: { kind: ChannelKind; label: string }[] = [
-  { kind: 'presentation', label: 'Presentation' },
-  { kind: 'scripture', label: 'Scripture' },
-  { kind: 'lyrics', label: 'Lyrics' },
-  { kind: 'notes', label: 'Notes' },
-  { kind: 'timer', label: 'Timer' },
-];
-
-// The floating operator nav, bottom-center. It IS the "now on air" view: every
-// channel shows its live slide counter + play/blank state, who controls it, and
-// a context menu (rename/delete). Plus add-channel and an account menu.
 const router = useRouter();
 const route = useRoute();
 const multiview = useMultiview();
-const { confirmAction } = useConfirmation();
-function focus(id: string) { return navigateWorkspace(async () => { engines.focusChannel(id); if(route.path !== '/') await router.push('/'); }); }
+const ops = useChannelOperations();
 function navigate(path: string) { return navigateWorkspace(() => router.push(path)); }
 const content = useContentStore();
 const engines = useEnginesStore();
@@ -58,7 +45,7 @@ const presence = usePresenceStore();
 const worship = useWorshipStore();
 const sharedListening = useSharedListeningStore();
 const focusedChannel = computed(() => content.channels.find(ch => ch.id === engines.focusedChannelId));
-const dockLabel = computed(() => route.name === 'media' ? 'Media' : props.studio ? 'Studio' : focusedChannel.value?.name ?? 'Present');
+const dockLabel = computed(() => route.name === 'media' ? 'Media' : props.studio ? 'Studio' : focusedChannel.value?.kind === 'scripture' ? 'Scripture' : focusedChannel.value?.kind === 'notes' ? 'Notes' : focusedChannel.value?.name ?? 'Present');
 const dockIcon = computed(() => route.name === 'media' ? Images : props.studio ? Clapperboard : focusedChannel.value?.kind === 'scripture' ? BookOpen : focusedChannel.value?.kind === 'lyrics' ? Music2 : focusedChannel.value?.kind === 'notes' ? NotebookPen : focusedChannel.value?.kind === 'timer' ? Timer : Presentation);
 function toolbarKeys(event: KeyboardEvent) {
   // Dialogs host the dock inside their focus scope; Tab must reach that scope
@@ -83,7 +70,7 @@ function revealUtility(target: HTMLElement | null) {
   else if (button.right > viewport.right) items.scrollLeft += button.right - viewport.right;
 }
 function revealCurrentUtility() {
-  revealUtility(dock.value?.querySelector<HTMLElement>('.dock-utility[aria-current="page"]') ?? null);
+  revealUtility(dock.value?.querySelector<HTMLElement>('.dock-utility[aria-current="page"], .channel-group-main[aria-pressed="true"]') ?? null);
 }
 function revealFocusedUtility(event: TransitionEvent) {
   // A keyboard-focused label can grow beyond the scroll viewport after focus.
@@ -117,55 +104,6 @@ const channels = computed(() => {
   });
 });
 
-const adding = ref(false);
-async function addChannel(kind: ChannelKind) {
-  if (adding.value) return;
-  adding.value = true;
-  try {
-    await navigateWorkspace(async () => {
-      const name = KINDS.find((k) => k.kind === kind)?.label ?? 'Channel';
-      const { channelId } = await content.addChannel(name, kind);
-      engines.focusChannel(channelId);
-      if (route.path !== '/') await router.push('/');
-    });
-  } finally {
-    adding.value = false;
-  }
-}
-
-function openLive(id: string) {
-  openProjection(id);
-}
-
-async function takeover(id: string, name: string | null) {
-  const channel = content.channels.find(item => item.id === id);
-  if (!channel || !identity.can(id, 'author')) return;
-  const channelName = channel.name;
-  const controllerId = presence.controllerOf(id);
-  if (!await confirmAction({
-    title: 'Take control?',
-    description: `You will control “${channelName}”${name ? ` instead of ${name}` : ''}.`,
-    confirmLabel: 'Take control',
-  })) return;
-  // A different operator may have taken over while the dialog was open.
-  if (!identity.can(id, 'author') || !content.channels.some(item => item.id === id) || presence.controllerOf(id) !== controllerId) return;
-  presence.takeover(id);
-  await focus(id);
-}
-
-async function deleteChannel(id: string, name: string) {
-  if (!identity.can(id, 'author') || presence.controlledByOther(id)) return;
-  if (!await confirmAction({
-    title: 'Delete channel?',
-    description: content.channels.find(channel => channel.id === id)?.kind === 'timer'
-      ? `“${name}” and its after-timer actions will be removed. Scenes using this timer will stop showing it.`
-      : `“${name}” and its playlist and slides will be removed.`,
-    confirmLabel: 'Delete channel',
-    tone: 'danger',
-  })) return;
-  if (identity.can(id, 'author') && !presence.controlledByOther(id) && content.channels.some(item => item.id === id)) await content.removeChannel(id);
-}
-
 </script>
 
 <template>
@@ -190,22 +128,13 @@ async function deleteChannel(id: string, name: string) {
       <span v-if="channels.some(ch => ch.listening)" class="dock-listening" title="AI listening active" aria-label="AI listening active" />
     </div>
     <div v-show="!collapsed" id="channel-toolbar-items" class="dock-items no-scrollbar" @transitionend="revealFocusedUtility">
-    <ChannelChip
-      v-for="ch in channels"
-      :key="ch.id"
-      :ch="ch"
-      @focus="focus(ch.id)"
-      @takeover="takeover(ch.id, ch.controllerName)"
-      @open-live="openLive(ch.id)"
-      @rename="(name) => content.renameChannel(ch.id, name)"
-      @delete="deleteChannel(ch.id, ch.name)"
-    />
+    <ChannelGroupPicker v-for="group in CHANNEL_GROUPS" :key="group.kind" :kind="group.kind" />
 
     <DropdownMenu>
       <DropdownMenuTrigger as-child>
         <button
           class="dock-tool dock-utility"
-          :disabled="adding"
+          :disabled="ops.busy.value || !identity.can('*', 'author')"
           title="Add channel"
           aria-label="Add channel"
         >
@@ -214,7 +143,7 @@ async function deleteChannel(id: string, name: string) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="center" :side-offset="8" class="w-40">
         <div class="px-2 py-1 text-[10px] uppercase tracking-[0.12em] text-white/35">New channel</div>
-        <DropdownMenuItem v-for="k in KINDS" :key="k.kind" @select="addChannel(k.kind)">
+        <DropdownMenuItem v-for="k in CHANNEL_GROUPS.filter(group => !['scripture','notes'].includes(group.kind))" :key="k.kind" @select="ops.create(k.kind)">
           {{ k.label }}
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -223,7 +152,6 @@ async function deleteChannel(id: string, name: string) {
     <!-- Studio lives alongside the channels, not in a second workspace switch. -->
     <button
       class="dock-tool dock-utility"
-      :class="{ 'dock-studio-current': route.path === '/studio' }"
       title="Production Studio — scenes, audio & recording"
       aria-label="Open Production Studio"
       :aria-current="route.path === '/studio' ? 'page' : undefined"
@@ -231,18 +159,17 @@ async function deleteChannel(id: string, name: string) {
     >
       <Clapperboard :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><span class="dock-tool-label" aria-hidden="true">Studio</span>
     </button>
-    <button v-if="identity.can('*', 'author')" class="dock-tool dock-utility" :class="{ 'dock-studio-current': multiview.open.value }"
+    <button v-if="identity.can('*', 'author')" class="dock-tool dock-utility"
       aria-label="Open Multiview" title="Multiview — Preview, Program & scenes" data-multiview-trigger :aria-expanded="multiview.open.value"
       @click="multiview.toggle()"><Grid2X2 :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><span class="dock-tool-label" aria-hidden="true">Multiview</span></button>
 
     <a href="/recordings" target="_blank" rel="noopener" class="dock-tool dock-utility" aria-label="Open Recordings and Clips" title="Recordings & clips — opens in a new tab"
-      :class="{ 'dock-studio-current': route.name === 'recordings' || route.name === 'clip-editor' }"
       :aria-current="route.name === 'recordings' || route.name === 'clip-editor' ? 'page' : undefined">
       <Scissors :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><span class="dock-tool-label" aria-hidden="true">Recordings &amp; Clips</span>
     </a>
 
     <a v-if="identity.can('*', 'author')" href="/media" @click.prevent="navigate('/media')" class="dock-tool dock-utility"
-      :class="{ 'dock-studio-current': route.name === 'media' }" :aria-current="route.name === 'media' ? 'page' : undefined"
+      :aria-current="route.name === 'media' ? 'page' : undefined"
       aria-label="Open Media library" title="Media library — files and where they are used">
       <Images :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><span class="dock-tool-label" aria-hidden="true">Media</span>
     </a>
@@ -267,10 +194,12 @@ async function deleteChannel(id: string, name: string) {
 .floating-dock { position: fixed; left: 50%; transform: translateX(-50%); z-index: 60; pointer-events: auto; display: flex; align-items: center; gap: 4px; padding: 5px; border: 1px solid var(--border-glow); border-radius: var(--radius-dialog); bottom: calc(20px + env(safe-area-inset-bottom, 0px)); width: max-content; max-width: calc(100vw - 24px); background: var(--overlay-surface); box-shadow: var(--shadow-menu); backdrop-filter: none; }
 @media (min-width: 768px) { .floating-dock { bottom: calc(44px + env(safe-area-inset-bottom, 0px)); } }
 .floating-dock.dock-above-status { bottom: calc(var(--studio-footer-height, 44px) + 12px + env(safe-area-inset-bottom, 0px)); }
-.dock-control { width: 28px; height: 38px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--text-muted); transition: color 120ms, background-color 120ms; }
-.dock-control:hover, .dock-tool:hover { color: var(--text-primary); background: #ffffff0a; }
-.dock-control:focus-visible, .dock-tool:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.dock-tool { position: relative; display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 36px; height: 38px; border-radius: 6px; color: var(--text-muted); transition: color 120ms, background-color 120ms; }
+.dock-control { width: 28px; height: 38px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 7px; color: var(--text-muted); transition: color 140ms, background-color 140ms; }
+.dock-control:where(:hover:not(:disabled)), .dock-tool:where(:hover:not(:disabled)) { color: var(--text-primary); background: #ffffff0a; }
+.dock-control:focus-visible, .dock-tool:focus-visible,
+.floating-dock :deep(.account-trigger-dock:focus-visible),
+.floating-dock :deep(.connection-status:focus-visible) { outline: none; box-shadow: inset 0 -2px 0 var(--accent); }
+.dock-tool { position: relative; display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 36px; height: 38px; border-radius: 7px; color: var(--text-muted); transition: color 140ms, background-color 140ms; }
 .dock-tool:disabled { opacity: .4; cursor: not-allowed; }
 .dock-tool.dock-utility { width: auto; min-width: 38px; padding: 0 10px; font-size: 12px; isolation: isolate; }
 .dock-tool-icon { width: 17px; height: 17px; flex: 0 0 17px; transition: transform 180ms cubic-bezier(.2,.7,.2,1); }
@@ -282,7 +211,10 @@ async function deleteChannel(id: string, name: string) {
   .dock-utility:hover:not(:disabled) .dock-tool-icon { transform: translateY(-1px) scale(1.06); }
 }
 .dock-utility:active:not(:disabled) .dock-tool-icon { transform: translateY(0) scale(.94); }
-.dock-tool.dock-studio-current { color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px #ddfb731f; }
+.dock-tool:is([aria-current="page"], [aria-expanded="true"], [data-state="open"]),
+.floating-dock :deep(.account-trigger-dock[data-state="open"]) { color: var(--accent); background: var(--accent-soft); }
+.floating-dock :deep(.account-trigger-dock) { transition: color 140ms, background-color 140ms; }
+.floating-dock :deep(.connection-status) { border-color: transparent; border-radius: 7px; }
 .floating-dock .dock-grip { width: 24px; cursor: grab; touch-action: none; user-select: none; }
 .floating-dock.dock-dragging, .floating-dock.dock-dragging .dock-grip { cursor: grabbing; user-select: none; }
 .dock-divider { height: 22px; width: 1px; background: var(--border-hair); flex-shrink: 0; }
@@ -296,7 +228,8 @@ async function deleteChannel(id: string, name: string) {
   .floating-dock .dock-grip { min-width: 32px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dock-tool, .dock-tool-icon, .dock-tool-label { transition: none; }
+  .dock-control, .dock-tool, .dock-tool-icon, .dock-tool-label,
+  .floating-dock :deep(.account-trigger-dock) { transition: none; }
   .dock-utility:is(:hover, :focus-visible, :active):not(:disabled) .dock-tool-icon { transform: none; }
 }
 .no-scrollbar::-webkit-scrollbar {

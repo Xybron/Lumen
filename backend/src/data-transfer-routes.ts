@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { readSession, userCan } from './auth.js';
+import type { NotesStore } from './notes-store.js';
 import { DataTransfer } from './data-transfer.js';
 import { MAX_ARCHIVE_BYTES } from './data-transfer-codec.js';
 import { ProductionError } from './production-store.js';
@@ -19,8 +20,8 @@ const TRANSFER_TTL_MS = 15 * 60 * 1000;
 const ImportSchema = z.object({ token: z.string().uuid(), selection: z.unknown() }).strict();
 
 /** File-backed previews and downloads are private, owner-bound and short-lived. */
-export function createDataTransferRouter(library: WorshipLibrary, dataDir: string, relay: RelayHandle, production?: ProductionTransferAdapter) {
-  const router = Router(), transfer = new DataTransfer(library, dataDir, production);
+export function createDataTransferRouter(library: WorshipLibrary, dataDir: string, relay: RelayHandle, production?: ProductionTransferAdapter, notes?: NotesStore) {
+  const router = Router(), transfer = new DataTransfer(library, dataDir, production, notes);
   type Preview = Awaited<ReturnType<DataTransfer['previewFile']>>;
   const previews = new Map<string, { owner: string; expires: number; value: Preview; dir: string; inUse: boolean }>();
   const downloads = new Map<string, { owner: string; expires: number; file: string; filename: string; dir: string; inUse: boolean }>();
@@ -142,7 +143,7 @@ export function createDataTransferRouter(library: WorshipLibrary, dataDir: strin
     try {
       const result = await transfer.import(preview.value.archive, input.selection, { owner: { id: user.id, name: user.displayName || user.username } });
       await removePreview(input.token);
-      if (result.imported.presentations || result.imported.setlists || result.imported.settings) {
+      if (result.imported.presentations || result.imported.notes || result.imported.setlists || result.imported.settings) {
         try { const content = JSON.parse(await fs.readFile(path.join(dataDir, 'content.json'), 'utf8')); notify({ t: 'content-updated', updatedAt: content.updatedAt }); } catch { /* No failure after commit. */ }
       }
       if (result.imported.bibles || result.imported.songs || result.imported.setlists) notify({ t: 'library-updated' });

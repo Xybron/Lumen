@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
+import EmptyStateArtwork from '@/components/empty-state/EmptyStateArtwork.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
-import { ArrowUpRight, Check, CircleCheck, Clapperboard, Images, Layers, LayoutGrid, Link2, List, LoaderCircle, LockKeyhole, Music2, Pencil, Presentation, Radio, RefreshCw, Scissors, Search, ShieldCheck, Trash2, Upload } from 'lucide-vue-next';
+import { ArrowUpRight, Check, CircleCheck, Clapperboard, Film, HardDrive, Images, Layers, LayoutGrid, Link2, List, LoaderCircle, LockKeyhole, Music2, Pencil, Presentation, Radio, RefreshCw, Scissors, Search, ShieldCheck, Trash2, Upload } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { LoadingSkeleton, Skeleton } from '@/components/ui/skeleton';
@@ -15,6 +17,8 @@ import { hasKeyboardPopup, isPrimaryKey } from '@/lib/keyboard-scope';
 import MediaAssetThumbnail from './MediaAssetThumbnail.vue';
 import MediaAssetInspectorPreview from './MediaAssetInspectorPreview.vue';
 import '@/styles/media-library.css';
+import '@/styles/media-workspace.css';
+import '@/styles/media-picker.css';
 
 const props = withDefaults(defineProps<{ picker?: boolean; selectedPath?: string; initialAssetId?: string; acceptedKinds?: MediaLibraryKind[] }>(), { picker: false, selectedPath: '', initialAssetId: '' });
 const emit = defineEmits<{ select: [asset: MediaLibraryAsset]; cancel: [] }>();
@@ -26,9 +30,11 @@ let navigationToken = navigation.generation();
 const browserRoot = ref<HTMLElement>();
 const confirmed = ref(false);
 const assets = ref<MediaLibraryAsset[]>(cached?.assets ?? []), loading = ref(!cached), refreshing = ref(false), error = ref(''), warning = ref(cached?.warning ?? '');
-const query = ref(''), usageFilter = ref<UsageFilter>('all'), origin = ref<OriginFilter>('all'), view = ref<'grid' | 'list'>('grid'), order = ref<'recent' | 'name'>('recent');
+const defaultView = () => props.picker && props.acceptedKinds?.length === 1 && props.acceptedKinds[0] === 'audio' ? 'list' : 'grid';
+const query = ref(''), usageFilter = ref<UsageFilter>('all'), origin = ref<OriginFilter>('all'), view = ref<'grid' | 'list'>(defaultView()), order = ref<'recent' | 'name'>('recent');
 const kindFilter = ref<'all' | MediaLibraryKind>('all');
 const selectedId = ref(''), selecting = ref(false), checkedIds = ref<string[]>([]), deleting = ref(false);
+const inspectorTab = ref<'details' | 'usage'>('details');
 const renameOpen = ref(false), renameId = ref(''), renameName = ref(''), renaming = ref(false), renameError = ref('');
 const uploading = ref(false), uploadProgress = ref(0), uploadName = ref(''), uploadNumber = ref(0), uploadTotal = ref(0), dragging = ref(false);
 const searchField = ref<HTMLInputElement>(), fileInput = ref<HTMLInputElement>(), renameField = ref<HTMLInputElement>(), inspector = ref<HTMLElement>();
@@ -38,15 +44,22 @@ const preparationState = ref<'idle' | 'checking' | 'processing' | 'ready' | 'fai
 let listController: AbortController | undefined, uploadController: AbortController | undefined, poll: ReturnType<typeof setInterval> | undefined, mounted = true;
 let preparationTimer: ReturnType<typeof setTimeout> | undefined, preparationEpoch = 0;
 let dragDepth = 0;
+let uploadToast: ReturnType<typeof toast.success> | undefined;
 const stateKey = computed(() => `lumen.media.library.v1.${identity.me?.id || 'signed-out'}`);
 const busy = computed(() => deleting.value || renaming.value);
 const canMutate = computed(() => confirmed.value && !error.value && identity.can('*', 'author'));
 const allowedKinds = computed<MediaLibraryKind[]>(() => props.picker ? [...new Set<MediaLibraryKind>(props.acceptedKinds || ['image'])] : ['image', 'video', 'audio']);
 const singleKind = computed(() => allowedKinds.value.length === 1 ? allowedKinds.value[0] : null);
+const mediaTypes = [{ id: 'all', label: 'All media', icon: Layers }, { id: 'image', label: 'Images', icon: Images }, { id: 'video', label: 'Videos', icon: Film }, { id: 'audio', label: 'Audio', icon: Music2 }] as const;
+const kindCounts = computed(() => ({ all: origins.value.length, image: origins.value.filter(asset => mediaAssetKind(asset) === 'image').length, video: origins.value.filter(asset => mediaAssetKind(asset) === 'video').length, audio: origins.value.filter(asset => mediaAssetKind(asset) === 'audio').length }));
+const libraryBytes = computed(() => assets.value.reduce((total, asset) => total + asset.bytes, 0));
 const searchLabel = computed(() => singleKind.value ? `Search ${mediaKindLabel(singleKind.value, true)}` : 'Search media');
 const uploadLabel = computed(() => singleKind.value ? `Upload ${mediaKindLabel(singleKind.value, true)}` : 'Upload media');
 const uploadAccept = computed(() => allowedKinds.value.map(kind => mediaAccept[kind]).join(','));
 const uploadHint = computed(() => allowedKinds.value.map(kind => mediaFormatHint[kind]).join(' · '));
+const pickerEmptyTitle = computed(() => singleKind.value ? `No ${mediaKindLabel(singleKind.value, true)} yet` : 'No media yet');
+const pickerEmptyCopy = computed(() => singleKind.value === 'audio' ? 'Add music, a backing track or ambient sound to your library.' : singleKind.value === 'video' ? 'Add a video to use in your channels and Studio.' : singleKind.value === 'image' ? 'Add an image for a slide, background or Studio scene.' : 'Add files to reuse across your channels and Studio.');
+const emptySubject = computed(() => singleKind.value === 'audio' ? 'audio' : singleKind.value === 'video' ? 'recordings' : 'media');
 const origins = computed(() => assets.value.filter(asset => allowedKinds.value.includes(mediaAssetKind(asset))).filter(asset => !props.picker || asset.origin === 'library').filter(asset => props.picker || origin.value === 'all' || asset.origin === origin.value));
 const typedAssets = computed(() => origins.value.filter(asset => kindFilter.value === 'all' || mediaAssetKind(asset) === kindFilter.value));
 const usageKnown = (asset: MediaLibraryAsset) => confirmed.value && !error.value && asset.usageStatus === 'known';
@@ -97,7 +110,10 @@ function selectVisible() {
 }
 function changeUsage(next: UsageFilter) { usageFilter.value = next; checkedIds.value = []; }
 function statusIcon(asset: MediaLibraryAsset) { return !usageKnown(asset) ? ShieldCheck : asset.usage.length ? Link2 : CircleCheck; }
-function scrollContainer() { return browserRoot.value?.closest<HTMLElement>('.media-page-scroll'); }
+function scrollContainer() {
+  const gallery = browserRoot.value?.querySelector<HTMLElement>('.media-library-main');
+  return gallery && getComputedStyle(gallery).overflowY === 'auto' ? gallery : browserRoot.value?.closest<HTMLElement>('.media-page-scroll');
+}
 function persist() {
   if (props.picker || !storageReady.value) return;
   try { sessionStorage.setItem(stateKey.value, JSON.stringify({ query: query.value, filter: usageFilter.value, origin: origin.value, kind: kindFilter.value, view: view.value, order: order.value, selectedId: selectedId.value })); } catch { /* Storage is optional. */ }
@@ -174,7 +190,8 @@ async function remove(items: MediaLibraryAsset[]) {
   const count = candidates.length, kinds = new Set(candidates.map(mediaAssetKind));
   const noun = kinds.size === 1 ? mediaKindLabel(mediaAssetKind(candidates[0]), count !== 1) : 'files';
   const confirmed = await confirmAction({ title: count === 1 ? `Delete ${noun}?` : `Delete ${count} unused ${noun}?`,
-    description: count === 1 ? `“${mediaImageName(candidates[0])}” has no saved or live references.` : `${count} unused ${noun} will be removed from this station.`,
+    items: candidates.map(asset => ({ name: mediaImageName(asset), description: mediaKindLabel(mediaAssetKind(asset), false), kind: 'media' })),
+    description: count === 1 ? 'This file has no saved or live references.' : `${count} unused ${noun} will be removed from this station.`,
     note: 'The original files and their thumbnails will be permanently removed. Usage is checked again before deletion; files that are in use are protected.',
     confirmLabel: count === 1 ? `Delete ${noun}` : `Delete ${count} ${noun}`, tone: 'danger' });
   if (!confirmed || !mounted) return;
@@ -214,7 +231,7 @@ async function uploadFiles(files: File[]) {
   }
   if (mounted) {
     uploading.value = false;
-    if (uploaded) { resetFilters(); await load(true); selectedId.value = visibleAssets.value.some(asset => asset.id === lastId) ? lastId : visibleAssets.value[0]?.id || ''; pickerSelectionNotice.value = ''; toast.success(uploaded === 1 ? 'File added to Media.' : `${uploaded} files added to Media.`); }
+    if (uploaded) { resetFilters(); await load(true); selectedId.value = visibleAssets.value.some(asset => asset.id === lastId) ? lastId : visibleAssets.value[0]?.id || ''; pickerSelectionNotice.value = ''; if (!props.picker) uploadToast = toast.success(uploaded === 1 ? 'File added to Media.' : `${uploaded} files added to Media.`); }
     if (failures.length) toast.error(`${failures.length} ${failures.length === 1 ? 'upload failed' : 'uploads failed'}. ${failures[0]}`);
   }
   if (uploadController === controller) uploadController = undefined;
@@ -247,7 +264,7 @@ function visibilityChanged() { if (!document.hidden && !loading.value && !refres
 function resetBrowser() {
   listController?.abort(); uploadController?.abort(); preparationEpoch++; if (preparationTimer) clearTimeout(preparationTimer);
   storageReady.value = false; initialLoaded.value = false; confirmed.value = false; assets.value = []; selectedId.value = ''; checkedIds.value = []; measuredMetadata.value = {};
-  error.value = ''; warning.value = ''; renameOpen.value = false; resetFilters(); view.value = 'grid'; order.value = 'recent';
+  error.value = ''; warning.value = ''; renameOpen.value = false; resetFilters(); view.value = defaultView(); order.value = 'recent';
 }
 function dataCleared() { resetBrowser(); try { sessionStorage.removeItem(stateKey.value); } catch { /* Storage is optional. */ } storageReady.value = true; if (identity.isAuthenticated) void load(); }
 watch(() => identity.me?.id, () => { resetBrowser(); restore(); if (identity.isAuthenticated) void load(); }, { flush: 'sync' });
@@ -255,6 +272,7 @@ function keyboard(event: KeyboardEvent) {
   if (!event.repeat && isPrimaryKey(event, 'k') && !renameOpen.value && !hasKeyboardPopup()) { event.preventDefault(); searchField.value?.focus(); searchField.value?.select(); }
 }
 watch([query, usageFilter, origin, kindFilter, view, order, selectedId], persist);
+watch(() => selected.value?.id, () => { inspectorTab.value = selected.value?.usage.length ? 'usage' : 'details'; });
 watch([query, usageFilter, origin, kindFilter], () => {
   checkedIds.value = []; pickerSelectionNotice.value = '';
   if (initialLoaded.value && !visibleAssets.value.some(asset => asset.id === selectedId.value)) selectedId.value = visibleAssets.value[0]?.id || '';
@@ -269,24 +287,47 @@ onMounted(() => {
   if (!props.picker) window.addEventListener('keydown', keyboard);
   poll = setInterval(() => { if (!document.hidden && !loading.value && !refreshing.value && !busy.value && !uploading.value && !renameOpen.value) void load(true); }, 10000);
 });
-onBeforeUnmount(() => { if (!props.picker && initialLoaded.value) navigation.saveMedia({ assets: assets.value, warning: warning.value, scroll: scrollContainer()?.scrollTop ?? 0 }, navigationToken); mounted = false; preparationEpoch++; if (preparationTimer) clearTimeout(preparationTimer); persist(); listController?.abort(); uploadController?.abort(); if (poll) clearInterval(poll); document.removeEventListener('visibilitychange', visibilityChanged); window.removeEventListener('focus', visibilityChanged); window.removeEventListener('lumen:library-imported', visibilityChanged); window.removeEventListener('lumen:data-cleared', dataCleared); window.removeEventListener('keydown', keyboard); });
+onBeforeUnmount(() => { if (!props.picker && initialLoaded.value) navigation.saveMedia({ assets: assets.value, warning: warning.value, scroll: scrollContainer()?.scrollTop ?? 0 }, navigationToken); mounted = false; preparationEpoch++; if (preparationTimer) clearTimeout(preparationTimer); persist(); listController?.abort(); uploadController?.abort(); if (uploadToast !== undefined) toast.dismiss(uploadToast); if (poll) clearInterval(poll); document.removeEventListener('visibilitychange', visibilityChanged); window.removeEventListener('focus', visibilityChanged); window.removeEventListener('lumen:library-imported', visibilityChanged); window.removeEventListener('lumen:data-cleared', dataCleared); window.removeEventListener('keydown', keyboard); });
 </script>
 
 <template>
-  <section ref="browserRoot" class="media-browser" :class="{ 'media-browser-picker': picker, 'is-dragging': dragging }" :aria-busy="loading" @dragenter="dragEnter" @dragleave="dragLeave" @dragover.prevent @drop="drop">
+  <section ref="browserRoot" class="media-browser" :class="{ 'media-browser-picker': picker, 'media-library-workspace': !picker, 'is-dragging': dragging }" :aria-busy="loading" @dragenter="dragEnter" @dragleave="dragLeave" @dragover.prevent @drop="drop">
     <div v-if="dragging" class="media-drop-cover"><Upload :size="34" /><strong>Drop files to add to Media</strong><span>{{ uploadHint }}</span></div>
-    <header class="media-titlebar">
-      <div v-if="!picker"><h1>Media library</h1><p>Images, videos and audio. One place to manage it all.</p></div>
-      <p v-else class="media-picker-intro">Choose from your library or upload a new file.</p>
-      <div class="media-title-actions"><button type="button" class="media-button media-button-quiet" aria-label="Refresh media library" :disabled="loading || refreshing || busy" @click="load(true)"><RefreshCw :size="15" :class="{ 'media-spin': refreshing }" /></button><button type="button" class="media-button media-button-primary" :disabled="uploading || busy || !canMutate" @click="fileInput?.click()"><Upload :size="15" />{{ uploadLabel }}</button><input ref="fileInput" class="media-file-input" type="file" :accept="uploadAccept" multiple :aria-label="`${uploadLabel} to Media`" :disabled="uploading || busy || !canMutate" @change="uploadInput" /></div>
+    <aside v-if="!picker" class="media-workspace-sidebar" aria-label="Library navigation">
+      <div class="media-sidebar-heading"><Images :size="16" /><span>Library</span></div>
+      <div class="media-type-navigation" role="group" aria-label="Media type">
+        <button v-for="type in mediaTypes" :key="type.id" type="button" :aria-label="type.label" :aria-pressed="kindFilter === type.id" @click="kindFilter = type.id">
+          <component :is="type.icon" :size="16" :stroke-width="1.6" /><span>{{ type.label }}</span><small>{{ loading ? '—' : kindCounts[type.id] }}</small>
+        </button>
+      </div>
+      <div class="media-sidebar-foot">
+        <div class="media-local-storage"><HardDrive :size="16" /><div><strong>On this station</strong><span>{{ assets.length }} {{ assets.length === 1 ? 'file' : 'files' }} · {{ mediaFileSize(libraryBytes) }}</span></div></div>
+        <p>Ready to use offline.</p>
+      </div>
+    </aside>
+    <div class="media-browser-body">
+    <header v-if="!picker" class="media-titlebar">
+      <div><h1>Media library</h1><p>Your files, ready for every channel.</p></div>
+      <div class="media-title-actions"><button type="button" class="media-button media-button-quiet" aria-label="Refresh media library" :disabled="loading || refreshing || busy" @click="load(true)"><RefreshCw :size="15" :class="{ 'media-spin': refreshing }" /></button><button type="button" class="media-button media-button-primary" :disabled="uploading || busy || !canMutate" @click="fileInput?.click()"><Upload :size="15" />{{ uploadLabel }}</button></div>
     </header>
+    <input ref="fileInput" class="media-file-input" type="file" :accept="uploadAccept" multiple hidden tabindex="-1" :aria-label="`${uploadLabel} to Media`" :disabled="uploading || busy || !canMutate" @change="uploadInput" />
     <div v-if="uploading" class="media-upload-progress" role="status" aria-live="polite"><div><span><LoaderCircle :size="14" class="media-spin" />{{ uploadProgress === 100 ? 'Saving' : 'Uploading' }} {{ uploadNumber }} of {{ uploadTotal }}</span><strong>{{ uploadName }}</strong><progress :value="uploadProgress" max="100" :aria-label="`Uploading ${uploadName}`" /></div><button type="button" class="media-button" @click="uploadController?.abort()">Cancel upload</button></div>
-    <div class="media-controls"><label class="media-search"><Search :size="16" /><input ref="searchField" v-model="query" type="search" :placeholder="`${searchLabel}…`" :aria-label="searchLabel" maxlength="200" /></label><select v-if="allowedKinds.length > 1" v-model="kindFilter" aria-label="Media type"><option value="all">All types</option><option v-if="allowedKinds.includes('image')" value="image">Images</option><option v-if="allowedKinds.includes('video')" value="video">Videos</option><option v-if="allowedKinds.includes('audio')" value="audio">Audio</option></select><select v-if="!picker" v-model="origin" aria-label="Media location"><option value="all">All locations</option><option value="library">Media library</option><option value="clip">Clip editor</option></select><select v-model="order" :aria-label="singleKind === 'image' ? 'Sort images' : 'Sort media'"><option value="recent">Recently added</option><option value="name">Name A–Z</option></select><button type="button" class="media-button media-view-toggle" :aria-label="view === 'grid' ? 'Switch to list view' : 'Switch to grid view'" @click="view = view === 'grid' ? 'list' : 'grid'"><List v-if="view === 'grid'" :size="16" /><LayoutGrid v-else :size="16" /></button></div>
-    <div class="media-filters"><div role="group" aria-label="Filter by media usage"><button v-for="filter in filters" :key="filter.id" type="button" :aria-pressed="usageFilter === filter.id" :data-testid="`media-filter-${filter.id}`" @click="changeUsage(filter.id)">{{ filter.label }}<span>{{ loading ? '—' : counts[filter.id] }}</span></button></div><button v-if="!picker && assets.length" type="button" class="media-button media-button-quiet" :disabled="busy" @click="selecting = !selecting; checkedIds = []"><Check v-if="selecting" :size="14" />{{ selecting ? 'Done' : 'Select' }}</button></div>
+    <div class="media-controls">
+      <label data-field-group class="media-search"><Search :size="15" /><input ref="searchField" v-model="query" type="search" :placeholder="`${searchLabel}…`" :aria-label="searchLabel" maxlength="200" /></label>
+      <select v-if="picker && allowedKinds.length > 1" v-model="kindFilter" aria-label="Media type"><option value="all">All types</option><option v-if="allowedKinds.includes('image')" value="image">Images</option><option v-if="allowedKinds.includes('video')" value="video">Videos</option><option v-if="allowedKinds.includes('audio')" value="audio">Audio</option></select>
+      <select v-if="!picker" v-model="origin" aria-label="Media location"><option value="all">All locations</option><option value="library">Media library</option><option value="clip">Clip editor</option></select>
+      <select v-if="!picker" v-model="order" :aria-label="singleKind === 'image' ? 'Sort images' : 'Sort media'"><option value="recent">Recently added</option><option value="name">Name A–Z</option></select>
+      <div v-if="!picker" class="media-view-options" role="group" aria-label="Library view">
+        <button type="button" aria-label="Switch to grid view" :aria-pressed="view === 'grid'" title="Grid view" @click="view = 'grid'"><LayoutGrid :size="15" /></button>
+        <button type="button" aria-label="Switch to list view" :aria-pressed="view === 'list'" title="List view" @click="view = 'list'"><List :size="16" /></button>
+      </div>
+      <template v-if="picker"><button type="button" class="media-button media-button-quiet media-picker-refresh" aria-label="Refresh media library" :disabled="loading || refreshing || busy" @click="load(true)"><RefreshCw :size="15" :class="{ 'media-spin': refreshing }" /></button><button v-if="origins.length" type="button" class="media-button" :disabled="uploading || busy || !canMutate" @click="fileInput?.click()"><Upload :size="15" />{{ uploadLabel }}</button></template>
+    </div>
+    <div v-if="!picker || origins.length || emptyFiltered" class="media-filters"><div role="group" aria-label="Filter by media usage"><button v-for="filter in filters" :key="filter.id" type="button" :aria-pressed="usageFilter === filter.id" :data-testid="`media-filter-${filter.id}`" @click="changeUsage(filter.id)">{{ filter.label }}<span>{{ loading ? '—' : counts[filter.id] }}</span></button></div><div v-if="picker" class="media-picker-display"><select v-model="order" aria-label="Sort media"><option value="recent">Recently added</option><option value="name">Name A–Z</option></select><div class="media-view-options" role="group" aria-label="Library view"><button type="button" aria-label="Switch to grid view" :aria-pressed="view === 'grid'" title="Grid view" @click="view = 'grid'"><LayoutGrid :size="15" /></button><button type="button" aria-label="Switch to list view" :aria-pressed="view === 'list'" title="List view" @click="view = 'list'"><List :size="16" /></button></div></div><button v-if="!picker && assets.length" type="button" class="media-button media-button-quiet" :disabled="busy" @click="selecting = !selecting; checkedIds = []"><Check v-if="selecting" :size="14" />{{ selecting ? 'Done' : 'Select' }}</button></div>
     <div v-if="error || warning" class="media-error" :role="error ? 'alert' : 'status'"><ShieldCheck :size="17" /><div><strong>{{ error ? 'Media could not be refreshed' : 'Some usage could not be verified' }}</strong><p>{{ error || warning }}</p><p v-if="assets.length">Deletion is protected until usage can be checked.</p></div><button type="button" class="media-button" :disabled="refreshing" @click="load(true)">Try again</button></div>
     <LoadingSkeleton v-if="loading" class="media-loading" label="Loading media library"><div class="media-loading-grid"><div v-for="n in 9" :key="n"><Skeleton height="auto" class="media-loading-image" /><Skeleton :width="n % 2 ? '78%' : '62%'" :height="12" /><Skeleton width="45%" :height="10" /></div></div><div class="media-loading-inspector"><Skeleton height="auto" class="media-loading-image" /><Skeleton width="78%" :height="16" /><Skeleton v-for="n in 3" :key="n" height="62px" /></div></LoadingSkeleton>
     <template v-else>
-      <div class="media-content" :class="{ 'media-content-empty': !assets.length }">
+      <div class="media-content" :class="{ 'media-content-empty': !selected }">
         <div class="media-library-main">
           <div v-if="selecting" class="media-selection-bar"><label><input type="checkbox" :checked="allVisibleSelected" :disabled="busy || !visibleAssets.length" aria-label="Select all visible media" @change="selectVisible" /><span>{{ checkedIds.length }} selected<small v-if="protectedCount"> · {{ protectedCount }} protected</small></span></label><button type="button" class="media-button media-button-danger" :disabled="!selectedUnused.length || busy || !canMutate" @click="remove(selectedUnused)"><LoaderCircle v-if="deleting" :size="14" class="media-spin" /><Trash2 v-else :size="14" />Delete unused ({{ selectedUnused.length }})</button></div>
           <div v-if="visibleAssets.length" class="media-asset-grid" :class="{ 'media-asset-list': view === 'list' }" data-testid="media-grid">
@@ -297,22 +338,41 @@ onBeforeUnmount(() => { if (!props.picker && initialLoaded.value) navigation.sav
               </button><span v-if="asset.origin === 'clip'" class="media-origin-badge"><LockKeyhole :size="10" />Clip editor</span>
             </article>
           </div>
-          <div v-else class="media-empty"><Images :size="32" /><h2>{{ error && !assets.length ? 'The library is unavailable' : emptyFiltered ? `No matching ${resultNoun(2)}` : 'Your media library starts here' }}</h2><p>{{ error && !assets.length ? 'Try refreshing when your connection is available.' : emptyFiltered ? usageFilter === 'unused' ? 'No files are confirmed unused with these filters.' : 'Try another search or choose a different filter.' : 'Upload media once, then reuse it in sources and presentations.' }}</p><button v-if="emptyFiltered" type="button" class="media-button" @click="resetFilters">Clear filters</button><button v-else-if="!error" type="button" class="media-button media-button-primary" :disabled="uploading || !canMutate" @click="fileInput?.click()"><Upload :size="15" />{{ uploadLabel }}</button></div>
-          <p class="media-grid-footer" role="status" aria-live="polite">{{ visibleAssets.length }} {{ resultNoun(visibleAssets.length) }}<span v-if="!picker"> · Usage includes saved content and live outputs.</span></p>
+          <div v-else class="media-empty">
+            <ShieldCheck v-if="error" :size="30" /><EmptyStateIcon v-else-if="emptyFiltered || picker" :subject="emptyFiltered ? 'search' : emptySubject" /><EmptyStateArtwork v-else subject="media" />
+            <h2>{{ error && !assets.length ? 'The library is unavailable' : emptyFiltered ? `No matching ${resultNoun(2)}` : picker ? pickerEmptyTitle : 'A home for your media' }}</h2>
+            <p>{{ error && !assets.length ? 'Reconnect to this station, then refresh your library.' : emptyFiltered ? usageFilter === 'unused' ? 'No files are confirmed unused with these filters.' : 'Try another search or choose a different filter.' : picker ? pickerEmptyCopy : 'Drop images, videos or audio here. Add them once and use them across your channels and Studio.' }}</p>
+            <button v-if="emptyFiltered" type="button" class="media-button" @click="resetFilters">Clear filters</button><button v-else-if="!error" type="button" class="media-button media-button-primary" :disabled="uploading || !canMutate" @click="fileInput?.click()"><Upload :size="15" />{{ uploadLabel }}</button>
+            <p v-if="picker && !error && !emptyFiltered" class="media-picker-format-hint">{{ uploadHint }}</p>
+            <div v-if="!picker && !error && !emptyFiltered" class="media-empty-formats" aria-label="Supported media"><span><Images :size="12" />Images</span><span><Film :size="12" />Videos</span><span><Music2 :size="12" />Audio</span></div>
+          </div>
+          <p v-if="!picker" class="media-grid-footer" role="status" aria-live="polite"><span>{{ visibleAssets.length }} {{ resultNoun(visibleAssets.length) }}</span><span v-if="!picker"><ShieldCheck :size="12" />Files in use are protected</span></p>
         </div>
         <aside v-if="selected" ref="inspector" class="media-inspector" :aria-label="`${capital(selectedKind || 'media')} details`" data-testid="media-inspector">
-          <div class="media-eyebrow">{{ capital(selectedKind || 'media') }} details</div><MediaAssetInspectorPreview v-if="selectedPreview" :asset="selectedPreview" :preparing="preparing" :preparation-error="preparationError" @metadata="value => { measuredMetadata[value.id] = { ...measuredMetadata[value.id], ...value }; }" @retry="prepareSelectedVideo" /><h2>{{ mediaImageName(selected) }}</h2><p class="media-file-meta">{{ mediaImageFormat(selected) }} · {{ mediaFileSize(selected.bytes) }}<template v-if="selectedMetadata.width && selectedMetadata.height"> · {{ selectedMetadata.width }} × {{ selectedMetadata.height }}</template><template v-if="selectedKind !== 'image' && selectedMetadata.durationMs !== undefined"> · {{ mediaDuration(selectedMetadata.durationMs) }}</template><br />{{ selected.origin === 'clip' ? 'Clip editor · Private asset' : `Media library · Uploaded ${assetNoun(selected)}` }}<br />Added {{ modifiedDate(selected.modifiedAt) }}</p>
-          <div class="media-inspector-divider" /><h3 class="media-usage-title"><component :is="statusIcon(selected)" :size="15" />{{ usageStatus(selected) }}</h3>
+          <div class="media-inspector-heading"><component :is="selectedKind === 'video' ? Film : selectedKind === 'audio' ? Music2 : Images" :size="15" /><span>{{ capital(selectedKind || 'media') }} details</span></div>
+          <div class="media-inspector-body">
+          <MediaAssetInspectorPreview v-if="selectedPreview" :asset="selectedPreview" :preparing="preparing" :preparation-error="preparationError" @metadata="value => { measuredMetadata[value.id] = { ...measuredMetadata[value.id], ...value }; }" @retry="prepareSelectedVideo" /><h2>{{ mediaImageName(selected) }}</h2>
+          <div class="media-information-tabs" role="group" aria-label="File information"><button type="button" :aria-pressed="inspectorTab === 'details'" @click="inspectorTab = 'details'">Details</button><button type="button" :aria-pressed="inspectorTab === 'usage'" @click="inspectorTab = 'usage'">Usage<span>{{ selected.usageStatus === 'known' ? selected.usage.length : '—' }}</span></button></div>
+          <dl v-if="inspectorTab === 'details'" class="media-properties">
+            <div><dt>Format</dt><dd>{{ mediaImageFormat(selected) }}</dd></div><div><dt>File size</dt><dd>{{ mediaFileSize(selected.bytes) }}</dd></div>
+            <div v-if="selectedMetadata.width && selectedMetadata.height"><dt>Dimensions</dt><dd>{{ selectedMetadata.width }} × {{ selectedMetadata.height }}</dd></div>
+            <div v-if="selectedKind !== 'image' && selectedMetadata.durationMs !== undefined"><dt>Duration</dt><dd>{{ mediaDuration(selectedMetadata.durationMs) }}</dd></div>
+            <div><dt>Added</dt><dd>{{ modifiedDate(selected.modifiedAt) }}</dd></div><div><dt>Location</dt><dd>{{ selected.origin === 'clip' ? 'Clip editor' : 'Media library' }}</dd></div>
+          </dl>
+          <div v-if="inspectorTab === 'usage'" class="media-usage-panel"><h3 class="media-usage-title"><component :is="statusIcon(selected)" :size="15" />{{ usageStatus(selected) }}</h3>
           <p v-if="!usageKnown(selected)" class="media-help">{{ refreshing && !error ? 'Checking current usage…' : 'Usage could not be checked. Refresh the library before deleting this file.' }}</p>
           <div v-if="selected.usage.length" class="media-usage-list"><component :is="picker ? 'div' : RouterLink" v-for="usage in selected.usage" :key="usage.id" :to="picker ? undefined : mediaUsageUrl(usage, selected.id)" class="media-usage" :class="{ 'media-usage-readonly': picker }" :aria-label="picker ? undefined : `Open ${mediaUsageLabel(usage)}: ${usage.label}. ${usage.detail}`"><component :is="usageIcon(usage)" :size="15" /><span><strong>{{ usage.label }}</strong><small>{{ mediaUsageLabel(usage) }}<span v-if="usage.live" class="media-live-badge">Live</span></small><small>{{ usage.detail }}</small></span><ArrowUpRight v-if="!picker" :size="14" /></component></div>
           <p v-else-if="usageKnown(selected)" class="media-help">No saved or live references. This file can be deleted.</p>
-          <template v-if="!picker"><div class="media-inspector-divider" /><div class="media-inspector-actions"><button type="button" class="media-button" :disabled="busy || !canMutate" @click="openRename(selected)"><Pencil :size="14" />Rename</button><button type="button" class="media-button media-button-danger" :disabled="!unused(selected) || busy || !canMutate" aria-describedby="media-delete-help" @click="remove([selected])"><LoaderCircle v-if="deleting" :size="14" class="media-spin" /><Trash2 v-else :size="14" />Delete</button></div><p id="media-delete-help" class="media-help">{{ selected.usage.length ? 'Remove or replace this file in every location above before deleting it.' : !usageKnown(selected) ? 'Deletion is protected until usage can be verified.' : 'Deleting removes this file and its thumbnails from the station.' }}</p></template>
+          </div>
           <p v-if="selected.origin === 'clip'" class="media-help media-private-note"><LockKeyhole :size="13" />Private to the Clip editor. Reusing it in Studio requires an explicit copy to the media library.</p>
+          </div>
+          <div v-if="!picker" class="media-inspector-footer"><div class="media-inspector-actions"><button type="button" class="media-button" :disabled="busy || !canMutate" @click="openRename(selected)"><Pencil :size="14" />Rename</button><button type="button" class="media-button media-button-danger" :disabled="!unused(selected) || busy || !canMutate" aria-describedby="media-delete-help" @click="remove([selected])"><LoaderCircle v-if="deleting" :size="14" class="media-spin" /><Trash2 v-else :size="14" />Delete</button></div><p id="media-delete-help" class="media-help">{{ selected.usage.length ? 'Remove this file from the locations above to delete it.' : !usageKnown(selected) ? 'Deletion is protected until usage can be verified.' : 'Deleting removes this file from the station.' }}</p></div>
         </aside>
       </div>
     </template>
     <p v-if="pickerSelectionNotice" class="media-help" role="status">{{ pickerSelectionNotice }}</p>
-    <footer v-if="picker" class="media-picker-footer"><span :title="selectionLabel">{{ selectionLabel }}</span><div><button type="button" class="media-button" @click="emit('cancel')">Cancel</button><button type="button" class="media-button media-button-primary" :disabled="!canChoose" @click="choose">{{ selectActionLabel }}</button></div></footer>
+    <footer v-if="picker" class="media-picker-footer"><span :title="selected ? selectionLabel : undefined"><Check v-if="selected" :size="14" /><HardDrive v-else :size="14" /><span>{{ selected ? selectionLabel : `${visibleAssets.length} ${resultNoun(visibleAssets.length)} on this station` }}</span></span><div><button type="button" class="media-button" @click="emit('cancel')">Cancel</button><button type="button" class="media-button media-button-primary" :disabled="!canChoose" @click="choose">{{ selectActionLabel }}</button></div></footer>
     <Dialog v-if="!picker" :open="renameOpen" @update:open="value => { if (!renaming) renameOpen = value; }"><DialogContent class="media-rename-dialog" :show-close-button="!renaming" @escape-key-down="renaming && $event.preventDefault()" @interact-outside="renaming && $event.preventDefault()" @open-auto-focus="event => { event.preventDefault(); nextTick(() => renameField?.focus()); }"><DialogHeader><DialogTitle>Rename {{ renameKind }}</DialogTitle><DialogDescription>Give this file a recognizable name in your library.</DialogDescription></DialogHeader><form @submit.prevent="rename"><label class="media-rename-label">Display name<input ref="renameField" v-model="renameName" maxlength="160" autocomplete="off" :disabled="renaming" /></label><p v-if="renameError" class="media-rename-error" role="alert">{{ renameError }}</p><DialogFooter><button type="button" class="media-button" :disabled="renaming" @click="renameOpen = false">Cancel</button><button type="submit" class="media-button media-button-primary" :disabled="renaming || !renameName.trim()"><LoaderCircle v-if="renaming" :size="14" class="media-spin" />Save name</button></DialogFooter></form></DialogContent></Dialog>
+    </div>
   </section>
 </template>

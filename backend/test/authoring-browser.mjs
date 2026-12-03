@@ -43,13 +43,13 @@ try{
  await page.route('**/api/worship/web-songs?*',async route=>{const q=new URL(route.request().url()).searchParams.get('q');webRequests.push(q);await new Promise(r=>setTimeout(r,q==='web slow'?1100:60));await route.fulfill({status:q==='web failure'?503:200,contentType:'application/json',body:JSON.stringify(q==='web failure'?{error:'Web search is temporarily unavailable.'}:['Ɛyɛ ɔdɔ','blocked','web slow'].includes(q)?[{...webSong,...(q==='web slow'?{title:'Stale web result'}:{})}]:[])}).catch(()=>{});});
  await page.route(/\/api\/worship\/online-songs\/web_/,async route=>{const blocked=(await page.getByRole('combobox',{name:'Search online songs'}).inputValue())==='blocked';await route.fulfill({status:blocked?422:200,contentType:'application/json',body:JSON.stringify(blocked?{error:'Found this page, but its lyrics could not be imported. Open the source or try another result.'}:{...webSong,original:twiRaw,cleaned:twiClean,removed:1})});});
  await page.route(/\/api\/worship\/online-songs\/\d+$/,route=>{const id=Number(route.request().url().split('/').at(-1));return route.fulfill({contentType:'application/json',body:JSON.stringify({...songs[id-1],original:raw,cleaned,removed:2})});});
- await page.goto(`${base}/`);await page.getByRole('navigation',{name:'Channel toolbar',exact:true}).getByRole('button',{name:/Notes/}).first().click();await page.getByRole('button',{name:'Open Notes workspace',exact:true}).click();
+ await page.goto(`${base}/`);await page.getByRole('navigation',{name:'Channel toolbar',exact:true}).getByRole('button',{name:/Notes/}).first().click();await page.getByRole('button',{name:/^Open workspace:/}).first().click();
  const notes=()=>page.locator('.notes-workspace-dialog'),body=()=>page.getByRole('textbox',{name:'Notes draft text',exact:true});
  await body().fill('Keep this. rough words. Keep that.');
  await body().evaluate(el=>{const start=el.value.indexOf('rough words');el.focus();el.setSelectionRange(start,start+11);el.dispatchEvent(new Event('select'));});
  await notes().getByRole('button',{name:'Clean up',exact:true}).click();await until(async()=>(await body().inputValue())==='Keep this. Clean words. Keep that.','selection cleanup');
  assert.equal(cleanupRequests.at(-1).text,'rough words');
- await notes().getByRole('button',{name:'Undo AI cleanup',exact:true}).click();assert.equal(await body().inputValue(),'Keep this. rough words. Keep that.');
+ await notes().getByRole('button',{name:'Undo intelligent cleanup',exact:true}).click();assert.equal(await body().inputValue(),'Keep this. rough words. Keep that.');
  await body().fill('Before rough words after');
  await body().evaluate(el=>{el.focus();el.setSelectionRange(6,19);});
  await notes().getByRole('button',{name:'Clean up',exact:true}).click();await until(async()=>(await body().inputValue())==='Before Clean words after','selected whitespace preserved');
@@ -58,7 +58,7 @@ try{
  await body().click({button:'right'});await page.getByRole('menuitem',{name:'Turn into key points',exact:true}).click();await until(async()=>(await body().inputValue())==='Listen first\nHelp each other','context action');
  checks.push('Right-click AI actions use the text selection');
  cleanupDelay=700;await body().fill('rough words');await notes().getByRole('button',{name:'Clean up',exact:true}).click();await body().fill('New words typed while waiting');
- await notes().getByText('Your draft changed while AI was working.',{exact:true}).waitFor();assert.equal(await body().inputValue(),'New words typed while waiting');
+ await notes().getByText('Your draft changed while Lumen was preparing a suggestion.',{exact:true}).waitFor();assert.equal(await body().inputValue(),'New words typed while waiting');
  await notes().getByRole('button',{name:'Keep my draft',exact:true}).click();checks.push('A late AI result never overwrites newer typing');
  cleanupDelay=40;cleanupFailure=true;await notes().getByRole('button',{name:'Clean up',exact:true}).click();await notes().getByRole('alert').filter({hasText:'Cloud is temporarily unavailable'}).waitFor();assert.equal(await body().inputValue(),'New words typed while waiting');cleanupFailure=false;
  checks.push('Cloud failures leave text unchanged and show an actionable error');
@@ -66,7 +66,7 @@ try{
  await page.getByRole('navigation',{name:'Channel toolbar',exact:true}).getByRole('button',{name:/Lyrics/}).first().click();
  await page.getByRole('button',{name:'New song',exact:true}).click();const editor=()=>page.locator('.song-dialog');
  await editor().getByRole('textbox',{name:'Lyrics',exact:true}).fill(raw);await editor().getByRole('button',{name:'Clean up',exact:true}).click();await until(async()=>(await editor().getByRole('textbox',{name:'Lyrics',exact:true}).inputValue())===cleaned,'lyrics cleanup');
- await editor().getByRole('button',{name:'Undo AI cleanup',exact:true}).click();assert.equal(await editor().getByRole('textbox',{name:'Lyrics',exact:true}).inputValue(),raw);
+ await editor().getByRole('button',{name:'Undo intelligent cleanup',exact:true}).click();assert.equal(await editor().getByRole('textbox',{name:'Lyrics',exact:true}).inputValue(),raw);
  await editor().getByRole('button',{name:'Close',exact:true}).click();checks.push('Lyrics cleanup removes repeated lines, preserves unique verses and is undoable before saving');
  await page.getByRole('button',{name:'Find online',exact:true}).click();const discovery=()=>page.locator('.song-discovery-dialog'),search=()=>page.getByRole('combobox',{name:'Search online songs',exact:true});
  await search().pressSequentially('Morning',{delay:30});await until(()=>discovery().getByRole('option').count().then(x=>x===3),'top three');assert.deepEqual(searchRequests,['Morning']);

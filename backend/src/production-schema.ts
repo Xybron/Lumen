@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ProductionState, SceneLayer } from '../../shared/production.js';
 import { PROGRAM_MONITOR_OUTPUT_ID } from '../../shared/program-monitor.js';
+import { isBackgroundGradient } from '../../shared/backgrounds.js';
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 const name = z.string().trim().min(1).max(100);
@@ -69,7 +70,9 @@ export const LayerSchema = z.object({
   mediaBackground: LayerMediaBackgroundSchema.nullable().optional(),
   animation: LayerAnimationSchema.optional(),
 }).strict();
-export const SceneSchema = z.object({ id, name, background: color, layers: z.array(LayerSchema).max(40) }).strict();
+export const SceneSchema = z.object({ id, name, background: color,
+  backgroundGradient: z.string().max(2000).refine(isBackgroundGradient, 'Choose a supported background gradient.').nullable().optional(),
+  layers: z.array(LayerSchema).max(40) }).strict();
 export const SourceSchema = z.object({
   id, name, kind: z.enum(['camera', 'screen', 'microphone', 'image', 'video', 'audio', 'channel']),
   // Only the station's uploaded files can enter the compositor. No remote URLs,

@@ -58,8 +58,8 @@ try{
   const dock=page.getByRole('navigation',{name:'Channel toolbar'}),grip=page.getByRole('button',{name:'Move toolbar',exact:true});
   const expandDock=async()=>{const expand=dock.getByRole('button',{name:'Expand toolbar',exact:true});if(await expand.isVisible())await expand.click();};
   const openStudio=async()=>{await expandDock();await dock.getByRole('button',{name:'Open Production Studio',exact:true}).click();await page.getByRole('heading',{name:'Production Studio'}).waitFor();};
-  const openScripture=async()=>{await expandDock();await dock.getByRole('button',{name:'Scripture — scripture',exact:true}).click();await page.getByRole('heading',{name:'Find a passage'}).waitFor();};
-  const openListeningControls=async()=>{const controls=page.getByRole('dialog',{name:'Open listening controls',exact:true});if(!await controls.isVisible())await page.getByRole('button',{name:'Open listening controls',exact:true}).click();await controls.waitFor();};
+  const openScripture=async()=>{await expandDock();await dock.getByRole('button',{name:'Open Scripture',exact:true}).click();await page.getByRole('heading',{name:'Find a passage'}).waitFor();};
+  const openListeningControls=async()=>{const controls=page.locator('.w-listener-popover');if(!await controls.isVisible())await page.getByRole('button',{name:'Open listening controls',exact:true}).click();await controls.waitFor();};
   const checkSharedHeader=async()=>{
     const header=page.locator('.lumen-header');
     assert.equal(await header.getByRole('navigation',{name:'Workspaces',exact:true}).count(),0,'The redundant header workspace switcher is removed');
@@ -99,26 +99,31 @@ try{
   const presentExpanded=await dock.boundingBox();assert.deepEqual([presentExpanded.x,presentExpanded.y],[studioExpanded.x,studioExpanded.y],'Position and expanded state set in Studio carry back to Present');
   await grip.press('ArrowDown');await page.getByRole('button',{name:'Collapse toolbar',exact:true}).click();
   await page.getByRole('button',{name:'Expand toolbar',exact:true}).click();
-  await page.getByRole('button',{name:'Worship — lyrics',exact:true}).click();await page.getByRole('heading',{name:'Find a song'}).waitFor();
+  await page.getByRole('button',{name:'Open Lyrics',exact:true}).click();await page.getByRole('heading',{name:'Find a song'}).waitFor();
   const lyricsDock=await dock.boundingBox();assert.deepEqual([lyricsDock.x,lyricsDock.y],[movedDock.x,movedDock.y],'Lyrics keeps the same toolbar position');
   await page.getByRole('button',{name:'Collapse toolbar',exact:true}).click();assert.equal(await dock.locator('.dock-summary').innerText(),'Worship');
   await page.getByRole('button',{name:'Expand toolbar',exact:true}).click();
-  await page.getByRole('button',{name:'Scripture — scripture',exact:true}).click();await page.getByLabel('Search scripture',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Open Scripture',exact:true}).click();await page.getByLabel('Search scripture',{exact:true}).waitFor();
   await grip.focus();await grip.press('Control+k');assert.ok(await page.getByLabel('Search scripture',{exact:true}).evaluate(el=>el===document.activeElement),'Search shortcut remains available from the toolbar');
   await page.getByRole('button',{name:'Reset toolbar position',exact:true}).click();
   const resetDock=await dock.boundingBox();
   await openStudio();
-  const resetInStudio=await dock.boundingBox();assert.deepEqual([resetInStudio.x,resetInStudio.y],[resetDock.x,resetDock.y],'Reset placement does not jump between workspaces');
+  const resetInStudio=await dock.boundingBox();assert.equal(resetInStudio.x,resetDock.x,'Reset placement stays horizontally aligned between workspaces');
+  const studioBottom=await dock.evaluate(element=>parseFloat(getComputedStyle(element).bottom));
+  assert.ok(Math.abs(resetInStudio.y+resetInStudio.height+studioBottom-982)<1,'Default Studio placement respects its status footer');
   await page.getByRole('button',{name:'Collapse toolbar',exact:true}).click();
   const studioCollapsed=await dock.boundingBox();
   await page.getByRole('link',{name:'Lumen home',exact:true}).click();await page.getByRole('heading',{name:'Find a passage'}).waitFor();
   assert.ok(await dock.getByRole('button',{name:'Expand toolbar',exact:true}).isVisible(),'Collapsed state survives returning from Studio through Lumen home');
-  const scriptureCollapsed=await dock.boundingBox();assert.deepEqual([scriptureCollapsed.x,scriptureCollapsed.y],[studioCollapsed.x,studioCollapsed.y],'Collapsed placement remains shared when returning from Studio');
+  const scriptureCollapsed=await dock.boundingBox();
+  assert.equal(scriptureCollapsed.x+scriptureCollapsed.width/2,studioCollapsed.x+studioCollapsed.width/2,'Collapsed default placement stays centered as the workspace label changes');
+  const scriptureBottom=await dock.evaluate(element=>parseFloat(getComputedStyle(element).bottom));
+  assert.ok(Math.abs(scriptureCollapsed.y+scriptureCollapsed.height+scriptureBottom-982)<1,'Collapsed Scripture placement respects its default bottom inset');
   await expandDock();
   const checkChannelHeader=async()=>{
     await checkSharedHeader();
     const header=page.locator('.lumen-header');
-    assert.equal(await page.locator('.w-workspace header').count(),0,'No secondary row above the panels');
+    assert.equal(await page.locator('.w-workspace > header').count(),0,'No secondary row above the panels');
     assert.ok(await header.getByRole('link',{name:'Lumen home',exact:true}).isVisible());
     assert.ok(await header.getByRole('button',{name:'Open Outputs',exact:true}).isVisible());
     assert.equal(await page.getByRole('button',{name:'Open Outputs',exact:true}).count(),1,'One consistent Outputs button per channel');
@@ -238,8 +243,8 @@ try{
   await page.getByRole('button',{name:'Next',exact:true}).click();await until(async()=>(await workspace('scripture')).live.selection.verse===17,'restore next verse');
   assert.deepEqual(await (await request.get(`${base}/api/studio`)).json(),beforePublishing,'Stepping and clearing content never alter Studio state');
   await page.getByRole('button',{name:'Send live',exact:true}).waitFor();await page.getByTestId('live-cue').getByText('For God sent not',{exact:false}).waitFor();await page.screenshot({path:path.join(dir,'scripture-workspace.png'),fullPage:true});
-  await page.getByRole('button',{name:'Manage Bible library',exact:true}).click();await page.getByRole('heading',{name:'Bible library',exact:true}).waitFor();assert.equal(await page.locator('.w-edition').count(),7);await page.keyboard.press('Escape');
-  await page.getByRole('button',{name:'Worship — lyrics',exact:true}).click();await page.getByRole('heading',{name:'Find a song'}).waitFor();
+  await page.getByRole('button',{name:'Manage Bible library',exact:true}).click();await page.getByRole('heading',{name:'Bible library',exact:true}).waitFor();assert.equal(await page.locator('.bible-edition, .bible-uninstalled li').count(),7);await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'Open Lyrics',exact:true}).click();await page.getByRole('heading',{name:'Find a song'}).waitFor();
   await checkChannelHeader();
   await checkContentOnlyControls();
   await page.getByRole('button',{name:'Add your first song',exact:true}).click();await page.getByLabel('Song title',{exact:true}).fill('A song of welcome');
@@ -266,14 +271,14 @@ try{
   assert.equal(publishRequests.length,touchTakes+1,'Double-tap publishes exactly once');
   await until(()=>page.getByRole('button',{name:'Send live',exact:true}).isEnabled(),'touch command settles');
   const setlistTakes=publishRequests.length;
-  await page.locator('.w-setlist-song > button').first().dblclick();
+  await page.locator('.w-setlist-select').first().dblclick();
   await until(()=>publishRequests.length===setlistTakes+1,'double-clicking a setlist song publishes it once');
   for(const chord of ['Control+Enter','Meta+Enter']){
     await prepareClick(page.locator('.w-song-select').first(),'Verse 1');
     await shortcutSend('lyrics',chord,{kind:'lyrics',songId,sectionId:testSong.sections[0].id},`${chord} publishes immediately after selecting a song`);
     await prepareClick(page.locator('.w-section-cue').last(),'Chorus');
     await shortcutSend('lyrics',chord,{kind:'lyrics',songId,sectionId:testSong.sections[1].id},`${chord} publishes immediately after selecting a song section`);
-    await prepareClick(page.locator('.w-setlist-song > button').first(),'Verse 1');
+    await prepareClick(page.locator('.w-setlist-select').first(),'Verse 1');
     await shortcutSend('lyrics',chord,{kind:'lyrics',songId,sectionId:testSong.sections[0].id},`${chord} publishes immediately after selecting a setlist song`);
     await page.getByRole('button',{name:'Send live',exact:true}).focus();
     await shortcutSend('lyrics',chord,{kind:'lyrics',songId,sectionId:testSong.sections[0].id},`${chord} works on the focused Lyrics Send live button`);
@@ -315,12 +320,12 @@ try{
   await until(()=>page.locator('.w-song-select').count().then(count=>count===1),'lyrics search before navigation');
   await prepareClick(page.locator('.w-section-cue').last(),'Chorus');
   await openStudio();
-  await dock.getByRole('button',{name:'Worship — lyrics',exact:true}).click();
+  await dock.getByRole('button',{name:'Open Lyrics',exact:true}).click();
   await page.getByRole('heading',{name:'Find a song'}).waitFor();
   assert.equal(await page.getByLabel('Search songs',{exact:true}).inputValue(),'welcome','Returning from Studio preserves the lyrics search');
   assert.ok((await page.getByTestId('prepared-cue').textContent()).includes('Chorus'),'Returning from Studio preserves the prepared section');
   assert.equal(await page.locator('.w-song-select').count(),1,'Returning from Studio keeps lyrics results visible');
-  await page.getByRole('button',{name:'Presentation — presentation',exact:true}).click();
+  await dock.getByRole('button',{name:'Open Presentation',exact:true}).click();
   await page.getByRole('button',{name:'Collapse toolbar',exact:true}).press('Enter');
   await page.getByRole('button',{name:'Expand toolbar',exact:true}).press('Space');
   await grip.press('ArrowRight');await grip.press('Home');
@@ -361,25 +366,30 @@ try{
   await command('scripture',{type:'blank',value:true});await until(async()=>(await brightPixels())===0,'channel blank reaches compositor');
   await command('scripture',{type:'blank',value:false});await until(async()=>(await brightPixels())>100,'channel restore reaches compositor');
   assert.equal((await request.post(`${base}/api/studio/engine/stop`)).status(),200);
-  await page.getByRole('button',{name:'Scripture — scripture',exact:true}).click();await page.getByLabel('Search scripture',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Open Scripture',exact:true}).click();await page.getByLabel('Search scripture',{exact:true}).waitFor();
   await until(()=>page.getByLabel('Bible book',{exact:true}).locator('option').count().then(n=>n===66),'book browser survives channel navigation');await page.setViewportSize({width:390,height:844});await page.screenshot({path:path.join(dir,'scripture-mobile.png'),fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'mobile has no page horizontal overflow');await page.setViewportSize({width:1512,height:982});
   const unauth=await browser.newContext();assert.equal((await unauth.request.post(`${base}/api/worship/channels/scripture/command`,{data:{revision:0,command:{type:'blank',value:true}}})).status(),401);await unauth.close();
   // A channel author is a content operator, not a Studio operator. Publishing
   // must not acquire a global role or start the engine as a hidden side effect.
-  const scopedManifest=await (await request.get(`${base}/api/content`)).json();
-  scopedManifest.channels.push({id:'scoped_scripture',name:'Team Scripture',kind:'scripture',playlistId:'p_s',defaultMode:'manual'});
-  const scopedSave=await request.put(`${base}/api/content`,{data:scopedManifest});assert.equal(scopedSave.status(),200,await scopedSave.text());
   const scopedUser=await (await request.post(`${base}/api/users`,{data:{username:'scripture-author',password:'test-password'}})).json();
-  assert.equal((await request.post(`${base}/api/users/${scopedUser.user.id}/grants`,{data:{channelId:'scoped_scripture',role:'author'}})).status(),200);
+  assert.equal((await request.post(`${base}/api/users/${scopedUser.user.id}/grants`,{data:{channelId:'scripture',role:'author'}})).status(),200);
   const scoped=await browser.newContext();await scoped.request.post(`${base}/api/auth/login`,{data:{username:'scripture-author',password:'test-password'}});
+  const scopedPage=await scoped.newPage();await scopedPage.goto(base);await scopedPage.getByRole('heading',{name:'Find a passage',exact:true}).waitFor();
+  const takeControl=async page=>{
+    await page.evaluate(()=>document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('presence').takeover('scripture'));
+    await until(()=>page.evaluate(()=>{const stores=document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s;return stores.get('presence').controllerOf('scripture')===stores.get('identity').me.id;}),'Scripture control acquired');
+  };
+  await takeControl(scopedPage);
   const beforeScopedPublish=await (await request.get(`${base}/api/studio`)).json();
-  const scopedState=await workspace('scoped_scripture');
-  const scopedPublish=await scoped.request.post(`${base}/api/worship/channels/scoped_scripture/command`,{data:{revision:scopedState.revision,command:{type:'take',selection:{kind:'scripture',versionId:'KJV',book:43,chapter:3,verse:16}}}});
+  const scopedState=await workspace('scripture');
+  const scopedPublish=await scoped.request.post(`${base}/api/worship/channels/scripture/command`,{data:{revision:scopedState.revision,command:{type:'take',selection:{kind:'scripture',versionId:'KJV',book:43,chapter:3,verse:16}}}});
   assert.equal(scopedPublish.status(),200,await scopedPublish.text());
   assert.equal((await scopedPublish.json()).live.selection.verse,16);
   assert.equal((await scoped.request.post(`${base}/api/studio/command`,{data:{revision:beforeScopedPublish.revision,command:{type:'take',sceneId:'bible_scene'}}})).status(),403,'Content publishing does not imply Studio scene-switching permission');
   assert.deepEqual(await (await request.get(`${base}/api/studio`)).json(),beforeScopedPublish);
   assert.equal((await (await request.get(`${base}/api/studio/status`)).json()).state,'offline');await scoped.close();
+  await takeControl(page);
+  await command('scripture',{type:'take',selection:scopedState.live.selection});
   const created=await (await request.post(`${base}/api/users`,{data:{username:'viewer',password:'test-password'}})).json();await request.post(`${base}/api/users/${created.user.id}/grants`,{data:{channelId:'*',role:'viewer'}});
   const viewer=await browser.newContext();await viewer.request.post(`${base}/api/auth/login`,{data:{username:'viewer',password:'test-password'}});assert.equal((await viewer.request.post(`${base}/api/worship/channels/scripture/command`,{data:{revision:0,command:{type:'blank',value:true}}})).status(),403);assert.equal((await viewer.request.post(`${base}/api/worship/songs`,{data:{title:'Not allowed',sections:[]}})).status(),403);await viewer.close();
   const stale=await request.post(`${base}/api/worship/channels/scripture/command`,{data:{revision:0,command:{type:'blank',value:true}}});assert.equal(stale.status(),409);
@@ -390,9 +400,9 @@ try{
     const listen=await request.post(`${base}/api/worship/channels/scripture/listening`,{data:{mode:'automatic',language:'en',commands:false},timeout:100000});assert.equal(listen.status(),200,await listen.text());const session=await listen.json();
     for(let sequence=0;sequence<2;sequence++){const r=await request.post(`${base}/api/worship/channels/scripture/listening/audio?session=${session.id}&sequence=${sequence}`,{headers:{'Content-Type':'audio/wav'},data:wav,timeout:45000});assert.equal(r.status(),200,await r.text());const result=await r.json();console.log(`Local ASR: ${JSON.stringify(result.transcript)} · ${result.elapsedMs} ms · switched=${result.switched}`);assert.equal(result.candidate?.selection.verse,16);assert.equal(result.switched,sequence===0);assert.equal(result.decision,sequence===0?'sent-live':'already-live');}
     await command('scripture',{type:'step',direction:1});assert.equal((await request.post(`${base}/api/worship/channels/scripture/listening/heartbeat`,{data:{sessionId:session.id}})).status(),409,'manual action invalidates listener');
-    await openListeningControls();await page.getByRole('button',{name:'Listen',exact:true}).click();await page.getByRole('button',{name:'Stop listening',exact:true}).waitFor({timeout:100000});await until(()=>page.locator('.w-transcript').count(),'real browser worklet sends fake-device audio',20000);await page.getByRole('button',{name:'Stop listening',exact:true}).click();await page.getByRole('button',{name:'Listen',exact:true}).waitFor();
+    await openListeningControls();await page.getByRole('button',{name:'Start listening',exact:true}).click();await page.getByRole('button',{name:'Stop listening',exact:true}).waitFor({timeout:100000});await until(()=>page.locator('.w-transcript').count(),'real browser worklet sends fake-device audio',20000);await page.getByRole('button',{name:'Stop listening',exact:true}).click();await page.getByRole('button',{name:'Start listening',exact:true}).waitFor();
   }
   await shutdown();server=start();await until(async()=>(await request.get(`${base}/api/worship/channels/scripture`)).ok(),'restart');await page.reload();await until(()=>page.getByTestId('live-cue').textContent().then(s=>s.includes('3:17')),'persisted live state');assert.equal((await workspace('lyrics')).live.reference,'Chorus');
-  await output.reload();await output.getByText('John 3:17 · KJV',{exact:true}).waitFor();await openListeningControls();assert.equal(await page.getByRole('button',{name:'Listen',exact:true}).count(),1,'automatic listening never rearms on restart');
+  await output.reload();await output.getByText('John 3:17 · KJV',{exact:true}).waitFor();await openListeningControls();assert.equal(await page.getByRole('button',{name:'Start listening',exact:true}).count(),1,'automatic listening never rearms on restart');
   assert.deepEqual(errors,[]);console.log(`Worship smoke passed${ai?' with real local ASR':''}. Screenshots: ${dir}`);
 }catch(error){console.error(logs.slice(-6000));console.error(`Test artifacts: ${dir}`);throw error;}finally{await browser?.close();await shutdown();}

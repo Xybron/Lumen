@@ -31,11 +31,13 @@ async function run(work: () => Promise<void>) {
   try { await work(); outputs.changed(); }
   catch (error) { toast.error(error instanceof Error ? error.message : 'Output changes could not be saved.'); }
 }
-function addOutput() {
-  void run(() => studio.edit(draft => {
+async function addOutput() {
+  const id = shortId('output');
+  await run(() => studio.edit(draft => {
     if (draft.outputs.length >= 6) return;
-    draft.outputs.push({ id: shortId('output'), name: `Output ${draft.outputs.length + 1}`, mode: 'program', scene: null, blanked: false, audioEnabled: false });
+    draft.outputs.push({ id, name: `Screen ${draft.outputs.length + 1}`, mode: 'program', scene: null, blanked: false, audioEnabled: false });
   }));
+  if (outputs.open && canOperate.value && studio.state?.outputs.some(item => item.id === id)) await panel.value?.setup(id, 'display');
 }
 function renameOutput(id: string, name: string) {
   const next = name.trim().slice(0, 100);
@@ -46,7 +48,7 @@ async function removeOutput(id: string) {
   const operator = identity.me?.id;
   const output = studio.state?.outputs.find(item => item.id === id);
   if (!output || !canOperate.value || (studio.state?.outputs.length ?? 0) <= 1) return;
-  if (!await confirmAction({ title: 'Remove output?', description: `“${output.name}” will be removed. Any screen following this output will disconnect.`, confirmLabel: 'Remove output', tone: 'danger' })) return;
+  if (!await confirmAction({ title: 'Remove output?', items: [{ name: output.name, description: 'Output', kind: 'output' }], description: 'This output will be removed. Any screen following it will disconnect.', confirmLabel: 'Remove output', tone: 'danger' })) return;
   if (canOperate.value && operator === identity.me?.id) void run(() => studio.edit(draft => { if (draft.outputs.length > 1) draft.outputs = draft.outputs.filter(item => item.id !== id); }));
 }
 function audio(id: string) {
@@ -61,7 +63,7 @@ function refresh(id: string) {
 <template>
   <Dialog :open="outputs.open && canOperate" @update:open="value => { if (!value) outputs.close(); }">
     <DialogContent class="shared-outputs-dialog">
-      <DialogHeader><DialogTitle>Outputs</DialogTitle><DialogDescription>Send Program to a screen or share a viewing link.</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle>Outputs</DialogTitle><DialogDescription>Choose where your audience watches.</DialogDescription></DialogHeader>
       <StudioOutputsPanel v-if="studio.state" ref="panel" :outputs="studio.state.outputs" :scenes="studio.state.scenes" :pending="!!studio.saving" :can-operate="canOperate" :program-name="studio.state.program?.name"
         @add="addOutput" @rename="renameOutput" @route="(id, sceneId) => run(() => studio.command({ type: 'route', outputId: id, sceneId }))"
         @blank="(id, blanked) => run(() => studio.command({ type: 'blank', outputId: id, blanked }))" @audio="audio" @refresh="refresh" @remove="removeOutput" />
@@ -71,6 +73,6 @@ function refresh(id: string) {
 </template>
 
 <style scoped>
-:global(.workspace-dialog-panel.shared-outputs-dialog){width:min(720px,calc(100vw - 24px));max-width:calc(100vw - 24px);background:var(--surface-1);border-color:var(--border-hair);gap:20px}
+:global(.workspace-dialog-panel.shared-outputs-dialog){width:min(780px,calc(100vw - 24px));max-width:calc(100vw - 24px);background:var(--surface-1);border-color:var(--border-hair);gap:20px}
 .outputs-loading{padding:28px 0;color:var(--text-muted);font-size:12px}
 </style>

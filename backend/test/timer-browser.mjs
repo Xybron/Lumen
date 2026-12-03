@@ -24,15 +24,42 @@ try{
  content.channels.push({id:'welcome',name:'Welcome presentation',kind:'presentation',playlistId:'welcome_pl',defaultMode:'manual'});content.playlists.push({id:'welcome_pl',name:'Welcome presentation',items:[{id:'welcome_slide',type:'text',title:'Welcome to the new year',body:'Welcome',durationMs:30000}]});
  assert.equal((await request.put(base+'/api/content',{data:content})).status(),200);
  page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));await page.goto(base);
- await page.getByRole('button',{name:'Service countdown — timer',exact:true}).click();await page.locator('.timer-preview canvas').waitFor();
+ await page.getByRole('button',{name:'Open Timers',exact:true}).click();await page.locator('.timer-preview canvas').waitFor();
  await until(()=>page.locator('.timer-preview canvas').getAttribute('aria-label').then(value=>value==='10:00'),'timer ready');
  assert.equal(await page.evaluate(() => navigator.onLine),false);
  assert.equal(await page.locator('#timer-settings').count(),0);await page.screenshot({path:path.join(artifacts,'timer-default.png'),fullPage:true});
  await page.getByRole('button',{name:'Start timer',exact:true}).click();await page.waitForTimeout(1200);await page.getByRole('button',{name:'Pause',exact:true}).click();
  const paused=await page.locator('.timer-preview canvas').getAttribute('aria-label');assert.notEqual(paused,'10:00');
- await page.reload();await page.getByRole('button',{name:'Service countdown — timer',exact:true}).click();await until(()=>page.locator('.timer-preview canvas').getAttribute('aria-label').then(value=>value===paused),'paused time survives reload');
- await page.getByRole('button',{name:'Edit timer',exact:true}).click();await page.keyboard.press('Escape');assert.equal(await page.locator('#timer-settings').count(),0);assert.equal(await page.getByRole('button',{name:'Edit timer',exact:true}).evaluate(el=>el===document.activeElement),true);await page.keyboard.press('Enter');await page.getByRole('button',{name:'Appearance',exact:true}).click();await page.getByRole('button',{name:'Flip',exact:true}).click();
+ await page.reload();await page.getByRole('button',{name:'Open Timers',exact:true}).click();await until(()=>page.locator('.timer-preview canvas').getAttribute('aria-label').then(value=>value===paused),'paused time survives reload');
+ assert.equal(await page.getByRole('button',{name:'Edit timer',exact:true}).evaluate(el=>getComputedStyle(el).fontSize),'12px','controls use the platform type scale');
+ const more=page.getByRole('button',{name:'More timer controls',exact:true});await more.focus();await page.keyboard.press('Enter');
+ const menu=page.getByRole('menu',{name:'Timer controls'});await menu.waitFor();
+ const menuLayout=await menu.evaluate(el=>({width:el.getBoundingClientRect().width,rows:[...el.querySelectorAll('[role="menuitem"]')].map(item=>({height:item.getBoundingClientRect().height,icon:item.querySelector('svg')?.getBoundingClientRect().x}))}));
+ assert.ok(menuLayout.width>=230);assert.ok(menuLayout.rows.every(row=>row.height<=36&&row.icon===menuLayout.rows[0].icon),'menu actions fit on one line with aligned icons');
+ const iconContrast=await menu.getByRole('menuitem').first().evaluate(el=>{
+  const luminance=color=>{const rgb=color.match(/[\d.]+/g).slice(0,3).map(v=>{const n=Number(v)/255;return n<=.04045?n/12.92:((n+.055)/1.055)**2.4;});return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;};
+  const foreground=luminance(getComputedStyle(el.querySelector('svg path')).stroke),background=luminance(getComputedStyle(el).backgroundColor);return (Math.max(foreground,background)+.05)/(Math.min(foreground,background)+.05);
+ });assert.ok(iconContrast>=3,`focused icon contrast ${iconContrast.toFixed(2)} meets 3:1`);
+ await page.screenshot({path:path.join(artifacts,'timer-controls.png'),fullPage:true});await page.keyboard.press('Escape');await until(()=>more.evaluate(el=>el===document.activeElement),'menu restores trigger focus after closing');
+ await page.getByRole('button',{name:'Edit timer',exact:true}).click();await page.keyboard.press('Escape');assert.equal(await page.locator('#timer-settings').count(),0);assert.equal(await page.getByRole('button',{name:'Edit timer',exact:true}).evaluate(el=>el===document.activeElement),true);await page.keyboard.press('Enter');
+ const types=page.getByRole('group',{name:'Timer type',exact:true});assert.equal(await types.getByRole('radio').count(),4);assert.equal(await types.locator('svg.timer-type-art').count(),4);
+ await types.getByRole('radio',{name:'Countdown',exact:true}).focus();
+ for(const [mode,label] of [['date','Date & time'],['elapsed','Count up'],['clock','Clock']]){
+  await page.keyboard.press('ArrowRight');assert.equal(await types.getByRole('radio',{name:label,exact:true}).isChecked(),true);
+  await until(async()=>{const c=await(await request.get(base+'/api/content')).json();return c.channels.find(c=>c.id==='service_timer').timer.mode===mode;},`keyboard selects ${mode}`);
+ }
+ await types.getByRole('radio',{name:'Countdown',exact:true}).check();
+ await until(async()=>{const c=await(await request.get(base+'/api/content')).json();return c.channels.find(c=>c.id==='service_timer').timer.mode==='countdown';},'restore countdown');
+ await page.screenshot({path:path.join(artifacts,'timer-visual-types.png'),fullPage:true});
+ await page.getByRole('tab',{name:'Appearance',exact:true}).click();await page.getByRole('button',{name:'Flip',exact:true}).click();
  await until(async()=>{const c=await(await request.get(base+'/api/content')).json();return c.channels.find(c=>c.id==='service_timer').timer.style==='flip';},'saved style');
+ const animatedFrames=()=>page.locator('.timer-preview canvas').evaluate(async canvas=>{
+  const sample=document.createElement('canvas');sample.width=160;sample.height=90;const ctx=sample.getContext('2d'),frames=new Set();
+  for(let i=0;i<80;i++){ctx.clearRect(0,0,160,90);ctx.drawImage(canvas,0,0,160,90);frames.add(sample.toDataURL());await new Promise(resolve=>setTimeout(resolve,20));}return frames.size;
+ });
+ await page.getByRole('button',{name:'Start timer',exact:true}).click();assert.ok(await animatedFrames()>12,'Flip renders intermediate folding frames');
+ await page.emulateMedia({reducedMotion:'reduce'});assert.ok(await animatedFrames()<=4,'reduced motion changes digits without folding');await page.emulateMedia({reducedMotion:'no-preference'});
+ await page.getByRole('button',{name:'Pause',exact:true}).click();assert.equal(await animatedFrames(),1,'paused Flip stays still');
  await page.getByRole('button',{name:'Use in Studio',exact:true}).click();await page.getByLabel('Timer source design').waitFor();assert.equal(await page.getByLabel('Timer source design').inputValue(),'overlay');
  await page.screenshot({path:path.join(artifacts,'studio-timer-only.png'),fullPage:true});
  await page.getByLabel('Timer source design').selectOption('slide');await until(()=>page.locator('[data-timer-channel="service_timer"][data-timer-design="full"]').count().then(c=>c>0),'full design in Studio');
@@ -42,9 +69,15 @@ try{
  assert.equal((await request.post(base+'/api/studio/command',{data:{revision:production.revision,command:{type:'take',sceneId:timerScene.id,transition:'cut'}}})).status(),200);
  await until(async()=>{const s=await(await request.get(base+'/api/timers')).json();return s.timers.find(t=>t.channelId==='service_timer').runtime.running;},'continue on scene entry');
  const live=await context.newPage();await live.goto(base+'/live/service_timer');await live.locator('[data-timer-channel="service_timer"]').waitFor();assert.notEqual(await live.locator('canvas').getAttribute('aria-label'),'10:00');await live.close();
- await page.getByRole('button',{name:'Service countdown — timer',exact:true}).click();
- await page.getByRole('button',{name:'Edit timer',exact:true}).click();await page.getByRole('button',{name:'Timing',exact:true}).click();
- for(const viewport of [{width:1024,height:600},{width:640,height:450},{width:360,height:600}]){await page.setViewportSize(viewport);const overflow=await page.locator('.timer-workspace').evaluate(el=>el.scrollWidth>el.clientWidth+2);assert.equal(overflow,false,`workspace width ${viewport.width}`);await page.getByRole('button',{name:'After timer',exact:false}).scrollIntoViewIfNeeded();}
+ await page.getByRole('button',{name:'Open Timers',exact:true}).click();
+ await page.getByRole('button',{name:'Edit timer',exact:true}).click();await page.getByRole('tab',{name:'Timing',exact:true}).click();
+ for(const viewport of [{width:1024,height:600},{width:640,height:450},{width:360,height:600}]){
+  await page.setViewportSize(viewport);const overflow=await page.locator('.timer-workspace').evaluate(el=>el.scrollWidth>el.clientWidth+2);assert.equal(overflow,false,`workspace width ${viewport.width}`);
+  await more.scrollIntoViewIfNeeded();await more.click();await menu.waitFor();
+  const visible=await menu.evaluate(el=>{const r=el.getBoundingClientRect();const last=el.querySelector('[role="menuitem"]:last-child').getBoundingClientRect();const hit=document.elementFromPoint(last.x+last.width/2,last.y+last.height/2);return r.x>=0&&r.right<=innerWidth&&r.y>=0&&r.bottom<=innerHeight&&el.contains(hit);});
+  assert.ok(visible,`menu is reachable above the dock at ${viewport.width}px`);await page.keyboard.press('Escape');await menu.waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'After timer',exact:false}).scrollIntoViewIfNeeded();
+ }
  await page.screenshot({path:path.join(artifacts,'timer-narrow.png'),fullPage:true});
  // A one-second timer cues a scene, waits, then shows the first saved presentation slide.
  content=await(await request.get(base+'/api/content')).json();const timerConfig=content.channels.find(c=>c.id==='service_timer').timer;Object.assign(timerConfig,{durationMs:1000,entry:'restart',actionsEnabled:true,actions:[{id:'scene',type:'scene',sceneId:production.scenes.find(s=>s.id!==timerScene.id).id},{id:'wait',type:'wait',seconds:1},{id:'presentation',type:'presentation',channelId:'welcome'}]});assert.equal((await request.put(base+'/api/content',{data:content})).status(),200);
@@ -62,6 +95,6 @@ try{
  const saved=await request.put(base+'/api/studio',{data:production});assert.equal(saved.status(),200,await saved.text());production=await saved.json();assert.equal((await request.post(base+'/api/studio/command',{data:{revision:production.revision,command:{type:'take',sceneId:fullScene,transition:'cut'}}})).status(),200);
  await until(async()=>{const p=await sample();return p.yellow>100&&p.green>40000&&p.blue<100;},'transparent timer compositor output',15000);await output.screenshot({path:path.join(artifacts,'program-timer-only.png')});await output.close();await request.post(base+'/api/studio/engine/stop');
  assert.equal((await fetch(base+'/api/timers/service_timer/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'pause'})})).status,401);
- assert.deepEqual(errors,[]);console.log(JSON.stringify({artifacts,checks:['offline local start','play/pause/reload','appearance','Studio modes','scene entry','direct output','responsive','after-timer scene/wait/presentation','full and transparent compositor output','anonymous controls denied'],errors}));
+ assert.deepEqual(errors,[]);console.log(JSON.stringify({artifacts,checks:['offline local start','play/pause/reload','visual type picker and arrow keys','menu alignment, contrast, focus and dock clearance','consistent control typography','animated Flip and reduced motion','Studio modes','scene entry','direct output','responsive','after-timer scene/wait/presentation','full and transparent compositor output','anonymous controls denied'],errors}));
 }catch(error){if(page)await page.screenshot({path:path.join(artifacts,'failure.png'),fullPage:true}).catch(()=>{});console.error({artifacts,logs:logs.slice(-2500)});throw error;}
 finally{await browser?.close();server?.kill('SIGTERM');await new Promise(resolve=>setTimeout(resolve,350));}

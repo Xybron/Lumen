@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { ref, useId, watch } from 'vue';
 import { Cpu, Plus, Trash2, Copy, Check } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
@@ -49,7 +50,8 @@ async function removeAgent(id: string) {
   const name = agent.name;
   if (!await confirmAction({
     title: 'Remove capture agent?',
-    description: `“${name}” and its capture sources will be removed from this station.`,
+    items: [{ name, description: 'Capture agent', kind: 'device' }],
+    description: 'This agent and its capture sources will be removed from this station.',
     confirmLabel: 'Remove agent',
     tone: 'danger',
   })) return;
@@ -101,7 +103,7 @@ LUMEN_AGENT_TOKEN={{ created.token }}</pre>
               <p v-else class="capture-agent-no-inputs">No inputs reported yet.</p>
             </li>
           </ul>
-          <div v-else class="capture-agent-empty"><span class="capture-agent-empty-icon" aria-hidden="true"><Cpu :size="24" :stroke-width="1.25" /></span><h4>No agents yet</h4><p>Add an agent above, then run it on your capture device with the generated configuration. Its inputs will appear here.</p></div>
+          <div v-else class="capture-agent-empty"><EmptyStateIcon subject="agents" /><h4>No agents yet</h4><p>Add an agent above, then run it on your capture device with the generated configuration. Its inputs will appear here.</p></div>
         </section>
       </div>
       <div class="dialog-actions"><span class="dialog-actions-note capture-agent-footer-note">Devices connect to this station.</span><button type="button" class="dialog-action" @click="emit('update:open', false)">Close manager</button></div>
@@ -146,7 +148,7 @@ LUMEN_AGENT_TOKEN={{ created.token }}</pre>
 .capture-agent-input-state[data-state="streaming"] { background: var(--status-ready, #a7d6bf); }.capture-agent-input-state[data-state="no-signal"] { background: var(--status-pending); }.capture-agent-input-state[data-state="error"] { background: var(--status-live); }
 .capture-agent-input-signal { color: var(--text-subtle); font-size: 9px; text-transform: uppercase; overflow-wrap: anywhere; max-width: 35%; }
 .capture-agent-no-inputs { margin: 11px 0 0 44px; color: var(--text-subtle); font-size: 11px; line-height: 1.5; }
-.capture-agent-empty { display: grid; justify-items: center; gap: 8px; padding: 28px 24px; border: 1px dashed var(--border-glow); border-radius: 10px; text-align: center; }
+.capture-agent-empty { display: grid; justify-items: center; gap: 8px; padding: 28px 24px; border: 1px solid var(--border-hair); background: var(--surface-1); border-radius: 10px; text-align: center; }
 .capture-agent-empty-icon { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 4px; border: 1px solid var(--border-hair); border-radius: 11px; background: var(--surface-2); color: var(--text-muted); }
 .capture-agent-empty h4 { margin: 0; font-size: 13px; font-weight: 500; color: var(--text-primary); }.capture-agent-empty p { margin: 0; max-width: 330px; color: var(--text-muted); font-size: 11px; line-height: 1.7; }
 .capture-agent-config { padding: 16px; border: 1px solid var(--selection-border); border-radius: 10px; background: var(--selection-fill); min-width: 0; }

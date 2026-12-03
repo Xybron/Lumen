@@ -237,7 +237,7 @@ export const useStudioStore = defineStore('studio', () => {
   }
   function updateScene(patch: Partial<StudioScene>, id = selectedScene.value?.id) {
     return edit(d => { const scene = d.scenes.find(s => s.id === id); if (scene) Object.assign(scene, patch); },
-      Object.keys(patch).length === 1 && patch.background !== undefined ? `scene:${id}:background` : undefined);
+      Object.keys(patch).every(key => key === 'background' || key === 'backgroundGradient') && patch.background !== undefined ? `scene:${id}:background` : undefined);
   }
   async function addLayer(patch: Partial<SceneLayer>) {
     const sceneId = selectedScene.value?.id;
@@ -619,16 +619,20 @@ export const useStudioStore = defineStore('studio', () => {
       .finally(()=>{if(recordingsRead===request)recordingsRead=undefined;});
     recordingsRead=request;return request;
   }
-  async function toggleRecord() {
-    if (recordingBusy.value) return;
+  async function setRecording(action: 'start' | 'stop', id?: string) {
+    if (recordingBusy.value) return false;
     recordingBusy.value = true;
     try {
-      if (!statusLoaded.value) await refreshStatus();
-      if (!statusLoaded.value) throw new Error('Could not verify recording status. Try again when the station is connected.');
-      if (status.value.recording) await studioApi.stopRecording(status.value.recording.id);
-      else await studioApi.record(`Service ${new Date().toLocaleString().replace(/[/,:]/g, '-')}`);
+      acceptStatus(await studioApi.status());
+      if (action === 'stop') {
+        if (!id || status.value.recording?.id !== id) throw new Error('Recording changed. Review its current status before stopping.');
+        await studioApi.stopRecording(id);
+      } else if (!status.value.recording) {
+        await studioApi.record(`Service ${new Date().toLocaleString().replace(/[/,:]/g, '-')}`);
+      }
       acceptStatus(await studioApi.status()); await refreshRecordings();
-    } catch (e) { toast.error((e as Error).message); }
+      return true;
+    } catch (e) { toast.error((e as Error).message); return false; }
     finally { recordingBusy.value = false; }
   }
   async function recoverRecording(id: string) { try { await studioApi.recover(id); await refreshRecordings(); } catch (e) { toast.error((e as Error).message); } }
@@ -637,6 +641,6 @@ export const useStudioStore = defineStore('studio', () => {
   });
   return { state, status, statusLoaded, loading, loadError, statusError, ensureLoaded, saving, recordings, engineBusy, recordingBusy, selectedLayerId, selectedScene, selectedLayer, connectedSources, animationPresets, canPasteLayer, copiedLayerName,
     load, edit, command, selectScene, reorderScene, addScene, removeScene, updateScene, addLayer, updateLayer, updateLayerMediaBackground, updateLayerTextEffect, updateLayerTextPadding, removeLayer, moveLayer, copyLayer, pasteLayer, duplicateLayer, reorderLayer, arrangeLayer, alignLayer, presetLayer, nudgeLayer, addSource, removeSource, updateSource,
-    connectSource, disconnectSource, sourceStream, cameraStreams, inputSelection, saveSourceProperties, setMainAudio, publishPresentationMusic, toggleEngine, refreshRecordings, toggleRecord, recoverRecording,
+    connectSource, disconnectSource, sourceStream, cameraStreams, inputSelection, saveSourceProperties, setMainAudio, publishPresentationMusic, toggleEngine, refreshRecordings, startRecording: () => setRecording('start'), stopRecording: (id: string) => setRecording('stop', id), recoverRecording,
     saveAnimationPreset, renameAnimationPreset, deleteAnimationPreset, applyAnimationPreset };
 });

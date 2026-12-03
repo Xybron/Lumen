@@ -4,6 +4,7 @@ import { preload, releasePreload } from '@/lib/preload';
 import { broadcast } from '@/lib/broadcast';
 import { computePrayerLabels, type PrayerLabel } from '@/lib/prayers';
 import { presentationItem } from '@/lib/presentation-state';
+import { nextNotesSlideIndex } from '../../../shared/notes-navigation.js';
 import { useContentStore } from '@/stores/content';
 import type { Item, Mode, ProjectionState } from '@/types';
 
@@ -76,6 +77,7 @@ export function createPlaybackEngine(channelId: string, opts?: { defaultMode?: M
     }
 
     function nextPlayableIndex(from: number, dir: 1 | -1): number | null {
+      if (opts?.listeningCue) return nextNotesSlideIndex(items.value, from, dir);
       let i = from + dir;
       while (i >= 0 && i < items.value.length) {
         if (items.value[i].type !== 'section') return i;

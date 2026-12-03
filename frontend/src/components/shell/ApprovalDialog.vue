@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { watch } from 'vue';
 import { Check, X, Inbox, FileVideo, Music } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
@@ -52,6 +53,7 @@ async function reject(id: string) {
       </DialogHeader>
 
       <div v-if="staging.pending.length === 0" class="text-sm text-white/45 py-8 text-center">
+        <EmptyStateIcon subject="media" />
         Nothing waiting. Uploads from <span class="text-accent">/contribute</span> appear here.
       </div>
 

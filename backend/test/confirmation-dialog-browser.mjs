@@ -113,9 +113,15 @@ try {
   await dialog('Delete scene?').waitFor();
   await until(() => focusIs(dialog('Delete scene?').getByRole('button', { name: 'Cancel', exact: true })), 'Cancel receives safe initial focus');
   assert.ok((await dialog('Delete scene?').textContent()).includes('Confirmation rehearsal'));
+  assert.equal(await dialog('Delete scene?').locator('.confirmation-item-name').textContent(), 'Confirmation rehearsal');
+  assert.equal(await dialog('Delete scene?').getByText(/Undo available|You can undo/).count(), 0);
+  await page.screenshot({ path: path.join(dir, 'delete-scene-desktop.png') });
   await dismissVia('Delete scene?', async () => page.keyboard.press('Enter'));
   await until(() => focusIs(sceneTrigger), 'scene trigger focus restored after Enter cancels');
   assert.ok((await get()).scenes.some(scene => scene.id === 'confirm_scene'));
+  await sceneTrigger.click();
+  await dismissVia('Delete scene?', modal => modal.getByRole('button', { name: 'Cancel confirmation', exact: true }).click());
+  assert.ok((await get()).scenes.some(scene => scene.id === 'confirm_scene'), 'Close button cancels deletion');
   await sceneTrigger.click();
   await dismissVia('Delete scene?', async () => page.keyboard.press('Escape'));
   await until(() => focusIs(sceneTrigger), 'scene trigger focus restored after Escape');

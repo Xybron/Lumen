@@ -3,6 +3,8 @@ import sync from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import type { NotesStore } from './notes-store.js';
+import { notesDraftMedia, removeNotes } from './notes-data-transfer.js';
 import { DataTransfer } from './data-transfer.js';
 import { ContentSchema, SettingsSchema, type Content } from './schema.js';
 import { ensureChannels } from './migrate-content.js';
@@ -15,9 +17,9 @@ import type { ProductionTransferAdapter, ProductionTransferTransaction } from '.
 import type { ClearResult, TransferCatalog, TransferCounts, TransferSelection } from '../../shared/data-transfer.js';
 import type { CueSelection, WorshipWorkspace } from '../../shared/worship.js';
 
-const keys = ['bibles','songs','presentations','media','scenes','recordings','setlists','clips'] as const;
+const keys = ['bibles','songs','presentations','notes','media','scenes','recordings','setlists','clips'] as const;
 const ids = z.array(z.string().min(1).max(240)).max(100000).default([]);
-const selectionSchema = z.object({ bibles: ids, songs: ids, presentations: ids, media: ids, scenes: ids, recordings: ids, setlists: ids, clips: ids, settings: z.boolean() }).strict();
+const selectionSchema = z.object({ bibles: ids, songs: ids, presentations: ids, notes: ids, media: ids, scenes: ids, recordings: ids, setlists: ids, clips: ids, settings: z.boolean() }).strict();
 function fail(message: string, status = 409): never { throw new ProductionError(status, message); }
 export interface ClearPlan {
   selection: TransferSelection; counts: TransferCounts; warnings: string[]; blockers: string[]; fingerprint: string;
@@ -27,8 +29,8 @@ export interface ClearPlan {
  * committed under the same locks as imports. Removed files remain recoverable. */
 export class DataClear {
   private readonly transfer: DataTransfer;
-  constructor(private readonly library: WorshipLibrary, private readonly root: string, private readonly production?: ProductionTransferAdapter) {
-    this.transfer = new DataTransfer(library, root, production);
+  constructor(private readonly library: WorshipLibrary, private readonly root: string, private readonly production?: ProductionTransferAdapter, private readonly notes?: NotesStore) {
+    this.transfer = new DataTransfer(library, root, production, notes);
   }
   async catalog(): Promise<TransferCatalog> {
     const catalog = await this.transfer.catalog();
@@ -53,7 +55,7 @@ export class DataClear {
     return { raw, value: ContentSchema.parse(ensureChannels(JSON.parse(raw.toString('utf8')))) };
   }
   private dbRevision() {
-    return JSON.stringify([this.library.db.prepare('SELECT total_changes() AS n').get(), this.library.db.pragma('data_version')]);
+    return JSON.stringify([this.library.db.prepare('SELECT total_changes() AS n').get(), this.library.db.pragma('data_version'), this.notes?.db.prepare('SELECT total_changes() AS n').get(), this.notes?.db.pragma('data_version')]);
   }
   private fingerprint(raw: Buffer, media: string, database = this.dbRevision()) {
     return createHash('sha256').update(raw).update(database).update(media).update(this.production?.revisionKey() ?? '').update(String(this.production?.isLive() ?? false)).digest('hex');
@@ -68,10 +70,10 @@ export class DataClear {
     return cue.kind === 'lyrics' ? selection.songs.includes(cue.songId) : selection.bibles.includes(cue.versionId);
   }
   private channels(content: Content, selection: TransferSelection) {
-    return content.channels.filter(channel => selection.presentations.includes(channel.playlistId)).map(channel => channel.id);
+    return content.channels.filter(channel => (selection.presentations.includes(channel.playlistId) || selection.notes.includes(channel.playlistId))).map(channel => channel.id);
   }
   private touchesOutput(selection: TransferSelection) {
-    return selection.settings || ['bibles','songs','presentations','media','scenes','setlists'].some(key => selection[key as typeof keys[number]].length);
+    return selection.settings || ['bibles','songs','presentations','notes','media','scenes','setlists'].some(key => selection[key as typeof keys[number]].length);
   }
   async preview(rawSelection: unknown): Promise<ClearPlan> {
     const parsed = selectionSchema.safeParse(rawSelection);
@@ -90,13 +92,19 @@ export class DataClear {
         blockers.push(`Selected songs are used by the retained setlist “${content.channels.find(c => c.id === workspace.channelId)?.name ?? workspace.channelId}”. Select that setlist too.`);
       if (workspace.live && this.removesCue(selection, workspace.live.selection)) warnings.push('Live cues and recent selections that use cleared Bibles or songs will be removed.');
     }
-    for (const playlist of content.playlists.filter(p => !selection.presentations.includes(p.id))) {
+    for (const playlist of content.playlists.filter(p => !selection.presentations.includes(p.id) && !selection.notes.includes(p.id))) {
       if (playlist.items.some(item => item.background?.src && selection.media.includes(item.background.src.replace(/^\//, ''))))
         blockers.push(`Selected media is used by “${playlist.name}”. Select that presentation too.`);
     }
+    const drafts = notesDraftMedia(this.notes);
+    for (const note of drafts.filter(note => !channels.includes(note.channelId))) {
+      const src = note.src;
+      if (src && selection.media.includes(src.replace(/^\//, ''))) blockers.push('Selected media is used by a private Notes draft. Select its Notes channel too.');
+    }
     if (content.music.current && selection.media.includes(content.music.current.replace(/^\//, '')) || content.music.queue.some(id => selection.media.includes(id.replace(/^\//, ''))))
       warnings.push('Selected audio will be removed from the music queue. If it is playing, playback will stop.');
-    if (channels.length) warnings.push('The channels belonging to selected presentations and their saved workspaces will also be removed.');
+    if (channels.length) warnings.push('The channels belonging to selected presentations or Notes and their saved workspaces will also be removed.');
+    if (channels.length && drafts.some(note => channels.includes(note.channelId))) warnings.push('Private Notes drafts, transcripts and creative sets in the selected channels will also be removed. A recovery copy is saved first.');
     if (selection.setlists.length) warnings.push('Selected service setlists will be emptied; their songs stay in the library unless selected separately.');
     if (selection.settings) warnings.push('Presentation display and timing preferences will return to their defaults.');
     if (this.production) {
@@ -117,10 +125,11 @@ export class DataClear {
       const backupPath = await this.regular(backupRelative);
       await fs.mkdir(backupPath, { recursive: true, mode: 0o700 });
       await this.library.db.backup(path.join(backupPath, 'worship.db'));
+      if (this.notes && removedChannels.length) await this.notes.db.backup(path.join(backupPath, 'notes.db'));
       const backupFile = await fs.open(path.join(backupPath, 'content.json'), 'wx', 0o600);
       try { await backupFile.writeFile(raw); await backupFile.sync(); } finally { await backupFile.close(); }
       const next = structuredClone(content);
-      next.playlists = next.playlists.filter(p => !selection.presentations.includes(p.id));
+      next.playlists = next.playlists.filter(p => !selection.presentations.includes(p.id) && !selection.notes.includes(p.id));
       next.channels = next.channels.filter(c => !removedChannels.includes(c.id));
       const removedSources = next.sources.filter(source => source.kind === 'channel' && removedChannels.includes(source.ref) || source.kind === 'media' && selection.media.includes(source.ref.replace(/^\//, ''))).map(source => source.id);
       next.sources = next.sources.filter(source => !removedSources.includes(source.id));
@@ -149,6 +158,7 @@ export class DataClear {
         if (databaseRevision !== this.dbRevision() || this.fingerprint(raw, stamp, databaseRevision) !== plan.fingerprint || stamp !== await this.mediaStamp(selection))
           fail('Data changed while preparing the backup. Review your selection again.');
         const applied: typeof moves = []; let contentChanged = false;
+        let restoreNotes: (() => void) | undefined;
         try {
           this.library.db.transaction(() => {
             authorize();
@@ -170,12 +180,14 @@ export class DataClear {
               if (selection.bibles.includes(workspace.versionId)) workspace.versionId = this.library.versions().find(version => version.installed)?.id ?? 'KJV';
               if (JSON.stringify(workspace) !== before) { workspace.revision++; changedChannels.add(workspace.channelId); this.saveWorkspace(workspace); }
             }
+            if (this.notes && removedChannels.length) restoreNotes = removeNotes(this.notes, removedChannels);
             for (const move of moves) { sync.renameSync(move.from, move.to); applied.push(move); }
             sync.renameSync(stagedContent, contentFile); contentChanged = true;
             tx?.commitSync();
           }).immediate();
         } catch (error) {
           tx?.rollbackSync();
+          restoreNotes?.();
           for (const move of applied.reverse()) sync.renameSync(move.to, move.from);
           if (contentChanged) { const restore = `${contentFile}.${randomUUID()}.tmp`; sync.writeFileSync(restore, raw); sync.renameSync(restore, contentFile); }
           throw error;

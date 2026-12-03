@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { Skeleton, LoadingSkeleton, SkeletonIndicator } from '@/components/ui/skeleton';
 import { Film, Image as ImageIcon, Music2, RotateCw, TriangleAlert } from 'lucide-vue-next';
@@ -130,7 +131,7 @@ function failed(event: Event) {
       </div>
 
       <div v-else class="preview-message preview-empty">
-        <component :is="mediaIcon" :size="32" :stroke-width="1.2" aria-hidden="true" />
+        <EmptyStateIcon :subject="kind === 'audio' ? 'audio' : 'media'" />
         <strong>See it before it goes live</strong>
         <p>Select {{ kind === 'image' ? 'an image' : kind === 'video' ? 'a video' : 'an audio file' }} from your library or upload a new one.</p>
       </div>
@@ -153,6 +154,7 @@ function failed(event: Event) {
 .preview-type { font-size: 10px; color: var(--text-subtle); }
 .import-status { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-size: 10px; }
 .preview-viewport { position: relative; display: grid; place-items: center; isolation: isolate; aspect-ratio: 16 / 10; min-width: 0; overflow: hidden; border: 1px solid var(--border-hair); border-radius: 8px; background: #0d0e10; }
+.preview-viewport:has(.preview-empty) { aspect-ratio: auto; min-height: 220px; }
 .image-viewport { background-color: #202225; background-image: linear-gradient(45deg, #292b2e 25%, transparent 25%), linear-gradient(-45deg, #292b2e 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #292b2e 75%), linear-gradient(-45deg, transparent 75%, #292b2e 75%); background-size: 20px 20px; background-position: 0 0, 0 10px, 10px -10px, -10px 0; }
 .preview-image, .preview-video { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .preview-video { color-scheme: dark; background: #08090a; }

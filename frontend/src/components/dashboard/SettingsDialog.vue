@@ -69,19 +69,19 @@ async function save() {
           <div class="presentation-defaults-group">
             <label class="presentation-defaults-row">
               <span class="presentation-defaults-label"><span>Default duration</span><small :id="`${formId}-duration-help`">Starting duration for a new slide.</small></span>
-              <span class="presentation-defaults-number"><input v-model="draft.duration" aria-label="Default duration (s)" :aria-describedby="`${formId}-duration-help`" type="number" min="1" step="any" required :disabled="busy" /><span aria-hidden="true">s</span></span>
+              <span data-field-group class="presentation-defaults-number"><input v-model="draft.duration" aria-label="Default duration (s)" :aria-describedby="`${formId}-duration-help`" type="number" min="1" step="any" required :disabled="busy" /><span aria-hidden="true">s</span></span>
             </label>
             <label class="presentation-defaults-row">
               <span class="presentation-defaults-label"><span>Transition</span><small :id="`${formId}-transition-help`">Set to 0 for an immediate change.</small></span>
-              <span class="presentation-defaults-number"><input v-model="draft.transition" aria-label="Transition (ms)" :aria-describedby="`${formId}-transition-help`" type="number" min="0" step="1" required :disabled="busy" /><span aria-hidden="true">ms</span></span>
+              <span data-field-group class="presentation-defaults-number"><input v-model="draft.transition" aria-label="Transition (ms)" :aria-describedby="`${formId}-transition-help`" type="number" min="0" step="1" required :disabled="busy" /><span aria-hidden="true">ms</span></span>
             </label>
             <label class="presentation-defaults-row">
               <span class="presentation-defaults-label"><span>Warning at</span><small :id="`${formId}-warning-help`">Time remaining when the warning appears.</small></span>
-              <span class="presentation-defaults-number"><input v-model="draft.warning" aria-label="Warning at (s)" :aria-describedby="`${formId}-warning-help`" type="number" min="0" step="any" required :disabled="busy" /><span aria-hidden="true">s</span></span>
+              <span data-field-group class="presentation-defaults-number"><input v-model="draft.warning" aria-label="Warning at (s)" :aria-describedby="`${formId}-warning-help`" type="number" min="0" step="any" required :disabled="busy" /><span aria-hidden="true">s</span></span>
             </label>
             <label class="presentation-defaults-row">
               <span class="presentation-defaults-label"><span>Countdown at</span><small :id="`${formId}-countdown-help`">Time remaining when the countdown appears.</small></span>
-              <span class="presentation-defaults-number"><input v-model="draft.countdown" aria-label="Countdown at (s)" :aria-describedby="`${formId}-countdown-help`" type="number" min="0" step="any" required :disabled="busy" /><span aria-hidden="true">s</span></span>
+              <span data-field-group class="presentation-defaults-number"><input v-model="draft.countdown" aria-label="Countdown at (s)" :aria-describedby="`${formId}-countdown-help`" type="number" min="0" step="any" required :disabled="busy" /><span aria-hidden="true">s</span></span>
             </label>
           </div>
         </section>

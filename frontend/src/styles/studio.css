@@ -43,7 +43,6 @@
 .scene-list { overflow-y: auto; padding: 0 12px 15px; flex: 1; }
 .scene-card { display: block; width: 100%; text-align: left; padding: 7px; border-radius: 9px; border: 1px solid transparent; margin-bottom: 10px; background: #ffffff03; }
 .scene-card:hover { background: #252c2f; }
-.scene-card.selected { border-color: #ddfb7355; background: #ddfb7308; }
 .scene-thumbnail { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 5px; background: #0e1215; box-shadow: 0 2px 9px #0002; }
 .scene-label { display: flex; align-items: center; justify-content: space-between; gap: 5px; margin-top: 10px; padding: 0 2px; font-size: 12px; color: #ccd4d5; }
 .scene-label > span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -166,7 +165,6 @@
 .studio-app .tool-panel, .studio-app .output-card { background: var(--surface-1, #18191c); border-color: var(--border-hair); border-radius: var(--radius-panel, 12px); box-shadow: none; }
 .studio-app .scene-card { background: transparent; }
 .studio-app .scene-card:hover { background: var(--surface-2, #202226); }
-.studio-app .scene-card.selected { border-color: #ddfb7355; background: #ddfb730b; }
 .studio-app .studio-field input:not([type="range"]):not([type="color"]), .studio-app .studio-field select, .studio-app .studio-field textarea, .studio-app .output-card > select { background: var(--surface-2, #202226); border-color: var(--border-hair); border-radius: var(--radius-control, 7px); color: var(--text-primary); }
 .studio-app .source-type-icon { color: #b1b6bf; background: var(--surface-2, #202226); }
 .studio-app .source-connect { color: var(--text-primary); border-color: #ffffff24; padding: 5px 7px; font-size: 10px; }
@@ -483,7 +481,11 @@
 @media(max-width:720px){.studio-app .production-statusbar{position:fixed;bottom:0;left:0;right:0;z-index:35;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))}.studio-app .studio-workspace{padding-bottom:calc(120px + var(--studio-footer-height,130px) + env(safe-area-inset-bottom,0px))}}
 
 /* Refract operator chrome: neutral surfaces, small accents, truthful tallies. */
-.studio-app .scene-card.selected, .studio-app .layer-row.selected { background:var(--surface-3); border-color:var(--border-hair); box-shadow:none; }
+.studio-app .scene-card { transition: background-color 140ms, color 140ms; }
+.studio-app .scene-card.selected:not(.scene-sort-ghost) { background:var(--accent-soft); border-color:transparent; color:var(--accent); }
+.studio-app .scene-card.selected .scene-label { color:var(--accent); }
+.studio-app .scene-card:focus-visible { outline:none; box-shadow:inset 0 -2px 0 var(--accent); }
+.studio-app .layer-row.selected { background:var(--surface-3); border-color:var(--border-hair); box-shadow:none; }
 .studio-app .layer-row.selected > span { color:var(--text-primary); }
 .studio-app .transition-button.fade-button { background:var(--surface-3); color:var(--text-primary); border-color:var(--border-glow); }
 .studio-app .transition-button.fade-button svg { color:inherit; }

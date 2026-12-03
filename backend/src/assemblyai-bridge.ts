@@ -20,7 +20,14 @@ export interface AssemblyBridgeOptions {
   matchEnabled?:(channel:string,session:string)=>boolean;
   kind?:(channel:string)=>'scripture'|'lyrics';
   key?:()=>Promise<string>;
+  availability?:()=>Promise<{available:boolean;reason?:string}>;
   createStream?:(key:string,onTurn:(turn:AssemblyTurn)=>void,onError:(message:string)=>void)=>Pick<AssemblyStream,'connected'|'send'|'finish'|'close'>;
+}
+
+// Readiness must never mint a paid-service credential. Managed installations
+// check their workspace entitlement here; only the WebSocket bridge asks for a token.
+export async function cloudAvailability(options:Pick<AssemblyBridgeOptions,'key'|'availability'>={}):Promise<{available:boolean;reason?:string}>{
+  return options.availability ? options.availability() : {available:!!await(options.key??assemblyKey)()};
 }
 
 export function createAssemblyBridge(options:AssemblyBridgeOptions){

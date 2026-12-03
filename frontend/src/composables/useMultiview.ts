@@ -16,7 +16,7 @@ function persist() {
 }
 watch([open, box], persist, { deep: true });
 
-/** One overlay state across channel/Studio route components. */
+/** One overlay state across all operator workspaces. */
 export function useMultiview() {
   return { open, show: () => { open.value = true; }, collapse: () => { open.value = false; }, toggle: () => { open.value = !open.value; } };
 }

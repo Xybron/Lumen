@@ -63,10 +63,10 @@ try {
     if (request.method() === 'POST' && /\/(?:listening|engine\/start|recording\/start|command)$/.test(new URL(request.url()).pathname)) outputActions.push(request.url());
   });
   await page.goto(base);
-  await page.getByRole('button', { name: 'Open Notes workspace', exact: true }).click();
+  await page.getByRole('button',{name:/^Open workspace:/}).first().click();
   const dialog = page.getByRole('dialog', { name: 'Notes workspace', exact: true });
   await dialog.getByLabel('Notes draft text', { exact: true }).waitFor();
-  await dialog.getByRole('button', { name: 'Show transcript', exact: true }).click();
+  await dialog.getByRole('group',{name:'Private transcript text',exact:true}).waitFor();
   const transcript = dialog.getByRole('group', { name: 'Private transcript text', exact: true });
   const phrases = transcript.getByRole('button');
   const latest = dialog.getByRole('button', { name: 'Jump to latest', exact: true });
@@ -89,7 +89,6 @@ try {
   for (const viewport of [{ width: 1280, height: 450 }, { width: 640, height: 450 }]) {
     await page.setViewportSize(viewport);
     await dialog.locator('.notes-workspace-dialog.workspace-dialog-short').waitFor();
-    if (viewport.width <= 760) await dialog.locator('.notes-mobile-tabs').getByRole('button', { name: 'Transcript', exact: true }).click();
     await transcript.scrollIntoViewIfNeeded();
     await until(() => transcript.evaluate(element => element.clientHeight >= 140 && element.clientHeight <= 260 && element.scrollHeight > element.clientHeight * 2), 'long transcript retains a bounded scroll area');
     await pauseAtStart();

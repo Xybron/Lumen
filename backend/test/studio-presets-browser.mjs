@@ -236,9 +236,9 @@ try {
   await library(page).getByRole('button', { name: 'Delete preset', exact: true }).click();
   await save(state => { state.scenes.find(scene => scene.id === 'scene_welcome').name = 'Welcome revision three'; });
   await until(() => page.locator('.scene-card').filter({ hasText: 'Welcome revision three' }).count(), 'unrelated revision arrives during delete confirmation');
-  assert.ok(await library(page).getByRole('button', { name: 'Confirm delete preset', exact: true }).isVisible(), 'Unrelated revisions cannot dismiss a delete confirmation');
-  assert.equal(await library(page).getByLabel('Preset preview playhead', { exact: true }).inputValue(), '675', 'Delete confirmation keeps the scrubbed preview stable');
-  await library(page).getByRole('button', { name: 'Cancel delete preset', exact: true }).click();
+  assert.ok(await page.getByRole('dialog', { name: 'Delete preset?', exact: true }).getByRole('button', { name: 'Delete preset', exact: true }).isVisible(), 'Unrelated revisions cannot dismiss a delete confirmation');
+  assert.equal(await page.getByRole('dialog', { name: 'Animation presets', exact: true, includeHidden: true }).getByLabel('Preset preview playhead', { exact: true }).inputValue(), '675', 'Delete confirmation keeps the scrubbed preview stable');
+  await page.getByRole('dialog', { name: 'Delete preset?', exact: true }).getByRole('button', { name: 'Cancel', exact: true }).click();
   checks.push('unrelated revisions and failed duplicate-rename reload preserve scrubbed previews, rename forms/errors and delete confirmations');
   await unchangedAir('Renaming library motion');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -292,7 +292,7 @@ try {
   await page.getByRole('button', { name: 'Animation preset library', exact: true }).click(); await library(page).waitFor();
   await library(page).getByRole('button', { name: `Select preset ${renamedPresetName}`, exact: true }).click();
   await library(page).getByRole('button', { name: 'Delete preset', exact: true }).click();
-  await library(page).getByRole('button', { name: 'Confirm delete preset', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Delete preset?', exact: true }).getByRole('button', { name: 'Delete preset', exact: true }).click();
   await until(async () => (await get()).animationPresets.length === 0, 'preset removed from library');
   assert.deepEqual((await get()).scenes, copiesBeforeDelete, 'Deleting a preset leaves existing applied animations intact');
   await unchangedAir('Deleting library motion');

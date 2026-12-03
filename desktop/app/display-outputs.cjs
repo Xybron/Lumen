@@ -6,7 +6,15 @@ function registerDisplayOutputs({ BrowserWindow, screen, ipcMain, origin, truste
   const liveDisplays = () => screen.getAllDisplays();
   const displayById = id => liveDisplays().find(display => `desktop-${display.id}` === id);
   const isFullscreen = window => platform === 'darwin' ? window.isSimpleFullScreen() : window.isFullScreen();
-  const setFullscreen = (window, value) => platform === 'darwin' ? window.setSimpleFullScreen(value) : window.setFullScreen(value);
+  function setFullscreen(window, value) {
+    if (platform !== 'darwin') { window.setFullScreen(value); return; }
+    window.setSimpleFullScreen(value);
+    // Simple fullscreen only auto-hides the app's menu bar. Another window or
+    // Space can restore it while this output still reports itself fullscreen.
+    // Keep only the audience window above system chrome, independently of focus.
+    window.setAlwaysOnTop(value, 'screen-saver');
+    window.setVisibleOnAllWorkspaces(value, { visibleOnFullScreen: value, skipTransformProcessType: true });
+  }
   function list(sender) {
     const window = BrowserWindow.fromWebContents(sender);
     const current = window && screen.getDisplayMatching(window.getBounds());
@@ -18,6 +26,7 @@ function registerDisplayOutputs({ BrowserWindow, screen, ipcMain, origin, truste
   function enter(entry, display) {
     // Place the window before entering fullscreen; on macOS simple fullscreen
     // keeps the output on that display without creating a separate Space.
+    if (isFullscreen(entry.window) && ['x', 'y', 'width', 'height'].every(key => entry.window.getBounds()[key] === display.bounds[key])) return;
     if (isFullscreen(entry.window)) setFullscreen(entry.window, false);
     entry.window.setBounds({ ...display.bounds });
     setFullscreen(entry.window, true);
@@ -46,8 +55,8 @@ function registerDisplayOutputs({ BrowserWindow, screen, ipcMain, origin, truste
     if (request.displayId !== null && !connected) { entry.window.destroy(); return failed('disconnected', 'That display is disconnected. Find displays again.'); }
     entry.displayId = request.displayId;
     if (entry.window.isMinimized()) entry.window.restore();
-    entry.window.show();
     if (connected) enter(entry, connected); else setFullscreen(entry.window, false);
+    entry.window.show();
     entry.window.focus();
     return { status: 'opened', placed: !!connected, fullscreenRequired: !connected,
       message: connected ? `Opened fullscreen on ${connected.label || 'the assigned display'}. Press Esc to exit or F to toggle fullscreen.` : 'Output opened. Move it to a screen, then press F for fullscreen.' };
@@ -86,7 +95,7 @@ function registerDisplayOutputs({ BrowserWindow, screen, ipcMain, origin, truste
     for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send('lumen:displays:changed');
   }
   for (const name of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(name, changed);
-  return { close() {
+  return { toggleFullscreen: sender => toggle(sender), close() {
     for (const name of ['display-added', 'display-removed', 'display-metrics-changed']) screen.removeListener(name, changed);
     for (const channel of Object.keys(handlers)) ipcMain.removeHandler(channel);
     for (const { window } of [...outputs.values()]) if (!window.isDestroyed()) window.destroy();

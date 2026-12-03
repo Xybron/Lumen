@@ -46,23 +46,31 @@
 .multiview-atlas { position: relative; width: 100%; overflow: hidden; border-radius: 6px; background: #090a0b; }
 .multiview-scene-grid { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .multiview-scene { position: relative; display: block; min-width: 0; min-height: 0; padding: 0; overflow: hidden; background: transparent; border: 3px solid var(--bg-base); border-radius: 8px; outline: none; text-align: left; cursor: pointer; }
-.multiview-scene::after { content: ''; position: absolute; inset: 0; border: 1px solid #ffffff20; border-radius: 5px; pointer-events: none; }
-.multiview-scene:hover:not(:disabled)::after { border-color: #ffffff60; }
-.multiview-scene.is-preview::after { border: 2px solid var(--accent); }
-.multiview-scene.is-program:not(.is-preview)::after { border: 2px solid var(--status-live); }
-.multiview-scene:focus-visible::after { border: 2px solid var(--text-primary); box-shadow: inset 0 0 0 2px #101113; }
+.multiview-scene::after { content: ''; position: absolute; inset: 0; border: 1px solid #ffffff20; border-radius: 5px; pointer-events: none; transition: border-color 140ms; }
+.multiview-scene:where(:hover:not(:disabled))::after { border-color: #ffffff40; }
+.multiview-scene:is(.is-preview, .is-program)::after { border-color: transparent; }
+.studio-multiview .multiview-scene:focus-visible { outline: none; }
+.multiview-scene:focus-visible::after { border-color: transparent; box-shadow: inset 0 -2px 0 var(--accent); }
 .multiview-scene:disabled:not(.is-empty) { cursor: default; }
 .multiview-scene-number { position: absolute; top: 6px; left: 6px; display: grid; place-items: center; min-width: 19px; height: 17px; padding: 0 4px; border: 1px solid #ffffff14; border-radius: 3px; background: #101113ca; color: #b4b7be; font-size: 8px; font-variant-numeric: tabular-nums; }
 .multiview-scene-status { position: absolute; top: 6px; right: 6px; display: flex; gap: 3px; }
 .multiview-scene-status > span { padding: 3px 4px; border-radius: 3px; background: #101113e6; text-transform: uppercase; font-size: 7px; letter-spacing: .06em; font-weight: 600; line-height: 1; border: 1px solid currentColor; }
 .multiview-scene-status > .is-preview { color: var(--accent); }
 .multiview-scene-status > .is-program { color: var(--status-live); }
-.multiview-scene-caption { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 14px 7px 6px; background: linear-gradient(transparent, #080a0dee 70%); color: #f4f4f5; }
+.multiview-scene-caption { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 8px 7px; background: var(--overlay-surface); color: #f4f4f5; transition: background-color 140ms, color 140ms; }
+/* Keep selection on the controls, rather than tinting the live scene image. */
+.multiview-scene-caption::before { content: ''; position: absolute; inset: 0; background: var(--accent-soft); opacity: 0; pointer-events: none; transition: opacity 140ms; }
+.multiview-scene-caption > :is(b, kbd) { position: relative; }
+.multiview-scene.is-preview .multiview-scene-caption { color: var(--accent); }
+.multiview-scene.is-preview .multiview-scene-caption::before { opacity: 1; }
 .multiview-scene-caption b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 500; }
 .multiview-scene-caption kbd { flex-shrink: 0; font-family: inherit; font-size: 8px; color: #a1a4ab; white-space: nowrap; }
 .multiview-scene.is-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; background: var(--surface-1); color: var(--text-subtle); cursor: default; font-size: 9px; }
 .multiview-scene.is-empty::after { border-style: dashed; border-color: var(--border-hair); }
 .multiview-scene.is-empty small { font-size: 8px; color: #62666f; }
+@media (prefers-reduced-motion: reduce) {
+  .multiview-scene::after, .multiview-scene-caption, .multiview-scene-caption::before { transition: none; }
+}
 .multiview-footnote { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-shrink: 0; color: var(--text-subtle); font-size: 9px; }
 .multiview-footnote > span:last-child { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 .studio-multiview.is-standalone {

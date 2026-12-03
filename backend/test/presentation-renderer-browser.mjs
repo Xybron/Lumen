@@ -12,9 +12,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const compiled = await build({ absWorkingDir: path.join(root, 'frontend'), stdin: { contents: `
   export { createApp, h, nextTick } from 'vue';
   export { default as ContentLayer } from './src/components/live/ContentLayer.vue';
-  export { drawPresentationItem, paintScene } from './src/lib/studio/compositor';
+  export { drawPresentationItem, paintScene, paintMultiview } from './src/lib/studio/compositor';
   export { SourceBank } from './src/lib/studio/sources';
   export { layoutPresentationText, hasStructuredPresentation, drawPresentationGradient } from './src/lib/presentation-slide';
+  export { backgroundPresets } from './src/lib/background-presets';
   export { drawPresentationGraphics, presentationGraphics, presentationElapsed, originalFlameStops } from './src/lib/presentation-graphics';
 `, resolveDir: path.join(root, 'frontend') }, tsconfig: 'tsconfig.json', bundle: true, write: false, format: 'iife', globalName: 'PresentationTest', platform: 'browser',
   define: { 'process.env.NODE_ENV': '"production"', __VUE_OPTIONS_API__: 'true', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false' },
@@ -123,17 +124,43 @@ try {
   });
   // The preview's CSS gradients and the Program canvas must agree on angle,
   // non-uniform stops, named/rgb colours and translucent stops as well.
-  for (const css of ['linear-gradient(135deg, #142536 0%, #653412 35%, #dca533 100%)', 'linear-gradient(to top right, rgb(12, 40, 80) 10%, #fe9854 80%)', 'linear-gradient(90deg, rgba(40,120,200,.5), #304050)']) {
+  const builtInGradients = await page.evaluate(() => window.PresentationTest.backgroundPresets.flatMap(preset => preset.gradient ? [preset.gradient] : []));
+  for (const css of ['linear-gradient(135deg, #142536 0%, #653412 35%, #dca533 100%)', 'linear-gradient(to top right, rgb(12, 40, 80) 10%, #fe9854 80%)', 'linear-gradient(90deg, rgba(40,120,200,.5), #304050)', ...builtInGradients]) {
     await page.evaluate(css => {
       document.body.style.margin = '0'; document.body.innerHTML = '<div id="css-gradient" style="width:320px;height:180px;background-color:#102030"></div><canvas id="canvas-gradient" width="320" height="180" style="display:block"></canvas>';
       document.querySelector('#css-gradient').style.backgroundImage = css;
       const ctx = document.querySelector('#canvas-gradient').getContext('2d'); ctx.fillStyle = '#102030'; ctx.fillRect(0, 0, 320, 180);
-      window.PresentationTest.drawPresentationGradient(ctx, css, 320, 180);
+      // Include legacy text slides: they must use the same stops and angle as
+      // structured slides and timers, rather than an approximate diagonal.
+      window.PresentationTest.drawPresentationItem(ctx, { id: 'legacy', type: 'text', title: '', body: '', durationMs: 30000,
+        background: { kind: 'gradient', color: '#102030', gradient: css, overlayOpacity: 0 } }, {}, null, 320, 180);
     }, css);
-    const expected = await sharp(await page.locator('#css-gradient').screenshot()).raw().toBuffer();
-    const actual = await sharp(await page.locator('#canvas-gradient').screenshot()).raw().toBuffer();
+    const expected = await sharp(await page.locator('#css-gradient').screenshot()).ensureAlpha().raw().toBuffer();
+    const actual = await sharp(await page.locator('#canvas-gradient').screenshot()).ensureAlpha().raw().toBuffer();
     let maximum = 0; for (let i = 0; i < expected.length; i++) maximum = Math.max(maximum, Math.abs(expected[i] - actual[i]));
     assert(maximum <= 2, `CSS/Program gradient parity: ${css}, maximum channel difference ${maximum}`);
+    if (builtInGradients.includes(css)) {
+      const scenePixels = await page.evaluate(css => {
+        const { paintScene, paintMultiview } = window.PresentationTest;
+        const scene = { id: 'background', background: '#102030', backgroundGradient: css, layers: [] };
+        const canvas = document.querySelector('#canvas-gradient');
+        paintScene(canvas, scene, {});
+        const program = Array.from(canvas.getContext('2d').getImageData(0, 0, 320, 180).data);
+        paintMultiview(canvas, [scene], {});
+        const multiview = Array.from(canvas.getContext('2d').getImageData(0, 0, 320, 180).data);
+        paintScene(canvas, scene, {}, true);
+        const blank = Array.from(canvas.getContext('2d').getImageData(0, 0, 1, 1).data);
+        return { program, multiview, blank };
+      }, css);
+      for (const target of ['program', 'multiview']) {
+        let maximum = 0, total = 0, edgeChannels = 0;
+        for (let i = 0; i < expected.length; i++) { const difference = Math.abs(expected[i] - scenePixels[target][i]); maximum = Math.max(maximum, difference); total += difference; if (difference > 2) edgeChannels++; }
+        // Scaling the 1920px canvas to a thumbnail can put a hard colour stop
+        // on the neighbouring pixel. Allow only a thin boundary, not a changed fill.
+        assert(total / expected.length < .2 && edgeChannels < 320 * 3, `Scene ${target} gradient parity: ${css}, maximum ${maximum}, mean ${total / expected.length}, edge channels ${edgeChannels}`);
+      }
+      assert.deepEqual(scenePixels.blank, [0, 0, 0, 255], 'Blanking still hides the scene gradient');
+    }
   }
   assert.equal(result.parity, true, 'Actual Preview ContentLayer pixels equal the Program source renderer');
   assert.equal(result.textPixels, true);

@@ -35,6 +35,35 @@ Follow the same sign-in and import steps as Windows. Allow camera and microphone
 access when requested. Screen sharing may also require permission in macOS
 **System Settings → Privacy & Security → Screen & System Audio Recording**.
 
+In Studio, add a **Screen share** source. The desktop picker separates **Windows**
+from **Screens**: select an app window, then **Share window**. Use search to find a
+window and **Refresh** after opening or restoring one. To change an existing
+source, open its properties and choose **Choose screen or window**. If macOS only
+shows Lumen or hides other apps, use **Open Settings** in the picker to enable
+screen recording for Lumen; reopen Lumen if macOS requests it. Minimized windows
+or windows on another desktop may need restoring first. A closed window is never
+replaced automatically with a whole-screen capture.
+
+If access is already enabled but no windows appear after a local update, turn
+Lumen off and on in **Screen & System Audio Recording**, then quit and reopen it.
+If needed, remove the stale Lumen entry there and add `/Applications/Lumen.app`
+again. Ad-hoc builds have a different code requirement after each package;
+macOS can reject the updated app while still showing the old permission as on.
+Release builds need a consistent Developer ID signing identity to retain that
+permission across updates. Do not reset all system permissions or edit TCC data.
+If the stale identity persists, with the operator's approval quit Lumen and run
+`tccutil reset ScreenCapture app.lumen.studio`. Reopen Lumen, request screen
+sharing, enable its fresh entry in System Settings, and quit/reopen once more.
+This targets only Lumen's screen-capture consent; it does not grant access.
+The picker distinguishes denied access from source-list failures and retries
+failed preview enumeration without thumbnails. Diagnostic entries in
+`desktop.log` include permission status and source counts, not window titles.
+macOS window discovery also uses a bundled ScreenCaptureKit helper to include
+windows on other Spaces. It returns window metadata and app icons, and only runs
+after capture consent. The selected window is checked again before capture.
+Restore a minimized window before sharing it. Screen capture still goes through
+Electron; the helper does not record video or audio.
+
 Development builds are not Developer ID signed or Apple notarized unless signing
 credentials were configured when packaging. macOS may therefore block the first
 launch. Verify the build's source and use macOS's approval flow for that app;
@@ -49,12 +78,38 @@ import it there. Accounts and device-specific camera/microphone selections remai
 local. The installer contains no development-station accounts, media, scenes,
 recordings or screenshots.
 
+In **Data settings**, **Notes** lists Notes channels separately from Presentations.
+Selecting a Notes channel includes its saved slides, private writing drafts,
+saved transcript phrases and every saved creative set (content and design).
+Images used only by a private draft are included automatically. Studio scene
+exports also include the Notes channels they depend on. Imported Notes are new
+copies, with their slide links and media references updated; existing notes and
+live outputs remain unchanged. Cleared phrases are not restored to the transcript;
+saved creative sets keep their own source text. Active listening sessions are not
+transferred. Older archives still open and identify when only
+published Notes slides are available. Creative sets use the receiving station's
+workspace name and logo when exported again.
+
+The separate **Clear data** review includes Notes and saves `notes.db` in its
+recovery folder before removing selected channels. It blocks removal of media
+still used by a retained private draft and requires another review if Notes
+change while a clear is being prepared.
+
 ## Daily use and saved data
 
-In Studio output setup, use **Find displays** and assign a connected screen.
+In **Outputs → Screens**, choose **Add screen** or open an existing screen's
+settings. Choose a connected display, select **Follow Program** or a scene,
+then choose **Show on screen**. **Movable window** is an explicit alternative.
+Screen names and audio controls are under **Name & audio**; **Hide picture**
+remains available directly on each screen card. Viewing links have their own
+**Share a link** tab, where you choose the content and sharing destination.
+Screen setup never starts an output just because you select a display.
 The desktop app opens assigned outputs fullscreen automatically, including after
 reopening Lumen. **Esc** exits fullscreen; **F** or the Fullscreen button toggles
-it. **Manual window** opens windowed. Assignments stay on this computer; if an
+it. On macOS, fullscreen outputs stay above the menu bar and Dock across focus
+and desktop changes. The View menu's fullscreen shortcut uses the same output
+mode; the operator window keeps its usual window behaviour. **Manual window**
+opens windowed. Assignments stay on this computer; if an
 assigned display disconnects, its output closes rather than moving onto the
 operator's screen. Reconnect the screen and open the output again.
 
@@ -76,34 +131,73 @@ library. A fresh install on another computer creates a fresh station. Make a
 `.lumen` export or copy the station folder while Lumen is closed before moving
 machines or removing local data.
 
-For AssemblyAI listening, place `ASSEMBLYAI_API_KEY=your-key` in a private `.env`
-file inside the station folder shown by **File → Open data folder**. The default
-Mac location is `~/Library/Application Support/Lumen/station/.env`. Restrict the
-file to your user (`chmod 600` on macOS). This station setting survives app
-updates and works when opening Lumen from Finder. Only the AssemblyAI key is
-read from this file; it is not sent to the interface or copied into an installer.
-A process environment key takes precedence, followed by a project-root `.env`
-key, then the station key. Listening checks the setting when starting a session.
-Choose **Online** in the **Lumen Listen** controls. Starting from Scripture links
-only that channel. Lyrics and individual Notes can explicitly link to the same
-audio session; unlinking the last channel stops listening.
+Cloud listening is ready after signing in and activating an approved workspace.
+Open **Lumen Listen → Cloud**, choose the microphone or audio input and select
+**Start listening**. New Macs do not need a provider account, API key, terminal
+command or a copied `.env` file. An internet connection and microphone permission
+are required. Notes, Scripture and Lyrics use the same workspace access check.
+Use **Check again** to retry after reconnecting or activating the workspace.
 
-Notes is also a dedicated channel in the dock. Existing Notes-only channels
-upgrade in place, preserving their slides, private drafts and transcripts;
+The installed app requests a short-lived streaming credential from the hosted
+listening service using this computer's activation proof. The permanent provider
+key stays on the server. Tokens are held only in backend memory and never saved
+in station exports, application resources or the frontend. Revoked, suspended or
+expired activations cannot start cloud sessions; an offline license does not
+grant cloud access. Existing local speech models remain available offline.
+
+Source/development stations can still configure `ASSEMBLYAI_API_KEY` in the
+process environment, project `.env`, or a private station `.env` (in that order).
+Existing stations with an explicitly configured key retain that configuration;
+fresh managed installations use workspace access automatically. Provider keys
+must never be bundled with a distributable. Starting from Scripture links only that
+channel. Lyrics and individual Notes can explicitly link to the same audio
+session; unlinking the last channel stops listening.
+
+Notes has one permanent entry in the dock. New Notes channel instances cannot
+be created. Existing Notes-only channels appear together in the visual library
+while retaining their original storage identities, slides, private drafts and transcripts;
 Notes in mixed presentations stay where they are. In Studio, use **New source →
 Lumen channel** to add Notes, select its layer, then choose **Full screen**, **Bottom** or
 **Top** in the inspector. Full screen uses the saved slide design. Bottom and
 Top use the layer's own text and background controls over the scene.
+
+Notes, Presentation, Timer and Studio share 18 built-in backgrounds. In Notes or a
+Presentation slide editor, choose **Background → More backgrounds**; for Timer,
+open **Edit timer → Appearance → Channel design**. The gallery previews each
+style and works offline. Presentation changes apply when saved; Notes keeps
+them in its private draft until you update the slide. Timer saves its design
+automatically. Studio's **Full design** includes the Timer background, while
+**Timer only** leaves the scene behind it visible. Choosing a custom Timer
+colour replaces its gradient with that solid colour.
+
+For a Studio scene, choose **Scene** in the Design inspector, then
+**Background → More backgrounds**. The background sits behind every layer and
+saves with the scene. Edits stay in Preview until **Cut** or **Fade**; an already
+live or pinned scene keeps its committed design. Custom colour replaces the
+gradient. Scene thumbnails, Multiview and mobile previews use the same design.
 
 The floating channel dock stays available above workspace panels, including
 Notes and nested pickers. Choose Studio or another channel directly; Notes saves
 its private draft before switching and stays open if that save fails. Unfinished
 song and slide edits are kept privately for the current signed-in session and
 return when you reopen that editor. Switching workspaces does not publish them.
-Returning to a channel with a suspended Notes workspace reopens that note,
-including its transcript panel, selected phrases, scroll positions and writing
-cursor. This view state lasts for the current signed-in session. Closing Notes
-deliberately leaves it closed on return; its saved draft remains available.
+The Notes dock always opens the visual library. Opening a particular card restores
+that workspace’s transcript panel, selected phrases, scroll positions and writing
+cursor for the current signed-in session. Opening or switching cards does not
+change Program. Use **Present now** to present the opened workspace; its slide
+controls stop at that workspace’s boundaries.
+
+In **Go Live**, each new stream starts with **Stream only** selected. Choose
+**Stream + record** to save Program video and Main audio on this station for
+that stream. **Review stream** shows the destinations, quality and recording
+choice before anything starts. An existing recording is shown separately and
+continues without creating a second one. When ending a stream, **Keep recording**
+is selected by default; choose **Stop both** to finish that recording as well.
+
+The top-bar **Record** button opens an illustrated confirmation showing the
+current Program and audio status. Only **Start recording** starts capture (and
+starts the engine if needed); Cancel, Escape and closing the dialog do not.
+Stopping an existing recording remains a direct action.
 
 Original recordings are in the `recordings` subfolder of that station folder.
 The **Recordings → Storage** window shows its exact path. To put future
@@ -340,6 +434,89 @@ For repeated startup/reconnection checks, retained encoder diagnostics, and
 interpretation of frame versus heartbeat delays, see
 [Encoder reliability](ENCODER-RELIABILITY.md).
 
+### Grouped channel dock
+
+The floating dock groups channels by type. Its count is the number of channels,
+not slides. Click a type to return to its last-used channel, or use its arrow to
+choose another. Individual channel options (rename, duplicate, reorder and
+delete) live in the workspace sidebar. Scripture is one permanent shared channel:
+its dock entry opens the Bible workspace directly, with no instance switcher,
+duplicate, rename or delete action. Opening Scripture on a station without one
+initializes it once. Existing channel IDs, Bible settings and scene connections
+are preserved. Lyrics exposes its list through the switcher above the service
+setlist. **Manage** opens that workspace directly; no channel-manager dialog opens.
+The Timers dock entry shows the selected timer's running value in place of its
+name, including while working in another channel. Pausing freezes that value;
+**Reset timer** stops it and restores the name. Other running timers never take
+over this entry: choose a different timer from its dropdown to follow it.
+An armed timer shows **Scheduled** in the dock until it starts.
+The dock's **Delete all** action names the affected channels and scenes before
+confirmation. **Undo** restores saved content and connections; it does not
+reconnect Lumen Listen. Shared songs, Bible versions and media stay in the library.
+
+### Scheduled timer starts
+
+In **Timers → Edit timer → Schedule → Start timer**, choose **Manual**, **At a
+time**, or **After a delay**. Countdown and count-up timers support scheduled
+starts. For a countdown, **Finish at** calculates the start by subtracting its
+duration. For example, a one-minute countdown ending at midnight starts at
+23:59. Dates and times use the displayed schedule time zone; ambiguous or missing
+daylight-saving times must be corrected before arming.
+
+The Schedule pane keeps the calculated start/finish summary and its controls
+together. A compact status under the preview reopens it. Timing contains the
+duration and after-timer actions; Appearance remains a separate tab.
+
+A Sonner notification names the timer when it starts or resumes, including while
+the operator works in Notes or Studio. Automatic Program starts update that same
+notification when the take completes; a failed take is reported separately from
+the running clock. Notifications are excluded from audience outputs and are not
+replayed for timers already running when the app opens or the station restarts.
+
+Saving settings does not arm a timer. Press **Arm timer** in the Schedule footer to commit the start;
+**Cancel schedule** disarms it, and **Start now** consumes the trigger and starts
+from the full duration (or zero for count-up). **Edit schedule** disarms before
+unlocking timing fields. Appearance can still be edited while armed. Timing
+changes from another operator also disarm the schedule. **Reset timer** cancels
+the pending trigger. Scheduled timers ignore the ordinary Program entry/restart
+and exit/pause policies so scene changes cannot shift their deadline.
+
+**While waiting** can show the prepared timer, a holding message, or hide the
+entire timer layer. **Show on Program at start** is optional and
+requires Studio access. Arming this option prepares the engine; the timer takes
+Program only at its start. Otherwise, it runs wherever it has already been placed.
+Existing **At zero** and **After timer** settings apply. After-timer actions
+still run only when the timer completes in Program.
+
+Keep Lumen open on an awake computer. The station persists the absolute start
+time (including delays) and owns all timing; navigating or reloading an operator
+page does not change it. A delayed tick catches up to the scheduled clock.
+Reopening before the start retains the schedule and prepares its optional output.
+Reopening after the start catches up the clock without an automatic Program take.
+An entirely missed countdown or completion more than five seconds late does not
+replay Program actions. The timer reports what happened.
+
+### Floating Multiview
+
+An open Multiview stays visible when moving between channels, Studio, Media,
+Settings, Recordings, the Clip editor and Switcher. Its position and size remain
+unchanged; collapsing it stays respected during navigation. Reopening or
+reloading an operator page restores its saved layout. Audience outputs and the
+separate full-page Multiview do not show an extra floating window.
+
+### Music queue
+
+In Studio's audio panel, open the current track to manage music. **Add music**
+offers the Media library or an audio upload. Drag a track's handle to reorder it;
+the focused handle also supports Up and Down arrows. Removing a track from the
+queue keeps the file in Media.
+
+The four playback icons are **Play once**, **Repeat track**, **Play queue** and
+**Repeat queue**. Hover or focus an icon to see its name. Play queue stops after
+the final track; Repeat queue returns to the first track. Changing modes never
+starts music: press Play or choose a track. **Monitor** controls local listening;
+music continues to feed Program's Main mix independently of monitoring.
+
 ### Local Mac update retention
 
 Use `node desktop/scripts/update-mac.mjs /absolute/path/to/Lumen.app` for future
@@ -387,3 +564,115 @@ Packaged builds now require a confirmed church account and a manually approved
 license. See [Distribution](DISTRIBUTION.md) for LAB setup, 30-day offline
 permission, manual releases, customer readiness and diagnostic smoke accounts.
 The local update and `--confirm-working` procedure above is unchanged.
+
+### Notes recaps and sharing
+
+Notes opens as a visual library. **New creation** starts a blank note for the next
+service and keeps every previous note, transcript and creative set. Each compact
+card shows its preview, date, title and slide/phrase counts. Clicking anywhere on
+the card opens its workspace. Generated slides stay together on one card. Search
+finds private titles and saved sets. Cards use the latest creative cover’s actual
+title and chosen style. New creations start only from the library.
+
+Use a card’s **⋯ → Delete note…** menu to permanently delete that note after a
+confirmation naming it. Deletion removes its grouped slides, private draft,
+transcript and creative sets. There is no Trash or Undo. Shared media stays in the
+library. Stop or unlink an active listener before deleting its note; a note
+currently shown on an output must be blanked or replaced. Stale workspaces cannot
+restore a deleted note. Only deletion identities are retained to prevent stale
+writes and finish interrupted cleanup after a restart. Existing recovery
+snapshots and previously archived data are not purged by this update.
+
+The Notes workspace keeps Transcript, Your notes and Slide preview together.
+Narrow windows stack the panes. Lumen Listen lives in the Transcript header;
+opening Notes does not start audio. Empty transcripts show the graphite-and-glass
+illustration, then a waiting message when linked, and live words as speech arrives.
+Completed phrases reveal the selection/insertion controls and the Transcript
+options menu for Copy and Clear. Returning from another workspace preserves the
+draft, transcript selection and scroll positions.
+
+Notes and Create & share use the full window height with a small outer inset.
+The movable dock floats over these workspaces; moving or collapsing it does not
+resize the workspace. Create & share uses the same charcoal UI theme as Notes,
+while exported artwork retains the selected design theme.
+
+Open a Notes workspace and choose **Create & share**, or **View creatives** when
+a saved set exists. Generate a recap from the captured transcript or paste a raw
+service transcript. A centered editorial panel pairs the original prism artwork
+with a compact form; it stays bounded on wide screens and stacks on small screens.
+The source switch uses neutral platform colors. **Return to Notes** leads back
+to the workspace when no transcript is captured. The form keeps **Service details**
+collapsed for the optional title, preacher, Scripture and date. Activated desktop installations
+use the managed authoring service automatically; no station API key is needed.
+Explicitly configured stations retain their existing provider/model settings.
+Generation requires internet; reviewing, editing and exporting saved recaps
+work locally. A transcript is sent only when **Create recap** or
+**Create new set** is pressed.
+
+The result opens as an editable, already-generated recap. Review names,
+references and any flagged uncertainties. Edits save privately to this note;
+the original transcript and live slide are unchanged. Reopening loads the saved
+recap without another AI request. **View creatives** opens the illustrated sharing
+choices directly. The **Creative options** menu contains **New creative set** and
+**Transcript source**. A title picker appears only when multiple sets exist, and
+reopens any previous set for editing, design and export.
+Existing recaps upgrade additively and retain their content and revisions.
+Select transcript phrases and choose **Create & share** beside **Insert into
+notes**, or right-click the selection. The source preview shows exactly those
+phrases, and only their server-validated text is sent when you create the set.
+Clearing the current transcript does not remove saved creative sources.
+**Transcript source** opens the exact text used for the saved recap in its own
+view. **Create a new recap** opens a separate form; **Back to recap** returns to
+the previous workspace without discarding an unsubmitted transcript. Notes,
+Design and Share always open directly, without a generation form above them.
+
+**Design** offers Verdant, Aurora, Ember and Editorial styles; image formats are
+portrait, square, story and landscape. PDF study notes support portrait and
+landscape. Visual format cards show each shape and orientation. Image and PDF
+choices save independently. Style changes keep the selected page and scroll
+position, prepare the next design behind the current preview, then crossfade.
+Rapid choices settle on the last selected style. Reduced Motion skips the fade.
+Long sections continue across readable pages rather than clipping.
+
+The recap browser regression also runs in the Mac runtime with
+`LUMEN_TEST_ELECTRON=1 node backend/test/notes-recap-browser.mjs` after building.
+It uses a disposable station and checks painted previews with and without a
+logo, style transitions, page retention, formats and actual image/PDF downloads.
+
+**Share** presents three equal choices: copy the complete text (WhatsApp or
+plain text, with optional emojis), download numbered PNGs in a ZIP, or download
+a PDF. Images and PDFs include a discreet **Created with** credit beside Lumen’s
+official mark and wordmark on every page. Copied text keeps **Created with Lumen**.
+Each **Preview** action opens its own text, image or PDF view. Text formatting
+has an **All share options** return action, and Design has **Ready to share**.
+
+Administrators upload a church logo once in **Settings → Overview → Church
+branding**, by choosing or dropping a PNG, JPG or WebP up to 8 MB. The live
+Notes preview shows the draft logo on image and PDF examples; **Save changes**
+stores it locally. Replace and Remove use the same save/cancel flow. Recap
+images and PDFs use that saved workspace logo automatically, preserving its
+aspect ratio. **Show church logo** can hide it for an individual recap; Create &
+share has no second upload control. No placeholder logo is exported.
+
+
+### Managed intelligent authoring
+
+Fresh activated Mac installations can clean Notes, organize Lyrics and generate
+Create & share recaps through the LAB authoring service. The UI remains provider
+neutral. Only the selected text or transcript is sent when the operator invokes
+an action; generation never publishes a slide. Saved recaps and exports remain
+available locally. Internet and a currently approved workspace are required for
+new generation. Provider failure leaves the original content intact.
+
+Run the real installed-app acceptance check using an approved, unused diagnostic
+workspace (the file must be owner-only and must not be committed):
+
+```sh
+LUMEN_SMOKE_ACCOUNTS_FILE=/absolute/path/to/diagnostic-accounts.json node desktop/scripts/test-cloud-authoring.mjs
+```
+
+The harness launches a disposable packaged Electron profile, strips provider
+configuration, activates only a diagnostic workspace, and uses synthetic text.
+It checks actual Notes/Lyrics cleanup, recap creation, copy text, PDF and PNG ZIP
+exports, and restart persistence. It releases its diagnostic installation and
+removes its temporary station afterward. The operator station is never used.

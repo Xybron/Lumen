@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { readSession } from './auth.js';
+import type { NotesStore } from './notes-store.js';
 import { DataClear, type ClearPlan } from './data-clear.js';
 import { ProductionError } from './production-store.js';
 import type { WorshipLibrary } from './worship-library.js';
@@ -11,8 +12,8 @@ import type { RelayHandle } from './ws.js';
 import type { ProductionTransferAdapter } from './production-data-transfer.js';
 
 const TTL = 10 * 60 * 1000;
-export function createDataClearRouter(library: WorshipLibrary, dataDir: string, relay: RelayHandle, production?: ProductionTransferAdapter, onCleared?: (channels: string[]) => void) {
-  const router = Router(), service = new DataClear(library, dataDir, production);
+export function createDataClearRouter(library: WorshipLibrary, dataDir: string, relay: RelayHandle, production?: ProductionTransferAdapter, onCleared?: (channels: string[]) => void, notes?: NotesStore) {
+  const router = Router(), service = new DataClear(library, dataDir, production, notes);
   const previews = new Map<string, { owner: string; expires: number; plan: ClearPlan }>();
   let busy = false, closing = false;
   const active = new Set<Promise<unknown>>();

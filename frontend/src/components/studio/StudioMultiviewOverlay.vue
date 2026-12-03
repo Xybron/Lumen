@@ -1,13 +1,21 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue';
+import { nextTick, ref, watch } from 'vue';
 import { useEventListener } from '@vueuse/core';
 import { Grid2X2, GripVertical, ArrowUpRight, Maximize2, Minimize2, Minus, RotateCcw, MoveDiagonal2 } from 'lucide-vue-next';
 import { useMultiview, useMultiviewWindow } from '@/composables/useMultiview';
 import StudioMultiview from '@/components/studio/StudioMultiview.vue';
 import { sceneShortcutProblem } from '@/lib/studio/scene-shortcuts';
 import { workspaceDockTarget } from '@/composables/useWorkspaceDock';
+import { useStudioStore } from '@/stores/studio';
+import { useContentStore } from '@/stores/content';
 
 const multiview = useMultiview();
+const studio = useStudioStore(), content = useContentStore();
+// A restored window can be the first production surface after a reload on
+// Media, Settings or Recordings. Load its read-only state independently.
+watch(multiview.open, open => {
+  if (open) { void studio.ensureLoaded(); void content.ensureLoaded(); }
+}, { immediate: true });
 const { element, style, dragging, resizing, begin, move, finish, cancel, reset, keyboard } = useMultiviewWindow();
 const isFullscreen = ref(false);
 useEventListener(document, 'fullscreenchange', () => { isFullscreen.value = !!element.value && document.fullscreenElement === element.value; });

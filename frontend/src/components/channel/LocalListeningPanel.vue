@@ -11,6 +11,7 @@ import { useWorshipStore } from '@/stores/worship';
 import { useIdentityStore } from '@/stores/identity';
 import ListeningInputSwitcher from './ListeningInputSwitcher.vue';
 import { useSharedListeningStore } from '@/stores/shared-listening';
+import { useListeningStatus } from '@/composables/useListeningStatus';
 import { useListeningInput } from '@/composables/useListeningInput';
 import ListeningExampleReview from './ListeningExampleReview.vue';
 import { useConfirmation } from '@/composables/useConfirmation';
@@ -60,7 +61,7 @@ watch(()=>[store.aiStatus,props.channelId,props.kind] as const,()=>{
   controls.value.providerSelected=true;
 },{immediate:true});
 const cloud=computed(()=>provider.value==='assemblyai');
-const available=computed(()=>cloud.value?!connectivity.internetUnavailable&&!!store.aiStatus?.assemblyai?.available:store.aiStatus?.state!=='unavailable');
+const {available,checking:checkingStatus,reason:listeningReason,refresh:refreshListeningStatus}=useListeningStatus(provider);
 watch(provider,value=>{if(value==='assemblyai'&&!active.value){commands.value=false;}});
 const level=computed(()=>active.value?view.value?.level??0:testLevel.value);
 const clipping=computed(()=>active.value?view.value?.clipping??false:testClipping.value);
@@ -77,7 +78,8 @@ const needsAttention=computed(()=>!!linkError.value||(sharedSession.value?!!shar
 const triggerLabel=computed(()=>view.value?.starting?'Starting…':active.value?mode.value==='automatic'?'Listening · Auto':linked.value?'Linked':'Listening on':needsAttention.value?'Check listening':sharedSession.value?'Link listening':'Lumen Listen');
 const triggerDescription=computed(()=>linkError.value||view.value?.error||(sharedSession.value?'':inputError.value)||(!available.value?(cloud.value?connectivity.internetUnavailable?'Cloud listening requires internet. Choose Local to use an installed speech model.':'Ask your station administrator to enable cloud listening.':'Set up a local speech model.'):active.value?`${mode.value==='automatic'?'Auto publish':'Prepare only'}. ${signalLabel.value}. Open listening controls for details.`:sharedSession.value?'Listening is running. Link this channel to receive results.':'Open microphone and listening controls.'));
 
-onMounted(()=>{void store.refreshAi().catch(()=>{});});
+onMounted(()=>{void refreshListeningStatus();});
+watch(popoverOpen,open=>{if(open)void refreshListeningStatus();});
 watch(()=>props.channelId,()=>{linkError.value='';});
 watch(()=>store.aiStatus?.modelId,id=>{modelChoice.value=id??'';},{immediate:true});
 watch(()=>view.value?.inputInfo,info=>{if(info)syncCaptureInfo(info);},{immediate:true});
@@ -93,7 +95,7 @@ watch(()=>props.canOperate,value=>{
 });
 watch(permission,access=>{if(access==='denied'&&ownView.value?.session&&(!sharedSession.value||sharedSession.value.channelId===props.channelId))void store.stopListening(props.channelId);});
 watch(settingsOpen,open=>{
-  if(open){popoverOpen.value=false;modelError.value='';void refreshDevices();void store.refreshAi().catch(()=>{});}
+  if(open){popoverOpen.value=false;modelError.value='';void refreshDevices();void refreshListeningStatus();}
   else {stopTest();if(props.popover)popoverOpen.value=true;}
 });
 async function toggle(){
@@ -153,7 +155,7 @@ async function changeModel(){
 }
 async function checkModels(){
   modelError.value='';
-  try{await store.refreshAi();}catch(error){modelError.value=(error as Error).message;}
+  try{await store.refreshAi(true);}catch(error){modelError.value=(error as Error).message;}
 }
 </script>
 
@@ -187,7 +189,7 @@ async function checkModels(){
         <select v-if="!active||linked" :value="mode" @change="changeMode" :disabled="linking||!canOperate||sharedSession?.state==='finishing'||active&&!linked" aria-label="Listening mode"><option value="assisted">Prepare only</option><option value="automatic">Auto publish</option></select>
       </template>
     <label v-if="kind==='scripture'&&cloud" class="w-follow-reading" :class="{'is-active':active}"><span><b>Follow reading</b><small>{{followReading?'Verses & spoken directions':'Advance verses as the speaker reads'}}</small></span><input :checked="followReading" @change="changeFollowReading" aria-label="Follow reading" type="checkbox" :disabled="active&&!linked||linking||!canOperate||sharedSession?.state==='finishing'" /><span class="listen-switch" aria-hidden="true"><Check v-if="followReading" :size="11" /></span></label>
-      <button class="w-button w-listener-start" :class="{primary:!active}" :disabled="linking&&!ownView?.starting||shared.busy||sharedSession?.state==='finishing'||!canOperate||!active&&!sharedSession&&(!canUse||!available)" @click="toggle"><SkeletonIndicator v-if="linking||view?.starting" /><Unlink v-else-if="linked" :size="14" /><Square v-else-if="active" :size="12" /><Link2 v-else-if="sharedSession" :size="14" /><Mic v-else :size="14" />{{sharedSession?.state==='finishing'?'Finishing…':view?.starting?'Cancel start':linked?'Unlink channel':active?'Stop listening':sharedSession?'Link channel':'Start listening'}}</button>
+      <button class="w-button w-listener-start" :class="{primary:!active&&(available||!!sharedSession)}" :disabled="linking&&!ownView?.starting||shared.busy||sharedSession?.state==='finishing'||!canOperate||!active&&!sharedSession&&(!canUse||!available)" @click="toggle"><SkeletonIndicator v-if="linking||view?.starting" /><Unlink v-else-if="linked" :size="14" /><Square v-else-if="active" :size="12" /><Link2 v-else-if="sharedSession" :size="14" /><Mic v-else :size="14" />{{sharedSession?.state==='finishing'?'Finishing…':view?.starting?'Cancel start':linked?'Unlink channel':active?'Stop listening':sharedSession?'Link channel':checkingStatus?'Checking…':'Start listening'}}</button>
     </div>
     <p v-if="sharedSession" class="w-listener-note listen-link-note" role="status">{{linked?sharedSession.linkedChannels.length===1?'Last linked channel · unlinking stops listening.':'Other channels keep listening when you unlink.':'Link to receive updates from this input.'}}</p>
     <label v-if="mode==='automatic'&&!cloud" class="w-check"><input v-model="commands" type="checkbox" :disabled="active" />Enable “Lumen next / previous” voice commands</label>
@@ -196,8 +198,7 @@ async function checkModels(){
     <div v-if="view?.result" class="w-transcript"><span>Live transcript <small v-if="view.busy">Processing…</small></span><p>{{view.result.transcript||'No clear speech detected'}}</p><small v-if="view.result.recognition&&!cloud" :title="view.result.recognition.reason" :data-recognition="view.result.recognition.status">{{recognitionLabels[view.result.recognition.status]}}</small></div>
     <div v-if="decisionResult && (kind==='lyrics' || scriptureReview || !(cloud && ['review', 'listening'].includes(decisionResult.decision)))" class="w-listener-decision" :data-decision="decisionResult.decision" data-testid="listening-decision" role="status"><div><span class="w-decision-dot" /><b>{{kind==='lyrics'&&cloud&&decisionResult.candidate?'Suggested song':decisionLabel}}</b><span v-if="decisionResult.candidate">{{decisionResult.candidate.reference}}</span></div><strong v-if="kind==='lyrics'&&decisionResult.candidate" class="w-song-suggestion-title">{{decisionResult.candidate.title}}</strong><p v-if="!cloud||kind==='lyrics'||scriptureReview||['unavailable','conflict'].includes(decisionResult.decision)">{{decisionResult.reason}}</p><button v-if="cloud&&decisionResult.candidate&&(kind==='lyrics'||scriptureReview)" class="w-button" :disabled="!canOperate||store.preparing[channelId]" :aria-description="scriptureReview?'Prepares this passage for review without sending it live.':undefined" @click="prepareSuggestion">{{scriptureReview?'Prepare passage':'Prepare song'}}</button><button v-if="suggestion" class="w-text-button" :disabled="!canOperate" @click="store.dismissSuggestion(channelId)">Dismiss suggestion</button></div>
     <p v-if="linkError||view?.error||!sharedSession&&inputError" class="w-error" role="alert">{{linkError||view?.error||inputError}}</p>
-    <p v-else-if="cloud&&connectivity.internetUnavailable" class="w-listener-note" role="status">Cloud listening requires internet. Choose Local to use an installed speech model.</p>
-    <p v-else-if="!sharedSession&&!available" class="w-listener-note"><button class="w-text-button" @click="settingsOpen=true">{{cloud?'Set up cloud listening':'Set up a local speech model'}}<ChevronDown :size="12" /></button></p>
+    <div v-if="!sharedSession&&!active&&!available" class="w-listener-availability"><p class="w-listener-note" role="status">{{listeningReason}}</p><button class="w-text-button" :disabled="checkingStatus" @click="refreshListeningStatus"><RefreshCw :size="12" />Check again</button><button v-if="!cloud&&!checkingStatus" class="w-text-button" @click="settingsOpen=true">Set up local listening<ChevronDown :size="12" /></button></div>
     <div v-if="popover" class="w-listener-popover-footer"><button class="w-text-button" aria-label="Listening settings" @click="settingsOpen=true"><Settings2 :size="14" />Settings</button><span class="w-local"><component :is="cloud?Cloud:Cpu" :size="14" />{{cloud?'Cloud':'Local'}}</span></div>
     </component>
   </Popover>
@@ -223,7 +224,7 @@ async function checkModels(){
         <select id="listening-model-choice" v-model="modelChoice" :disabled="modelBusy||anyListening||!canChangeModel" aria-label="Local speech model"><option v-if="!profiles.length" value="">Checking installed models…</option><option v-for="profile in profiles" :key="profile.id" :value="profile.id">{{profile.label}}{{profile.installed?'':' · Install required'}}</option></select>
         <p class="w-muted">{{chosenModel?.description||'Models run on this station. A stronger model uses more memory and may take longer.'}}</p>
         <button v-if="chosenModel?.installed" class="w-button" :disabled="modelBusy||anyListening||!canChangeModel||modelChoice===store.aiStatus?.modelId" @click="changeModel"><SkeletonIndicator v-if="modelBusy" /><Check v-else :size="13" />{{modelChoice===store.aiStatus?.modelId?'In use':'Use model'}}</button>
-        <div v-else-if="chosenModel" class="listening-install"><span v-if="chosenModel.id==='custom'">Ask your station administrator to check the configured LUMEN_WHISPER_MODEL file.</span><template v-else><span>Install while online · {{chosenModel.downloadMiB}} MiB download · available offline afterward</span><code>{{modelCommand}}</code></template><button class="w-text-button" @click="checkModels"><RefreshCw :size="12" />Check installation</button></div>
+        <div v-else-if="chosenModel" class="listening-install"><span v-if="chosenModel.id==='custom'">Ask your station administrator to check the configured local speech model.</span><template v-else><span>Install while online · {{chosenModel.downloadMiB}} MiB download · available offline afterward</span><code>{{modelCommand}}</code></template><button class="w-text-button" @click="checkModels"><RefreshCw :size="12" />Check installation</button></div>
         <p v-if="anyListening" class="w-muted">Stop listening on every channel before changing the shared station model.</p><p v-if="!canChangeModel" class="w-muted">A station-wide author can change the model.</p><p v-if="modelError" class="w-error" role="alert">{{modelError}}</p>
         <p v-if="store.aiStatus?.speechDetection==='neural'" class="w-muted">Speech detection helps separate voices from silence and background noise.</p>
         <div v-else-if="store.aiStatus?.speechDetection==='energy'" class="listening-install"><span>Add local speech detection to reduce recognition of background noise.</span><code>npm run setup:ai -- --vad-only</code></div>
@@ -279,6 +280,8 @@ async function checkModels(){
 .w-follow-reading:has(input:disabled) { cursor: default; }
 .w-follow-reading:has(input:disabled) .listen-switch { opacity: .65; }
 .w-listener .w-listener-start { min-height: 44px; border-radius: 12px; justify-content: center; font-size: 12px; gap: 8px; }
+.w-listener .w-listener-start:disabled { opacity: .45; cursor: not-allowed; }
+.w-listener-availability { display: grid; gap: 8px; }
 .w-listener .w-listener-note { font-size: 10px; line-height: 1.5; }
 .listen-link-note, .listen-auto-note { margin-top: -6px; }
 .w-listener .w-listener-signal { gap: 12px; }

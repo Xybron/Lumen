@@ -40,10 +40,10 @@ try {
   const body = () => page.getByRole('textbox', { name: 'Notes draft text', exact: true });
   await page.goto(base);
   await toolbar().getByRole('button', { name: /Notes/ }).first().click();
-  await page.getByRole('button', { name: 'Open Notes workspace', exact: true }).click();
+  await page.getByRole('button',{name:/^Open workspace:/}).first().click();
   await body().fill('Draft written without internet.');
   await until(() => notes().getByRole('button', { name: 'Clean up', exact: true }).isDisabled(), 'offline cleanup disabled');
-  await notes().getByText('AI cleanup requires internet. You can keep editing offline.').waitFor();
+  await notes().getByText('Intelligent cleanup requires internet. You can keep editing offline.').waitFor();
   await body().click({ button: 'right' });
   assert.equal(await page.getByRole('menuitem', { name: 'Turn into key points', exact: true }).getAttribute('data-disabled'), '');
   await page.keyboard.press('Escape');
@@ -60,7 +60,7 @@ try {
   assert.equal(published.playlists.find(playlist => playlist.id === 'p_notes').items[0].body, 'Keep the original words.');
   await page.reload();
   await toolbar().getByRole('button', { name: /Notes/ }).first().click();
-  await notes().waitFor({ state: 'visible', timeout: 3000 }).catch(() => page.getByRole('button', { name: 'Open Notes workspace', exact: true }).click());
+  await notes().waitFor({ state: 'visible', timeout: 3000 }).catch(() => page.getByRole('button',{name:/^Open workspace:/}).first().click());
   await until(() => notes().isVisible(), 'private notes workspace available after offline reload');
   assert.equal(await body().inputValue(), 'Draft written without internet.');
   state = 'online'; await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -94,7 +94,7 @@ try {
   assert.equal(saved.status(), 200); assert.equal((await saved.json()).title, song.title);
   assert.equal(cloudRequests.length, requestsBefore);
   await toolbar().getByRole('button', { name: /Notes/ }).first().click();
-  await notes().waitFor({ state: 'visible', timeout: 3000 }).catch(() => page.getByRole('button', { name: 'Open Notes workspace', exact: true }).click());
+  await notes().waitFor({ state: 'visible', timeout: 3000 }).catch(() => page.getByRole('button',{name:/^Open workspace:/}).first().click());
   assert.equal(await body().inputValue(), 'Draft written without internet.');
   assert.deepEqual(errors, []);
   console.log('PASS: offline authoring preserves drafts and cancels in-flight cleanup; cloud actions are disabled; reconnect restores search; downloaded previews import locally while offline.');

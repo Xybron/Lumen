@@ -1,6 +1,6 @@
 import type {IncomingMessage} from 'node:http';
-import {assemblyKey,ASSEMBLYAI_MODEL} from './assemblyai-stream.js';
-import {createAssemblyBridge,type AssemblyBridgeOptions} from './assemblyai-bridge.js';
+import {ASSEMBLYAI_MODEL} from './assemblyai-stream.js';
+import {createAssemblyBridge,cloudAvailability,type AssemblyBridgeOptions} from './assemblyai-bridge.js';
 import {ListeningExamples,ExampleReviewSchema} from './listening-examples.js';
 import {analyzeSpokenReferences} from './scripture-reference.js';
 import { Router, raw, json, type Request, type Response, type NextFunction } from 'express';
@@ -22,7 +22,7 @@ import type { SharedListeningHub } from './shared-listening.js';
 import type { WorshipWorkspace, ListeningSession, ListeningResult } from '../../shared/worship.js';
 
 const route=(fn:(req:Request,res:Response)=>Promise<unknown>|unknown)=>(req:Request,res:Response,next:NextFunction)=>{Promise.resolve().then(()=>fn(req,res)).catch(next);};
-export async function createWorship(relay:RelayHandle,shared?:SharedListeningHub,cloudOptions:Pick<AssemblyBridgeOptions,'key'|'createStream'>={}) {
+export async function createWorship(relay:RelayHandle,shared?:SharedListeningHub,cloudOptions:Pick<AssemblyBridgeOptions,'key'|'createStream'|'availability'>={}) {
   const library=new WorshipLibrary(path.join(DATA_DIR,'worship.db'));
   if (!library.versions().find(v=>v.id==='KJV')?.installed && !library.db.prepare("SELECT 1 FROM worship_preferences WHERE key='suppress_default_kjv' AND value='1'").get()) {
     try {
@@ -158,7 +158,7 @@ export async function createWorship(relay:RelayHandle,shared?:SharedListeningHub
     if(!keepSharedListening(ch.id))invalidateListening(ch.id);
     const state=library.command(ch.id,input.revision,input.command);publish(state);res.json(state);
   }));
-  router.get('/worship/listening/status',requireSession,route(async(_req,res)=>res.json({...await listener.status(),assemblyai:{available:!!await assemblyKey(),model:ASSEMBLYAI_MODEL}})));
+  router.get('/worship/listening/status',requireSession,route(async(_req,res)=>res.json({...await listener.status(),assemblyai:{...await cloudAvailability(cloudOptions),model:ASSEMBLYAI_MODEL}})));
   router.post('/worship/listening/model',requireSession,route(async(req,res)=>{
     const user=readSession(req)!;
     if(!userCan(user,'*','author'))throw new ProductionError(403,'A station-wide author role is required to change the shared speech model.');
@@ -248,7 +248,7 @@ export async function createWorship(relay:RelayHandle,shared?:SharedListeningHub
         if(options.commands)throw new ProductionError(422,'Voice commands are not available with shared listening.');
         lease=sessions.start(ch.id,readSession(req)!.id,options);cloudLeases.set(ch.id,lease.id);
         shared?.reserve({id:lease.id,channelId:ch.id,source:ch.kind,ownerId:readSession(req)!.id,provider:'assemblyai',mode:options.mode,followReading:options.followReading,inputLabel:options.inputLabel,startedAt:Date.now()},()=>{if(!cloud.finish(ch.id))invalidateListening(ch.id);});
-        if(!await (cloudOptions.key??assemblyKey)())throw new ProductionError(409,'Lumen Listen is not configured. Contact your station administrator.');
+        const readiness=await cloudAvailability(cloudOptions);if(!readiness.available)throw new ProductionError(409,readiness.reason||'Lumen Listen is not configured. Contact your station administrator.');
       }else await listener.start(); if(res.destroyed)throw new ProductionError(409,'Listening start was cancelled.');
       await channel(req,true); if(res.destroyed)throw new ProductionError(409,'Listening start was cancelled.');
       if(modelChanging||selectedModelGeneration!==modelGeneration)throw new ProductionError(409,'The station speech model changed. Try Listen again.');

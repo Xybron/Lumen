@@ -68,7 +68,7 @@ try {
   const studio = await json(await request.get(`${base}/api/studio`));
   page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
   await page.goto(base);
-  const channel = page.getByRole('button', { name: 'Sunday slides — presentation', exact: true });
+  const channel = page.getByRole('button', { name: 'Open Presentation', exact: true });
   await channel.waitFor(); await idle();
   assert.equal(await page.locator('.dock-utility').count(), names.length);
   for (const name of names) {
@@ -137,7 +137,7 @@ try {
   }
   await until(() => insideDock(control('Open Media library', mobile)), 'active mobile utility visible');
   assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'No horizontal page overflow');
-  assert.equal(await mobile.getByRole('button', { name: 'Sunday slides — presentation', exact: true }).getByText('Sunday slides', { exact: true }).isVisible(), true);
+  assert.equal(await mobile.getByRole('button', { name: 'Open Presentation', exact: true }).getByText('Sunday slides', { exact: true }).isVisible(), true);
   await mobile.screenshot({ path: path.join(directory, 'mobile.png') });
   checks.push('Touch layout preserves 44px utility targets and active labels without page overflow');
 

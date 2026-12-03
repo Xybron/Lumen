@@ -79,7 +79,8 @@
 .workspace-dialog-structured .dialog-action-primary { background: var(--accent); border-color: transparent; color: var(--accent-foreground); }
 .workspace-dialog-structured .dialog-action-primary:hover:not(:disabled) { background: #e5fc97; border-color: transparent; }
 .workspace-dialog-structured .dialog-action-quiet { background: transparent; border-color: transparent; color: var(--text-muted); }
-.workspace-dialog-structured .dialog-action-danger { background: rgba(248,113,113,.10); border-color: rgba(248,113,113,.24); color: #fca5a5; }
+.workspace-dialog-structured .dialog-action-danger { background: var(--status-live-fill); border-color: transparent; color: var(--status-live); }
+.workspace-dialog-structured .dialog-action-danger:hover:not(:disabled) { background: #eea39a29; border-color: transparent; }
 .workspace-dialog-panel, .workspace-dialog-panel .dialog-body, .workspace-popover { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent; }
 .workspace-dialog-panel::-webkit-scrollbar, .workspace-dialog-panel .dialog-body::-webkit-scrollbar, .workspace-popover::-webkit-scrollbar { display: block; width: 5px; height: 5px; }
 .workspace-dialog-panel::-webkit-scrollbar-thumb, .workspace-dialog-panel .dialog-body::-webkit-scrollbar-thumb, .workspace-popover::-webkit-scrollbar-thumb { background: rgba(255,255,255,.18); border-radius: 6px; }

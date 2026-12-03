@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { Film, LoaderCircle, Music2, RefreshCw, TriangleAlert } from 'lucide-vue-next';
+import { Film, LoaderCircle, RefreshCw, TriangleAlert } from 'lucide-vue-next';
 import { mediaAssetKind, mediaImageName, type MediaLibraryAsset } from '@/lib/media-library';
 import MediaAssetThumbnail from './MediaAssetThumbnail.vue';
+import MediaAudioArtwork from './MediaAudioArtwork.vue';
 
 const props = withDefaults(defineProps<{ asset: MediaLibraryAsset; preparing?: boolean; preparationError?: string }>(), { preparing: false, preparationError: '' });
 const emit = defineEmits<{ metadata: [value: { id: string; width?: number; height?: number; durationMs?: number }]; retry: [] }>();
@@ -33,6 +34,6 @@ function retry() { failure.value = ''; emit('retry'); }
     <div v-if="preparing" class="media-player-message" role="status"><LoaderCircle :size="26" class="media-spin" /><strong>Preparing video for playback…</strong><span>You can use it when preparation finishes.</span></div>
     <div v-else-if="preparationError || failure" class="media-player-message media-player-error" role="status"><TriangleAlert :size="25" /><strong>Preview unavailable</strong><span>{{ preparationError || failure }}</span><button type="button" class="media-button" @click="retry"><RefreshCw :size="13" />Try again</button></div>
     <template v-else-if="kind === 'video'"><video :key="key" ref="player" :src="source" :poster="asset.thumbnail || undefined" :data-media-key="key" :aria-label="`Preview ${mediaImageName(asset)}`" controls muted playsinline preload="metadata" @loadedmetadata="metadata" @error="failed"><Film :size="30" />Your browser does not support video previews.</video><p>Muted preview · Press play to preview</p></template>
-    <template v-else><div class="media-audio-artwork"><Music2 :size="36" :stroke-width="1.3" /><span>Audio preview</span></div><audio :key="key" ref="player" :src="source" :data-media-key="key" :aria-label="`Preview ${mediaImageName(asset)}`" controls preload="metadata" @loadedmetadata="metadata" @error="failed">Your browser does not support audio previews.</audio><p>Press play to listen</p></template>
+    <template v-else><div class="media-audio-artwork"><MediaAudioArtwork /></div><audio :key="key" ref="player" :src="source" :data-media-key="key" :aria-label="`Preview ${mediaImageName(asset)}`" controls preload="metadata" @loadedmetadata="metadata" @error="failed">Your browser does not support audio previews.</audio><p>Press play to listen</p></template>
   </div>
 </template>

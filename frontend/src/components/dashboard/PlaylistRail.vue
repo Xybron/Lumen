@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import ChannelRail from '@/components/channel/ChannelRail.vue';
+import ChannelActionsMenu from '@/components/channel/ChannelActionsMenu.vue';
+import { useChannelOperations } from '@/composables/useChannelOperations';
+import { useConfirmation } from '@/composables/useConfirmation';
 import { computed, nextTick, ref, useTemplateRef } from 'vue';
 import { Plus, Trash2, Pencil, Settings as SettingsIcon, ListVideo, NotebookPen } from 'lucide-vue-next';
 import { useContentStore } from '@/stores/content';
@@ -11,6 +15,8 @@ import { toast } from 'vue-sonner';
 import type { Playlist } from '@/types';
 
 const content = useContentStore();
+const ops = useChannelOperations();
+const { confirmAction } = useConfirmation();
 const engines = useEnginesStore();
 const identity = useIdentityStore();
 const presence = usePresenceStore();
@@ -19,6 +25,9 @@ const notesMode = computed(() => content.channels.find(channel => channel.id ===
 const visiblePlaylists = computed(() => content.playlists.filter(playlist => {
   const channels = content.channels.filter(channel => channel.playlistId === playlist.id);
   return notesMode.value ? channels.some(channel => channel.kind === 'notes') : !channels.length || channels.some(channel => !['scripture', 'lyrics', 'notes', 'timer'].includes(channel.kind));
+}).sort((a, b) => {
+  const ai = content.channels.findIndex(c => c.playlistId === a.id), bi = content.channels.findIndex(c => c.playlistId === b.id);
+  return (ai < 0 ? Infinity : ai) - (bi < 0 ? Infinity : bi);
 }));
 const channelFor = (playlistId: string) => content.channels.find(channel => channel.playlistId === playlistId && (notesMode.value ? channel.kind === 'notes' : !['scripture', 'lyrics', 'notes', 'timer'].includes(channel.kind)));
 const isSelected = (playlistId: string) => channelFor(playlistId)?.id === engines.focusedChannelId;
@@ -27,7 +36,6 @@ const canEditPlaylist = (playlistId: string) => {
   return channel ? identity.can(channel.id, 'author') && !presence.controlledByOther(channel.id) : canCreate.value;
 };
 const openingPlaylist = ref<Playlist | null>(null);
-const deletingPlaylist = ref<Playlist | null>(null);
 const busy = ref(false);
 
 const adding = ref(false);
@@ -55,7 +63,7 @@ async function commitAdd() {
 
 function selectPlaylist(playlist: Playlist) {
   const channel = channelFor(playlist.id);
-  if (channel) engines.focusChannel(channel.id);
+  if (channel) void ops.focus(channel.id);
   else openingPlaylist.value = playlist;
 }
 async function openLegacyPlaylist() {
@@ -68,16 +76,19 @@ async function openLegacyPlaylist() {
   } catch (error) { toast.error((error as Error).message); }
   finally { busy.value = false; }
 }
-async function deletePlaylist() {
-  const playlist = deletingPlaylist.value;
-  if (!playlist || busy.value || !canEditPlaylist(playlist.id)) return;
+async function deletePlaylist(playlist: Playlist) {
+  if (busy.value || !canEditPlaylist(playlist.id)) return;
+  const channel = channelFor(playlist.id);
+  if (channel) { await ops.remove([channel.id]); return; }
+  if (!await confirmAction({ title: 'Delete playlist?',
+    items: [{ name: playlist.name, description: `${playlist.items.length} ${playlist.items.length === 1 ? 'slide' : 'slides'}`, kind: 'presentation' }],
+    description: 'This playlist and its slides will be removed.', note: 'This cannot be undone here.', confirmLabel: 'Delete playlist', tone: 'danger',
+  }) || !canEditPlaylist(playlist.id) || !content.playlists.some(item => item.id === playlist.id)) return;
   busy.value = true;
   try {
-    const channel = channelFor(playlist.id);
-    if (channel) await content.removeChannel(channel.id);
-    else await content.removePlaylist(playlist.id);
-    if (!content.playlists.some(item => item.id === playlist.id)) deletingPlaylist.value = null;
-  } finally { busy.value = false; }
+    await content.removePlaylist(playlist.id);
+  } catch (error) { toast.error((error as Error).message); }
+  finally { busy.value = false; }
 }
 
 async function startRename(p: { id: string; name: string }) {
@@ -114,7 +125,8 @@ const emit = defineEmits<{ (e: 'open-settings'): void }>();
 </script>
 
 <template>
-  <aside class="panel playlist-rail" :aria-label="notesMode ? 'Notes channels' : 'Presentation playlists'">
+  <ChannelRail v-if="notesMode" kind="notes" />
+  <aside v-else class="panel playlist-rail" :aria-label="notesMode ? 'Notes channels' : 'Presentation playlists'">
     <header class="playlist-heading">
       <div class="flex items-center gap-2 min-w-0">
         <component :is="notesMode ? NotebookPen : ListVideo" :size="15" class="text-white/55 shrink-0" />
@@ -151,8 +163,9 @@ const emit = defineEmits<{ (e: 'open-settings'): void }>();
           </button>
         </div>
 
+        <ChannelActionsMenu v-if="channelFor(p.id)" :channel-id="channelFor(p.id)!.id" />
         <div
-          v-if="renamingId !== p.id"
+          v-else-if="renamingId !== p.id"
           class="flex items-center gap-0.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition-opacity shrink-0"
         >
           <button
@@ -169,7 +182,7 @@ const emit = defineEmits<{ (e: 'open-settings'): void }>();
             title="Delete"
             :aria-label="`Delete ${p.name}`"
             :disabled="!canEditPlaylist(p.id)"
-            @click.stop="deletingPlaylist = p"
+            @click.stop="deletePlaylist(p)"
           >
             <Trash2 :size="13" />
           </button>
@@ -194,12 +207,6 @@ const emit = defineEmits<{ (e: 'open-settings'): void }>();
       <DialogHeader><DialogTitle>Open as presentation</DialogTitle><DialogDescription>Create a presentation channel for “{{ openingPlaylist?.name }}” using its existing {{ openingPlaylist?.items.length }} slides. No slides are copied or removed, and playback will not start.</DialogDescription></DialogHeader>
       <p v-if="!canCreate" class="text-xs text-amber-200/80">A station author or administrator can link this playlist.</p>
       <DialogFooter><Button variant="ghost" :disabled="busy" @click="openingPlaylist = null">Cancel</Button><Button variant="accent" :disabled="busy || !canCreate" @click="openLegacyPlaylist">{{ busy ? 'Creating…' : 'Create presentation channel' }}</Button></DialogFooter>
-    </DialogContent>
-  </Dialog>
-  <Dialog :open="!!deletingPlaylist" @update:open="value => { if (!value && !busy) deletingPlaylist = null; }">
-    <DialogContent class="sm:max-w-md" :show-close-button="!busy" @escape-key-down="event => { if (busy) event.preventDefault(); }" @interact-outside="event => { if (busy) event.preventDefault(); }">
-      <DialogHeader><DialogTitle>Delete {{ deletingPlaylist && channelFor(deletingPlaylist.id) ? notesMode ? 'notes channel' : 'presentation' : 'playlist' }}?</DialogTitle><DialogDescription>“{{ deletingPlaylist?.name }}” and its {{ deletingPlaylist?.items.length }} slides will be removed. {{ deletingPlaylist && channelFor(deletingPlaylist.id) ? 'Its channel and routes will also be removed.' : '' }} This cannot be undone here.</DialogDescription></DialogHeader>
-      <DialogFooter><Button variant="ghost" :disabled="busy" @click="deletingPlaylist = null">Cancel</Button><Button variant="destructive" :disabled="busy" @click="deletePlaylist">{{ busy ? 'Deleting…' : 'Delete permanently' }}</Button></DialogFooter>
     </DialogContent>
   </Dialog>
 </template>

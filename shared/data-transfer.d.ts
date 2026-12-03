@@ -12,6 +12,7 @@ export interface TransferCatalog {
   bibles: TransferItem[];
   songs: TransferItem[];
   presentations: TransferItem[];
+  notes: TransferItem[];
   media: TransferItem[];
   scenes: TransferItem[];
   recordings: TransferItem[];
@@ -24,6 +25,7 @@ export interface TransferSelection {
   bibles: string[];
   songs: string[];
   presentations: string[];
+  notes: string[];
   media: string[];
   scenes: string[];
   recordings: string[];
@@ -44,6 +46,7 @@ export interface TransferCounts {
   bibles: number;
   songs: number;
   presentations: number;
+  notes: number;
   media: number;
   scenes: number;
   recordings: number;

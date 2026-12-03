@@ -6,6 +6,8 @@ import path from 'node:path';
 import { TimerStore } from '../src/timer-store.js';
 import { defaultTimerConfig, timerValue, timerText } from '../../shared/timers.js';
 import type { Channel } from '../src/schema.js';
+import { dockTimerStatus } from '../../frontend/src/lib/dock-timer.js';
+import { TimerCommandSchema } from '../src/timer-schema.js';
 
 async function fixture(overrides = {}) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-timer-unit-'));
@@ -25,6 +27,47 @@ test('clock survives pause, page-independent passage of time and station restart
     await f.store.command('timer', { type: 'start' }); f.advance(1000); await f.store.close();
     const resumed = new TimerStore(f.directory, f.dependencies); await resumed.init();
     assert.equal(resumed.snapshot().timers[0].runtime.running, true); assert.equal(timerValue(f.config, resumed.snapshot().timers[0].runtime, resumed.snapshot().serverNow), 6700); await resumed.close();
+  } finally { await f.cleanup(); }
+});
+test('dock follows a started timer, distinguishes immediate pause from reset, and preserves reset after restart', async () => {
+  const f = await fixture();
+  const label = () => { const state = f.store.snapshot(); return dockTimerStatus(state.timers[0], state.serverNow); };
+  try {
+    assert.equal(label(), null);
+    await f.store.command('timer', { type: 'adjust', deltaMs: 60000 });
+    assert.equal(label(), null, 'editing an idle duration is not starting a timer');
+    await f.store.command('timer', { type: 'start' });
+    assert.deepEqual(label(), { text: '01:10', state: 'running' });
+    await f.store.command('timer', { type: 'pause' });
+    f.advance(5000);
+    assert.deepEqual(label(), { text: '01:10', state: 'paused' });
+    await f.store.command('timer', TimerCommandSchema.parse({ type: 'reset' }));
+    assert.equal(label(), null); assert.equal(f.value(), 10000);
+    await f.store.command('timer', { type: 'start' }); f.advance(3000);
+    assert.deepEqual(label(), { text: '00:07', state: 'running' });
+    await f.store.command('timer', { type: 'reset' }); f.advance(20000); await f.store.tick();
+    assert.equal(label(), null); assert.equal(f.value(), 10000); assert.equal(f.store.snapshot().timers[0].runtime.running, false);
+    await f.store.command('timer', { type: 'start' }); f.advance(10000); await f.store.tick();
+    assert.equal(label(), null, 'completed timer restores its name');
+    await f.store.command('timer', { type: 'reset' });
+    await f.store.close();
+    const resumed = new TimerStore(f.directory, f.dependencies); await resumed.init();
+    assert.equal(dockTimerStatus(resumed.snapshot().timers[0], resumed.snapshot().serverNow), null); await resumed.close();
+  } finally { await f.cleanup(); }
+});
+test('dock counter supports elapsed and overtime but leaves automatic clocks named', async () => {
+  const f = await fixture({ atZero: 'overtime' });
+  try {
+    await f.store.command('timer', { type: 'start' }); f.advance(12500); await f.store.tick();
+    const state = f.store.snapshot(), timer = state.timers[0];
+    assert.deepEqual(dockTimerStatus(timer, state.serverNow), { text: '+00:03', state: 'running' });
+    assert.equal(dockTimerStatus({ ...timer, config: { ...timer.config, mode: 'clock' } }, state.serverNow), null);
+    assert.equal(dockTimerStatus({ ...timer, config: { ...timer.config, mode: 'date' } }, state.serverNow), null);
+    assert.equal(dockTimerStatus(undefined, state.serverNow), null);
+    f.channel.timer = { ...f.config, mode: 'elapsed' }; await f.store.tick();
+    await f.store.command('timer', { type: 'start' }); f.advance(2400);
+    const elapsed = f.store.snapshot();
+    assert.deepEqual(dockTimerStatus(elapsed.timers[0], elapsed.serverNow), { text: '00:02', state: 'running' });
   } finally { await f.cleanup(); }
 });
 test('Program entry continues or restarts, unrelated state changes never restart it', async () => {

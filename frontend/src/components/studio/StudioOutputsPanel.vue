@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId } from 'vue';
-import { Monitor, Plus, ArrowLeft, ArrowUpRight, Eye, EyeOff, Volume2, VolumeX, RotateCcw, Trash2, Link2, Copy, Check, ShieldCheck, RefreshCw, AlertCircle, MoreHorizontal, ChevronRight, Pencil } from 'lucide-vue-next';
+import { Monitor, Plus, ArrowLeft, ArrowUpRight, Eye, EyeOff, RotateCcw, Trash2, Link2, Copy, Check, ShieldCheck, RefreshCw, AlertCircle, MoreHorizontal, ChevronRight, SlidersHorizontal, AppWindow, Radio } from 'lucide-vue-next';
 import StudioPropertyInput from './StudioPropertyInput.vue';
 import { studioApi, studioRequest } from '@/lib/studio/api';
 import { useStudioStore } from '@/stores/studio';
@@ -26,6 +26,11 @@ const open = ref(false), outputId = ref('program'), tab = ref<'display' | 'compu
 const delivery = ref<DeliveryStatus | null>(null), external = ref<ExternalStatus | null>(null), error = ref(''), notice = ref(''), busy = ref(false), copied = ref(false);
 const linkSound = ref(false), shareArea = ref<'computer' | 'network' | 'external'>('computer');
 const setupId = useId();
+const manualWindows = ref(new Set<string>((() => {
+  try { const saved = JSON.parse(localStorage.getItem('lumen.output.windows') || '[]'); return Array.isArray(saved) ? saved.filter(id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(id)) : []; }
+  catch { return []; }
+})()));
+const sharing = computed(() => open.value && tab.value !== 'display');
 // Native display handles are keyed by the original choice object; never proxy it.
 const displays = shallowRef<ConnectedDisplay[]>([]), displaysRead = ref(false), displayMessage = ref('Find connected monitors and projectors, or open a window and move it yourself.');
 let stopDisplays: (() => void) | undefined, copyTimer: ReturnType<typeof setTimeout> | undefined, disposed = false;
@@ -50,7 +55,20 @@ const chosenDisplay = computed(() => {
   return assignedDisplay(displays.value, saved);
 });
 const hasPicture = computed(() => outputId.value === 'program' || output.value?.mode === 'program' ? !!studio.state?.program : !!output.value?.scene);
-function displayCaption(id: string) { const saved = preferences.value[id]; return saved ? saved.label : 'No display assigned'; }
+const displayMissing = computed(() => !!preferences.value[outputId.value] && displaysRead.value && !chosenDisplay.value);
+const canOpenDisplay = computed(() => hasPicture.value && !props.pending && (!!chosenDisplay.value || manualWindows.value.has(outputId.value)));
+function displayCaption(id: string) { return preferences.value[id]?.label || (manualWindows.value.has(id) ? 'Movable window' : 'No screen chosen'); }
+function routeCaption(item: StudioOutput) { return item.mode === 'program' ? `Program · ${props.programName || 'Waiting for content'}` : `Scene · ${item.scene?.name || 'Choose a scene'}`; }
+function outputStatus(item: StudioOutput) {
+  if (item.blanked) return 'Picture hidden';
+  if (!preferences.value[item.id]) return manualWindows.value.has(item.id) ? 'Window mode' : 'Needs setup';
+  if (displaysRead.value && !assignedDisplay(displays.value, preferences.value[item.id])) return 'Display disconnected';
+  return 'Screen selected';
+}
+function showScreen(item: StudioOutput) {
+  if (!preferences.value[item.id] && !manualWindows.value.has(item.id)) void setup(item.id, 'display');
+  else void openDisplay(item.id);
+}
 async function action(work: () => Promise<void>) {
   if (busy.value || !canAct()) return;
   busy.value = true; error.value = ''; notice.value = ''; copied.value = false;
@@ -58,14 +76,18 @@ async function action(work: () => Promise<void>) {
   finally { busy.value = false; }
 }
 async function setup(id: string, area: typeof tab.value) {
-  if (!canAct() || id !== 'program' && !props.outputs.some(item => item.id === id)) return;
+  if (busy.value || !canAct() || id !== 'program' && !props.outputs.some(item => item.id === id)) return;
   outputId.value = id; tab.value = area; shareArea.value = area === 'display' ? 'computer' : area; open.value = true; error.value = ''; notice.value = ''; copied.value = false; linkSound.value = false;
   await action(async () => {
-    const [nextDelivery, nextExternal] = await Promise.all([studioRequest<DeliveryStatus>('/output-delivery'), studioRequest<ExternalStatus>('/output-delivery/external')]);
-    if (!canAct()) return;
-    delivery.value = nextDelivery; external.value = nextExternal;
-    if (nativeDisplays && area === 'display') await findDisplays();
+    if (area === 'display') { if (nativeDisplays) await findDisplays(); }
+    else {
+      const [nextDelivery, nextExternal] = await Promise.all([studioRequest<DeliveryStatus>('/output-delivery'), studioRequest<ExternalStatus>('/output-delivery/external')]);
+      if (!canAct()) return;
+      delivery.value = nextDelivery; external.value = nextExternal;
+    }
   });
+  await nextTick();
+  if (open.value && canAct()) root.value?.querySelector<HTMLElement>('.output-step-heading')?.focus();
 }
 async function selectTab(area: typeof tab.value) {
   if (busy.value || !canAct()) return;
@@ -76,9 +98,9 @@ async function selectTab(area: typeof tab.value) {
 function destinationKey(event: KeyboardEvent) {
   if (busy.value || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
   event.preventDefault();
-  const screen = event.key === 'Home' || (event.key !== 'End' && tab.value !== 'display');
-  void selectTab(screen ? 'display' : shareArea.value).then(() => nextTick(() => {
-    if (open.value && canAct()) document.getElementById(setupId + (screen ? '-screen' : '-share'))?.focus();
+  const screen = event.key === 'Home' || (event.key !== 'End' && sharing.value);
+  void (screen ? Promise.resolve(reset()) : setup('program', 'computer')).then(() => nextTick(() => {
+    if (canAct()) document.getElementById(setupId + (screen ? '-screen' : '-share'))?.focus();
   }));
 }
 async function findDisplays() {
@@ -88,13 +110,17 @@ async function findDisplays() {
   stopDisplays?.(); displays.value = result.displays; displaysRead.value = true; displayMessage.value = result.message;
   stopDisplays = result.subscribe(items => { displays.value = items; });
 }
-function chooseDisplay(event: Event) {
+function chooseDisplay(id: string) {
   if (!canAct()) return;
-  const selected = displays.value.find(item => item.id === (event.target as HTMLSelectElement).value);
+  const selected = displays.value.find(item => item.id === id);
   const next = { ...preferences.value };
   if (selected) next[outputId.value] = { ...(nativeDisplays ? { id: selected.id } : {}), label: selected.label, width: selected.width, height: selected.height }; else delete next[outputId.value];
   preferences.value = next;
-  try { localStorage.setItem('lumen.output.displays', JSON.stringify(next)); } catch { /* Optional device-local preference. */ }
+  if (selected) manualWindows.value.delete(outputId.value); else manualWindows.value.add(outputId.value);
+  try {
+    localStorage.setItem('lumen.output.displays', JSON.stringify(next));
+    localStorage.setItem('lumen.output.windows', JSON.stringify([...manualWindows.value]));
+  } catch { /* Optional device-local preference. */ }
   outputsUi.changed();
 }
 async function startEngine() {
@@ -105,11 +131,11 @@ async function startEngine() {
   }
 }
 async function openDisplay(id = outputId.value) {
-  if (!canAct() || busy.value) return;
+  if (!canAct() || busy.value || props.pending) return;
   const destination = props.outputs.find(item => item.id === id);
   if (id !== 'program' && !destination) { error.value = 'This output has been removed.'; return; }
-  if ((id === 'program' || destination?.mode === 'program') && !studio.state?.program) {
-    error.value = 'Send a presentation to Program, or take a scene in Studio before opening this output.'; return;
+  if ((id === 'program' || destination?.mode === 'program') ? !studio.state?.program : !destination?.scene) {
+    error.value = 'Choose content in Studio or send it to Program, then show this screen.'; return;
   }
   const saved = preferences.value[id];
   if (nativeDisplays) {
@@ -153,6 +179,10 @@ async function copyLink() {
   catch { error.value = 'Clipboard access is unavailable. Select and copy the link below.'; }
 }
 function reset() { open.value = false; error.value = ''; notice.value = ''; copied.value = false; }
+async function backToScreens() {
+  const id = outputId.value; reset(); await nextTick();
+  root.value?.querySelector<HTMLElement>(`[data-output-id="${CSS.escape(id)}"] button`)?.focus();
+}
 async function focusOutput(id: string) {
   reset(); await nextTick();
   const card = root.value?.querySelector<HTMLElement>(`[data-output-id="${CSS.escape(id)}"]`);
@@ -164,57 +194,67 @@ defineExpose({ setup, reset, focusOutput });
 
 <template>
   <div ref="root" class="shared-output-content">
-  <section v-if="!open" class="outputs-panel" aria-label="Output configuration">
-    <div class="program-output-card" data-output-id="program">
-      <div class="program-output-identity"><span class="program-output-icon"><Monitor :size="20" /></span><div><span class="output-section-label">Program</span><h3>{{ programName || 'No Program selected' }}</h3><p>Current picture · Main audio</p></div></div>
-      <div class="program-output-actions"><button class="s-button" aria-label="Set up Program screen" :disabled="!canOperate" @click="setup('program', 'display')"><Monitor :size="14" />Screen</button><button class="s-button" aria-label="Open Lumen Share" :disabled="!canOperate" @click="setup('program', 'computer')"><Link2 :size="14" />Share</button></div>
+    <div class="output-destination-tabs" role="tablist" aria-label="Output destination" @keydown="destinationKey">
+      <button :id="setupId + '-screen'" role="tab" :aria-selected="!sharing" :aria-controls="setupId + '-panel'" :tabindex="!sharing ? 0 : -1" :disabled="busy" @click="reset"><Monitor :size="16" />Screens</button>
+      <button :id="setupId + '-share'" role="tab" :aria-selected="sharing" :aria-controls="setupId + '-panel'" :tabindex="sharing ? 0 : -1" :disabled="busy" @click="setup('program', 'computer')"><Link2 :size="16" />Share a link</button>
     </div>
-    <div class="outputs-heading"><div><h2>Screens <small class="panel-count">{{ outputs.length }} / 6</small></h2><p>Choose what each screen shows.</p></div><button class="s-button" aria-label="Add output" :disabled="!canOperate || pending || outputs.length >= 6" @click="emit('add')"><Plus :size="14" />Add output</button></div>
-    <div class="output-list">
-      <article v-for="item in outputs" :key="item.id" class="output-row" :data-output-id="item.id" :aria-label="item.name + ' output'">
-        <div class="output-row-identity">
-          <div class="output-name"><StudioPropertyInput :value="item.name" :identity="item.id" :pending="pending" :disabled="!canOperate" :aria-label="'Output name ' + item.id" title="Rename output" trim nonempty maxlength="100" @commit="emit('rename', item.id, $event)" /><Pencil :size="12" aria-hidden="true" /></div>
-          <button class="output-display-choice" :disabled="!canOperate || busy" :aria-label="'Set up ' + item.name + ' display'" @click="setup(item.id, 'display')"><Monitor :size="12" /><span>{{ displayCaption(item.id) }}</span><ChevronRight :size="12" /></button>
+    <div :id="setupId + '-panel'" role="tabpanel" :aria-labelledby="setupId + (sharing ? '-share' : '-screen')" class="output-workspace">
+      <section v-if="!open" class="outputs-panel" aria-label="Output configuration">
+        <div class="program-output-card" data-output-id="program">
+          <span class="program-output-icon"><Radio :size="18" /></span><div><span class="output-section-label">CURRENT PROGRAM</span><h3>{{ programName || 'No content on Program yet' }}</h3></div>
+          <DropdownMenu><DropdownMenuTrigger as-child><button class="s-icon" aria-label="More Program output options"><MoreHorizontal :size="18" /></button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem :disabled="!canOperate || busy" @select="setup('program', 'display')"><AppWindow :size="14" />Set up Program screen</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
         </div>
-        <div class="output-row-actions">
-          <button class="s-button" :disabled="!canOperate || busy" :aria-label="'Open ' + item.name" @click="openDisplay(item.id)"><ArrowUpRight :size="14" />Open</button>
-          <button class="s-button" :disabled="!canOperate || busy" :aria-label="'Share ' + item.name + ' link'" @click="setup(item.id, 'computer')"><Link2 :size="14" />Share</button>
-          <DropdownMenu v-if="item.mode === 'scene' || outputs.length > 1">
-            <DropdownMenuTrigger as-child><button class="s-icon" :disabled="!canOperate || pending" :aria-label="'More options for ' + item.name"><MoreHorizontal :size="17" /></button></DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem v-if="item.mode === 'scene'" :disabled="!canOperate || pending" :aria-label="'Refresh ' + item.name + ' from draft'" @select="emit('refresh', item.id)"><RotateCcw :size="14" />Update from scene</DropdownMenuItem>
-              <DropdownMenuItem v-if="outputs.length > 1" :disabled="!canOperate || pending" variant="destructive" :aria-label="'Remove ' + item.name" @select="emit('remove', item.id)"><Trash2 :size="14" />Remove output</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+        <div class="outputs-heading"><div><h2>Your screens <small class="panel-count">{{ outputs.length }}</small></h2><p>Each screen can follow Program or show its own scene.</p></div><button class="s-button" aria-label="Add screen" :disabled="!canOperate || pending || busy || outputs.length >= 6" @click="emit('add')"><Plus :size="15" />Add screen</button></div>
+        <div class="output-list">
+          <article v-for="item in outputs" :key="item.id" class="output-row" :data-output-id="item.id" :aria-label="item.name + ' output'">
+            <span class="output-screen-icon" :class="{ dimmed: item.blanked }"><Monitor :size="22" /></span>
+            <div class="output-row-identity"><h3>{{ item.name }}</h3><p class="output-display-caption">{{ displayCaption(item.id) }}</p><p class="output-route-caption">{{ routeCaption(item) }}</p></div>
+            <div class="output-row-actions">
+              <button class="s-button" :class="{ primary: preferences[item.id] || manualWindows.has(item.id) }" :disabled="!canOperate || busy || pending" :aria-label="(preferences[item.id] || manualWindows.has(item.id) ? 'Show ' : 'Set up ') + item.name + ' on screen'" @click="showScreen(item)"><ArrowUpRight v-if="preferences[item.id] || manualWindows.has(item.id)" :size="15" /><Monitor v-else :size="15" />{{ preferences[item.id] || manualWindows.has(item.id) ? 'Show on screen' : 'Choose screen' }}</button>
+              <button class="s-icon output-settings-button" :disabled="!canOperate || busy" :aria-label="'Set up ' + item.name + ' display'" title="Screen settings" @click="setup(item.id, 'display')"><SlidersHorizontal :size="17" /></button>
+              <DropdownMenu><DropdownMenuTrigger as-child><button class="s-icon" :disabled="!canOperate || busy || pending" :aria-label="'More options for ' + item.name"><MoreHorizontal :size="18" /></button></DropdownMenuTrigger><DropdownMenuContent align="end">
+                <DropdownMenuItem @select="setup(item.id, 'computer')"><Link2 :size="14" />Share {{ item.name }} link</DropdownMenuItem>
+                <DropdownMenuItem v-if="outputs.length > 1" variant="destructive" :aria-label="'Remove ' + item.name" @select="emit('remove', item.id)"><Trash2 :size="14" />Remove screen</DropdownMenuItem>
+              </DropdownMenuContent></DropdownMenu>
+            </div>
+            <div class="output-row-footer"><span class="output-status" :class="{ attention: item.blanked || outputStatus(item) === 'Display disconnected' }"><span aria-hidden="true"></span>{{ outputStatus(item) }}</span><button class="output-visibility" :aria-pressed="item.blanked" :aria-label="(item.blanked ? 'Show ' : 'Blank ') + item.name + ' picture'" :disabled="!canOperate || pending" @click="emit('blank', item.id, !item.blanked)"><Eye v-if="item.blanked" :size="13" /><EyeOff v-else :size="13" />{{ item.blanked ? 'Restore picture' : 'Hide picture' }}</button></div>
+          </article>
         </div>
-        <label class="output-route"><span>Content</span><select :aria-label="item.name + ' route'" :disabled="!canOperate || pending" :value="item.mode === 'program' ? '' : item.scene?.id" @change="emit('route', item.id, ($event.target as HTMLSelectElement).value || null)"><option value="">Follow Program</option><option v-for="scene in scenes" :key="scene.id" :value="scene.id">Pin: {{ scene.name }}</option><option v-if="item.scene && !scenes.some(scene => scene.id === item.scene?.id)" :value="item.scene.id">{{ item.scene.name }} (snapshot)</option></select></label>
-        <div class="output-row-toggles">
-          <button class="s-button output-toggle" :aria-pressed="!item.blanked" :aria-label="(item.blanked ? 'Show ' : 'Blank ') + item.name + ' picture'" :disabled="!canOperate || pending" @click="emit('blank', item.id, !item.blanked)"><EyeOff v-if="item.blanked" :size="14" /><Eye v-else :size="14" />{{ item.blanked ? 'Picture off' : 'Picture on' }}</button>
-          <button class="s-button output-toggle" :aria-pressed="item.audioEnabled" :disabled="!canOperate || pending" :aria-label="(item.audioEnabled ? 'Mute ' : 'Enable ') + item.name + ' audio'" @click="emit('audio', item.id)"><Volume2 v-if="item.audioEnabled" :size="14" /><VolumeX v-else :size="14" />{{ item.audioEnabled ? 'Audio on' : 'Audio off' }}</button>
-        </div>
-      </article>
-    </div>
-    <p v-if="!open && error" class="output-setup-feedback error output-inline-feedback" role="alert"><AlertCircle :size="14" />{{ error }}</p><p v-if="!open && notice" class="output-setup-feedback output-inline-feedback" role="status"><Check :size="14" />{{ notice }}</p>
-  </section>
-    <section v-else class="output-setup-dialog" aria-label="Output setup">
-      <div class="output-setup-navigation"><button class="output-back" type="button" @click="reset"><ArrowLeft :size="14" />All outputs</button><ChevronRight :size="13" aria-hidden="true" /><h3>{{ name }} output</h3></div>
-      <div class="output-destination-tabs" role="tablist" aria-label="Output destination" @keydown="destinationKey">
-        <button :id="setupId + '-screen'" role="tab" :aria-selected="tab === 'display'" :aria-controls="setupId + '-panel'" :tabindex="tab === 'display' ? 0 : -1" :disabled="busy" @click="selectTab('display')"><Monitor :size="14" />Screen</button>
-        <button :id="setupId + '-share'" role="tab" :aria-selected="tab !== 'display'" :aria-controls="setupId + '-panel'" :tabindex="tab !== 'display' ? 0 : -1" :disabled="busy" @click="selectTab(shareArea)"><Link2 :size="14" />Share</button>
-      </div>
-      <div :id="setupId + '-panel'" role="tabpanel" :aria-labelledby="setupId + (tab === 'display' ? '-screen' : '-share')" class="output-setup-body">
-        <template v-if="tab === 'display'">
-          <div class="output-setup-card">
-            <div class="output-setup-title"><div><h3>Choose a screen</h3><p>A monitor, projector, or movable window.</p></div><button class="s-button" :disabled="busy" @click="action(findDisplays)"><RefreshCw :size="13" />{{ displaysRead ? 'Refresh displays' : 'Find displays' }}</button></div>
-            <label class="output-setup-field">Connected display<select :value="chosenDisplay?.id || ''" :disabled="busy" @change="chooseDisplay"><option value="">Manual window</option><option v-for="display in displays" :key="display.id" :value="display.id">{{ display.label }} · {{ display.width }} × {{ display.height }}{{ display.isCurrent ? ' · Current' : '' }}</option></select></label>
+        <p v-if="outputs.length >= 6" class="output-setup-hint">All six screen slots are in use. You can edit an existing screen.</p>
+        <p class="output-overview-help"><Monitor :size="13" />{{ nativeDisplays ? 'Connected screens open fullscreen automatically.' : 'Choose a connected screen, or use a movable window.' }}</p>
+      </section>
+      <section v-else-if="tab === 'display'" class="output-setup-dialog" aria-label="Screen setup">
+        <div class="output-setup-navigation"><button class="output-back" :disabled="busy" @click="backToScreens"><ArrowLeft :size="14" />All screens</button><ChevronRight :size="13" aria-hidden="true" /><h3 class="output-step-heading" tabindex="-1">{{ name }} output</h3></div>
+        <div class="output-setup-body">
+          <section class="output-setup-card">
+            <div class="output-setup-title"><span class="output-step-number">1</span><div><h3>Where should it appear?</h3><p>Choose a connected screen.</p></div><button class="s-button output-refresh" :disabled="busy" @click="action(findDisplays)"><RefreshCw :size="13" :class="{ spinning: busy }" />{{ displaysRead ? 'Refresh displays' : 'Find displays' }}</button></div>
+            <p v-if="busy && !displaysRead" class="output-setup-hint" role="status">Finding connected screens…</p>
+            <p v-if="displayMissing" class="output-display-warning" role="status"><AlertCircle :size="15" /><span>{{ preferences[outputId]?.label }} is disconnected. Reconnect it or choose another screen.</span></p>
+            <fieldset class="output-display-grid"><legend class="sr-only">Connected display</legend>
+              <label v-for="display in displays" :key="display.id" class="output-display-tile" :class="{ selected: chosenDisplay?.id === display.id }"><input type="radio" :name="setupId + '-display'" :value="display.id" :checked="chosenDisplay?.id === display.id" :disabled="busy" @change="chooseDisplay(display.id)" /><Monitor :size="26" /><span><b>{{ display.label }}</b><small>{{ display.width }} × {{ display.height }}{{ display.isCurrent ? ' · Your control screen' : '' }}</small></span><Check v-if="chosenDisplay?.id === display.id" class="output-choice-check" :size="16" /></label>
+              <label class="output-display-tile output-manual-tile" :class="{ selected: manualWindows.has(outputId) }"><input type="radio" :name="setupId + '-display'" value="manual" :checked="manualWindows.has(outputId)" :disabled="busy" @change="chooseDisplay('')" /><AppWindow :size="23" /><span><b>Movable window</b><small>Position it yourself</small></span><Check v-if="manualWindows.has(outputId)" class="output-choice-check" :size="16" /></label>
+            </fieldset>
             <p v-if="displaysRead && !displays.length" class="output-setup-hint" role="status">{{ displayMessage }}</p>
-            <p v-else class="output-setup-hint">{{ chosenDisplay ? 'Saved for this output on this computer.' : 'Open a window and move it to your screen.' }}</p>
-          </div>
-          <p v-if="!hasPicture" class="output-setup-hint" role="status">Choose content in Studio or send it to Program first.</p>
-          <div class="output-primary-action"><span>Sound starts muted.</span><button class="s-button primary" :disabled="busy || !hasPicture" @click="openDisplay()"><ArrowUpRight :size="14" />Open output</button></div>
-          <details class="output-details"><summary>Screen tips</summary><p>{{ nativeDisplays ? 'Assigned screens open fullscreen. Esc exits; F toggles fullscreen.' : 'Press F or use Fullscreen in the output window.' }} Opening an output starts the engine if needed.</p><p>Display choices stay on this computer. If a saved screen is disconnected, reconnect it or choose Manual window.</p></details>
-        </template>
-        <template v-else>
+            <p v-if="chosenDisplay?.isCurrent" class="output-setup-hint">This is your control screen. Press Esc in the output to return to a window.</p>
+          </section>
+          <section class="output-setup-card">
+            <div class="output-setup-title"><span class="output-step-number">2</span><div><h3>What should it show?</h3><p>Follow your live picture or keep a separate scene here.</p></div></div>
+            <label v-if="output" class="output-setup-field"><span class="sr-only">Content</span><select :aria-label="name + ' route'" :disabled="!canOperate || pending" :value="output.mode === 'program' ? '' : output.scene?.id" @change="emit('route', outputId, ($event.target as HTMLSelectElement).value || null)"><option value="">Follow Program</option><option v-for="scene in scenes" :key="scene.id" :value="scene.id">Scene: {{ scene.name }}</option><option v-if="output.scene && !scenes.some(scene => scene.id === output?.scene?.id)" :value="output.scene.id">{{ output.scene.name }} (saved scene)</option></select></label>
+            <div class="output-content-summary"><Radio v-if="!output || output.mode === 'program'" :size="17" /><Monitor v-else :size="17" /><div><b>{{ !output || output.mode === 'program' ? programName || 'Waiting for Program' : output.scene?.name || 'Choose a scene' }}</b><p>{{ !output || output.mode === 'program' ? 'Updates whenever you change Program.' : 'Keeps a copy of this scene, even when Program changes.' }}</p></div><button v-if="output?.mode === 'scene'" class="s-button" :disabled="pending" :aria-label="'Refresh ' + name + ' from draft'" @click="emit('refresh', outputId)"><RotateCcw :size="13" />Update scene</button></div>
+            <p v-if="!hasPicture" class="output-setup-hint" role="status">Send content to Program or choose a scene before showing this screen.</p>
+          </section>
+          <details v-if="output" class="output-more-settings"><summary><SlidersHorizontal :size="15" />Name &amp; audio<ChevronRight :size="14" /></summary><div class="output-more-body">
+            <label class="output-setup-field">Screen name<StudioPropertyInput :value="output.name" :identity="output.id" :pending="pending" :disabled="!canOperate" :aria-label="'Output name ' + output.id" trim nonempty maxlength="100" @commit="(value, id) => emit('rename', id, value)" /></label>
+            <div class="output-audio-setting"><div><b>Allow audio</b><p>Unmute the output window or request sound in its viewing link.</p></div><button class="output-switch" role="switch" :aria-checked="output.audioEnabled" :aria-label="(output.audioEnabled ? 'Mute ' : 'Enable ') + name + ' audio'" :disabled="!canOperate || pending" @click="emit('audio', outputId)"><span></span></button></div>
+          </div></details>
+          <p v-if="output?.blanked" class="output-display-warning"><EyeOff :size="15" /><span>This output’s picture is hidden.</span><button class="output-back" :disabled="pending" @click="emit('blank', outputId, false)">Restore picture</button></p>
+          <details class="output-details"><summary>Screen help</summary><p>{{ nativeDisplays ? 'Assigned screens open fullscreen. Esc exits; F toggles fullscreen.' : 'Press F or use Fullscreen in the output window.' }} The engine starts when you show a screen.</p><p>Display choices stay on this computer. Content and audio changes apply to this output as you make them.</p></details>
+          <div class="output-primary-action output-screen-action"><span>{{ pending ? 'Saving changes…' : !hasPicture ? 'Choose content before showing this screen.' : !chosenDisplay && !manualWindows.has(outputId) ? 'Choose a screen to continue.' : chosenDisplay && nativeDisplays ? 'Opens fullscreen · Sound starts muted' : 'Opens in a separate window · Sound starts muted' }}</span><button class="s-button primary" :disabled="busy || !canOpenDisplay" @click="openDisplay()"><ArrowUpRight :size="15" />{{ manualWindows.has(outputId) ? 'Open window' : 'Show on screen' }}</button></div>
+        </div>
+      </section>
+      <section v-else class="output-share-workspace" aria-label="Link sharing">
+        <h3 class="output-step-heading" tabindex="-1">Share a viewing link</h3><p class="output-section-intro">Let another device or app watch without giving it control.</p>
+        <label class="output-setup-field output-share-content">What to share<select aria-label="Shared content" :value="outputId" :disabled="busy" @change="setup(($event.target as HTMLSelectElement).value, tab)"><option value="program">Program · {{ programName || 'Waiting for content' }}</option><option v-for="item in outputs" :key="item.id" :value="item.id">Screen: {{ item.name }}</option></select></label>
           <div class="output-setup-card">
             <label class="output-setup-field">Share to<select aria-label="Sharing destination" :value="tab" :disabled="busy" @change="selectTab(($event.target as HTMLSelectElement).value as typeof shareArea)"><option value="computer">This computer · OBS or browser</option><option value="network">Local network · another device</option><option value="external">External · Program only</option></select></label>
             <p class="output-setup-hint">{{ tab === 'computer' ? 'Use this link in OBS or a browser on this computer.' : tab === 'network' ? 'For devices on the same trusted Wi-Fi or Ethernet network.' : 'External sharing always sends Program and Main audio.' }}</p>
@@ -237,30 +277,52 @@ defineExpose({ setup, reset, focusOutput });
           </div>
           <p v-if="shareUrl" class="output-setup-hint"><ShieldCheck :size="13" />Anyone with this link can view the output.</p>
           <details :key="tab" class="output-details"><summary>{{ tab === 'external' ? 'Relay details' : 'Sharing details' }}</summary><template v-if="tab === 'external'"><p>{{ external?.message || 'Configure your private HTTPS output relay first. Nothing is published automatically.' }}</p><p>External links use Program, including when opened from a pinned screen. Enable Lumen Watch in Go Live to start sending. Rotate the relay’s viewer key to revoke access.</p></template><template v-else><p>This link shows only the output. Viewers cannot control the station. Up to {{ delivery?.perLinkLimit || '—' }} viewers can use each link; revoking it disconnects them.</p><p>Playback starts muted unless sound is requested. The browser may still require a click to play sound. Output mute controls remain in effect.</p><p v-if="tab === 'network'">Use a trusted network. Keep the station private; do not forward the sharing port to the internet.</p></template></details>
-        </template>
-      </div>
+
+      </section>
       <p v-if="error" class="output-setup-feedback error" role="alert"><AlertCircle :size="14" />{{ error }}</p><p v-if="notice" class="output-setup-feedback" role="status"><Check :size="14" />{{ notice }}</p>
-    </section>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .shared-output-content{min-width:0;color:var(--text-primary)}
 .shared-output-content .outputs-panel{margin:0;padding:0;border:0}
-.program-output-card{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:15px 16px;margin-bottom:24px;background:var(--surface-2);border:1px solid var(--border-hair);border-radius:9px}
-.program-output-identity{display:flex;align-items:center;gap:13px;min-width:0}.program-output-identity>div{min-width:0}.program-output-icon{display:grid;place-items:center;flex-shrink:0;width:40px;height:40px;border-radius:9px;color:var(--accent);background:var(--selection-fill)}
-.output-section-label{font-size:10px;color:var(--text-muted)}.program-output-card h3{font-size:14px;font-weight:550;overflow-wrap:anywhere;margin:3px 0}.program-output-card p{font-size:11px;color:var(--text-muted);line-height:1.5}.program-output-actions{display:flex;gap:7px;flex-shrink:0}
-.shared-output-content .s-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:34px;padding:7px 10px;border:1px solid var(--border-hair);border-radius:7px;background:var(--surface-2);color:var(--text-primary);font-size:12px;white-space:nowrap}.shared-output-content .s-button:hover:not(:disabled){background:var(--bg-hover)}.shared-output-content button:disabled{opacity:.45;cursor:not-allowed}.shared-output-content .s-icon{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:30px;height:34px;border-radius:6px;color:var(--text-muted);background:transparent;border:0}.shared-output-content .s-icon:hover:not(:disabled){background:var(--bg-hover);color:var(--text-primary)}
-.outputs-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:12px}.outputs-heading h2{display:flex;gap:8px;align-items:center;font-size:13px;font-weight:550}.panel-count{color:var(--text-subtle);font-size:11px;font-weight:400}.outputs-heading p{font-size:11px;line-height:1.5;color:var(--text-muted);margin-top:3px}
-.output-list{display:flex;flex-direction:column;gap:10px}.output-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 20px;align-items:center;padding:14px;border:1px solid var(--border-hair);border-radius:9px;min-width:0}.output-row-identity{min-width:0}.output-name{display:flex;align-items:center;gap:7px}.output-name>input{min-width:0;width:100%;padding:2px 0;color:var(--text-primary);font-size:13px;font-weight:550;background:transparent;border:0;border-radius:3px}.output-name>svg{flex-shrink:0;color:var(--text-subtle)}.output-display-choice{display:flex;align-items:center;gap:6px;max-width:100%;font-size:11px;color:var(--text-muted);margin-top:5px;text-align:left}.output-display-choice>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.output-display-choice>svg{flex-shrink:0}.output-display-choice:hover:not(:disabled){color:var(--accent)}.output-row-actions,.output-row-toggles{display:flex;align-items:center;justify-content:flex-end;gap:6px}.output-route{display:flex;align-items:center;gap:9px;min-width:0;font-size:11px;color:var(--text-muted)}.output-route>select{min-width:0;flex:1;width:100%;padding:8px;background:var(--surface-2);border:1px solid var(--border-hair);border-radius:6px;color:var(--text-primary);font-size:12px}.shared-output-content .output-toggle{font-size:11px;min-height:33px;padding:6px 9px;color:var(--text-muted)}
-.output-inline-feedback{padding-top:10px}
-.output-setup-navigation{display:flex;align-items:center;gap:10px;margin-bottom:14px;min-width:0}.output-setup-navigation>svg{color:var(--text-subtle);flex-shrink:0}.output-setup-navigation h3{font-size:13px;font-weight:550;overflow-wrap:anywhere;min-width:0}.output-back{display:inline-flex;align-items:center;gap:7px;color:var(--text-muted);font-size:12px;padding:4px 0;flex-shrink:0}.output-back:hover{color:var(--text-primary)}
-.output-destination-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--bg-base);padding:4px;border-radius:8px}.output-destination-tabs>button{display:flex;gap:7px;align-items:center;justify-content:center;padding:9px;font-size:12px;color:var(--text-muted);border-radius:6px}.output-setup-body{display:flex;flex-direction:column;gap:14px;padding-top:16px;min-width:0}.output-setup-card{display:flex;flex-direction:column;gap:14px;padding:16px;border:1px solid var(--border-hair);border-radius:9px;min-width:0}.output-setup-title{display:flex;gap:12px;justify-content:space-between;align-items:center}.output-setup-title h3{font-size:13px;font-weight:550;margin-bottom:4px}.output-setup-title p{font-size:11px;line-height:1.5;color:var(--text-muted)}
-.output-setup-field,.output-share-field{display:flex;flex-direction:column;gap:7px;font-size:11px;color:var(--text-muted);min-width:0}.output-setup-field select,.output-share-field input{width:100%;min-width:0;min-height:36px;border:1px solid var(--border-hair);border-radius:6px;padding:8px 10px;background:var(--surface-2);color:var(--text-primary);font-size:12px}.output-share-field>div{display:flex;gap:8px;min-width:0}.output-share-field input{flex:1;font-family:ui-monospace,monospace;font-size:11px}.output-share-field .s-button{flex-shrink:0}
-.shared-output-content .s-button.primary{background:var(--accent);color:var(--bg-base);border-color:transparent}.output-primary-action{display:flex;align-items:center;justify-content:space-between;gap:12px}.output-primary-action>span{font-size:11px;line-height:1.5;color:var(--text-muted)}.output-primary-action>.s-button{flex-shrink:0}.output-engine-readiness{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border-radius:7px;background:var(--surface-2);font-size:12px;color:var(--text-muted);line-height:1.5}.output-engine-readiness .s-button{flex-shrink:0}
+.output-workspace{padding-top:22px;min-width:0}
+.output-destination-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--bg-base);padding:4px;border:1px solid var(--border-hair);border-radius:11px}
+.output-destination-tabs>button{display:flex;gap:8px;align-items:center;justify-content:center;min-height:40px;padding:9px;font-size:13px;color:var(--text-muted);border-radius:7px}
+.output-destination-tabs>button[aria-selected=true]{background:var(--surface-3);color:var(--text-primary);box-shadow:0 1px 3px #0002}
+.shared-output-content .s-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:8px 12px;border:1px solid var(--border-hair);border-radius:8px;background:var(--surface-2);color:var(--text-primary);font-size:12px;font-weight:500;white-space:nowrap}
+.shared-output-content .s-button:hover:not(:disabled){background:var(--bg-hover)}
+.shared-output-content .s-button.primary{background:var(--accent);color:var(--bg-base);border-color:transparent}
+.shared-output-content .s-button.primary:hover:not(:disabled){filter:brightness(1.07);background:var(--accent)}
+.shared-output-content button:disabled{opacity:.45;cursor:not-allowed}
+.shared-output-content .s-icon{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:34px;height:36px;border-radius:7px;color:var(--text-muted);background:transparent;border:1px solid transparent}
+.shared-output-content .s-icon:hover:not(:disabled){background:var(--bg-hover);color:var(--text-primary);border-color:var(--border-hair)}
+.program-output-card{display:flex;align-items:center;gap:12px;padding:14px 16px;margin-bottom:24px;background:var(--surface-2);border:1px solid var(--border-hair);border-radius:11px}
+.program-output-card>div{min-width:0;flex:1}.program-output-icon{display:grid;place-items:center;flex-shrink:0;width:34px;height:34px;border-radius:8px;color:var(--text-muted);background:var(--surface-1)}
+.output-section-label{font-size:9px;letter-spacing:.13em;color:var(--text-subtle);font-weight:600}.program-output-card h3{font-size:14px;font-weight:550;overflow-wrap:anywhere;margin-top:3px}
+.outputs-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:14px}.outputs-heading h2{display:flex;gap:9px;align-items:center;font-size:14px;font-weight:600}.panel-count{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;background:var(--surface-2);border-radius:5px;color:var(--text-muted);font-size:11px;font-weight:400}.outputs-heading p{font-size:11px;line-height:1.5;color:var(--text-muted);margin-top:4px}
+.output-list{display:flex;flex-direction:column;gap:12px}.output-row{display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:14px;align-items:center;padding:17px 17px 12px;border:1px solid var(--border-hair);border-radius:12px;min-width:0;background:var(--surface-1)}
+.output-screen-icon{display:grid;place-items:center;align-self:start;width:42px;height:42px;border-radius:10px;background:var(--selection-fill);color:var(--accent)}.output-screen-icon.dimmed{color:var(--text-subtle);background:var(--surface-2)}
+.output-row-identity{min-width:0}.output-row-identity h3{font-size:14px;font-weight:550;overflow-wrap:anywhere;line-height:1.4}.output-display-caption{font-size:12px;color:var(--text-muted);margin-top:3px;overflow-wrap:anywhere}.output-route-caption{font-size:11px;color:var(--text-subtle);line-height:1.5;margin-top:7px;overflow-wrap:anywhere}.output-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:4px}
+.output-row-footer{grid-column:2/-1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:10px;border-top:1px solid var(--border-hair)}.output-status{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--text-muted)}.output-status>span{width:5px;height:5px;border-radius:50%;background:var(--text-subtle)}.output-status.attention{color:#d8bb7b}.output-status.attention>span{background:currentColor}
+.output-visibility{display:inline-flex;gap:6px;align-items:center;color:var(--text-muted);font-size:11px;min-height:26px}.output-visibility:hover{color:var(--text-primary)}.output-visibility[aria-pressed=true]{color:var(--accent)}
+.output-overview-help{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--text-subtle);margin-top:17px;line-height:1.6}.output-overview-help svg{flex-shrink:0}
+.output-setup-navigation{display:flex;align-items:center;gap:10px;margin-bottom:18px;min-width:0}.output-setup-navigation>svg{color:var(--text-subtle);flex-shrink:0}.output-setup-navigation h3{font-size:13px;font-weight:550;overflow-wrap:anywhere;min-width:0}.output-back{display:inline-flex;align-items:center;gap:7px;color:var(--text-muted);font-size:12px;padding:5px 0;flex-shrink:0}.output-back:hover{color:var(--text-primary)}
+.output-step-heading:focus{outline:none}.output-setup-body{display:flex;flex-direction:column;gap:14px;min-width:0}.output-setup-card{display:flex;flex-direction:column;gap:16px;padding:19px;border:1px solid var(--border-hair);border-radius:12px;min-width:0}
+.output-setup-title{display:flex;gap:11px;align-items:center}.output-setup-title>div{flex:1;min-width:0}.output-step-number{display:grid;place-items:center;flex-shrink:0;width:26px;height:26px;border:1px solid var(--border-hair);border-radius:50%;background:var(--surface-2);font-size:11px;color:var(--text-muted)}.output-setup-title h3{font-size:13px;font-weight:550;margin-bottom:4px}.output-setup-title p{font-size:11px;line-height:1.5;color:var(--text-muted)}.output-refresh{flex-shrink:0}
+.output-display-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;min-width:0}.output-display-tile{position:relative;display:flex;align-items:center;gap:13px;min-width:0;min-height:92px;border:1px solid var(--border-hair);border-radius:9px;padding:17px 26px 17px 13px;background:var(--surface-2);cursor:pointer}.output-display-tile>input{position:absolute;width:1px;height:1px;opacity:0;left:12px;top:12px}.output-display-tile>svg{flex-shrink:0;color:var(--text-muted)}.output-display-tile>span{min-width:0}.output-display-tile b{display:block;font-size:12px;font-weight:500;line-height:1.4;overflow-wrap:anywhere}.output-display-tile small{display:block;font-size:10px;line-height:1.6;color:var(--text-muted);margin-top:5px}.output-display-tile.selected{background:var(--selection-fill);border-color:var(--accent)}.output-display-tile.selected>svg{color:var(--accent)}.output-display-tile:focus-within{outline:2px solid var(--accent);outline-offset:2px}.output-display-tile .output-choice-check{position:absolute;top:9px;right:9px;color:var(--accent)}.output-manual-tile{grid-column:1/-1;min-height:55px;padding-top:12px;padding-bottom:12px;background:transparent;border-style:dashed}.output-manual-tile small{margin-top:2px}.output-manual-tile.selected{border-style:solid}.output-display-tile:has(input:disabled){cursor:wait;opacity:.6}
+.output-display-warning{display:flex;align-items:center;gap:9px;padding:10px 12px;background:#bf994b12;border:1px solid #bf994b35;border-radius:8px;color:#d8bb7b;font-size:11px;line-height:1.6}.output-display-warning>svg{flex-shrink:0}.output-display-warning>span{flex:1}
+.output-content-summary{display:flex;align-items:center;gap:10px;min-width:0;padding:2px 0}.output-content-summary>svg{color:var(--text-muted);flex-shrink:0}.output-content-summary>div{min-width:0;flex:1}.output-content-summary b{font-size:12px;font-weight:500;overflow-wrap:anywhere}.output-content-summary p{font-size:11px;line-height:1.5;color:var(--text-muted);margin-top:4px}
+.output-setup-field,.output-share-field{display:flex;flex-direction:column;gap:7px;font-size:11px;color:var(--text-muted);min-width:0}.output-setup-field :is(select,input),.output-share-field input{width:100%;min-width:0;min-height:38px;border:1px solid var(--border-hair);border-radius:7px;padding:9px 11px;background:var(--surface-2);color:var(--text-primary);font-size:12px}.output-share-field>div{display:flex;gap:8px;min-width:0}.output-share-field input{flex:1;font-family:ui-monospace,monospace;font-size:11px}.output-share-field .s-button{flex-shrink:0}
+.output-more-settings{border:1px solid var(--border-hair);border-radius:10px}.output-more-settings>summary{display:flex;align-items:center;gap:9px;list-style:none;padding:13px 16px;font-size:12px;color:var(--text-muted);cursor:pointer}.output-more-settings>summary::-webkit-details-marker{display:none}.output-more-settings>summary>svg:last-child{margin-left:auto;transition:transform .15s}.output-more-settings[open]>summary>svg:last-child{transform:rotate(90deg)}.output-more-body{display:grid;gap:18px;padding:4px 16px 17px}.output-audio-setting{display:flex;align-items:center;justify-content:space-between;gap:18px}.output-audio-setting b{font-size:12px;font-weight:500}.output-audio-setting p{font-size:11px;color:var(--text-muted);line-height:1.6;margin-top:4px}.output-switch{width:34px;height:20px;flex-shrink:0;background:var(--surface-3);border:1px solid var(--border-hair);border-radius:12px;padding:2px}.output-switch>span{display:block;background:var(--text-muted);width:14px;height:14px;border-radius:50%;transition:transform .15s}.output-switch[aria-checked=true]{background:var(--accent);border-color:var(--accent)}.output-switch[aria-checked=true]>span{background:var(--bg-base);transform:translateX(14px)}
+.output-primary-action{display:flex;align-items:center;justify-content:space-between;gap:12px}.output-primary-action>span{font-size:11px;line-height:1.6;color:var(--text-muted)}.output-primary-action>.s-button{flex-shrink:0}.output-screen-action{position:sticky;bottom:-24px;z-index:3;border-top:1px solid var(--border-hair);padding:14px 0 24px;margin-top:3px;margin-bottom:-24px;background:var(--surface-1);box-shadow:0 -12px 12px var(--surface-1)}.output-screen-action>.s-button{min-height:40px;padding-inline:17px}
+.output-engine-readiness{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border-radius:7px;background:var(--surface-2);font-size:12px;color:var(--text-muted);line-height:1.5}.output-engine-readiness .s-button{flex-shrink:0}
+.output-share-workspace{display:flex;flex-direction:column;gap:16px}.output-share-workspace>.output-step-heading{font-size:16px;font-weight:550}.output-section-intro{font-size:12px;line-height:1.6;color:var(--text-muted);margin-top:-10px}.output-share-content{margin-bottom:2px}
 .output-setup-hint{font-size:11px;color:var(--text-muted);line-height:1.6;display:flex;align-items:flex-start;gap:6px}.output-setup-hint svg{flex-shrink:0;margin-top:2px}.output-sound-choice{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-primary)}.output-sound-choice input{accent-color:var(--accent)}.output-sound-choice small{display:block;margin-top:3px;color:var(--text-muted);font-size:11px}.output-link-actions{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--text-muted)}.output-revoke{padding:4px 0;text-decoration:underline;text-underline-offset:3px}
 .output-details{font-size:11px;color:var(--text-muted);line-height:1.6}.output-details summary{cursor:pointer;list-style-position:inside;width:fit-content;padding:4px 0;color:var(--text-primary)}.output-details p{margin-top:9px;max-width:65ch}.output-external-state{display:flex;gap:10px;align-items:flex-start;color:var(--text-muted);padding:12px;background:var(--surface-2);border-radius:7px}.output-external-state>svg{flex-shrink:0;margin-top:2px}.output-external-state>div{flex:1;min-width:0}.output-external-state b{font-size:12px;color:var(--text-primary);font-weight:550}.output-external-state p{font-size:11px;line-height:1.6;margin-top:4px}
 .output-setup-feedback{display:flex;align-items:flex-start;gap:7px;margin-top:14px;font-size:12px;color:var(--accent);line-height:1.6}.output-setup-feedback.error{color:#e5a598}.output-setup-feedback svg{flex-shrink:0;margin-top:3px}.shared-output-content :is(button,input,select,summary):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-@media(max-width:560px){.program-output-card{align-items:flex-start;flex-direction:column;gap:12px;padding:15px}.program-output-actions{width:100%;flex-wrap:wrap}.output-row{grid-template-columns:minmax(0,1fr);gap:12px}.output-row-actions,.output-row-toggles{justify-content:flex-start}.output-row-actions{grid-row:3}.output-row-toggles{grid-row:4}.output-route{grid-row:2}.outputs-heading{align-items:flex-start}.output-setup-card{padding:12px}.output-setup-title{align-items:flex-start;flex-wrap:wrap}.output-primary-action{flex-wrap:wrap}.output-primary-action>.s-button{margin-left:auto}.output-external-state{flex-wrap:wrap}.output-share-field>div{flex-wrap:wrap}.output-share-field input{flex-basis:100%}.output-share-field .s-button{margin-left:auto}.output-engine-readiness{flex-wrap:wrap}.output-setup-navigation{gap:8px}}
-@media(pointer:coarse){.shared-output-content .s-button,.shared-output-content .s-icon,.output-display-choice,.output-back,.output-revoke{min-height:40px}}
+@media(max-width:620px){.output-row{grid-template-columns:38px minmax(0,1fr);padding:14px;gap:12px}.output-screen-icon{width:38px;height:38px}.output-row-actions{grid-column:1/-1;justify-content:flex-start}.output-row-actions>.s-button{flex:1}.output-row-footer{grid-column:1/-1}.outputs-heading{align-items:flex-start}.outputs-heading p{max-width:28ch}.output-setup-card{padding:14px}.output-setup-title{display:grid;grid-template-columns:26px minmax(0,1fr);align-items:start}.output-refresh{grid-column:2;margin-left:0;justify-self:start}.output-display-grid{grid-template-columns:1fr}.output-display-tile{min-height:68px}.output-setup-navigation{gap:8px}.output-primary-action{flex-wrap:wrap}.output-screen-action{flex-direction:column;align-items:stretch;bottom:-16px;padding-bottom:16px;margin-bottom:-16px}.output-content-summary{flex-wrap:wrap}.output-content-summary>.s-button{margin-left:27px}.output-external-state{flex-wrap:wrap}.output-share-field>div{flex-wrap:wrap}.output-share-field input{flex-basis:100%}.output-share-field .s-button{margin-left:auto}.output-engine-readiness{flex-wrap:wrap}.output-display-warning{flex-wrap:wrap}.output-workspace{padding-top:18px}}
+@media(pointer:coarse){.shared-output-content .s-button,.shared-output-content .s-icon,.output-visibility,.output-back,.output-revoke{min-height:40px}.output-switch{height:26px;width:40px;padding:5px}.output-switch>span{width:14px;height:14px}}
+@media(prefers-reduced-motion:reduce){.output-switch>span,.output-more-settings>summary>svg:last-child{transition:none}}
 </style>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import { Skeleton, LoadingSkeleton, SkeletonIndicator } from '@/components/ui/skeleton';
@@ -488,10 +489,10 @@ async function chooseScreen() {
     for (const track of stream.getVideoTracks()) track.onended = () => {
       if (screenReplacement.value !== stream) return;
       stream.getTracks().forEach(item => item.stop()); screenReplacement.value = null;
-      error.value = 'Screen selection ended. Choose a screen again.';
+      error.value = 'Sharing ended. Choose a screen or window again.';
     };
   } catch (cause) {
-    if (open.value && context === epoch) error.value = (cause as Error).name === 'NotAllowedError' ? 'Screen selection cancelled. Your current source is unchanged.' : 'This screen could not be shared. Try another screen or window.';
+    if (open.value && context === epoch) error.value = ['NotAllowedError', 'AbortError'].includes((cause as Error).name) ? 'Screen selection cancelled. Your current source is unchanged.' : 'This screen or window could not be shared. Check screen recording access and try again.';
   } finally { if (context === epoch) screenChoosing.value = false; }
 }
 async function saveProperties() {
@@ -548,7 +549,7 @@ async function saveProperties() {
             <div v-if="!editing || choosingMedia" class="source-library">
               <div class="source-library-heading"><h3>{{ libraryTitle }}</h3><span class="source-library-count" role="status">{{ query.trim() ? `${matchingFiles.length} of ${totalFiles}` : totalFiles }}</span><button type="button" class="source-small-icon" aria-label="Refresh media library" title="Refresh library" :disabled="listing" @click="loadFiles"><SkeletonIndicator v-if="listing" /><RefreshCw v-else :size="14" /></button></div>
               <div class="source-library-tools">
-                <label class="source-search"><Search :size="15" /><input v-model="query" aria-label="Search media" placeholder="Search media…" type="search" @keydown.enter.prevent /><button v-if="query" type="button" aria-label="Clear media search" @click="query = ''"><X :size="12" /></button></label>
+                <label data-field-group class="source-search"><Search :size="15" /><input v-model="query" aria-label="Search media" placeholder="Search media…" type="search" @keydown.enter.prevent /><button v-if="query" type="button" aria-label="Clear media search" @click="query = ''"><X :size="12" /></button></label>
                 <div class="source-library-actions">
                   <button type="button" class="source-browse-button" :disabled="adding || uploading" @click="imagePickerOpen = true"><FolderOpen :size="14" /><span>Browse library</span></button>
                   <button type="button" class="source-upload-button" :disabled="adding || uploading" @click="uploadInput?.click()"><Upload :size="14" /><span>Upload</span></button>
@@ -569,7 +570,7 @@ async function saveProperties() {
                 </button>
               </div>
               <div v-else-if="!libraryError" class="source-library-empty">
-                <component :is="query ? Search : FolderOpen" :size="30" :stroke-width="1.2" />
+                <EmptyStateIcon :subject="query ? 'search' : mediaKind === 'audio' ? 'audio' : 'media'" />
                 <h4>{{ query ? 'No matching files' : 'Your media belongs here' }}</h4>
                 <p>{{ query ? 'Try a different name or clear your search.' : 'Drop a file here, or upload one to get started.' }}</p>
                 <button type="button" class="s-button" @click="query ? query = '' : uploadInput?.click()">{{ query ? 'Clear search' : 'Choose a file' }}<ArrowUpRight :size="12" /></button>
@@ -604,7 +605,7 @@ async function saveProperties() {
           </section>
 
           <section v-else-if="presentationMusic" class="source-input-workspace">
-            <div class="source-input-intro"><Music2 :size="21" /><div><h3>Presentation music</h3><p>Use the presentation music player to choose tracks, play, pause and enable Auto. Its audio is included in the Main mix.</p></div></div>
+            <div class="source-input-intro"><Music2 :size="21" /><div><h3>Presentation music</h3><p>Use the music player to choose tracks, play or pause, and set repeat or queue playback. Its audio is included in the Main mix.</p></div></div>
             <p class="source-field-help">Keep the operator tab open while sending music. Local monitoring is controlled separately in the music player.</p>
           </section>
           <section v-else class="source-input-workspace" :class="{ 'source-camera-workspace': kind === 'camera' }">
@@ -696,6 +697,8 @@ async function saveProperties() {
 .source-media-workspace{display:grid;grid-template-columns:minmax(0,1fr) 290px;min-height:0;min-width:0;position:relative}
 /* Keep browsing actions together, with an explicit gap before the gallery. */
 .source-library{container:source-library / inline-size;display:flex;flex-direction:column;min-height:0;min-width:0;padding:20px 18px 0}
+.source-library:has(> .source-library-empty){overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:12px}
+.source-library > .source-library-empty{flex:1 0 auto}
 .source-library-heading{display:flex;align-items:center;gap:9px;margin-bottom:14px;flex-shrink:0}
 .source-library-heading h3{font-size:14px;font-weight:550;color:var(--text-primary)}
 .source-library-count{border:1px solid var(--border-hair);border-radius:6px;padding:2px 6px;font-size:10px;line-height:1.4;color:var(--text-muted);font-variant-numeric:tabular-nums}

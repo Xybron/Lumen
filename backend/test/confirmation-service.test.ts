@@ -41,8 +41,13 @@ test('disposing a rejected concurrent requester does not close another request',
 
 test('confirmation text is snapshotted rather than changed behind an open dialog',async()=>{
   const details=['Studio scene switching stays manual.'];
-  const pending=useConfirmation().confirmAction({...options,details});
+  const items=[{name:'Sunday message',description:'Notes channel'}];
+  const warning={title:'Currently used by Program',description:'Its content will become unavailable.'};
+  const pending=useConfirmation().confirmAction({...options,details,items,warning});
   details[0]='Changed by caller';
+  items[0].name='Changed by caller'; warning.description='Changed by caller';
   assert.deepEqual(currentConfirmation.value!.details,['Studio scene switching stays manual.']);
+  assert.equal(currentConfirmation.value!.items?.[0].name,'Sunday message');
+  assert.equal(currentConfirmation.value!.warning?.description,'Its content will become unavailable.');
   settleConfirmation(currentConfirmation.value!.id);assert.equal(await pending,false);
 });

@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { ArrowRight, Monitor, WifiOff, ShieldCheck, Check, Mail, LoaderCircle, Download, KeyRound, PanelsTopLeft, Radio, BookOpen } from 'lucide-vue-next';
 import FacetMark from '@/components/shell/FacetMark.vue';
+import EarlyAccessBadge from '@/components/shell/EarlyAccessBadge.vue';
 import { useAccessStore } from '@/stores/access';
 import { useIdentityStore } from '@/stores/identity';
 import { useRouter } from 'vue-router';
@@ -73,7 +74,7 @@ async function enter() { await run(async () => { await access.action('enter'); a
         <p v-if="error" class="welcome-error" role="alert">{{ error }}</p>
       </section>
       </div>
-      <footer class="welcome-footer"><div class="welcome-offline"><WifiOff :size="15"/><span>Up to 30 days offline <small>after activation</small></span></div><span class="welcome-footer-signature">Made for the people behind the service.</span><span class="welcome-build">{{ state?.version || '1.1.2' }} · Early access</span></footer>
+      <footer class="welcome-footer"><div class="welcome-offline"><WifiOff :size="15"/><span>Up to 30 days offline <small>after activation</small></span></div><span class="welcome-footer-signature">Made for the people behind the service.</span><span class="welcome-build"><span>{{ state?.version || '1.1.2' }}</span><EarlyAccessBadge/></span></footer>
     </div>
   </main>
 </template>

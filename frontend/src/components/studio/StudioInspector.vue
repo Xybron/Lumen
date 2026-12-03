@@ -14,12 +14,17 @@ import StudioPropertyInput from './StudioPropertyInput.vue';
 import LyricsBackgroundPopover from './LyricsBackgroundPopover.vue';
 import StudioTypographyPanel from './StudioTypographyPanel.vue';
 import StudioTextPadding from './StudioTextPadding.vue';
+import BackgroundPresetPicker from '@/components/appearance/BackgroundPresetPicker.vue';
+import type { Background } from '@/types';
 import type { LayerAnimation, SceneLayer, StudioScene } from '../../../../shared/production';
 const studio = useStudioStore();
 const preview = useAnimationPreview();
 defineEmits<{ collapse: [] }>();
 const layer = computed(() => studio.selectedLayer);
 const scene = computed(() => studio.selectedScene);
+const sceneBackground = computed<Background>(() => scene.value?.backgroundGradient
+  ? { kind: 'gradient', color: scene.value.background, gradient: scene.value.backgroundGradient }
+  : { kind: 'color', color: scene.value?.background });
 const channelLayer = computed(() => layer.value?.kind === 'source' && studio.state?.sources.some(source => source.id === layer.value?.sourceId && source.kind === 'channel'));
 const textChannelLayer = computed(() => {
   const source = studio.state?.sources.find(s => s.id === layer.value?.sourceId);
@@ -87,7 +92,10 @@ function colorInput(field: 'color' | 'background', color: string, identity: stri
 }
 function sceneColorInput(color: string, identity: string) {
   const target = studio.state?.scenes.find(item => item.id === identity.split(':')[0]);
-  if (target) patchScene({ background: colorValue(color, target.background) }, identity);
+  if (target) patchScene({ background: colorValue(color, target.background), backgroundGradient: null }, identity);
+}
+function scenePreset(value: Background) {
+  patchScene({ background: value.color ?? '#101113', backgroundGradient: value.kind === 'gradient' ? value.gradient : null }, fieldIdentity('background'));
 }
 function setUnits(event: Event) {
   units.value = text(event) === '%' ? '%' : 'px';
@@ -136,7 +144,7 @@ function previewAnimation() {
 <template>
   <aside id="studio-inspector" class="studio-inspector" aria-label="Design inspector">
     <div class="inspector-heading">
-      <SlidersHorizontal :size="14" /><h2>Design</h2><span class="inspector-scope">{{ layer ? 'Layer' : 'Scene' }}</span>
+      <SlidersHorizontal :size="14" /><h2>Design</h2><button type="button" class="inspector-scope inspector-scene-settings" aria-label="Edit scene settings" :aria-pressed="!layer" @click="studio.selectedLayerId = null"><Layers :size="12" />Scene</button>
       <span v-if="studio.saving" class="saving-dot" title="Saving" />
       <button class="s-icon" aria-label="Collapse inspector" title="Collapse inspector" @click="$emit('collapse')"><PanelRightClose :size="16" /></button>
     </div>
@@ -199,7 +207,12 @@ function previewAnimation() {
         <div class="inspector-selection"><Layers :size="16" /><div><b>{{ scene.name }}</b><span>Scene settings · {{ scene.layers.length }} layers</span></div></div>
         <label class="studio-field">Scene name<StudioPropertyInput :identity="fieldIdentity('name')" :pending="!!studio.saving" :value="scene.name" trim nonempty maxlength="100" @commit="(value, identity) => patchScene({ name: value }, identity)" /></label>
         <details class="inspector-group" open><summary><ChevronDown :size="12" /><span>Canvas</span><small>16:9</small></summary><div class="scene-spec"><span>Resolution</span><b>1920 × 1080</b><span>Frame rate</span><b>30 fps</b><span>Publish changes</span><b>Cut or Fade</b></div></details>
-        <details class="inspector-group" open><summary><ChevronDown :size="12" /><span>Appearance</span></summary><label class="studio-field color-field">Background<StudioPropertyInput type="color" live :identity="fieldIdentity('background')" :pending="!!studio.saving" :value="scene.background.slice(0, 7)" @commit="sceneColorInput" /><code>{{ scene.background }}</code></label></details>
+        <details class="inspector-group scene-background-settings" open>
+          <summary><ChevronDown :size="12" /><span>Background</span></summary>
+          <BackgroundPresetPicker :key="scene.id" :model-value="sceneBackground" label="Scene backgrounds" @update:model-value="scenePreset" />
+          <label class="studio-field color-field">Custom colour<StudioPropertyInput type="color" live aria-label="Scene background colour" :identity="fieldIdentity('background')" :pending="!!studio.saving" :value="scene.background.slice(0, 7)" @commit="sceneColorInput" /><code>{{ scene.background }}</code></label>
+          <p class="inspector-channel-note">Behind every layer. Changes go live when you Cut or Fade.</p>
+        </details>
         <div class="inspector-note"><span>Scene setup</span><p>Add sources, then arrange text and graphics in Preview.</p><p>Select a layer to edit its properties. Changes go live when you Cut or Fade to Program.</p></div>
       </template>
     </div>
@@ -213,6 +226,9 @@ function previewAnimation() {
 <style scoped>
 .studio-inspector,.inspector-body,.inspector-fields,.studio-field { min-width: 0; max-width: 100%; }
 .inspector-group { min-width: 0; }
+.inspector-scene-settings { display:flex; align-items:center; gap:5px; padding:4px 7px; border:1px solid var(--border-hair); border-radius:5px; background:transparent; color:var(--text-muted); cursor:pointer; }
+.inspector-scene-settings:hover,.inspector-scene-settings[aria-pressed=true] { color:var(--text-primary); background:var(--surface-2); }
+.scene-background-settings .color-field { margin-top:14px; }
 .inspector-body { overflow-x: hidden; }
 .inspector-fields { margin: 0; padding: 0; border: 0; width: 100%; min-inline-size: 0; }
 .field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

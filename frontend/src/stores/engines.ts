@@ -6,6 +6,7 @@ import { createPlaybackEngine, type PlaybackEngine } from '@/lib/engine';
 import type { BroadcastMsg } from '@/types';
 import { useContentStore } from './content';
 import { useMusicStore } from './music';
+import { channelGroup, type ChannelGroup } from '@/lib/channel-groups';
 
 // The registry owns one always-running PlaybackEngine per channel and tracks
 // which one the operator is focused on. Engines broadcast their own state; this
@@ -20,6 +21,15 @@ export const useEnginesStore = defineStore('engines', () => {
   const registry = new Map<string, PlaybackEngine>();
   const version = ref(0);
   const focusedChannelId = ref<string | null>(null);
+  const lastChannelByGroup = ref<Partial<Record<ChannelGroup, string>>>((() => {
+    try { const value = JSON.parse(localStorage.getItem('lumen.channel.last-by-type.v1') ?? '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; } catch { return {}; }
+  })());
+  watch(focusedChannelId, id => {
+    const channel = content.channels.find(channel => channel.id === id);
+    if (!channel) return;
+    lastChannelByGroup.value = { ...lastChannelByGroup.value, [channelGroup(channel.kind)]: channel.id };
+    try { localStorage.setItem('lumen.channel.last-by-type.v1', JSON.stringify(lastChannelByGroup.value)); } catch { /* Optional navigation preference. */ }
+  }, { flush: 'sync' });
 
   function engineFor(id: string): PlaybackEngine | null {
     version.value; // track the set so computeds calling this re-run on add/remove
@@ -71,7 +81,8 @@ export const useEnginesStore = defineStore('engines', () => {
       }
     }
     if (!focusedChannelId.value || !ids.has(focusedChannelId.value)) {
-      focusedChannelId.value = channels[0]?.id ?? null;
+      const first = channels[0], remembered = first && lastChannelByGroup.value[channelGroup(first.kind)];
+      focusedChannelId.value = channels.find(channel => channel.id === remembered && channelGroup(channel.kind) === channelGroup(first.kind))?.id ?? first?.id ?? null;
       changed = true;
     }
     if (changed) version.value++;
@@ -104,5 +115,5 @@ export const useEnginesStore = defineStore('engines', () => {
     { immediate: true },
   );
 
-  return { focusedChannelId, focused, allEngines, engineFor, setFocus, focusChannel };
+  return { focusedChannelId, focused, allEngines, engineFor, setFocus, focusChannel, lastChannelByGroup };
 });

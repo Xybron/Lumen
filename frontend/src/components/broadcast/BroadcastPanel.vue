@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { LoadingSkeleton, Skeleton, SkeletonIndicator } from '@/components/ui/skeleton';
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { Aperture, ArrowLeft, ArrowUpRight, Check, ChevronDown, Copy, CircleAlert, CircleCheck, Facebook, Film, Instagram, Radio, RefreshCw, Settings2, ShieldCheck, Square, Volume2, VolumeX, X, Youtube } from 'lucide-vue-next';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { Aperture, ArrowLeft, ArrowUpRight, Check, ChevronDown, Copy, CircleAlert, CircleCheck, CircleDot, CircleOff, Facebook, Film, Instagram, Radio, RefreshCw, Settings2, ShieldCheck, Square, Volume2, VolumeX, X, Youtube } from 'lucide-vue-next';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import StudioMonitor from '@/components/studio/StudioMonitor.vue';
 import { useBroadcastStore } from '@/stores/broadcast';
@@ -12,27 +13,37 @@ import '@/styles/broadcast.css';
 
 const broadcast = useBroadcastStore(), identity = useIdentityStore();
 const phase = ref<'main' | 'start' | 'stop'>('main');
-const recordWithStream = ref(true), stopRecording = ref(false), title = ref(''), saved = ref(false), readinessExpanded = ref(false);
+const recordWithStream = ref(false), stopRecording = ref(false), title = ref(''), saved = ref(false), readinessExpanded = ref(false);
+const panelBody = ref<HTMLElement | null>(null), stepHeading = ref<HTMLElement | null>(null);
 const formBaseline = ref(''), previewReady = ref(false), copyMessage = ref('');
 const expandedDestination = ref<BroadcastDestinationId | 'watch' | null>(null);
 const socialIds = ['youtube', 'facebook', 'instagram'] as const;
 const socialNames = { youtube: 'YouTube', facebook: 'Facebook', instagram: 'Instagram' };
 const socialIcons = { youtube: Youtube, facebook: Facebook, instagram: Instagram };
-const form = reactive({ profile: '720p' as BroadcastProfile, recordOnStart: true, youtube: { enabled: false, streamKey: '', clearKey: false }, facebook: { enabled: false, streamKey: '', clearKey: false }, instagram: { enabled: false, streamUrl: '', streamKey: '', clearKey: false }, watchEnabled: false });
+const form = reactive({ profile: '720p' as BroadcastProfile, youtube: { enabled: false, streamKey: '', clearKey: false }, facebook: { enabled: false, streamKey: '', clearKey: false }, instagram: { enabled: false, streamUrl: '', streamKey: '', clearKey: false }, watchEnabled: false });
 let detach: (() => void) | undefined;
 onMounted(() => { detach = broadcast.attach(); });
 onBeforeUnmount(() => { detach?.(); clearSecrets(); });
 const config = computed(() => broadcast.snapshot?.config), preflight = computed(() => broadcast.snapshot?.preflight);
 const localWatch = computed(() => broadcast.snapshot?.mode === 'local-watch');
 const production = computed(() => broadcast.snapshot?.production);
+const recordingRunning = computed(() => !!production.value?.recording && ['starting', 'recording'].includes(production.value.recording.status));
+const recordingFinishing = computed(() => !!production.value?.recording && ['stopping', 'finalizing'].includes(production.value.recording.status));
+const recordingInProgress = computed(() => recordingRunning.value || recordingFinishing.value);
+const willStartRecording = computed(() => !recordingInProgress.value && recordWithStream.value);
+const recordingEmphasis = computed(() => recordingInProgress.value || !broadcast.active && willStartRecording.value);
+const recordingLabel = computed(() => recordingFinishing.value ? 'Recording is finishing' : recordingRunning.value ? broadcast.active ? 'Recording on this station' : 'Current recording continues' : !broadcast.active && willStartRecording.value ? 'Recording will start' : 'Recording off');
+const recordingSummary = computed(() => recordingFinishing.value ? 'The current recording is finishing' : recordingRunning.value ? broadcast.active ? 'Recording on this station' : 'Your current recording will continue' : willStartRecording.value ? 'Recording will start on this station' : 'No local recording');
+const recordingDescription = computed(() => recordingFinishing.value ? 'The current files are being saved. This stream will not start another recording.' : recordingRunning.value ? 'Program video and Main audio are saved separately. No second recording will be created.' : willStartRecording.value ? 'Program video and Main audio will be saved separately on this station.' : 'No video or audio files will be saved on this station.');
+const startLabel = computed(() => recordingRunning.value ? 'Go live · keep recording' : recordingFinishing.value ? 'Go live without new recording' : willStartRecording.value ? 'Go live & record' : 'Go live without recording');
+const stopLabel = computed(() => recordingRunning.value && stopRecording.value ? 'End stream & recording' : 'End stream only');
 const configFor = (id: BroadcastDestinationId) => config.value?.destinations.find(value => value.id === id);
 const settingsDisabled = computed(() => !identity.me?.isAdmin || broadcast.active || !!broadcast.busy);
 function clearSecrets() { for (const id of socialIds) { form[id].streamKey = ''; form[id].clearKey = false; } }
-function formState() { return JSON.stringify({ profile: form.profile, recordOnStart: form.recordOnStart, watchEnabled: form.watchEnabled, youtube: form.youtube.enabled, facebook: form.facebook.enabled, instagram: form.instagram.enabled, instagramUrl: form.instagram.streamUrl }); }
-function hydrate(resetRecording = false) {
+function formState() { return JSON.stringify({ profile: form.profile, watchEnabled: form.watchEnabled, youtube: form.youtube.enabled, facebook: form.facebook.enabled, instagram: form.instagram.enabled, instagramUrl: form.instagram.streamUrl }); }
+function hydrate() {
   if (!config.value) return;
-  if (resetRecording || !formBaseline.value) recordWithStream.value = config.value.recordOnStart;
-  form.profile = config.value.profile; form.recordOnStart = config.value.recordOnStart; form.watchEnabled = config.value.watch.enabled;
+  form.profile = config.value.profile; form.watchEnabled = config.value.watch.enabled;
   for (const id of socialIds) form[id].enabled = !!configFor(id)?.enabled;
   form.instagram.streamUrl = configFor('instagram')?.streamUrl ?? '';
   clearSecrets(); formBaseline.value = formState();
@@ -40,13 +51,16 @@ function hydrate(resetRecording = false) {
 const dirty = computed(() => !!formBaseline.value && (formState() !== formBaseline.value || socialIds.some(id => !!form[id].streamKey || form[id].clearKey)));
 watch(() => broadcast.open, open => {
   phase.value = 'main'; saved.value = false; copyMessage.value = ''; readinessExpanded.value = false; expandedDestination.value = null;
-  if (open) { hydrate(true); void broadcast.refresh(); }
+  if (open) { recordWithStream.value = false; title.value = ''; stopRecording.value = false; hydrate(); void broadcast.refresh(); }
   else { clearSecrets(); previewReady.value = false; }
 });
 // Polling updates runtime state, never an unfinished destination or key edit.
 watch(config, () => { if (!formBaseline.value || !dirty.value) hydrate(); });
 watch(dirty, value => { if (value) saved.value = false; });
-watch([() => identity.me?.id, () => identity.me?.isAdmin], () => { clearSecrets(); formBaseline.value = ''; title.value = ''; phase.value = 'main'; expandedDestination.value = null; });
+watch([() => identity.me?.id, () => identity.me?.isAdmin], () => { clearSecrets(); formBaseline.value = ''; title.value = ''; recordWithStream.value = false; phase.value = 'main'; expandedDestination.value = null; });
+// Recording consent belongs to one attempt, never to a saved station default.
+watch(() => broadcast.active, (active, wasActive) => { if (wasActive && !active) { recordWithStream.value = false; title.value = ''; } });
+watch(phase, async () => { await nextTick(); panelBody.value?.scrollTo({ top: 0 }); stepHeading.value?.focus({ preventScroll: true }); });
 const states: Record<BroadcastSinkState, string> = { disabled: 'Off', unconfigured: 'Not configured', connecting: 'Connecting', live: 'Sending', retrying: 'Reconnecting', stopped: 'Stopped', error: 'Needs attention' };
 function draftEnabled(id: BroadcastDestinationId | 'watch') { return id === 'watch' ? form.watchEnabled : form[id].enabled; }
 function changeEnabled(id: BroadcastDestinationId | 'watch', event: Event) {
@@ -88,12 +102,12 @@ watch(() => production.value?.engineState, () => { previewReady.value = false; }
 async function copyWatchLink() { if (!watchUrl.value) return; try { await navigator.clipboard.writeText(watchUrl.value); copyMessage.value = 'Watch link copied.'; } catch { copyMessage.value = 'Copy is unavailable in this browser. Open Watch and copy its address.'; } }
 async function saveSettings() {
   if (settingsDisabled.value || !dirty.value) return;
-  const success = await broadcast.save({ profile: form.profile, recordOnStart: form.recordOnStart, watch: { enabled: form.watchEnabled }, destinations: socialIds.map(id => ({ id, enabled: form[id].enabled, ...(id === 'instagram' ? { streamUrl: form.instagram.streamUrl.trim() } : {}), ...(!form[id].clearKey && form[id].streamKey.trim() ? { streamKey: form[id].streamKey.trim() } : {}), ...(form[id].clearKey ? { clearKey: true } : {}) })) });
+  const success = await broadcast.save({ profile: form.profile, watch: { enabled: form.watchEnabled }, destinations: socialIds.map(id => ({ id, enabled: form[id].enabled, ...(id === 'instagram' ? { streamUrl: form.instagram.streamUrl.trim() } : {}), ...(!form[id].clearKey && form[id].streamKey.trim() ? { streamKey: form[id].streamKey.trim() } : {}), ...(form[id].clearKey ? { clearKey: true } : {}) })) });
   if (success) { hydrate(); saved.value = true; }
 }
 async function prepareStart() { if (broadcast.busy || dirty.value) return; saved.value = false; const checks = await broadcast.check(); if (checks) phase.value = 'start'; }
-async function start() { if (broadcast.offlineBlocked || !preflight.value?.ready || dirty.value) return; if (await broadcast.start(recordWithStream.value, title.value)) phase.value = 'main'; }
-async function stop() { if (await broadcast.stop(stopRecording.value)) phase.value = 'main'; }
+async function start() { if (broadcast.busy || broadcast.offlineBlocked || !preflight.value?.ready || dirty.value) return; if (await broadcast.start(willStartRecording.value, willStartRecording.value ? title.value : undefined)) { recordWithStream.value = false; title.value = ''; phase.value = 'main'; } }
+async function stop() { if (await broadcast.stop(recordingRunning.value && stopRecording.value)) phase.value = 'main'; }
 function prepareStop() { stopRecording.value = false; phase.value = 'stop'; }
 function shortcuts(event: KeyboardEvent) { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey || event.altKey)) { event.preventDefault(); event.stopPropagation(); } }
 </script>
@@ -103,7 +117,7 @@ function shortcuts(event: KeyboardEvent) { if (event.key === 'Enter' && (event.c
     <DialogContent class="broadcast-panel" :class="{ 'is-confirmation': phase !== 'main' }" :show-close-button="false" @keydown.capture="shortcuts">
       <header class="broadcast-panel-heading">
         <span class="broadcast-heading-icon"><Radio :size="19" :stroke-width="1.6" /></span>
-        <div><DialogTitle>Go Live</DialogTitle><DialogDescription>Stream your Program picture and Main audio.</DialogDescription></div>
+        <div><DialogTitle>Go Live</DialogTitle><DialogDescription>{{ phase === 'start' ? 'Review what will happen before you start.' : phase === 'stop' ? 'Choose what to stop.' : broadcast.active ? 'Stream and recording status.' : 'Your Program picture. Your Main audio.' }}</DialogDescription></div>
         <span v-if="broadcast.active" class="broadcast-running"><i />{{ broadcast.snapshot?.session?.state === 'starting' ? 'Connecting' : broadcast.snapshot?.session?.state === 'stopping' ? 'Ending stream' : 'Stream active' }}</span>
         <button type="button" class="broadcast-icon" aria-label="Close Go Live controls" @click="broadcast.open = false"><X :size="17" /></button>
       </header>
@@ -111,13 +125,28 @@ function shortcuts(event: KeyboardEvent) { if (event.key === 'Enter' && (event.c
         <Radio v-if="broadcast.notice.tone === 'info'" :size="16" /><CircleAlert v-else :size="16" /><span><b>{{ broadcast.notice.label }}</b> · {{ broadcast.notice.message }}</span>
       </p>
       <aside v-if="localWatch" class="broadcast-local-notice" aria-label="Local Lumen Watch"><Aperture :size="15" aria-hidden="true" /><div><strong>Local Lumen Watch</strong><p>Watch is local to this computer. Enabled social destinations stream publicly when you publish in their live dashboard.</p></div></aside>
-      <div class="broadcast-panel-body">
+      <div ref="panelBody" class="broadcast-panel-body">
         <LoadingSkeleton v-if="broadcast.loading && !config" class="broadcast-workspace broadcast-skeleton" label="Connecting to this station…">
           <div class="broadcast-skeleton-column" aria-hidden="true"><Skeleton width="28%" :height="10" /><Skeleton height="auto" class="broadcast-skeleton-monitor" /><div v-for="n in 3" :key="n" class="broadcast-skeleton-row"><Skeleton :width="n === 2 ? '40%' : '60%'" :height="10" /><Skeleton :height="34" /></div></div>
           <div class="broadcast-skeleton-column" aria-hidden="true"><Skeleton width="38%" :height="12" /><Skeleton width="72%" :height="8" /><div v-for="n in 4" :key="n" class="broadcast-skeleton-card"><Skeleton :width="32" :height="32" :radius="8" /><div><Skeleton width="55%" :height="12" /><Skeleton width="32%" :height="8" /></div><Skeleton :width="30" :height="17" :radius="9" /></div></div>
         </LoadingSkeleton>
         <template v-else-if="config">
-          <div v-if="phase === 'main'" class="broadcast-workspace">
+          <template v-if="phase === 'main'">
+            <section class="broadcast-session-choice" aria-label="Recording for this stream">
+              <fieldset v-if="!broadcast.active && !recordingInProgress" class="broadcast-mode-options" :disabled="!!broadcast.busy">
+                <legend ref="stepHeading" tabindex="-1">For this stream</legend>
+                <div class="broadcast-mode-grid">
+                  <label class="broadcast-mode-choice" :class="{ selected: !recordWithStream }"><Radio :size="21" aria-hidden="true" /><span><strong>Stream only<em>Default</em></strong><small>No recording saved on this station.</small></span><input v-model="recordWithStream" type="radio" :value="false" name="broadcast-recording-mode" aria-label="Stream only" /></label>
+                  <label class="broadcast-mode-choice" :class="{ selected: recordWithStream }"><CircleDot :size="21" aria-hidden="true" /><span><strong>Stream + record</strong><small>Save Program video and Main audio.</small></span><input v-model="recordWithStream" type="radio" :value="true" name="broadcast-recording-mode" aria-label="Stream and record" /></label>
+                </div>
+                <p class="broadcast-choice-hint">This choice applies to this stream. New streams start with recording off.</p>
+              </fieldset>
+              <div v-else class="broadcast-record-summary" :class="{ 'is-recording': recordingInProgress }" role="status">
+                <CircleDot v-if="recordingInProgress" :size="21" aria-hidden="true" /><CircleOff v-else :size="21" aria-hidden="true" />
+                <div><h3 ref="stepHeading" tabindex="-1">{{ recordingFinishing ? 'Recording is finishing' : recordingRunning ? broadcast.active ? 'Recording on this station' : 'A recording is already running' : 'No local recording' }}</h3><p>{{ recordingInProgress ? recordingDescription : 'No video or audio files are being saved on this station.' }}</p><span v-if="recordingRunning && production?.recording?.name" class="broadcast-recording-name">{{ production.recording.name }}</span></div>
+              </div>
+            </section>
+          <div class="broadcast-workspace">
             <section class="broadcast-picture-column" aria-label="Program and recording">
               <div class="broadcast-section-heading"><h3><span class="broadcast-program-dot" />Program</h3><span><VolumeX :size="12" />Muted preview</span></div>
               <div class="broadcast-program-monitor" role="region" aria-label="Program preview">
@@ -125,26 +154,17 @@ function shortcuts(event: KeyboardEvent) { if (event.key === 'Enter' && (event.c
                   <LoadingSkeleton v-if="!previewReady" class="broadcast-monitor-placeholder" label="Connecting to Program…"><Skeleton height="100%" :radius="0" /></LoadingSkeleton>
                   <StudioMonitor :output-id="PROGRAM_MONITOR_OUTPUT_ID" :audible="false" @ready="previewReady = $event" />
                 </template>
-                <div v-else class="broadcast-monitor-empty"><Aperture :size="30" :stroke-width="1.2" /><strong>{{ production?.programName || 'No scene on Program' }}</strong><span>{{ production?.programName ? 'The engine starts when you go live.' : 'Send a presentation to Program, or choose a scene in Studio first.' }}</span></div>
+                <div v-else class="broadcast-monitor-empty"><EmptyStateIcon v-if="!production?.programName" subject="output" /><Aperture v-else :size="30" :stroke-width="1.2" /><strong>{{ production?.programName || 'No scene on Program' }}</strong><span>{{ production?.programName ? 'The engine starts when you go live.' : 'Send a presentation to Program, or choose a scene in Studio first.' }}</span></div>
               </div>
               <dl class="broadcast-program"><div><dt><Film :size="14" />Picture</dt><dd>{{ production?.programName || 'No Program selected' }}</dd></div><div><dt><Volume2 :size="14" />Main audio</dt><dd>{{ production?.mainAudioName || 'Existing Program mix' }}<em v-if="production?.masterMuted">Muted</em></dd></div></dl>
               <section class="broadcast-quality" aria-label="Stream setup">
                 <label class="broadcast-field"><span>Stream quality</span><select v-model="form.profile" aria-label="Stream quality" :disabled="settingsDisabled"><option value="720p">720p · 30 fps</option><option value="1080p">1080p · 30 fps</option></select></label>
               </section>
-              <div class="broadcast-record-option">
-                <label v-if="!broadcast.active"><input v-model="recordWithStream" type="checkbox" :disabled="!!broadcast.busy" aria-label="Record with stream" /><span>Record on this station<small>Program and Main audio, saved separately.</small></span></label>
-                <span v-else class="broadcast-production-note"><ShieldCheck :size="15" /><span>{{ production?.recording ? 'Recording on this station' : 'Recording is off' }}<small>Scene switching and Main audio stay in Studio.</small></span></span>
-                <details v-if="!broadcast.active" class="broadcast-station-defaults">
-                  <summary>Station defaults<ChevronDown :size="12" aria-hidden="true" /></summary>
-                  <label class="broadcast-checkbox"><input v-model="form.recordOnStart" type="checkbox" :disabled="settingsDisabled" />Record new streams by default</label>
-                  <p class="broadcast-caption">Sets the initial recording choice next time you open Go Live.</p>
-                </details>
-              </div>
               <section v-if="!broadcast.active || attentionChecks.length" class="broadcast-preflight" aria-label="Stream readiness">
                 <div class="broadcast-readiness-summary" :class="{ ready: preflight?.ready && !dirty && !attentionChecks.length, attention: !preflight?.ready || dirty || attentionChecks.length }"><CircleCheck v-if="preflight?.ready && !dirty && !attentionChecks.length" :size="16" /><CircleAlert v-else :size="16" /><strong>{{ readinessLabel }}</strong><button type="button" class="broadcast-icon" :disabled="!!broadcast.busy" aria-label="Refresh stream checks" @click="broadcast.check()"><SkeletonIndicator v-if="broadcast.busy === 'check'" /><RefreshCw v-else :size="13" /></button></div>
                 <p v-if="dirty && attentionChecks.length" class="broadcast-caption">Checks below reflect your saved setup.</p>
                 <ul v-if="attentionChecks.length" class="broadcast-attention-checks"><li v-for="check in attentionChecks" :key="check.id" :class="`check-${checkState(check)}`"><CircleAlert :size="13" /><span>{{ check.message }}</span></li></ul>
-                <button type="button" class="broadcast-readiness-toggle" :aria-expanded="readinessExpanded" :aria-label="readinessExpanded ? 'Hide readiness details' : 'Show readiness details'" @click="readinessExpanded = !readinessExpanded"><span>{{ passedCount }} checks passed<span v-if="preflight?.estimatedUploadKbps"> · ~{{ (preflight.estimatedUploadKbps / 1000).toFixed(1) }} Mb/s upload</span></span><ChevronDown :size="13" :class="{ expanded: readinessExpanded }" /></button>
+                <button type="button" class="broadcast-readiness-toggle" :aria-expanded="readinessExpanded" :aria-label="readinessExpanded ? 'Hide readiness details' : 'Show readiness details'" @click="readinessExpanded = !readinessExpanded"><span>{{ passedCount }} {{ passedCount === 1 ? 'check' : 'checks' }} passed<span v-if="preflight?.estimatedUploadKbps"> · ~{{ (preflight.estimatedUploadKbps / 1000).toFixed(1) }} Mb/s upload</span></span><ChevronDown :size="13" :class="{ expanded: readinessExpanded }" /></button>
                 <div v-if="readinessExpanded" class="broadcast-readiness-details"><ul><li v-for="check in detailChecks" :key="check.id"><CircleCheck v-if="check.ok" :size="13" /><CircleAlert v-else :size="13" /><span>{{ check.message }}</span></li></ul><p class="broadcast-caption">Upload is an estimate, not a connection speed test.</p></div>
               </section>
             </section>
@@ -181,23 +201,36 @@ function shortcuts(event: KeyboardEvent) { if (event.key === 'Enter' && (event.c
               <p class="broadcast-caption broadcast-destination-caption">{{ broadcast.active ? 'Sending confirms the connection. Publish in each platform’s live dashboard when its preview is ready.' : 'Your Studio picture and audio go to every enabled destination. Nothing starts until you confirm.' }}</p>
             </section>
           </div>
-          <section v-else-if="phase === 'start'" class="broadcast-confirmation" aria-label="Confirm stream start">
-            <button type="button" class="broadcast-text-button" :disabled="!!broadcast.busy" @click="phase = 'main'"><ArrowLeft :size="13" />Back to setup</button>
-            <h2>Ready to go live?</h2><p>{{ enabledNames ? `Send Program and Main audio to ${enabledNames}.` : 'Choose and save at least one destination before going live.' }}</p>
-            <dl><div><dt>Program</dt><dd>{{ production?.programName || 'No scene selected' }}</dd></div><div><dt>Quality</dt><dd>{{ config.profile }} · 30 fps</dd></div><div v-if="recordWithStream"><dt>Local recording</dt><dd>Record alongside the stream</dd></div></dl>
-            <label v-if="recordWithStream" class="broadcast-field"><span>Service recording name <small>Optional</small></span><input v-model="title" type="text" maxlength="100" aria-label="Service recording name" :disabled="!!broadcast.busy" placeholder="Service or event name" /></label>
-            <ul v-if="attentionChecks.length" class="broadcast-confirm-checks"><li v-for="check in attentionChecks" :key="check.id" :class="`check-${checkState(check)}`"><CircleAlert :size="14" /><span>{{ check.message }}</span></li></ul>
-            <p v-else class="broadcast-confirm-ready"><CircleCheck :size="15" />{{ passedCount }} checks passed. Your stream is ready.</p>
-            <p v-if="configFor('instagram')?.enabled" class="broadcast-caption">Keep Instagram Live Producer open. Once its preview appears, click Go Live on Instagram. Instagram receives the same landscape Program as your other destinations.</p>
-            <p class="broadcast-caption">Manage platform titles and publish the event in each platform’s live dashboard.</p>
+          </template>
+          <section v-else-if="phase === 'start'" class="broadcast-confirmation broadcast-start-review" aria-label="Confirm stream start">
+            <div class="broadcast-review-hero">
+              <img src="/images/lumen-go-live-signal.jpg" alt="" aria-hidden="true" />
+              <button type="button" class="broadcast-text-button" :disabled="!!broadcast.busy" @click="phase = 'main'"><ArrowLeft :size="13" />Back to setup</button>
+              <div><h2 ref="stepHeading" tabindex="-1">Ready to go live?</h2><p>{{ recordingRunning ? 'Send your Program and keep your current recording.' : willStartRecording ? 'Send your Program and keep a local recording.' : 'Send your Program without starting a local recording.' }}</p></div>
+            </div>
+            <div class="broadcast-review-content">
+              <dl class="broadcast-review-facts"><div><dt>Send to</dt><dd>{{ enabledNames || 'No destination selected' }}</dd></div><div><dt>Picture &amp; audio</dt><dd>{{ production?.programName || 'No Program selected' }}<small>{{ production?.mainAudioName || 'Main audio' }}</small></dd></div><div><dt>Quality</dt><dd>{{ config.profile }} · 30 fps</dd></div></dl>
+              <div class="broadcast-record-summary" :class="{ 'is-recording': recordingEmphasis }" role="status">
+                <CircleDot v-if="recordingEmphasis" :size="21" aria-hidden="true" /><CircleOff v-else :size="21" aria-hidden="true" />
+                <div><h3>{{ recordingSummary }}</h3><p>{{ recordingDescription }}</p></div>
+                <button v-if="!recordingInProgress" type="button" class="broadcast-text-button" :disabled="!!broadcast.busy" @click="phase = 'main'">Change</button>
+              </div>
+              <label v-if="willStartRecording" class="broadcast-field broadcast-recording-title"><span>Recording name <small>Optional</small></span><input v-model="title" type="text" maxlength="100" aria-label="Service recording name" :disabled="!!broadcast.busy" placeholder="e.g. Sunday service" /></label>
+              <ul v-if="attentionChecks.length" class="broadcast-confirm-checks"><li v-for="check in attentionChecks" :key="check.id" :class="`check-${checkState(check)}`"><CircleAlert :size="14" /><span>{{ check.message }}</span></li></ul>
+              <p v-else class="broadcast-confirm-ready"><CircleCheck :size="15" />Ready to start · {{ passedCount }} {{ passedCount === 1 ? 'check' : 'checks' }} passed</p>
+              <p v-if="configFor('instagram')?.enabled" class="broadcast-caption">Keep Instagram Live Producer open. Once its preview appears, click Go Live on Instagram. Instagram receives the same landscape Program as your other destinations.</p>
+              <p class="broadcast-caption">Confirm publication in each platform’s live dashboard once its preview is ready.</p>
+            </div>
           </section>
           <section v-else class="broadcast-confirmation" aria-label="Confirm stream end">
-            <button type="button" class="broadcast-text-button" :disabled="!!broadcast.busy" @click="phase = 'main'"><ArrowLeft :size="13" />Back to setup</button>
-            <h2>End this stream?</h2><p>Stop sending Program to all destinations. Your Studio stays as it is.</p>
-            <label class="broadcast-stop-choice" :class="{ selected: !stopRecording }"><input v-model="stopRecording" type="radio" :value="false" name="broadcast-stop-recording" aria-label="Keep recording when ending stream" :disabled="!!broadcast.busy" /><span><strong>Keep recording<em>Recommended</em></strong><small>Leave the local recording running.</small></span></label>
-            <label class="broadcast-stop-choice" :class="{ selected: stopRecording }"><input v-model="stopRecording" type="radio" :value="true" name="broadcast-stop-recording" aria-label="Stop recording when ending stream" :disabled="!!broadcast.busy" /><span><strong>Stop stream and recording</strong><small>Finish the local recording as well.</small></span></label>
+            <button type="button" class="broadcast-text-button" :disabled="!!broadcast.busy" @click="phase = 'main'"><ArrowLeft :size="13" />Back to stream</button>
+            <h2 ref="stepHeading" tabindex="-1">End this stream?</h2><p>Stop sending Program to all destinations. Your Studio picture and audio stay as they are.</p>
+            <div v-if="recordingRunning" class="broadcast-mode-grid">
+              <label class="broadcast-mode-choice" :class="{ selected: !stopRecording }"><CircleDot :size="21" aria-hidden="true" /><span><strong>Keep recording</strong><small>End the stream. Recording continues.</small></span><input v-model="stopRecording" type="radio" :value="false" name="broadcast-stop-recording" aria-label="Keep recording when ending stream" :disabled="!!broadcast.busy" /></label>
+              <label class="broadcast-mode-choice" :class="{ selected: stopRecording }"><Square :size="21" aria-hidden="true" /><span><strong>Stop both</strong><small>End the stream and finish the recording.</small></span><input v-model="stopRecording" type="radio" :value="true" name="broadcast-stop-recording" aria-label="Stop recording when ending stream" :disabled="!!broadcast.busy" /></label>
+            </div>
+            <div v-else class="broadcast-record-summary" role="status"><CircleOff :size="21" aria-hidden="true" /><div><h3>{{ recordingFinishing ? 'Recording is finishing' : 'No local recording' }}</h3><p>{{ recordingFinishing ? 'Your files will finish saving.' : 'There is no recording to stop.' }}</p></div></div>
             <p v-if="configFor('instagram')?.enabled" class="broadcast-caption">End the live video in Instagram first, then end the stream here.</p>
-            <p class="broadcast-caption">Your scenes, camera sources and Main audio stay unchanged.</p>
           </section>
         </template>
         <p v-if="broadcast.snapshot?.session?.error" class="broadcast-error" role="alert"><CircleAlert :size="14" /><span>{{ broadcast.snapshot.session.error }}</span></p>
@@ -205,12 +238,14 @@ function shortcuts(event: KeyboardEvent) { if (event.key === 'Enter' && (event.c
         <p v-if="broadcast.error" class="broadcast-error" role="alert"><CircleAlert :size="14" /><span>{{ broadcast.error }}</span><button v-if="!config" type="button" class="broadcast-text-button" @click="broadcast.refresh()">Retry</button></p>
       </div>
       <footer v-if="config" class="broadcast-panel-footer">
-        <span v-if="phase === 'main' && dirty" class="broadcast-footer-message is-unsaved"><CircleAlert :size="13" />Save setup before going live.</span>
-        <span v-else-if="saved && phase === 'main'" class="broadcast-footer-message is-saved" role="status"><Check :size="13" />Setup saved</span>
-        <span v-else class="broadcast-footer-message"><ShieldCheck :size="13" />Program + Main audio</span>
+        <div class="broadcast-footer-status" role="status">
+          <span class="broadcast-footer-message" :class="{ 'is-recording': recordingEmphasis }"><CircleDot v-if="recordingEmphasis" :size="15" aria-hidden="true" /><CircleOff v-else :size="15" aria-hidden="true" />{{ phase === 'stop' && recordingRunning ? stopRecording ? 'Recording will stop' : 'Recording will continue' : recordingLabel }}</span>
+          <span v-if="phase === 'main' && dirty" class="broadcast-footer-message is-unsaved">Save setup before going live.</span>
+          <span v-else-if="saved && phase === 'main'" class="broadcast-footer-message is-saved"><Check :size="12" />Setup saved</span>
+        </div>
         <div class="broadcast-footer-actions">
-          <button v-if="phase === 'start'" type="button" class="broadcast-primary" :disabled="!!broadcast.busy || !preflight?.ready || dirty || broadcast.offlineBlocked" @click="start"><SkeletonIndicator v-if="broadcast.busy" /><Radio v-else :size="14" />{{ broadcast.busy === 'start' ? 'Starting stream…' : 'Go Live' }}</button>
-          <button v-else-if="phase === 'stop'" type="button" class="broadcast-danger" :disabled="!!broadcast.busy" @click="stop"><SkeletonIndicator v-if="broadcast.busy" /><Square v-else :size="12" />{{ broadcast.busy === 'stop' ? 'Ending stream…' : 'End stream' }}</button>
+          <template v-if="phase === 'start'"><button type="button" class="broadcast-secondary" :disabled="!!broadcast.busy" @click="phase = 'main'">Back</button><button type="button" class="broadcast-primary" :disabled="!!broadcast.busy || !preflight?.ready || dirty || broadcast.offlineBlocked" @click="start"><SkeletonIndicator v-if="broadcast.busy" /><CircleDot v-else-if="recordingEmphasis" :size="14" /><Radio v-else :size="14" />{{ broadcast.busy === 'start' ? 'Starting stream…' : startLabel }}</button></template>
+          <template v-else-if="phase === 'stop'"><button type="button" class="broadcast-secondary" :disabled="!!broadcast.busy" @click="phase = 'main'">Cancel</button><button type="button" class="broadcast-danger" :disabled="!!broadcast.busy" @click="stop"><SkeletonIndicator v-if="broadcast.busy" /><Square v-else :size="12" />{{ broadcast.busy === 'stop' ? 'Ending stream…' : stopLabel }}</button></template>
           <template v-else>
             <button v-if="dirty" type="button" class="broadcast-secondary" :disabled="settingsDisabled || !dirty" @click="saveSettings"><SkeletonIndicator v-if="broadcast.busy === 'save'" />Save setup</button>
             <button v-if="broadcast.active" type="button" class="broadcast-danger" :disabled="!!broadcast.busy" @click="prepareStop"><Square :size="12" />End stream</button>

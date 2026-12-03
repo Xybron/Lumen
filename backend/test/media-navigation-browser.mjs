@@ -118,7 +118,7 @@ try {
   const navigate = target => page.evaluate(target => document.querySelector('#app').__vue_app__.config.globalProperties.$router.push(target), target);
   const targetUrl = params => `${params}${params.includes('?') ? '&' : '?'}returnTo=${encodeURIComponent('/media?asset=library-navigation')}&from=media`;
   await page.goto(base);
-  await page.getByRole('button', { name: 'Lyrics — lyrics', exact: true }).waitFor();
+  await page.getByRole('navigation', { name: 'Channel toolbar', exact: true }).getByRole('button', { name: 'Open Lyrics', exact: true }).waitFor();
   await navigate(targetUrl('/?channel=alpha&slide=image_slide'));
   let dialog = page.getByRole('dialog', { name: 'Edit slide', exact: true });
   await dialog.waitFor();

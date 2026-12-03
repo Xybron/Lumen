@@ -170,7 +170,7 @@ try {
   // Normal property editing must work without errors or remounting the app.
   await edit(inspector.getByLabel('Scene name', { exact: true }), 'Sunday service');
   await until(async () => (await scene()).name === 'Sunday service', 'scene name edit persists');
-  await edit(inspector.getByLabel(/^Background/), '#362842');
+  await edit(inspector.getByLabel('Scene background colour', { exact: true }), '#362842');
   await until(async () => (await scene()).background === '#362842', 'scene background edit persists');
   await selectLayer(textId);
   await edit(inspector.getByLabel('Layer name', { exact: true }), 'Sermon heading');
@@ -278,6 +278,10 @@ try {
   await until(async () => (await currentLayer(textId)).text === 'Draft text across station update', 'layer text draft commits after incoming update');
   checks.push('incoming station updates preserve active scene, layer name and layer text drafts');
 
+  await page.getByRole('button', { name: 'Open Outputs', exact: true }).click();
+  const outputsDialog = page.getByRole('dialog', { name: 'Outputs', exact: true });
+  await outputsDialog.getByRole('button', { name: `Set up ${(await get()).outputs.find(output => output.id === 'screen_main').name} display`, exact: true }).click();
+  await outputsDialog.locator('summary').filter({ hasText: 'Name & audio' }).click();
   const outputName = page.getByLabel('Output name screen_main', { exact: true });
   await outputName.fill('Sanctuary display');
   await save(document => { document.masterVolume = .74; });
@@ -286,9 +290,10 @@ try {
   await outputName.press('Tab');
   await until(async () => (await get()).outputs.find(output => output.id === 'screen_main').name === 'Sanctuary display', 'output name persists');
   await unchangedLive('Output name');
+  await outputsDialog.getByRole('button', { name: 'Close', exact: true }).click();
   checks.push('output name drafts survive incoming updates and edit without changing routes or audio');
   await clearLayer();
-  const background = inspector.getByLabel(/^Background/);
+  const background = inspector.getByLabel('Scene background colour', { exact: true });
   await background.evaluate(node => { node.value = '#453729'; node.dispatchEvent(new Event('input', { bubbles: true })); });
   await until(async () => (await scene()).background === '#453729', 'color input applies without closing the native picker');
   await selectLayer(textId);
@@ -302,7 +307,7 @@ try {
   // High-frequency native color events are coalesced, and returning to the
   // original A must not accidentally leave the intermediate B saved.
   await clearLayer();
-  const picker = inspector.getByLabel(/^Background/);
+  const picker = inspector.getByLabel('Scene background colour', { exact: true });
   let pickerRequests = 0, releasePicker;
   const pickerHold = new Promise(resolve => { releasePicker = resolve; });
   await page.route('**/api/studio', async route => {
@@ -430,7 +435,7 @@ try {
   await page.reload();
   await inspector.getByLabel('Scene name', { exact: true }).waitFor();
   assert.equal(await inspector.getByLabel('Scene name', { exact: true }).inputValue(), 'Uncommitted local wording');
-  assert.equal(await inspector.getByLabel(/^Background/).inputValue(), '#453729');
+  assert.equal(await inspector.getByLabel('Scene background colour', { exact: true }).inputValue(), '#453729');
   await selectLayer(textId);
   assert.equal(await inspector.getByLabel('Layer name', { exact: true }).inputValue(), finalLayerName);
   assert.equal(await inspector.getByLabel('Text', { exact: true }).inputValue(), 'Draft text across station update');

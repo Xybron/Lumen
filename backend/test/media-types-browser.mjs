@@ -38,12 +38,19 @@ try {
   browser = await chromium.launch({ executablePath: process.env.LUMEN_CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
   const context = await browser.newContext({ viewport: { width: 1512, height: 982 } }), request = context.request;
   context.setDefaultTimeout(15000);
+  await context.addInitScript(() => { Object.defineProperty(navigator, 'onLine', { get: () => false }); });
+  await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
   await json(await request.post(`${base}/api/auth/login`, { data: { username: 'admin', password: 'admin' } }));
   const catalog = async () => (await json(await request.get(`${base}/api/media-library`))).assets;
   const studio = async () => json(await request.get(`${base}/api/studio`));
   const content = async () => json(await request.get(`${base}/api/content`));
   page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
   await page.goto(`${base}/media`); await page.getByRole('heading', { name: 'Media library', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'A home for your media', exact: true }).waitFor();
+  const emptyLayout = await page.locator('.media-content').evaluate(el => { const r=el.getBoundingClientRect(),empty=el.querySelector('.media-empty').getBoundingClientRect();return {width:r.width,emptyWidth:empty.width,bottom:empty.bottom}; });
+  assert.ok(emptyLayout.emptyWidth > emptyLayout.width - 50, 'Empty library uses the full browsing area');
+  assert.ok(emptyLayout.bottom <= 982 - 100, 'Empty state stays above the dock');
+  await page.screenshot({ path: path.join(dir, 'media-library-empty.png'), fullPage: true });
   await page.getByLabel('Upload media to Media', { exact: true }).setInputFiles([videoFile, audioFile]);
   await until(async () => (await catalog()).filter(asset => asset.origin === 'library').length === 2, 'mixed video/audio upload');
   const uploaded = await catalog(), video = uploaded.find(asset => asset.kind === 'video'), audio = uploaded.find(asset => asset.kind === 'audio');
@@ -73,9 +80,10 @@ try {
   const inspector = () => page.getByTestId('media-inspector');
   const tile = (id, scope = page) => scope.locator(`[data-asset-id=${JSON.stringify(id)}]`);
   const select = async id => { await tile(id).locator('.media-asset-button').click(); };
-  const type = () => page.getByLabel('Media type', { exact: true });
+  const type = () => ({ selectOption: kind => page.getByRole('group', { name: 'Media type', exact: true }).getByRole('button', { name: { all: 'All media', image: 'Images', video: 'Videos', audio: 'Audio' }[kind], exact: true }).click() });
   const list = await catalog();
   assert.equal(list.length, 7);
+  await page.screenshot({ path: path.join(dir, 'media-library-populated.png'), fullPage: true });
   for (const kind of ['image', 'video', 'audio']) {
     await type().selectOption(kind);
     assert.equal(await page.locator('[data-asset-id]').count(), list.filter(asset => asset.kind === kind).length);
@@ -156,8 +164,13 @@ try {
   await tile(audio.id).waitFor(); await select(audio.id);
   checks.push('Music queue reuses shared audio without uploading or starting playback');
   await page.screenshot({ path: path.join(dir, 'media-types-desktop.png'), fullPage: true });
-  await page.setViewportSize({ width: 390, height: 844 });
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'All media controls fit mobile width');
+  for (const viewport of [{width: 980, height: 560}, {width: 720, height: 480}, {width: 390, height: 844}]) {
+    await page.setViewportSize(viewport);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'All media controls fit resized windows');
+    const rename = inspector().getByRole('button', {name: 'Rename', exact:true}); await rename.scrollIntoViewIfNeeded();
+    assert.ok(await rename.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}), 'Inspector actions are reachable above the dock');
+  }
+  checks.push('Offline library, balanced empty state, compact filters and inspector actions at small sizes');
   await page.screenshot({ path: path.join(dir, 'media-types-mobile.png'), fullPage: true });
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ result: 'PASS', checks, artifacts: dir }, null, 2));

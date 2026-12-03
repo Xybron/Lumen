@@ -22,13 +22,11 @@ export const useMusicStore = defineStore('music', () => {
   let monitor: GainNode | null = null;
   let pauseHandle: ReturnType<typeof setTimeout> | undefined;
   let generation = 0;
-  const autoEnabled = ref(false);
   const monitorEnabled = ref(false);
 
   const playing = ref(false);
   const starting = ref(false);
   const currentTrack = ref<string | null>(null);
-  const queueIndex = ref(0);
 
   const volume = computed(() => content.content.music.volume);
   const mode = computed(() => content.content.music.mode);
@@ -61,10 +59,8 @@ export const useMusicStore = defineStore('music', () => {
     const url = mediaUrl(rel);
     if (!url) return;
     audio.src = url;
-    audio.loop = autoEnabled.value && mode.value === 'loop';
+    audio.loop = mode.value === 'loop';
     currentTrack.value = rel;
-    const index = queue.value.indexOf(rel);
-    if (index >= 0) queueIndex.value = index;
   }
 
   async function play() {
@@ -81,6 +77,7 @@ export const useMusicStore = defineStore('music', () => {
         await loadTrack(first);
       }
       if (request !== generation) return;
+      audio.loop = mode.value === 'loop';
       if (gain) gain.gain.value = 0;
       const { useStudioStore } = await import('./studio');
       await useStudioStore().publishPresentationMusic(getProgramStream());
@@ -107,15 +104,6 @@ export const useMusicStore = defineStore('music', () => {
     if (monitor && ctx) monitor.gain.setValueAtTime(enabled ? 1 : 0, ctx.currentTime);
   }
 
-  async function setAutoEnabled(enabled: boolean) {
-    autoEnabled.value = enabled;
-    if (enabled && mode.value === 'off') {
-      try { await content.updateMusic({ mode: queue.value.length > 1 ? 'playlist' : 'loop' }); }
-      catch (error) { autoEnabled.value = false; toast.error(error instanceof Error ? error.message : 'Could not enable automatic music.'); }
-    }
-    audio.loop = autoEnabled.value && mode.value === 'loop';
-  }
-
   function pause() {
     generation++; starting.value = false;
     clearTimeout(pauseHandle);
@@ -129,40 +117,41 @@ export const useMusicStore = defineStore('music', () => {
     else void play();
   }
 
-  async function skip() {
+  async function skip(wrap = true) {
     if (queue.value.length === 0) return;
-    queueIndex.value = (queueIndex.value + 1) % queue.value.length;
-    await loadTrack(queue.value[queueIndex.value]);
+    const current = currentTrack.value ?? content.content.music.current;
+    const index = queue.value.findIndex(track => track === current);
+    if (!wrap && index === queue.value.length - 1) {
+      playing.value = false;
+      return;
+    }
+    const next = queue.value[(index + 1) % queue.value.length];
+    await loadTrack(next);
     if (playing.value) await play();
   }
 
   async function jumpToTrack(rel: string) {
     const i = queue.value.indexOf(rel);
     if (i < 0) return;
-    queueIndex.value = i;
     await loadTrack(rel);
     void content.updateMusic({ current: rel });
     await play();
   }
 
   async function removeTrack(rel: string) {
-    const wasCurrent = currentTrack.value === rel;
-    const nextQueue = queue.value.filter((t) => t !== rel);
-    await content.updateMusic({
-      queue: nextQueue,
-      ...(wasCurrent ? { current: nextQueue[0] } : {}),
+    const saved = await content.save(draft => {
+      draft.music.queue = draft.music.queue.filter(t => t !== rel);
+      if (draft.music.current === rel || currentTrack.value === rel) {
+        if (draft.music.queue[0]) draft.music.current = draft.music.queue[0];
+        else delete draft.music.current;
+      }
     });
-    if (wasCurrent) {
+    if (!saved) return;
+    if (currentTrack.value === rel) {
       generation++; starting.value = false; clearTimeout(pauseHandle); audio.pause();
+      audio.removeAttribute('src'); audio.load();
       currentTrack.value = null;
       playing.value = false;
-      queueIndex.value = 0;
-    } else {
-      // Keep queueIndex aligned with the (shorter) queue.
-      queueIndex.value = Math.max(
-        0,
-        nextQueue.findIndex((t) => t === currentTrack.value),
-      );
     }
   }
 
@@ -173,13 +162,13 @@ export const useMusicStore = defineStore('music', () => {
     if (!moved) return;
     next.splice(toIdx, 0, moved);
     await content.updateMusic({ queue: next });
-    if (currentTrack.value) {
-      queueIndex.value = next.indexOf(currentTrack.value);
-    }
   }
 
   audio.addEventListener('ended', () => {
-    if (autoEnabled.value && mode.value === 'playlist') void skip();
+    // A mode never starts music. Only continue an explicitly started session,
+    // and stop at the end of a queue unless Repeat queue was selected.
+    if (!playing.value || starting.value) return;
+    if (mode.value === 'playlist' || mode.value === 'repeat-queue') void skip(mode.value === 'repeat-queue');
     else playing.value = false;
   });
   audio.addEventListener('error', () => {
@@ -196,8 +185,7 @@ export const useMusicStore = defineStore('music', () => {
   });
 
   watch(mode, (m) => {
-    audio.loop = autoEnabled.value && m === 'loop';
-    if (m === 'off') autoEnabled.value = false;
+    audio.loop = m === 'loop';
   });
 
   // Signing out or switching operator must stop audio immediately, including
@@ -205,7 +193,7 @@ export const useMusicStore = defineStore('music', () => {
   watch(() => [identity.me?.id, identity.ready && identity.can('*', 'author')] as const, ([id, allowed], [previous]) => {
     if (!identity.ready || id === previous && allowed) return;
     generation++; starting.value = false; clearTimeout(pauseHandle); audio.pause();
-    playing.value = false; autoEnabled.value = false; audio.loop = false;
+    playing.value = false; audio.loop = false;
     setMonitorEnabled(false);
     if (gain && ctx) {
       gain.gain.cancelScheduledValues(ctx.currentTime);
@@ -219,16 +207,14 @@ export const useMusicStore = defineStore('music', () => {
     const track = currentTrack.value;
     if (track && !queue.value.includes(track) && content.content.music.current !== track) {
       generation++; starting.value = false; clearTimeout(pauseHandle); audio.pause(); audio.removeAttribute('src'); audio.load();
-      currentTrack.value = null; playing.value = false; queueIndex.value = 0;
+      currentTrack.value = null; playing.value = false;
     }
   });
 
   return {
     playing,
     starting,
-    autoEnabled,
     monitorEnabled,
-    setAutoEnabled,
     setMonitorEnabled,
     getProgramStream,
     currentTrack,

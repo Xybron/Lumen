@@ -68,7 +68,7 @@ test('broadcast configuration is private, secret-free in public snapshots, stric
   const service = await createBroadcast({ dir });
   try {
     assert.equal(service.preflight().ready, false); assert.equal(service.snapshot().config.destinations.some(d => d.enabled), false);
-    assert.equal(service.snapshot().config.recordOnStart, true);
+    assert.equal(service.snapshot().config.recordOnStart, false);
     for (const invalid of [{ path: '/tmp/output' }, { destinations: [{ id: 'custom', enabled: true, streamKey: 'secret' }] }, { profile: '4k' }, { watch: { enabled: true, relayToken: 'secret' } }, { destinations: [{ id: 'youtube', enabled: true, url: 'rtmp://127.0.0.1' }] }]) await assert.rejects(service.configure(invalid as never), { status: 422 });
     await assert.rejects(service.configure({ profile: '4k' } as never), { message: 'Choose supported Go Live settings and valid stream keys.' });
     const result = await service.configure({ destinations: [{ id: 'youtube', enabled: true, streamKey: 'private-test-key?private-query=123' }] });

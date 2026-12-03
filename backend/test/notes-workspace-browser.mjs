@@ -32,7 +32,7 @@ try {
   page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));page.on('request',request=>{if(request.method()==='POST'&&/\/listening$/.test(new URL(request.url()).pathname))listeningStarts.push(request.url());});await page.goto(base);
   await page.getByRole('heading',{name:'Notes rehearsal',exact:true}).waitFor();
   const output=await context.newPage();await output.goto(`${base}/live/prayer`);await output.getByText('Stay on this live cue',{exact:true}).waitFor();
-  await page.bringToFront();await page.getByLabel('Destination group',{exact:true}).selectOption('message');
+  await page.bringToFront();await page.getByRole('button',{name:'Manage slides',exact:true}).click();await page.getByLabel('Destination group',{exact:true}).selectOption('message');
   await page.getByRole('button',{name:'New note',exact:true}).click();
   const dialog=()=>page.getByRole('dialog',{name:'Notes workspace',exact:true});
   const body=()=>dialog().getByLabel('Notes draft text',{exact:true});
@@ -49,9 +49,9 @@ try {
     const s = getComputedStyle(button), r = button.getBoundingClientRect();
     return {height:r.height, color:s.color, radius:s.borderRadius, font:s.fontSize, active:button.classList.contains('is-listening')};
   }));
-  assert.equal(headerControls.length,2);
+  assert.equal(headerControls.length,3);
   assert.equal(headerControls[0].height,32);
-  assert.deepEqual(headerControls[0],headerControls[1],'Inactive Listen and Transcript use the same button dimensions and neutral styling');
+  assert.deepEqual(headerControls[1],headerControls[2],'Inactive Listen and Create & share use consistent neutral styling');
   await dialog().getByRole('button',{name:'Open listening controls',exact:true}).click();
   assert.equal(await page.locator('.notes-listen-trigger.is-listening').count(),0,'Opening controls does not mark listening active');
   const neutral = await page.locator('.notes-listen-trigger').evaluate(el=>getComputedStyle(el).color);
@@ -63,11 +63,45 @@ try {
   assert(selects.length>0);
   for(const s of selects){assert.equal(s.appearance,'none');assert.equal(s.padding,'36px');assert(s.image.includes('svg')&&s.position.includes('12px'));}
   await page.screenshot({path:path.join(artifacts,'notes-neutral-controls.png')});
-  assert.equal(await dialog().getByLabel('Private transcript text',{exact:true}).count(),0,'New Notes opens for manual writing without a transcript');
+  assert.equal(await dialog().getByLabel('Private transcript text',{exact:true}).count(),1,'New Notes always shows the transcript pane without starting audio');
+  assert.equal(await dialog().getByRole('button',{name:/^(Show|Hide) transcript$/}).count(),0);
+  await dialog().getByRole('heading',{name:'Ready to capture the message',exact:true}).waitFor();
+  assert.equal(await dialog().locator('.notes-header-actions .notes-listen-trigger').count(),0);
+  assert.equal(await dialog().locator('.notes-transcript-heading .notes-listen-trigger').count(),1);
+  await until(()=>dialog().locator('[data-empty-subject=transcript] img').evaluate(img=>img.complete&&img.naturalWidth===540),'bundled hybrid artwork loads');
+  assert.equal(await dialog().getByRole('button',{name:'Insert into notes',exact:true}).count(),0,'Empty transcript has no inactive insertion controls');
   assert.equal(await dialog().getByLabel('Notes recognition provider',{exact:true}).count(),0,'Manual Notes does not ask for audio configuration');
   assert((await dialog().boundingBox()).width>=900,'Desktop editor has room for writing and its live preview');
   const created=(await content()).playlists[0].items.find(item=>item.type==='notes'&&item.title==='Untitled notes');assert(created);assert.equal(created.groupId,'message');assert.equal(created.body,'');
   const endpoint=`${base}/api/notes/channels/prayer/items/${created.id}`;
+  // Exercise waiting/live/idle rendering with a synthetic shared session only.
+  // No microphone or recognition service is started.
+  const waitingRoute=url=>url.origin+url.pathname===`${endpoint}/listening/link`;
+  await page.route(waitingRoute,async route=>{
+    const response=await route.fetch(),state=await response.json();
+    await route.fulfill({response,json:{...state,linked:true,sessionId:'fixture-empty-state',afterTurn:-1}});
+  });
+  try{
+    await page.evaluate(()=>{
+      const shared=document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('shared-listening');
+      shared.disconnect();
+      shared.snapshot={session:{id:'fixture-empty-state',channelId:'prayer',source:'notes',ownerId:'fixture',provider:'assemblyai',mode:'assisted',startedAt:Date.now(),state:'listening',linkedNotes:1,linkedChannels:[{channelId:'prayer',kind:'notes',mode:'assisted'}]},result:null,final:false,turn:0};
+    });
+    await dialog().getByRole('heading',{name:'Listening for the first phrase',exact:true}).waitFor();
+    assert.equal(await dialog().locator('[data-empty-subject=transcript]').count(),1);
+    assert.equal(await dialog().getByLabel('Notes live transcript',{exact:true}).count(),0,'Waiting state has no duplicate live placeholder');
+    await page.evaluate(()=>{
+      const shared=document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('shared-listening');
+      shared.snapshot={...shared.snapshot,result:{transcript:'A first thought is arriving.',candidate:null},final:false,turn:1};
+    });
+    await dialog().getByLabel('Notes live transcript',{exact:true}).getByText('A first thought is arriving.',{exact:true}).waitFor();
+    assert.equal(await dialog().locator('[data-empty-subject=transcript]').count(),0,'Live words replace artwork immediately');
+    assert.equal(await body().inputValue(),'','Speech does not insert itself into the draft');
+  }finally{
+    await page.unroute(waitingRoute);
+    await page.evaluate(async()=>{const shared=document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('shared-listening');shared.disconnect();await shared.refresh();});
+  }
+  await dialog().getByRole('heading',{name:'Ready to capture the message',exact:true}).waitFor();
   const note=async()=>(await request.get(endpoint)).json();
   const series=async()=>(await content()).playlists[0].items.filter(item=>item.id===created.id||item.notesSourceId===created.id);
   assert.equal(await update().isDisabled(),true);
@@ -83,6 +117,40 @@ try {
   await dialog().getByRole('button',{name:'Use Emerald theme',exact:true}).click();
   await until(async()=>(await note()).draft.background?.color==='#064e3b','inline appearance autosaved privately');
   assert.notEqual((await series())[0].background?.color,'#064e3b');
+  await dialog().getByRole('button',{name:'Slide backgrounds',exact:true}).click();
+  const backgrounds=page.getByRole('dialog',{name:'Slide backgrounds',exact:true});
+  await backgrounds.getByRole('button',{name:'Apply Verdant background',exact:true}).waitFor();
+  assert.equal(await backgrounds.getByRole('button',{name:/^Apply .* background$/}).count(),18);
+  for(const name of ['Verdant','Aurora','Ember','Prism','Editorial']) {
+    await backgrounds.getByRole('button',{name:`Apply ${name} background`,exact:true}).click();
+    await until(()=>backgrounds.getByRole('button',{name:`Apply ${name} background`,exact:true}).getAttribute('aria-pressed').then(value=>value==='true'),'background selection updates');
+    const chosen=await backgrounds.getByRole('button',{name:`Apply ${name} background`,exact:true}).locator('.background-preset-sample').evaluate(el=>el.style.background);
+    assert.notEqual(chosen,'');
+    await until(async()=>{const saved=(await note()).draft.background?.gradient;return !!saved&&await page.evaluate(({saved,chosen})=>{const sample=document.createElement('div');sample.style.background=saved;return sample.style.background===chosen;},{saved,chosen});},`${name} background saves privately`);
+    assert.equal((await series())[0].body,'','Browsing backgrounds never publishes the draft');
+  }
+  await backgrounds.getByRole('button',{name:'Apply Aurora background',exact:true}).click();
+  await page.screenshot({path:path.join(artifacts,'notes-background-gallery.png')});
+  await page.keyboard.press('Escape');
+  await backgrounds.waitFor({state:'hidden'});
+  assert.equal(await dialog().getByRole('button',{name:'Slide backgrounds',exact:true}).evaluate(el=>el===document.activeElement),true,'Closing backgrounds restores focus without closing Notes');
+  for(const [width,height] of [[1024,600],[640,560]]) {
+    await page.setViewportSize({width,height});
+    await dialog().getByRole('button',{name:'Slide backgrounds',exact:true}).click();
+    const lastBackground=backgrounds.getByRole('button',{name:'Apply Black background',exact:true});
+    await lastBackground.scrollIntoViewIfNeeded();
+    assert(await lastBackground.evaluate(el=>{const b=el.getBoundingClientRect(),hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return b.top>=0&&b.bottom<=innerHeight&&b.right<=innerWidth&&(hit===el||el.contains(hit));}),`Last background reachable at ${width}×${height}`);
+    await page.screenshot({path:path.join(artifacts,`notes-backgrounds-${width}.png`)});
+    await page.keyboard.press('Escape');
+  }
+  await page.setViewportSize({width:1512,height:982});
+  await closeNote();
+  await page.getByRole('article',{name:/Slide \d+: Untitled notes/}).hover();
+  await page.getByRole('article',{name:/Slide \d+: Untitled notes/}).getByRole('button',{name:'Edit',exact:true}).click();
+  await body().waitFor();
+  assert.match(await dialog().getByRole('button',{name:'Slide backgrounds',exact:true}).innerText(),/Aurora/,'A creative background survives reopening');
+  await dialog().getByRole('button',{name:'Use Emerald theme',exact:true}).click();
+  await until(async()=>(await note()).draft.background?.color==='#064e3b','classic background still works after browsing');
   await page.screenshot({path:path.join(artifacts,'notes-appearance-inspector.png')});
   await closeNote();
   // Seed private speech through its durable store. These phrases are fixtures,
@@ -96,10 +164,11 @@ try {
   assert.equal(await appearance().getAttribute('aria-expanded'),'true','Appearance expands again when reopening Notes');
   assert.equal(await dialog().getByRole('button',{name:'Use Emerald theme',exact:true}).getAttribute('aria-pressed'),'true','Private styling survives reopening');
   await appearance().click();
-  assert.equal(await dialog().getByLabel('Private transcript text',{exact:true}).count(),0,'Saved speech stays optional');
-  await dialog().getByRole('button',{name:'Show transcript',exact:true}).click();
+  assert.equal(await dialog().getByLabel('Private transcript text',{exact:true}).count(),1,'Saved speech is available immediately');
+  assert.equal(await dialog().locator('[data-empty-subject=transcript]').count(),0,'Artwork disappears when speech exists');
+  await dialog().getByRole('group',{name:'Private transcript text',exact:true}).waitFor();
   const transcript=dialog().getByLabel('Private transcript text',{exact:true});assert.match((await transcript.getByRole('button').allTextContents()).join('\n\n'),/PRIVATE transcript preamble/);
-  await dialog().getByRole('button',{name:'Copy transcript',exact:true}).click();assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),(await transcript.getByRole('button').allTextContents()).join('\n\n'));
+  await dialog().getByRole('button',{name:'Transcript options',exact:true}).click();await page.getByRole('menuitem',{name:'Copy transcript',exact:true}).click();assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),(await transcript.getByRole('button').allTextContents()).join('\n\n'));
   await body().fill('Before. After.');
   await body().evaluate(element=>{element.focus();element.setSelectionRange(8,8);element.dispatchEvent(new Event('select',{bubbles:true}));element.dispatchEvent(new Event('keyup',{bubbles:true}));});
   const selected='Hope grows when we act together.';
@@ -166,7 +235,7 @@ try {
   assert.deepEqual(await selectedPhrases(),[0],'Clear removes the previous range anchor');
   await clearPhraseSelection();await phrases.nth(2).click();
   await closeNote();await openNote('Untitled notes');
-  await dialog().getByRole('button',{name:'Show transcript',exact:true}).click();
+  await dialog().getByRole('group',{name:'Private transcript text',exact:true}).waitFor();
   assert.deepEqual(await selectedPhrases(),[],'Reopening Notes clears phrase selection');
   await phrases.nth(0).click({modifiers:['Shift']});
   assert.deepEqual(await selectedPhrases(),[0],'Reopening Notes resets the range anchor');
@@ -192,7 +261,7 @@ try {
   await closeNote();
   await openNote('Untitled notes');
   assert.equal(await body().inputValue(),'Before. After.','The explicit close button preserves the saved private draft');
-  await dialog().getByRole('button',{name:'Show transcript',exact:true}).click();
+  await dialog().getByRole('group',{name:'Private transcript text',exact:true}).waitFor();
   await phrases.nth(0).click();await phrases.nth(2).click({modifiers:['Shift']});
   await dialog().getByRole('button',{name:'Open listening controls',exact:true}).click();
   const closeListening=page.getByRole('button',{name:'Close listening controls',exact:true});
@@ -609,19 +678,19 @@ try {
   await page.setViewportSize({width:375,height:844});
   await until(()=>dialog().evaluate(element=>{const r=element.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1&&! (element.scrollWidth>element.clientWidth+1); }),'Notes fits the mobile viewport',3000);
   await checkFooter('Mobile writing');
-  await dialog().getByRole('button',{name:/^Preview\s*\d*$/}).click();await preview().waitFor({state:'visible'});
+  await preview().scrollIntoViewIfNeeded();await preview().waitFor({state:'visible'});
   await checkFooter('Mobile preview');
   await page.screenshot({path:path.join(artifacts,'notes-mobile-preview.png')});
-  await dialog().getByRole('button',{name:'Transcript',exact:true}).click();await dialog().getByLabel('Private transcript text',{exact:true}).waitFor({state:'visible'});
+  await transcript.scrollIntoViewIfNeeded();await dialog().getByLabel('Private transcript text',{exact:true}).waitFor({state:'visible'});
   await checkFooter('Mobile transcript');
   const mobilePhrases=dialog().getByLabel('Private transcript text',{exact:true}).getByRole('button');
   await mobilePhrases.first().click();
   const mobileInsert=dialog().getByRole('button',{name:'Insert into notes',exact:true});
-  const bounds=await mobileInsert.boundingBox();assert(bounds.y>=0&&bounds.y+bounds.height<=844,'Mobile insertion action stays visible');
+  await mobileInsert.scrollIntoViewIfNeeded();const bounds=await mobileInsert.boundingBox();assert(bounds.y>=0&&bounds.y+bounds.height<=844,'Mobile insertion action stays visible');
   await mobileInsert.click();await body().waitFor({state:'visible'});
   await dialog().getByRole('button',{name:'Undo transcript insertion',exact:true}).click();
   assert.equal(await body().inputValue(),'Private wording with the newest closing edit.');
-  await dialog().getByRole('button',{name:'Write',exact:true}).click();await body().waitFor({state:'visible'});
+  await body().scrollIntoViewIfNeeded();await body().waitFor({state:'visible'});
   assert.deepEqual(listeningStarts,[],'Manual editing, transcript review and preview never start a microphone');
   // Explicit presentation should prepare and take the selected point without
   // making the operator close Notes or visit Studio. Use a real scene command
@@ -666,7 +735,7 @@ try {
   assert.equal(await dialog().isVisible(),true);
   assert.deepEqual(errors,[]);
 
-  await fs.writeFile(path.join(artifacts,'report.json'),JSON.stringify({passed:true,scope:'Browser authoring with seeded transcript fixtures; no ASR accuracy claim.',checks:['Manual creation in selected group','Live WYSIWYG preview and automatic private draft saving','Inline appearance persists privately then applies explicitly','Transcript insertion at cursor preserves existing notes','Failed Update retains draft and retries','One-step split update stays open','Stable IDs through repeated saves and child reopening','Later typing stays private during an in-flight update','Keyboard update shortcut','Closing drains in-flight autosave and newest edits','Removed pointers preserve unrelated slides','Shared audience cue and Studio Program unchanged','375px mobile Write/Preview/Transcript with visible Update footer','Appearance expanded by default','Single and selected-group transcript drag with undo and cancel','Shift-click inclusive ranges, endpoint adjustment, reset behavior, and ordered native group drag','Escape clears phrase selection and anchor without dismissing Notes, with nested popover precedence','Precise live insertion marker with line movement, empty/scrolled fields, and cancellation cleanup','Smooth stationary edge auto-scroll with accurate insertion and immediate stop/boundary handling','Smooth transcript follow and reduced-motion preference','Final live words remain until persisted phrase arrives without height collapse or duplicate','Transcript follows new speech, pauses during review, and resumes on request','Explicit Present prepares selected point and takes Notes scene without closing','Failed preparation cannot take Program'],errors},null,2));
+  await fs.writeFile(path.join(artifacts,'report.json'),JSON.stringify({passed:true,scope:'Browser authoring with seeded transcript fixtures; no ASR accuracy claim.',checks:['Manual creation in selected group','Live WYSIWYG preview and automatic private draft saving','Inline appearance persists privately then applies explicitly','18 built-in backgrounds preview and save privately, survive reopening, restore keyboard focus and remain reachable in short and narrow viewports','Transcript insertion at cursor preserves existing notes','Failed Update retains draft and retries','One-step split update stays open','Stable IDs through repeated saves and child reopening','Later typing stays private during an in-flight update','Keyboard update shortcut','Closing drains in-flight autosave and newest edits','Removed pointers preserve unrelated slides','Shared audience cue and Studio Program unchanged','375px stacked Transcript, Write and Preview with visible Update footer','Appearance expanded by default','Single and selected-group transcript drag with undo and cancel','Shift-click inclusive ranges, endpoint adjustment, reset behavior, and ordered native group drag','Escape clears phrase selection and anchor without dismissing Notes, with nested popover precedence','Precise live insertion marker with line movement, empty/scrolled fields, and cancellation cleanup','Smooth stationary edge auto-scroll with accurate insertion and immediate stop/boundary handling','Smooth transcript follow and reduced-motion preference','Final live words remain until persisted phrase arrives without height collapse or duplicate','Transcript follows new speech, pauses during review, and resumes on request','Explicit Present prepares selected point and takes Notes scene without closing','Failed preparation cannot take Program'],errors},null,2));
   console.log(`PASS: Notes live preview, autosave, transcript insertion, stable repeated updates, private/public boundaries, inline appearance and mobile panes. Speech is a fixture. Artifacts: ${artifacts}`);
 }catch(error){console.error(logs.slice(-3000));if(page)await page.screenshot({path:path.join(artifacts,'failure.png')}).catch(()=>{});console.error(artifacts);throw error;}
 finally{await browser?.close();if(server&&server.exitCode===null&&server.signalCode===null){const exited=new Promise(resolve=>server.once('exit',resolve));server.kill('SIGTERM');await exited;}await fs.rm(directory,{recursive:true,force:true});}

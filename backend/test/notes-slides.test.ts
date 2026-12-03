@@ -42,3 +42,16 @@ test('Notes series refuses stale IDs and cannot overwrite an independent slide o
   assert.equal(result[1],unrelatedMarked,'A different content type is never removed as a generated Note');
   assert.deepEqual(items,[root,other]);
 });
+
+import { nextNotesSlideIndex } from '../../shared/notes-navigation.js';
+test('Notes next and previous stay within their own workspace, including legacy interleaved slides',()=>{
+  const items=[note('first','Sunday'),note('other','Next Sunday'),note('child','Point two',{notesSourceId:'first'}),note('last','Point three',{notesSourceId:'first'})];
+  assert.equal(nextNotesSlideIndex(items,0,1),2);
+  assert.equal(nextNotesSlideIndex(items,2,-1),0);
+  assert.equal(nextNotesSlideIndex(items,2,1),3);
+  assert.equal(nextNotesSlideIndex(items,3,1),null);
+  assert.equal(nextNotesSlideIndex(items,0,-1),null);
+  assert.equal(nextNotesSlideIndex(items,1,1),null);
+  assert.equal(nextNotesSlideIndex(items,1,-1),null);
+  assert.equal(nextNotesSlideIndex([note('orphan','Keep independent',{notesSourceId:'absent'}),note('other','Other')],0,1),null);
+});

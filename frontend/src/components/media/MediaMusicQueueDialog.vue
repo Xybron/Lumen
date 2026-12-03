@@ -20,7 +20,7 @@ watch(() => props.open, open => { if (open) requestAnimationFrame(() => selected
 async function remove(track: string) {
   if (removing.value || !identity.can('*', 'author')) return;
   const current = content.content.music.current === track;
-  if (!await confirmAction({ title: 'Remove track from music?', description: `“${name(track)}” will be removed from the music queue${current ? ' and the current track selection' : ''}.`, note: 'If this track is playing, removing it stops that music. The file stays in Media.', confirmLabel: 'Remove track', tone: 'danger' })) return;
+  if (!await confirmAction({ title: 'Remove track from music?', items: [{ name: name(track), description: 'Music track', kind: 'lyrics' }], description: `This track will be removed from the music queue${current ? ' and the current track selection' : ''}.`, note: 'If this track is playing, removing it stops that music. The file stays in Media.', confirmLabel: 'Remove track', tone: 'danger' })) return;
   if (!identity.can('*', 'author')) return;
   removing.value = true;
   try {

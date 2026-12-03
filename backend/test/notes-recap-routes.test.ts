@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import express from 'express';
+import type { AddressInfo } from 'node:net';
+import type { LocalListener } from '../src/local-listener.js';
+import { defaultRecapDesign } from '../../shared/recap.js';
+
+test('recaps enforce channel access, recheck access after AI, and keep source and draft private',async t=>{
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-recap-route-'));process.env.LUMEN_DATA_DIR=directory;
+  const {initDb}=await import('../src/db.js'),identity=initDb();const {login,createUser,setGrant}=await import('../src/auth.js');
+  const admin={Cookie:`lumen_session=${login('admin','admin')!.sessionId}`},author=createUser('recap-author','Author','test-password')!;setGrant(author.id,'channel','author');const authorHeaders={Cookie:`lumen_session=${login('recap-author','test-password')!.sessionId}`};
+  const {CONTENT_FILE}=await import('../src/paths.js');const content={version:2,channels:[{id:'channel',kind:'notes',playlistId:'deck'}],playlists:[{id:'deck',items:[{id:'note',type:'notes',title:'Faith',body:'Published words',layout:'statement'}]}]};await fs.writeFile(CONTENT_FILE,JSON.stringify(content));
+  const recapContent={title:'Faith',preacher:'',mainScripture:'',serviceDate:'',sections:[{kind:'summary',heading:'Summary',paragraphs:['Faith remains steady when circumstances change.'],points:[]}],reviewNotes:[]};
+  let generatedSource='';
+  let calls=0,wait:Promise<void>|undefined,release:(()=>void)|undefined;
+  const {createNotes}=await import('../src/notes.js');const notes=createNotes({listener:{} as LocalListener,otherListeningActive:()=>false,recapOptions:{key:async()=>'synthetic',fetch:async(_url,init)=>{calls++;generatedSource=JSON.parse(JSON.parse(String(init?.body)).messages[1].content).transcript;await wait;return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(recapContent)}}]});}}});
+  const app=express();app.use(express.json());app.use('/api',notes.router);const server=app.listen(0,'127.0.0.1');await new Promise<void>(resolve=>server.once('listening',resolve));
+  t.after(async()=>{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));notes.close();identity.close();await fs.rm(directory,{recursive:true,force:true});});
+  const url=`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/notes/channels/channel/items/note`,source='This is a synthetic sermon transcript about faith. We should keep steady when circumstances change.';
+  const generate=(headers=admin,revision=0)=>fetch(`${url}/recap/generate`,{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify({revision,source:'pasted',text:source})});
+  assert.equal((await fetch(`${url}/recap`)).status,401);
+  const before=await(await fetch(url,{headers:admin})).json(),response=await generate();assert.equal(response.status,200);const first=(await response.json()).recap;assert.equal(first.source.text,source);assert.equal(first.revision,1);assert.equal(response.headers.get('cache-control'),'private, no-store');
+  assert.equal((await generate()).status,409);assert.equal(calls,1);
+  const edit=await fetch(`${url}/recap`,{method:'PUT',headers:{...admin,'content-type':'application/json'},body:JSON.stringify({revision:1,content:{...recapContent,title:'Edited'},design:defaultRecapDesign})});assert.equal(edit.status,200);
+  wait=new Promise(resolve=>release=resolve);const pending=generate(authorHeaders,2);while(calls<2)await new Promise(resolve=>setTimeout(resolve,5));setGrant(author.id,'channel','viewer');release!();assert.equal((await pending).status,403);
+  const saved=(await(await fetch(`${url}/recap`,{headers:admin})).json()).recap;assert.equal(saved.content.title,'Edited');assert.equal(saved.revision,2);assert.equal((await fetch(`${url}/recap`,{headers:authorHeaders})).status,403);
+  assert.deepEqual((await(await fetch(url,{headers:admin})).json()).draft,before.draft);assert.equal(await fs.readFile(CONTENT_FILE,'utf8'),JSON.stringify(content));
+  // A selection creates an independent saved set. IDs are resolved on the server,
+  // scoped to this note, and remain in transcript order regardless of click order.
+  const {NotesStore}=await import('../src/notes-store.js'),store=new NotesStore(path.join(directory,'notes.db'));
+  const one=store.appendSegment('channel','note','test',1,'First selected passage with enough text to form a useful recap.',false)!;
+  const excluded=store.appendSegment('channel','note','test',2,'Private unselected words must never be sent to the generator.',false)!;
+  const three=store.appendSegment('channel','note','test',3,'The second selected passage completes our teaching for today.',false)!;
+  const beforeSelection=store.get('channel','note');
+  const createSelection=(ids:number[])=>fetch(`${url}/recap/generate`,{method:'POST',headers:{...admin,'content-type':'application/json'},body:JSON.stringify({revision:0,newSet:true,source:'transcript',segmentIds:ids})});
+  const selectedResponse=await createSelection([three.id,one.id]);assert.equal(selectedResponse.status,200);
+  const selected=(await selectedResponse.json()).recap;
+  assert.equal(generatedSource,`${one.text}\n\n${three.text}`);assert.equal(selected.source.text,generatedSource);assert.equal(selected.source.phrases,2);assert.notEqual(selected.id,saved.id);
+  assert.deepEqual(store.get('channel','note'),beforeSelection);
+  assert.deepEqual((await(await fetch(`${url}/recap?set=${saved.id}`,{headers:admin})).json()).recap,saved);
+  const sets=(await(await fetch(`${url}/recaps`,{headers:admin})).json()).recaps;assert.equal(sets.length,2);assert(!JSON.stringify(sets).includes(excluded.text));
+  const callsBefore=calls;assert.equal((await createSelection([one.id,999999])).status,409);assert.equal(calls,callsBefore);
+  const unrelated=store.appendSegment('channel','other','test',1,'Another note must not be read through selected IDs.',false)!;
+  assert.equal((await createSelection([unrelated.id])).status,409);assert.equal(calls,callsBefore);
+  store.clearTranscript('channel','note',three.id);assert.equal((await createSelection([one.id])).status,409);
+  assert.equal(store.getRecap('channel','note',selected.id)?.source.text,selected.source.text,'clearing transcript keeps saved creative sources');
+  const oldEdit=await fetch(`${url}/recap?set=${saved.id}`,{method:'PUT',headers:{...admin,'content-type':'application/json'},body:JSON.stringify({revision:saved.revision,content:{...recapContent,title:'Older set edited safely'},design:defaultRecapDesign})});assert.equal(oldEdit.status,200);
+  assert.equal(store.getRecap('channel','note')?.id,selected.id,'editing an old set does not replace the latest set');
+  assert.equal((await fetch(`${url}/recap?set=missing`,{method:'PUT',headers:{...admin,'content-type':'application/json'},body:JSON.stringify({revision:0,content:recapContent,design:defaultRecapDesign})})).status,404);
+  assert.equal((await fetch(`${url.replace('/items/note','')}/library`,{headers:authorHeaders})).status,403);
+  const library=(await(await fetch(`${url.replace('/items/note','')}/library`,{headers:admin})).json()).entries;assert.equal(library.length,1);assert.equal(library[0].recaps.length,2);
+  store.close();
+  content.playlists[0].items=[];await fs.writeFile(CONTENT_FILE,JSON.stringify(content));assert.equal((await fetch(`${url}/recap`,{headers:admin})).status,404);
+});

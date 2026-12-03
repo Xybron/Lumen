@@ -125,3 +125,15 @@ test('settings API requires local identity and admin writes; multiple operators 
     await f.unchanged();
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });
+
+test('church logo is normalized, retained by older clients, and removable without changing other settings',async()=>{
+  const sharp=(await import('sharp')).default,f=await fixture();await f.store.read();
+  const data=await sharp({create:{width:600,height:200,channels:4,background:'#80a078'}}).png().toBuffer();
+  const saved=await f.store.update({revision:0,name:'Grace Church',location:'Accra',logo:`data:image/png;base64,${data.toString('base64')}`});
+  const logo=saved.workspace.logo!;assert(logo.startsWith('data:image/png;base64,'));
+  const meta=await sharp(Buffer.from(logo.split(',')[1],'base64')).metadata();assert.equal(meta.width,384);assert.equal(meta.height,128);
+  const retained=await f.store.update({revision:1,name:'Grace Church',location:'Ghana'});assert.equal(retained.workspace.logo,logo);
+  await assert.rejects(f.store.update({revision:2,name:'Grace Church',location:'Ghana',logo:'data:image/png;base64,YmFk'}),/valid image/);
+  await assert.rejects(f.store.update({revision:2,name:'Grace Church',location:'Ghana',logo:'https://example.com/logo.png'}));
+  const cleared=await f.store.update({revision:2,name:'Grace Church',location:'Ghana',logo:''});assert.equal(cleared.workspace.logo,'');await f.unchanged();
+});

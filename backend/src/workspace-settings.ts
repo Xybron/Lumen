@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import fs from 'node:fs/promises';
 import { constants, type Stats } from 'node:fs';
 import path from 'node:path';
@@ -10,11 +11,12 @@ import type { WorkspaceSettingsData, WorkspaceSettingsSnapshot, WorkspaceSetting
 
 const name = z.string().trim().min(1).max(80).regex(/^[^\u0000-\u001f\u007f]*$/);
 const location = z.string().trim().max(120).regex(/^[^\u0000-\u001f\u007f]*$/);
-const updateSchema = z.object({ revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER - 1), name, location }).strict();
+const logo = z.string().max(600000).regex(/^(?:data:image\/png;base64,[A-Za-z0-9+/=]+)?$/);
+const updateSchema = z.object({ revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER - 1), name, location, logo: logo.optional() }).strict();
 const storedSchema = z.object({
   version: z.literal(1),
   workspace: z.object({
-    id: z.string().uuid(), name, location, revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+    id: z.string().uuid(), name, location, logo: logo.optional(), revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
     updatedAt: z.string().datetime(), mode: z.enum(['local', 'provisioned']),
   }).strict(),
   license: z.object({
@@ -23,7 +25,7 @@ const storedSchema = z.object({
   }).strict(),
 }).strict();
 type StoredSettings = z.infer<typeof storedSchema>;
-const LIMIT = 8192;
+const LIMIT = 700000;
 const code = (error: unknown) => (error as NodeJS.ErrnoException).code;
 const privateFile = (stat: Stats) => stat.isFile() && stat.nlink === 1
   && (process.platform === 'win32' || (stat.mode & 0o077) === 0) && (!process.getuid || stat.uid === process.getuid());
@@ -125,7 +127,16 @@ export class WorkspaceSettingsStore {
       if (!parsed.success) throw new WorkspaceSettingsError('Enter a church name of 1–80 characters and a location of up to 120 characters.', 400);
       const update: WorkspaceSettingsUpdate = parsed.data, previous = await this.load();
       if (previous.workspace.revision !== update.revision) throw new WorkspaceSettingsError('Workspace settings changed. Reload them before saving.', 409);
-      const next: StoredSettings = { ...previous, workspace: { ...previous.workspace, name: update.name, location: update.location,
+      let normalizedLogo=previous.workspace.logo;
+      if(update.logo!==undefined){
+        if(!update.logo)normalizedLogo='';
+        else try{
+          const png=await sharp(Buffer.from(update.logo.split(',')[1],'base64'),{limitInputPixels:4000000,animated:false}).rotate().resize({width:384,height:192,fit:'inside',withoutEnlargement:true}).png().toBuffer();
+          normalizedLogo=`data:image/png;base64,${png.toString('base64')}`;
+          if(normalizedLogo.length>600000)throw Error();
+        }catch{throw new WorkspaceSettingsError('Choose a PNG logo with a valid image, up to 4 megapixels.',400);}
+      }
+      const next: StoredSettings = { ...previous, workspace: { ...previous.workspace, name: update.name, location: update.location, ...(normalizedLogo===undefined?{}:{logo:normalizedLogo}),
         revision: previous.workspace.revision + 1, updatedAt: new Date().toISOString() } };
       await this.writeStored(next, false);
       return { workspace: next.workspace, license: next.license };

@@ -185,9 +185,9 @@ export const useWorshipStore=defineStore('worship',()=>{
     const request=worshipRequest<BibleBook[]>(`/books?version=${encodeURIComponent(version)}`,{signal:AbortSignal.timeout(8000)}).then(value=>{if(epoch===libraryEpoch)bookCache.set(version,{at:Date.now(),value});return value;}).finally(()=>{if(bookReads.get(version)===request)bookReads.delete(version);});
     bookReads.set(version,request);return request;
   }
-  function refreshAi():Promise<void>{
+  function refreshAi(force=false):Promise<void>{
     if(aiRead)return aiRead;
-    if(aiStatus.value&&Date.now()-aiAt<30000)return Promise.resolve();
+    if(!force&&aiStatus.value&&Date.now()-aiAt<30000)return Promise.resolve();
     const epoch=readEpoch;
     const request=worshipRequest<ListeningStatus>('/listening/status',{signal:AbortSignal.timeout(8000)}).then(value=>{if(epoch===readEpoch){aiStatus.value=value;aiAt=Date.now();}}).finally(()=>{if(aiRead===request)aiRead=undefined;});
     aiRead=request;return request;

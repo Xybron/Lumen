@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyStateArtwork from '@/components/empty-state/EmptyStateArtwork.vue';
 import { SkeletonIndicator } from '@/components/ui/skeleton';
 import { computed, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
@@ -118,7 +119,7 @@ onBeforeRouteLeave(async () => await mayDiscard());
     <main v-if="!team.ready" class="team-layout" aria-busy="true">
       <aside class="team-library">
         <div class="team-library-heading"><h1>Shared drafts</h1></div>
-        <label class="team-search"><Search :size="15" /><input v-model="search" type="search" placeholder="Find a draft…" aria-label="Search shared drafts" /></label>
+        <label data-field-group class="team-search"><Search :size="15" /><input v-model="search" type="search" placeholder="Find a draft…" aria-label="Search shared drafts" /></label>
         <p class="team-inline-empty" role="status">Opening this workspace…</p>
       </aside>
       <section class="team-editor-area"><div class="team-library-welcome"><UsersRound :size="26" /><h1>Team workspace</h1><p>Reading this station's settings and the drafts saved on this device.</p></div></section>
@@ -149,9 +150,9 @@ onBeforeRouteLeave(async () => await mayDiscard());
         <aside class="team-library">
           <div class="team-library-heading"><label class="team-team-select"><span class="sr-only">Team workspace</span><select :value="team.teamId" aria-label="Team workspace" @change="switchTeam"><option v-for="item in team.teams" :key="item.id" :value="item.id">{{ item.name }}</option></select></label><button type="button" class="team-icon-button" title="Workspace settings" aria-label="Workspace settings" @click="router.push({ name: 'settings', query: { section: 'sharing' } })"><Settings2 :size="15" /></button></div>
           <div class="team-role-line"><ShieldCheck :size="12" />{{ team.role || 'Checking access' }}<button type="button" class="team-text-button" @click="workspaceOpen = true">Switch / join</button></div>
-          <label class="team-search"><Search :size="15" /><input v-model="search" type="search" placeholder="Find a draft…" aria-label="Search shared drafts" /></label>
+          <label data-field-group class="team-search"><Search :size="15" /><input v-model="search" type="search" placeholder="Find a draft…" aria-label="Search shared drafts" /></label>
           <div class="team-library-filters"><label class="sr-only" for="team-kind-filter">Draft type</label><select id="team-kind-filter" v-model="kindFilter"><option value="all">All drafts</option><option v-for="kind in kinds" :key="kind.id" :value="kind.id">{{ kind.label }}</option></select><span>{{ filteredResources.length }}</span></div>
-          <div class="team-resource-list"><button v-for="resource in filteredResources" :key="resource.id" type="button" class="team-resource" :class="{ selected: resource.id === selectedId }" @click="selectResource(resource)"><span class="team-resource-icon"><component :is="kindIcon(resource.kind)" :size="18" /></span><span><b>{{ resource.name }}</b><small>{{ kindLabel(resource.kind) }} · Rev {{ resource.revision }}</small></span></button><p v-if="!filteredResources.length" class="team-inline-empty">{{ search ? 'No matching drafts.' : 'Your shared drafts will appear here.' }}</p></div>
+          <div class="team-resource-list"><button v-for="resource in filteredResources" :key="resource.id" type="button" class="team-resource" :class="{ selected: resource.id === selectedId }" @click="selectResource(resource)"><span class="team-resource-icon"><component :is="kindIcon(resource.kind)" :size="18" /></span><span><b>{{ resource.name }}</b><small>{{ kindLabel(resource.kind) }} · Rev {{ resource.revision }}</small></span></button><div v-if="!filteredResources.length" class="team-inline-empty"><p>{{ search ? 'No matching drafts.' : 'Your shared drafts will appear here.' }}</p></div></div>
           <div class="team-new-drafts"><span class="team-section-label">Create a draft</span><div><button v-for="kind in kinds" :key="kind.id" type="button" class="team-button" :disabled="readonly" @click="newDraft(kind.id)"><component :is="kind.icon" :size="14" />{{ kind.label }}</button></div></div>
           <button type="button" class="team-button team-share-station" :disabled="readonly || actionBusy || !!team.pendingCount" @click="capture"><Upload :size="14" />Copy selected station drafts</button>
           <p class="team-subtle">Copies the selected scene and focused channel only. Local media and live inputs are not uploaded.</p>
@@ -164,7 +165,7 @@ onBeforeRouteLeave(async () => await mayDiscard());
             <div v-if="newerRevision && dirty" class="team-banner warning" role="status"><AlertCircle :size="14" /><span>A teammate saved a newer revision. Your unsaved edits are kept; saving will let you review any conflict.</span></div>
             <TeamDraftEditor :kind="draftKind" v-model:document="draftDocument" :readonly="readonly" />
           </template>
-          <div v-else class="team-library-welcome"><span class="team-welcome-icon"><FolderOpen :size="28" :stroke-width="1.4" /></span><h1>Ready for the next service.</h1><p>Select a shared draft, create something new, or copy selected preparation from this station.</p><div class="team-welcome-kind-grid"><button v-for="kind in kinds" :key="kind.id" type="button" :disabled="readonly" @click="newDraft(kind.id)"><component :is="kind.icon" :size="20" /><b>{{ kind.label }}</b><span>New draft <Plus :size="12" /></span></button></div><small>Team edits never change Program automatically.</small></div>
+          <div v-else class="team-library-welcome"><EmptyStateArtwork subject="team" /><h1>Ready for the next service.</h1><p>Select a shared draft, create something new, or copy selected preparation from this station.</p><div class="team-welcome-kind-grid"><button v-for="kind in kinds" :key="kind.id" type="button" :disabled="readonly" @click="newDraft(kind.id)"><component :is="kind.icon" :size="20" /><b>{{ kind.label }}</b><span>New draft <Plus :size="12" /></span></button></div><small>Team edits never change Program automatically.</small></div>
           <footer class="team-editor-footer"><ShieldCheck :size="13" /><span>Live scene switching and Main audio stay local</span><span v-if="selected">{{ displayDate(selected.updated_at) }}</span></footer>
         </section>
       </main>

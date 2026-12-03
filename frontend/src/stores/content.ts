@@ -8,6 +8,7 @@ import { subscribeWs } from '@/lib/ws';
 import { shortId } from '@/lib/ids';
 import { orderPresentationGroups, groupDescendants } from '@/lib/presentation-groups';
 import { defaultTimerConfig } from '../../../shared/timers.js';
+import { removeChannelsFromContent, restoreChannelsToContent, type RemovedChannels } from '@/lib/channel-removal';
 import type { BroadcastMsg, Channel, ChannelKind, Content, Item, Playlist } from '@/types';
 
 // Content is plain JSON by schema, but reactivity wraps it in Proxies that
@@ -164,9 +165,16 @@ export const useContentStore = defineStore('content', () => {
   // A channel is a presentation lane backed by its own playlist. Creating one
   // adds the playlist, the channel, and its routing-matrix source together.
   async function addChannel(name: string, kind: ChannelKind = 'presentation') {
-    const playlistId = shortId('plst');
-    const channelId = shortId('chnl');
+    if (kind === 'scripture' || kind === 'notes') {
+      const existing = channels.value.find(channel => channel.kind === kind);
+      if (existing) return { channelId: existing.id, playlistId: existing.playlistId };
+      name = kind === 'notes' ? 'Notes' : 'Scripture';
+    }
+    let playlistId = shortId('plst');
+    let channelId = shortId('chnl');
     const saved = await save((d) => {
+      const existing = ['scripture','notes'].includes(kind) && d.channels.find(channel => channel.kind === kind);
+      if (existing) { channelId = existing.id; playlistId = existing.playlistId; return; }
       d.playlists.push({ id: playlistId, name, items: [] });
       d.channels.push({ id: channelId, name, kind, playlistId, defaultMode: 'manual', ...(kind === 'timer' ? { timer: defaultTimerConfig() } : {}) });
       d.sources.push({ id: shortId('src'), kind: 'channel', ref: channelId });
@@ -194,9 +202,9 @@ export const useContentStore = defineStore('content', () => {
   }
 
   async function renameChannel(channelId: string, name: string) {
-    await save((d) => {
+    return save((d) => {
       const ch = d.channels.find((c) => c.id === channelId);
-      if (!ch) return;
+      if (!ch || ['scripture','notes'].includes(ch.kind)) return;
       ch.name = name;
       // Keep the backing playlist's name in step so the editor header matches.
       const pl = d.playlists.find((p) => p.id === ch.playlistId);
@@ -205,22 +213,56 @@ export const useContentStore = defineStore('content', () => {
   }
 
   async function removeChannel(channelId: string) {
-    const ch = channels.value.find((c) => c.id === channelId);
-    if (!ch) return;
-    const playlistId = ch.playlistId;
-    await save((d) => {
-      d.channels = d.channels.filter((c) => c.id !== channelId);
-      d.playlists = d.playlists.filter((p) => p.id !== playlistId);
-      d.sources = d.sources.filter((s) => !(s.kind === 'channel' && s.ref === channelId));
-      const srcIds = new Set(d.sources.map((s) => s.id));
-      d.routes = d.routes.filter((r) => srcIds.has(r.sourceId));
-      // Clear a Program/Preview selection that pointed at a removed source.
-      if (d.program.programSourceId && !srcIds.has(d.program.programSourceId)) d.program.programSourceId = null;
-      if (d.program.previewSourceId && !srcIds.has(d.program.previewSourceId)) d.program.previewSourceId = null;
-    });
-    if (activePlaylistId.value === playlistId) {
-      activePlaylistId.value = playlists.value[0]?.id ?? null;
+    return removeChannels([channelId]);
+  }
+  async function removeChannels(ids: string[]) {
+    if (channels.value.some(channel => ['scripture','notes'].includes(channel.kind) && ids.includes(channel.id))) throw new Error('Scripture and Notes are permanent shared channels.');
+    let removed: RemovedChannels | undefined;
+    const saved = await save(draft => { removed = removeChannelsFromContent(draft, ids); });
+    if (!saved || !removed) return null;
+    if (!playlists.value.some(playlist => playlist.id === activePlaylistId.value)) activePlaylistId.value = playlists.value[0]?.id ?? null;
+    return removed;
+  }
+  async function restoreChannels(removed: RemovedChannels) {
+    await load({ force: true });
+    if (loadError.value) throw new Error('Could not refresh the station. Please try again.');
+    return save(draft => restoreChannelsToContent(draft, removed));
+  }
+  async function duplicateChannel(id: string) {
+    const source = channels.value.find(channel => channel.id === id);
+    if (source && ['scripture','notes'].includes(source.kind)) throw new Error('Scripture and Notes each have one shared channel.');
+    const playlist = source && playlistForChannel(id);
+    if (!source || !playlist) throw new Error('This channel is no longer available.');
+    const channelId = shortId('chnl'), playlistId = shortId('plst');
+    const channel: Channel = JSON.parse(JSON.stringify(source));
+    const copied: Playlist = JSON.parse(JSON.stringify(playlist));
+    const itemIds = new Map(copied.items.map(item => [item.id, shortId('itm')]));
+    const groupIds = new Map((copied.groups ?? []).map(group => [group.id, shortId('grp')]));
+    channel.id = channelId; channel.playlistId = playlistId; channel.name = `${source.name.slice(0, 90)} copy`;
+    copied.id = playlistId; copied.name = channel.name;
+    for (const item of copied.items) {
+      item.id = itemIds.get(item.id)!;
+      if (item.notesSourceId) item.notesSourceId = itemIds.get(item.notesSourceId);
+      if (item.groupId) item.groupId = groupIds.get(item.groupId);
     }
+    for (const group of copied.groups ?? []) { group.id = groupIds.get(group.id)!; if (group.parentId) group.parentId = groupIds.get(group.parentId); }
+    const saved = await save(draft => {
+      const index = draft.channels.findIndex(item => item.id === id);
+      if (index < 0) throw new Error('This channel is no longer available.');
+      draft.channels.splice(index + 1, 0, channel); draft.playlists.push(copied);
+      draft.sources.push({ id: shortId('src'), kind: 'channel', ref: channelId });
+    });
+    if (!saved) throw new Error('Channel could not be duplicated.');
+    return channelId;
+  }
+  function moveChannel(id: string, targetId: string, after = false) {
+    return save(draft => {
+      const from = draft.channels.findIndex(channel => channel.id === id);
+      if (from < 0 || id === targetId || !draft.channels.some(channel => channel.id === targetId)) return;
+      const [channel] = draft.channels.splice(from, 1);
+      const to = draft.channels.findIndex(channel => channel.id === targetId);
+      draft.channels.splice(to + (after ? 1 : 0), 0, channel);
+    });
   }
 
   async function addItem(playlistId: string, item: Partial<Item>) {
@@ -342,6 +384,7 @@ export const useContentStore = defineStore('content', () => {
     createChannelForPlaylist,
     renameChannel,
     removeChannel,
+    removeChannels, restoreChannels, duplicateChannel, moveChannel,
     addItem,
     updateItem,
     removeItem,

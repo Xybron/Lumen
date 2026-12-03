@@ -18,7 +18,7 @@ import { startMediaStatusPoller } from './media-engine.js';
 import { createProduction } from './production.js';
 import { createTimers } from './timers.js';
 import { createWorship } from './worship.js';
-import { createAuthoringRouter } from './authoring-assist.js';
+import { AuthoringAssist, createAuthoringRouter } from './authoring-assist.js';
 import { createNotes } from './notes.js';
 import { SharedListeningHub } from './shared-listening.js';
 import { createPresentationDocuments } from './presentation-document-routes.js';
@@ -35,6 +35,7 @@ import { migrateNotesChannel } from './notes-channel-migration.js';
 import { CONTENT_FILE } from './paths.js';
 import { ConnectivityMonitor, createConnectivityRouter } from './connectivity.js';
 import { DistributionAccess } from './distribution-access.js';
+import { cloudListeningOptions } from './cloud-listening.js';
 
 async function ensureDirs() {
   await fs.mkdir(DATA_DIR, { recursive: true });
@@ -97,9 +98,11 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   cleanup.push(() => { for (const client of relay.wss.clients) client.terminate(); relay.wss.close(); });
   const sharedListening = new SharedListeningHub();
   cleanup.push(() => sharedListening.close());
-  const worship = await createWorship(relay, sharedListening);
+  const cloudOptions = cloudListeningOptions(access);
+  const authoringRemote = access.managed ? access.authoring.bind(access) : undefined;
+  const worship = await createWorship(relay, sharedListening, cloudOptions);
   cleanup.push(() => worship.close());
-  const notes = createNotes({ relay, listener: worship.listener, library: worship.library, shared: sharedListening, otherListeningActive: worship.hasActiveListening });
+  const notes = createNotes({ cloudOptions, recapOptions:{remote:authoringRemote}, workspace, relay, listener: worship.listener, library: worship.library, shared: sharedListening, otherListeningActive: worship.hasActiveListening });
   worship.setExternalListeningGuard(notes.hasActive);
   cleanup.push(() => notes.close());
   const presentationDocuments = createPresentationDocuments();
@@ -122,9 +125,9 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   }, () => {
     for (const wss of [relay.wss, production.wss, agentWss]) for (const client of wss.clients) client.terminate();
   });
-  const dataTransfer = createDataTransferRouter(worship.library, DATA_DIR, relay, production.transfer);
+  const dataTransfer = createDataTransferRouter(worship.library, DATA_DIR, relay, production.transfer, notes.store);
   cleanup.push(() => dataTransfer.close());
-  const dataClear = createDataClearRouter(worship.library, DATA_DIR, relay, production.transfer, worship.dataCleared);
+  const dataClear = createDataClearRouter(worship.library, DATA_DIR, relay, production.transfer, worship.dataCleared, notes.store);
   cleanup.push(() => dataClear.close());
   const localOrigins = [`http://${localHost}:${PORT}`, `http://127.0.0.1:5173`, `http://localhost:5173`];
   const configuredRenderer = options.rendererUrl ?? process.env.LUMEN_RENDERER_URL;
@@ -148,7 +151,7 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
     throw new Error('Station content changed while loading. Refresh the phone view.');
   }
   try {
-    const timers = await createTimers({ directory: DATA_DIR, content: mobileContent, production: production.timerProduction, relay });
+    const timers = await createTimers({ directory: DATA_DIR, content: mobileContent, production: production.timerProduction, relay, prepareProgram: production.prepareTimerProgram, programReady: production.timerProgramReady });
     cleanup.push(() => timers.close());
     app.use('/api', timers.router);
   } catch (error) {
@@ -197,7 +200,7 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   app.use('/api', dataTransfer.router);
   app.use('/api', sharedListening.router);
   app.use('/api', worship.router);
-  app.use('/api', createAuthoringRouter());
+  app.use('/api', createAuthoringRouter(new AuthoringAssist({remote:authoringRemote})));
   app.use('/api', notes.router);
   app.use('/api', presentationDocuments.router);
   app.use('/api', createMediaDeleteRouter(production.media));

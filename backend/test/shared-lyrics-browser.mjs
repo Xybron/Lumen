@@ -74,7 +74,7 @@ try {
   assert.deepEqual((await(await request.get(base+'/api/studio')).json()).program,studio.program);
   await page.screenshot({path:path.join(dir,'shared-lyrics.png')});
   await page.getByRole('button',{name:'Notes — notes',exact:true}).click();
-  await page.getByLabel('New note',{exact:true}).click();
+  await page.getByLabel('New creation',{exact:true}).click();
   const notes=page.getByRole('dialog',{name:'Notes workspace',exact:true});
   await notes.getByLabel('Notes draft text',{exact:true}).fill('Selected control preview');
   const selected=notes.getByRole('button',{name:'Key points layout',exact:true});await selected.click();

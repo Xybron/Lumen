@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import FacetMark from '@/components/shell/FacetMark.vue';
 import { SkeletonIndicator } from '@/components/ui/skeleton';
 import { onBeforeUnmount, onMounted, computed, ref, watch } from 'vue';
-import { BookOpen, Circle, Layers, Link2, LockKeyhole, LogOut, Mic, Radio, ShieldCheck, SlidersHorizontal, Volume2, VolumeX, Wifi, WifiOff, Smartphone } from 'lucide-vue-next';
+import { BookOpen, Circle, Layers, Link2, LockKeyhole, LogOut, Mic, Radio, ShieldCheck, SlidersHorizontal, Volume2, VolumeX, Wifi, WifiOff, Smartphone, Settings2, Check, X } from 'lucide-vue-next';
 import { useMobileController } from '@/lib/mobile/controller';
 import { useConfirmation } from '@/composables/useConfirmation';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -27,8 +28,9 @@ async function takeControl() {
   if (other && !leaseOwned.value && !await confirmAction({ title: 'Take over device control?', description: `${other.name} currently has device control. The main operator can still use Studio.`, confirmLabel: 'Take control', tone: 'live' })) return;
   await controller.lease(!!other && !leaseOwned.value);
 }
+async function releaseControl() { await controller.release(); installOpen.value = false; }
 async function disconnect() {
-  if (await confirmAction({ title: 'Disconnect this device?', description: 'Your station keeps running. Use a new pairing code to reconnect.', confirmLabel: 'Disconnect' })) await controller.disconnect();
+  if (await confirmAction({ title: 'Disconnect this device?', description: 'Your station keeps running. Use a new pairing code to reconnect.', confirmLabel: 'Disconnect' })) { await controller.disconnect(); installOpen.value = false; }
 }
 async function setVolume() {
   const current = main.value, intended = Math.max(0, Math.min(1, volume.value / 100)), startedOn = volumeSource; volumeSource = null;
@@ -51,18 +53,53 @@ onBeforeUnmount(() => { for (const el of headElements) el.remove(); document.tit
 
 <template>
   <div class="mobile-controller remote-app" :class="{ 'remote-keyboard': keyboardOpen }" :style="{ height: `${viewportHeight}px` }" data-testid="mobile-controller">
-    <header class="mobile-header"><div class="mobile-brand"><FacetMark /><b>lumen <span>Remote</span></b></div><span class="mobile-connection" :class="{ connected: fresh, disconnected: !fresh }" role="status"><Wifi v-if="fresh" :size="14" /><WifiOff v-else :size="14" /><span>{{ connection }}</span></span><button v-if="session?.paired" class="mobile-button compact remote-lease-button" :disabled="busy || !fresh" @click="leaseOwned ? controller.release() : takeControl()">{{ leaseOwned ? 'Release' : snapshot?.lease ? 'Take over' : 'Take control' }}</button><button class="remote-icon-button" aria-label="Install remote app" @click="installOpen = true"><Smartphone :size="18" /></button><button v-if="session?.paired" class="remote-icon-button" aria-label="Disconnect device" @click="disconnect"><LogOut :size="17" /></button></header>
+    <header class="mobile-header">
+      <div class="mobile-brand"><FacetMark /><b>lumen <span>Remote</span></b></div>
+      <span class="mobile-connection" :class="{ connected: fresh, disconnected: !fresh }" role="status" :aria-label="connection"><Wifi v-if="fresh" :size="15" /><WifiOff v-else :size="15" /><span>{{ connection }}</span></span>
+      <button v-if="session?.paired" class="mobile-button compact remote-lease-button" :class="{ 'has-control': leaseOwned }" :disabled="busy || !fresh" @click="leaseOwned ? installOpen = true : takeControl()"><Check v-if="leaseOwned" :size="15" />{{ leaseOwned ? 'In control' : snapshot?.lease ? 'Take over' : 'Take control' }}</button>
+      <button class="remote-icon-button" aria-label="Remote device options" @click="installOpen = true"><Settings2 :size="20" /></button>
+    </header>
     <main v-if="loading && !session" class="mobile-pair-screen"><SkeletonIndicator />Connecting to your station…</main>
     <main v-else-if="!session?.paired" class="mobile-pair-screen"><div class="mobile-pair-icon"><LockKeyhole :size="28" /></div><h1>Lumen Remote</h1><p>Your scenes and channels, ready to control. Create a pairing in <b>Studio → Remote control</b>.</p><form class="mobile-pair-form" data-mobile-private @submit.prevent="pair"><label>Device name<input v-model="deviceName" name="deviceName" autocomplete="off" maxlength="60" placeholder="e.g. Switching iPad" /></label><label>{{ pairingFromLink ? 'Pairing code from your link' : 'One-time pairing code' }}<input v-model="code" name="code" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="160" required placeholder="Paste your pairing code" data-team-private /></label><p v-if="error" class="mobile-error" role="alert">{{ error }}</p><button class="mobile-button primary" :disabled="busy || !code.trim()"><SkeletonIndicator v-if="busy" /><Link2 v-else :size="17" />Pair this device</button></form><button class="remote-install-link" @click="installOpen = true"><Smartphone :size="16" />Use as a Home Screen app</button><small class="mobile-privacy"><ShieldCheck :size="15" />No additional Lumen account required.</small></main>
     <template v-else>
-      <div class="mobile-station-strip"><span><i :class="{ running: snapshot?.engine.state === 'running' }" />{{ snapshot?.engine.state === 'running' ? 'Studio ready' : snapshot?.engine.state === 'starting' ? 'Studio starting' : 'Engine offline' }}</span><span class="remote-control-state">{{ leaseOwned ? 'You have device control' : snapshot?.lease ? `${snapshot.lease.name} has device control` : 'Monitor only' }}</span><div><span v-if="snapshot?.engine.recording"><Circle :size="8" fill="currentColor" />REC</span><span v-if="snapshot?.engine.streaming"><Radio :size="12" />Live</span></div></div>
+      <div class="mobile-station-strip"><span><i :class="{ running: snapshot?.engine.state === 'running' }" />{{ snapshot?.engine.state === 'running' ? 'Studio ready' : snapshot?.engine.state === 'starting' ? 'Studio starting' : 'Engine offline' }}</span><span class="remote-control-state">{{ leaseOwned ? 'You control this station' : snapshot?.lease ? `${snapshot.lease.name} has device control` : 'Monitor only' }}</span><div><span v-if="snapshot?.engine.recording"><Circle :size="8" fill="currentColor" />REC</span><span v-if="snapshot?.engine.streaming"><Radio :size="12" />Live</span></div></div>
       <div v-if="!fresh" class="mobile-offline-banner" role="alert"><WifiOff :size="16" /><div><b>Controls paused</b><span>Reconnecting. Actions will not be replayed.</span></div></div>
-      <div v-if="error" class="mobile-error mobile-inline-error" role="alert"><span>{{ error }}</span><button aria-label="Dismiss message" @click="error = ''">×</button></div>
-      <main class="mobile-content"><RemoteSceneControl v-if="tab === 'live'" :snapshot="snapshot" :fresh="fresh" :can-control="canControl" :lease-owned="leaseOwned" @command="controller.command" /><RemoteChannelControl v-if="channelsVisited" v-show="tab === 'channels'" :snapshot="snapshot" :fresh="fresh" :can-control="canControl" :active="tab === 'channels'" :command="controller.command" />
-        <section v-if="tab === 'audio'" class="remote-audio-scroll" aria-label="Main audio control"><div class="mobile-page-heading"><div><span class="mobile-eyebrow">Persistent across scenes</span><h1>Main audio</h1></div><SlidersHorizontal :size="23" /></div><p class="mobile-section-help">Control the selected Main input. Choosing another source and changing the rest of the mix stay in Studio.</p><p v-if="!permissions?.audio" class="mobile-permission-note"><LockKeyhole :size="16" />This device has no audio control permission.</p><article v-if="main" class="mobile-audio-card"><div class="mobile-audio-source"><span class="mobile-source-icon"><Mic :size="24" /></span><div><small>MAIN INPUT</small><h2>{{ main.name }}</h2><p :class="{ warning: mainIssue !== 'Input ready' }">{{ mainIssue }}</p></div></div><div class="mobile-level-meter" role="meter" aria-label="Main audio signal level" :aria-valuenow="Math.round(main.level * 100)" aria-valuemin="0" aria-valuemax="100"><span :style="{ width: `${Math.min(100, Math.max(0, main.level * 100))}%` }" /></div><div class="mobile-meter-label"><span>Input signal</span><span>{{ fresh ? 'Current station level' : 'Last received level' }}</span></div><button class="mobile-button mobile-mute-button" :class="{ muted: main.muted }" :disabled="!canControl || !permissions?.audio" @click="controller.command({ type: 'main-audio', muted: !main.muted })"><VolumeX v-if="main.muted" :size="22" /><Volume2 v-else :size="22" />{{ main.muted ? 'Unmute Main' : 'Mute Main' }}</button><label class="mobile-volume-label" for="remote-main-volume"><span>Main input volume</span><b>{{ volume }}%</b></label><input id="remote-main-volume" v-model.number="volume" class="mobile-volume-slider" type="range" min="0" max="100" step="1" :disabled="!canControl || !permissions?.audio" @pointerdown="volumeSource = main.sourceId" @keydown="volumeSource = main.sourceId" @change="setVolume" /><div v-if="main.masterMuted" class="mobile-permission-note"><VolumeX :size="17" />The output is muted in Studio. Unmuting Main will not override the output mute.</div></article><div v-else class="mobile-empty mobile-empty-audio"><Mic :size="28" /><h2>No Main input selected</h2><p>Set Main audio in Studio’s Audio mixer. This device will never choose an input automatically.</p></div></section>
+      <div v-if="error" class="mobile-error mobile-inline-error" role="alert"><span>{{ error }}</span><button aria-label="Dismiss message" @click="error = ''"><X :size="18" /></button></div>
+      <main class="mobile-content"><RemoteSceneControl v-show="tab === 'live'" :active="tab === 'live'" :snapshot="snapshot" :fresh="fresh" :can-control="canControl" :lease-owned="leaseOwned" @command="controller.command" /><RemoteChannelControl v-if="channelsVisited" v-show="tab === 'channels'" :snapshot="snapshot" :fresh="fresh" :can-control="canControl" :active="tab === 'channels'" :command="controller.command" />
+        <section v-if="tab === 'audio'" class="remote-audio-scroll" aria-label="Main audio control">
+          <div class="mobile-page-heading"><div><span class="mobile-eyebrow">Across every scene</span><h1>Main audio</h1></div><SlidersHorizontal :size="23" /></div>
+          <p class="mobile-section-help">Adjust the Main input here. Choose inputs and manage the full mix in Studio.</p>
+          <p v-if="!permissions?.audio" class="mobile-permission-note"><LockKeyhole :size="16" />This device has no audio control permission.</p>
+          <article v-if="main" class="mobile-audio-card">
+            <div class="remote-audio-signal">
+              <div class="mobile-audio-source"><span class="mobile-source-icon"><Mic :size="24" /></span><div><small>MAIN INPUT</small><h2>{{ main.name }}</h2><p :class="{ warning: mainIssue !== 'Input ready' }">{{ mainIssue }}</p></div></div>
+              <div class="mobile-level-meter" role="meter" aria-label="Main audio signal level" :aria-valuenow="Math.round(main.level * 100)" aria-valuemin="0" aria-valuemax="100"><span :style="{ width: `${Math.min(100, Math.max(0, main.level * 100))}%` }" /></div>
+              <div class="mobile-meter-label"><span>Input signal</span><span>{{ fresh ? 'Current station level' : 'Last received level' }}</span></div>
+            </div>
+            <div class="remote-audio-fader">
+              <button class="mobile-button mobile-mute-button" :class="{ muted: main.muted }" :disabled="!canControl || !permissions?.audio" @click="controller.command({ type: 'main-audio', muted: !main.muted })"><VolumeX v-if="main.muted" :size="22" /><Volume2 v-else :size="22" />{{ main.muted ? 'Unmute Main' : 'Mute Main' }}</button>
+              <label class="mobile-volume-label" for="remote-main-volume"><span>Main input volume</span><b>{{ volume }}%</b></label><input id="remote-main-volume" v-model.number="volume" class="mobile-volume-slider" type="range" min="0" max="100" step="1" :aria-valuetext="`${volume}%`" :disabled="!canControl || !permissions?.audio" @pointerdown="volumeSource = main.sourceId" @keydown="volumeSource = main.sourceId" @change="setVolume" />
+            </div>
+            <div v-if="main.masterMuted" class="mobile-permission-note"><VolumeX :size="17" />The output is muted in Studio. Unmuting Main will not override the output mute.</div>
+          </article>
+          <div v-else class="mobile-empty mobile-empty-audio"><EmptyStateIcon subject="audio" /><h2>No Main input selected</h2><p>Set Main audio in Studio’s Audio mixer. This device will never choose an input automatically.</p></div>
+        </section>
       </main>
       <nav class="mobile-bottom-nav" aria-label="Remote controls"><button v-for="item in ([{ id: 'live', label: 'Multiview', icon: Layers }, { id: 'channels', label: 'Channels', icon: BookOpen }, { id: 'audio', label: 'Audio', icon: Volume2 }] as const)" :key="item.id" :class="{ selected: tab === item.id }" :aria-current="tab === item.id ? 'page' : undefined" @click="tab = item.id"><component :is="item.icon" :size="19" /><span>{{ item.label }}</span></button></nav>
     </template>
-    <Dialog :open="installOpen" @update:open="installOpen = $event"><DialogContent class="remote-install-dialog"><DialogHeader><DialogTitle>Keep Lumen within reach</DialogTitle><DialogDescription>Open Remote from your Home Screen for a dedicated app window that rotates with your device.</DialogDescription></DialogHeader><ol><li>On iPhone or iPad, open this page in Safari.</li><li>Use Share → Add to Home Screen. Enable “Open as Web App” if shown, then tap Add.</li><li>Open Lumen Remote from the new icon and pair it with your station.</li></ol><p>On Android or another computer, use your browser’s Install app option when available.</p><small>Your station must be running and reachable. Live commands are never saved for later delivery.</small></DialogContent></Dialog>
+    <Dialog :open="installOpen" @update:open="installOpen = $event">
+      <DialogContent class="remote-install-dialog" :workspace-controls="false">
+        <DialogHeader><DialogTitle>{{ session?.paired ? 'This remote' : 'Lumen Remote' }}</DialogTitle><DialogDescription>{{ session?.paired ? 'Your connection and access to this station.' : 'Keep your station controls within reach.' }}</DialogDescription></DialogHeader>
+        <section v-if="session?.paired" class="remote-device-summary">
+          <div><Smartphone :size="22" /><div><strong>{{ session.device?.name || 'This device' }}</strong><span>{{ connection }} · {{ leaseOwned ? 'In control' : 'Monitor only' }}</span></div></div>
+          <p>{{ leaseOwned ? 'You can send live changes. The main operator can still use Studio.' : 'Browse and prepare freely. Take control when you are ready to send changes.' }}</p>
+          <ul aria-label="Device permissions"><li v-for="item in ([{ key: 'studio', label: 'Scene switching' }, { key: 'channels', label: 'Channel controls' }, { key: 'audio', label: 'Main audio' }] as const)" :key="item.key"><Check v-if="permissions?.[item.key]" :size="15" /><LockKeyhole v-else :size="15" />{{ item.label }}<span>{{ permissions?.[item.key] ? 'Allowed' : 'Not enabled' }}</span></li></ul>
+          <button v-if="leaseOwned" class="mobile-button" :disabled="busy || !fresh" @click="releaseControl">Release control</button>
+        </section>
+        <details class="remote-install-help" :open="!session?.paired"><summary><Smartphone :size="18" />Add to Home Screen</summary><ol><li>On iPhone or iPad, open this page in Safari.</li><li>Use Share → Add to Home Screen. Enable “Open as Web App” if shown, then tap Add.</li><li>Open Lumen Remote from the new icon and pair it with your station.</li></ol><p>On Android, use your browser’s Install app option when available.</p></details>
+        <p class="remote-device-help">Keep this device connected to your station’s network. Live actions are never saved for later delivery.</p>
+        <button v-if="session?.paired" class="mobile-button remote-disconnect" :disabled="busy" @click="disconnect"><LogOut :size="17" />Disconnect device</button>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>

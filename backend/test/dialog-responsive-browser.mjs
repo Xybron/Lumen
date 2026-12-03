@@ -68,7 +68,7 @@ async function inspect(scope, label, targets) {
   const sample = { label, geometry, controls: [] }; samples.push(sample);
   if (geometry.x < -1 || geometry.y < -1 || geometry.x + geometry.width > geometry.viewport[0] + 1 || geometry.y + geometry.height > geometry.viewport[1] + 1) issues.push(`${label}: panel leaves viewport ${JSON.stringify(geometry)}`);
   if (geometry.horizontalOverflow > 2) issues.push(`${label}: panel has ${geometry.horizontalOverflow}px horizontal overflow`);
-  if (!isPopover && geometry.dockOverlap > 1) issues.push(`${label}: panel overlaps the dock (${Math.round(geometry.dockOverlap)} square px)`);
+  if (!isPopover && !await card.evaluate(el => el.classList.contains('notes-workspace-dialog')) && geometry.dockOverlap > 1) issues.push(`${label}: panel overlaps the dock (${Math.round(geometry.dockOverlap)} square px)`);
   if (isPopover && !geometry.overlapHit) issues.push(`${label}: overlapping popover is covered by the dock`);
   for (const [name, locator] of targets) {
     if (!await locator.count()) { issues.push(`${label}: missing ${name}`); continue; }
@@ -96,6 +96,13 @@ async function resizeOpen(scope, name, targets, preserve) {
   for (const [width, height] of variants) {
     await resize(width, height);
     assert.equal(await original.evaluate(element => element.isConnected), true, `${name}: resizing keeps the same open dialog mounted`);
+    if (name === 'notes') {
+      const dock = page.getByRole('navigation', { name: 'Channel toolbar', exact: true });
+      const collapse = dock.getByRole('button', { name: 'Collapse toolbar', exact: true });
+      if (await collapse.count()) await collapse.click();
+      const grip = await dock.getByRole('button', { name: 'Move toolbar', exact: true }).boundingBox();
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2); await page.mouse.down(); await page.mouse.move(width - 40, 150, { steps: 12 }); await page.mouse.up(); await frame();
+    }
     if (preserve) await preserve();
     await inspect(scope, `${currentZoom * 100}-${name}-${width}x${height}`, targets());
   }
@@ -193,27 +200,29 @@ try {
     await close(agents); await page.unroute('**/api/agents');
     checks.push(`${zoom * 100}%: Capture agents long roster, empty view and nested removal confirmation retain reachable controls without deleting devices`);
 
-    await page.goto(base); await recordBundle(`${zoom * 100}-channels-bundle`); await page.getByRole('button', { name: 'Notes — notes', exact: true }).click(); await page.getByRole('button', { name: 'Open Notes workspace', exact: true }).click();
+    await page.goto(base); await recordBundle(`${zoom * 100}-channels-bundle`); await page.getByRole('button', { name: 'Open Notes', exact: true }).click(); await page.getByRole('button',{name:/^Open workspace:/}).first().click();
     const notes = dialog('Notes workspace'); await notes.waitFor();
     await resizeOpen(notes, 'notes', () => [['title', notes.locator('[data-slot="dialog-title"]')], ['close', notes.getByRole('button', { name: 'Close', exact: true })], ['draft', notes.getByLabel('Notes draft text', { exact: true })], ['publish footer', notes.getByRole('button', { name: 'Present now', exact: true })]]);
     if (zoom === 1) {
       const dock = page.getByRole('navigation', { name: 'Channel toolbar', exact: true });
-      const original = await notes.elementHandle(), beforeDock = await dock.boundingBox();
+      await dock.getByRole('button', { name: 'Expand toolbar', exact: true }).click(); await dock.getByRole('button', { name: 'Reset toolbar position', exact: true }).click(); await page.waitForTimeout(200);
+      const original = await notes.elementHandle(), beforePanel = await panel(notes).boundingBox(), beforeDock = await dock.boundingBox();
       const grip = await dock.getByRole('button', { name: 'Move toolbar', exact: true }).boundingBox();
       const x = grip.x + grip.width / 2, y = grip.y + grip.height / 2;
       await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, 260, { steps: 18 }); await page.mouse.up(); await page.waitForTimeout(300);
       const afterDock = await dock.boundingBox(); assert(afterDock.y < beforeDock.y - 250, 'Real pointer drag moves the dock while Notes stays open');
       assert.equal(await original.evaluate(element => element.isConnected), true);
       await inspect(notes, '100-notes-moved-dock-1280x800', [['title', notes.locator('[data-slot="dialog-title"]')], ['close', notes.getByRole('button', { name: 'Close', exact: true })], ['draft', notes.getByLabel('Notes draft text', { exact: true })], ['publish footer', notes.getByRole('button', { name: 'Present now', exact: true })]]);
-      const movedPanel = await panel(notes).boundingBox(); assert(movedPanel.y >= afterDock.y + afterDock.height + 10, 'Notes follows the larger clear band below the moved dock');
+      const movedPanel = await panel(notes).boundingBox(); assert.deepEqual(movedPanel, beforePanel, 'Notes keeps its full-height bounds while the dock floats over it');
       await dock.getByRole('button', { name: 'Reset toolbar position', exact: true }).click(); await page.waitForTimeout(300);
-      checks.push('A real dock drag repositions the same open Notes dialog into the larger clear band; resetting restores the normal layout');
+      checks.push('A real dock drag leaves the full-height Notes workspace stable; resetting preserves its layout');
     }
+    const expandDock = page.getByRole('button', { name: 'Expand toolbar', exact: true }); if (await expandDock.count()) await expandDock.click();
     const appearance = notes.getByRole('button', { name: 'Slide appearance', exact: true }); if (await appearance.getAttribute('aria-expanded') !== 'true') await appearance.click();
     await notes.getByRole('button', { name: 'Choose image', exact: true }).click(); const picker = dialog('Choose a slide background'); await picker.waitFor();
     await resizeOpen(picker, 'media-picker', () => [['title', picker.locator('[data-slot="dialog-title"]')], ['close', picker.getByRole('button', { name: 'Close', exact: true })], ['search', picker.getByRole('searchbox', { name: 'Search images', exact: true })], ['cancel footer', picker.getByRole('button', { name: 'Cancel', exact: true })]]);
     await close(picker); await close(notes);
-    await page.getByRole('button', { name: 'Scripture — scripture', exact: true }).click(); await page.getByRole('button', { name: 'Open listening controls', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Scripture', exact: true }).click(); await page.getByRole('button', { name: 'Open listening controls', exact: true }).click();
     const listening = page.locator('[data-slot="popover-content"].listen-panel'); await listening.waitFor();
     await resizeOpen(listening, 'listening-popup', () => [['title', listening.getByRole('heading', { name: 'Lumen Listen', exact: true })], ['close', listening.getByRole('button', { name: 'Close listening controls', exact: true })], ['mode', listening.getByLabel('Listening mode', { exact: true })], ['start', listening.getByRole('button', { name: 'Start listening', exact: true })], ['settings', listening.getByRole('button', { name: 'Listening settings', exact: true })]]);
     await listening.getByRole('button', { name: 'Close listening controls', exact: true }).click();

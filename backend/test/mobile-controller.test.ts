@@ -25,10 +25,11 @@ const teamId = '11111111-1111-4111-8111-111111111111';
 const user: SessionUser = { id: 'operator', username: 'qa', displayName: 'QA operator', isAdmin: true };
 const parseCookie = (response: Response) => response.headers.get('set-cookie')?.split(';')[0] ?? '';
 
-async function fixture(options: { gateway?: boolean; occupied?: boolean } = {}) {
+async function fixture(options: { gateway?: boolean; occupied?: boolean; backgroundGradient?: string } = {}) {
   let now = Date.now(), authorized = true, sourceOwned = true;
   const channelOwners: Record<string, string> = {};
   let state = initialProduction();
+  if (options.backgroundGradient) state.scenes[0].backgroundGradient = options.backgroundGradient;
   state.sources.push({ id: 'main', name: 'Service microphone', kind: 'microphone', loop: false, audio: { volume: .7, muted: false, mode: 'always', delayMs: 125 } },
     { id: 'private-video', name: 'Unrelated input', kind: 'video', url: 'media/backgrounds/private.mp4', loop: true, audio: { volume: .4, muted: true, mode: 'follow', delayMs: 70 } });
   state.mainAudioSourceId = 'main'; state.masterVolume = .8; state.masterMuted = false;
@@ -116,6 +117,16 @@ async function fixture(options: { gateway?: boolean; occupied?: boolean } = {}) 
     intervene() { state.revision++; }, hold(fn?: () => Promise<void>) { hold = fn; },
   };
 }
+
+test('mobile previews retain scene gradients and omit unsupported background values', async t => {
+  const gradient = 'linear-gradient(125deg, #152535 0%, #342842 100%)';
+  for (const value of [gradient, 'url(https://example.invalid/private.png)']) {
+    const f = await fixture({ backgroundGradient: value }); t.after(f.close);
+    const phone = await f.pair(), state = await f.snapshot(phone.cookie);
+    assert.equal(state.production.scenes[0].backgroundGradient, value === gradient ? gradient : undefined);
+    assert.equal(state.production.program?.backgroundGradient, value === gradient ? gradient : undefined);
+  }
+});
 
 test('mobile sessions require explicit pairing and management requires the current local operator', async t => {
   const f = await fixture(); t.after(f.close);

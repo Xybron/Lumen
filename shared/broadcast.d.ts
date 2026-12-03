@@ -17,6 +17,7 @@ export interface BroadcastIncident {
 }
 export interface BroadcastConfig {
   profile: BroadcastProfile;
+  /** Legacy preference retained for compatibility. Starting a recording requires explicit per-stream consent. */
   recordOnStart: boolean;
   /** Instagram exposes its non-secret server URL and whether a separate key is saved. */
   destinations: Array<{ id: BroadcastDestinationId; enabled: boolean; configured: boolean; streamUrl?: string; hasKey?: boolean }>;

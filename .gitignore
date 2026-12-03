@@ -71,6 +71,9 @@ data/.lumen-runtime.lock
 data/.lumen-runtime.lock.*.tmp
 data/.lumen-runtime.lease.sqlite*
 data/production.json
+data/timers.json
+# Station-generated migration snapshots are recovery data, not source migrations.
+data/migrations/
 data/workspace.json
 data/workspace.json.*.tmp
 data/recordings/

@@ -19,12 +19,23 @@ test('managed onboarding, approval, offline restart, update gate and production 
   const owner=randomUUID(), workspace={id:randomUUID(),name:'Test Church',location:'Accra',owner_id:owner,license_status:'pending'};
   const signed=(data:unknown)=>{const payload=Buffer.from(JSON.stringify(data)).toString('base64url');return {payload,signature:sign(null,Buffer.from(payload),keys.privateKey).toString('base64url')}};
   let dropReleaseReply=false, releaseStarted: (()=>void)|undefined, releaseReplyGate: Promise<void>|undefined;
-  const nativeFetch=globalThis.fetch; let online=true, revoked=false, releaseCalls=0, releasedId='', activeId='', cloudWorkspace:any=null, currentRelease:any=null, cookie='';
+  const nativeFetch=globalThis.fetch; let cloudStarts=0, online=true, revoked=false, releaseCalls=0, releasedId='', activeId='', cloudWorkspace:any=null, currentRelease:any=null, cookie='';
   globalThis.fetch=async (input,init) => {
     const url=String(input); if(!url.startsWith(distribution.url)) return nativeFetch(input,init);
     if(!online) throw new Error('offline');
     const body=init?.body?JSON.parse(String(init.body)):{};
     const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}});
+    if(url.includes('/lumen-authoring/')) {
+      assert.equal(body.deviceId,activeId);assert.match(body.secret,/^[a-f0-9]{64}$/);assert.equal(body.operation,'notes-cleanup');
+      if(revoked)return json({error:'Authoring requires an active workspace.'},403);
+      return json({result:{text:'A clean note.'},model:'gpt-4.1-mini'});
+    }
+    if(url.includes('/lumen-listening/')) {
+      assert.equal(body.deviceId,activeId);assert.match(body.secret,/^[a-f0-9]{64}$/);
+      if(revoked)return json({error:'Cloud listening requires an active workspace.'},403);
+      if(url.endsWith('/token')){cloudStarts++;return json({token:'ephemeral-listening-token'});}
+      return json({available:true});
+    }
     if(url.includes('/releases?')) return json(signed({kind:'release',issuer:distribution.issuer,platform:process.platform,arch:process.arch,channel:'stable',checkedAt:Math.floor(Date.now()/1000),release:currentRelease}));
     if(url.includes('/token?')) return json({access_token:'test-only',user:{id:owner,email_confirmed_at:new Date().toISOString()}});
     if(url.endsWith('/workspace')) {if(body.name) cloudWorkspace={...workspace,name:body.name};return json({workspace:cloudWorkspace});}
@@ -47,6 +58,9 @@ test('managed onboarding, approval, offline restart, update gate and production 
   const request=async(route:string,body?:unknown)=>{const res=await nativeFetch(base+'/api/'+route,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',Cookie:cookie},body:body===undefined?undefined:JSON.stringify(body)});if(res.headers.get('set-cookie'))cookie=res.headers.get('set-cookie')!.split(';')[0];return {status:res.status,body:await res.json()};};
   const settled=async()=>{for(let i=0;i<100;i++){const s=await request('access/status');if(!s.body.checking)return s.body;await new Promise(r=>setTimeout(r,10));}throw new Error('check timeout')};
   await settled();assert.equal((await request('production')).status,402);
+  assert.equal((await access.listeningStatus()).available,false);
+  await assert.rejects(access.listeningToken(),/Activate this computer/);
+  await assert.rejects(access.authoring('notes-cleanup',{text:'note',action:'clean'}),/Activate this computer/);
   assert.equal((await request('access/enter',{})).status,401);
   assert.equal((await request('access/signin',{email:'church@example.com',password:'test-password'})).status,200);
   assert.equal((await request('access/workspace',{name:'Test Church',location:'Accra'})).status,200);
@@ -57,8 +71,16 @@ test('managed onboarding, approval, offline restart, update gate and production 
   assert.equal((await request('access/enter',{})).status,200);
   assert.equal((await request('production')).status,200);
   assert.equal((await request('users',{username:'extra',password:'pass'})).status,403);
+  await assert.rejects(fs.stat(path.join(directory,'.env')),/ENOENT/);
+  assert.deepEqual(await access.listeningStatus(),{available:true});assert.equal(cloudStarts,0);
+  assert.equal(await access.listeningToken(),'ephemeral-listening-token');assert.equal(cloudStarts,1);
+  assert(!(await fs.readFile(path.join(directory,'activation.json'),'utf8')).includes('ephemeral'));
+  assert.deepEqual(await access.authoring('notes-cleanup',{text:'note',action:'clean'}),{result:{text:'A clean note.'},model:'gpt-4.1-mini'});
+  revoked=true;await assert.rejects(access.authoring('notes-cleanup',{text:'note',action:'clean'}),/active workspace/);assert.equal((await access.listeningStatus()).available,false);await assert.rejects(access.listeningToken(),/active workspace/);revoked=false;
   online=false; access.close();access=new DistributionAccess(directory,station as any);await access.init();
   assert.equal((await settled()).admitted,true,'cached license and local session permit offline restart');
+  await assert.rejects(access.authoring('notes-cleanup',{text:'note',action:'clean'}),/internet/);
+  assert.match((await access.listeningStatus()).reason!,/internet/);await assert.rejects(access.listeningToken(),/internet/);
   assert.equal((await request('production')).status,200);
   online=true;currentRelease={platform:process.platform,arch:process.arch,channel:'stable',version:'2.0.0',minimum_version:'2.0.0',download_url:'https://example.com/lumen.dmg',sha256:'a'.repeat(64),notes:'Required',published_at:new Date().toISOString()};
   await request('access/check',{});assert.equal((await request('production')).status,200,'required update cannot stop an admitted session');
@@ -82,6 +104,7 @@ test('managed onboarding, approval, offline restart, update gate and production 
   busy='';online=false;
   assert.equal((await request('access/release',{})).status,503,'offline release cannot claim success');
   assert.equal((await request('access/status')).body.releasePending,true);
+  assert.equal((await access.listeningStatus()).available,false);
   assert.equal((await request('studio/engine/start',{})).status,409,'release excludes concurrent start');
   const pendingState=JSON.parse(await fs.readFile(path.join(directory,'activation.json'),'utf8'));
   const expired=JSON.parse(Buffer.from(pendingState.lease.payload,'base64url').toString());expired.issuedAt-=31*86400;expired.expiresAt-=31*86400;pendingState.lease=signed(expired);

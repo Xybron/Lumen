@@ -149,7 +149,7 @@ export const SettingsSchema = z.object({
 });
 
 export const MusicSchema = z.object({
-  mode: z.enum(['loop', 'playlist', 'off']).default('off'),
+  mode: z.enum(['loop', 'playlist', 'repeat-queue', 'off']).default('off'),
   volume: z.number().min(0).max(1).default(0.6),
   fadeInMs: z.number().int().nonnegative().default(1500),
   fadeOutMs: z.number().int().nonnegative().default(1500),
@@ -165,6 +165,8 @@ export const ContentSchema = z.object({
   settings: SettingsSchema,
   playlists: z.array(PlaylistSchema).default([]),
   music: MusicSchema,
+  notesTrash: z.array(z.object({ channelId:z.string(), itemId:z.string(), playlistId:z.string(), deletedAt:z.string().datetime(), slides:z.array(z.object({ item:ItemSchema, index:z.number().int().nonnegative() })).min(1) })).optional(),
+  deletedNotes: z.array(z.object({ channelId:z.string(), playlistId:z.string(), itemIds:z.array(z.string()).min(1), deletedAt:z.string().datetime() })).optional(),
   channels: z.array(ChannelSchema).default([]),
   sources: z.array(SourceSchema).default([]),
   destinations: z.array(DestinationSchema).default([]),

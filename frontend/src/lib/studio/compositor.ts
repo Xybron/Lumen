@@ -112,7 +112,7 @@ export function drawPresentationItem(ctx: CanvasRenderingContext2D, item: Item, 
   ctx.fillStyle = bg?.color ?? (structured ? '#0a0a0c' : '#121820'); ctx.fillRect(0, 0, w, h);
   if (bg?.kind === 'image' && bg.src) drawFitted(ctx, bank.image(bg.src), 0, 0, w, h, bg.fit ?? 'cover');
   if (bg?.kind === 'video' && video) drawFitted(ctx, video, 0, 0, w, h, bg.fit ?? 'cover');
-  if (bg?.kind === 'gradient' && !(structured && drawPresentationGradient(ctx, bg.gradient, w, h))) {
+  if (bg?.kind === 'gradient' && !drawPresentationGradient(ctx, bg.gradient, w, h)) {
     const colors = bg.gradient?.match(/#[a-fA-F0-9]{6}/g) ?? ['#101923', '#243a40'];
     const gradient = ctx.createLinearGradient(0, 0, w, h);
     colors.forEach((color, i) => gradient.addColorStop(i / Math.max(1, colors.length - 1), color));
@@ -140,6 +140,7 @@ export function paintScene(canvas: HTMLCanvasElement, scene: StudioScene | null,
   ctx.setTransform(canvas.width / 1920, 0, 0, canvas.height / 1080, 0, 0);
   ctx.globalAlpha = 1; ctx.fillStyle = blank ? '#000000' : scene?.background ?? '#090b0e'; ctx.fillRect(0, 0, 1920, 1080);
   if (!scene || blank) return;
+  if (scene.backgroundGradient) drawPresentationGradient(ctx, scene.backgroundGradient, 1920, 1080);
   paintLayers(ctx, scene.layers, bank, elapsedMs);
 }
 
@@ -159,6 +160,7 @@ export function paintMultiview(canvas: HTMLCanvasElement, scenes: readonly Studi
     ctx.save(); ctx.beginPath(); ctx.rect(x, y, MULTIVIEW_TILE_WIDTH, MULTIVIEW_TILE_HEIGHT); ctx.clip();
     ctx.translate(x, y); ctx.scale(MULTIVIEW_TILE_WIDTH / 1920, MULTIVIEW_TILE_HEIGHT / 1080);
     ctx.fillStyle = scene.background; ctx.fillRect(0, 0, 1920, 1080);
+    if (scene.backgroundGradient) drawPresentationGradient(ctx, scene.backgroundGradient, 1920, 1080);
     paintLayers(ctx, scene.layers, bank, null);
     ctx.restore();
   });

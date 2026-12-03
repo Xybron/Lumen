@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { authoringRequest, type AuthoringOperation } from '../../shared/authoring-cloud.js';
 import path from 'node:path';
 import os from 'node:os';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -147,6 +148,60 @@ export class DistributionAccess {
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new AccessError(result.error_description || result.msg || result.message || result.error || 'The service is temporarily unavailable.', response.status);
     return result;
+  }
+  private async listeningRequest(action:'status'|'token') {
+    if (!this.managed || !this.productionAllowed || !this.state?.complete || this.state.released)
+      throw new AccessError('Activate this computer to use cloud listening.', 403);
+    let response: globalThis.Response;
+    try {
+      response = await fetch(`${distribution.url}/functions/v1/lumen-listening/${action}`, {
+        method:'POST', headers:{apikey:distribution.publishableKey,'Content-Type':'application/json'},
+        body:JSON.stringify({deviceId:this.state.deviceId,secret:this.state.secret}),
+        signal:AbortSignal.timeout(action==='token'?15000:6000),
+      });
+    } catch { throw new AccessError('Cloud listening could not connect. Check your internet connection and try again.',503); }
+    const result=await response.json().catch(()=>({}));
+    if (!response.ok) throw new AccessError(typeof result.error==='string'?result.error:'Cloud listening is temporarily unavailable. Please try again.',response.status);
+    // A release may have started while the service was authorizing this request.
+    if (!this.productionAllowed || this.state.released) throw new AccessError('Activate this computer to use cloud listening.',403);
+    return result;
+  }
+  async listeningStatus():Promise<{available:boolean;reason?:string}> {
+    try {
+      const result=await this.listeningRequest('status');
+      return result.available===true?{available:true}:{available:false,reason:'Cloud listening is temporarily unavailable. Please try again.'};
+    } catch (e) { return {available:false,reason:e instanceof AccessError?e.message:'Cloud listening is temporarily unavailable. Please try again.'}; }
+  }
+  async listeningToken():Promise<string> {
+    const result=await this.listeningRequest('token');
+    if(typeof result.token!=='string'||!result.token||result.token.length>16000)
+      throw new AccessError('Cloud listening could not start. Please try again.',503);
+    // Keep the credential in the backend connection only. Never save it or
+    // return it to the UI, logs, station exports or the installer.
+    return result.token;
+  }
+  async authoring(operation:AuthoringOperation,input:unknown,signal?:AbortSignal):Promise<{result:unknown;model:string}> {
+    if (!this.managed || !this.productionAllowed || !this.state?.complete || this.state.released)
+      throw new AccessError('Activate this computer to use intelligent authoring.',403);
+    // Validate locally too. No caller-controlled URLs, prompts, models or keys.
+    authoringRequest(operation,input);
+    let response:globalThis.Response;
+    try {
+      response=await fetch(`${distribution.url}/functions/v1/lumen-authoring/generate`,{
+        method:'POST',redirect:'error',headers:{apikey:distribution.publishableKey,'Content-Type':'application/json'},
+        body:JSON.stringify({deviceId:this.state.deviceId,secret:this.state.secret,operation,input}),
+        signal:AbortSignal.any([AbortSignal.timeout(125000),...(signal?[signal]:[])]),
+      });
+    } catch { throw new AccessError(signal?.aborted?'Generation cancelled.':'Could not connect to intelligent authoring. Check your internet connection and try again.',signal?.aborted?499:503); }
+    const reader=response.body?.getReader();if(!reader)throw new AccessError('The cloud service returned an empty response.',502);
+    const chunks:Uint8Array[]=[];let size=0;
+    try { while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>1000000)throw Error();chunks.push(value);} }
+    catch {await reader.cancel().catch(()=>{});throw new AccessError('The cloud response was incomplete. Please try again.',502);}
+    let result:any;try{result=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new AccessError('The cloud response could not be read. Please try again.',502);}
+    if(!response.ok)throw new AccessError(typeof result.error==='string'?result.error:'Intelligent authoring is temporarily unavailable.',response.status);
+    if(!this.productionAllowed||this.state.released)throw new AccessError('Activate this computer to use intelligent authoring.',403);
+    if(!result.result||typeof result.model!=='string'||result.model.length>100)throw new AccessError('The cloud response was incomplete. Please try again.',502);
+    return {result:result.result,model:result.model};
   }
   private async check() {
     await Promise.allSettled([this.checkRelease(), ...(this.state.releasePending ? [] : [this.renew()])]);

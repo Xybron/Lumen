@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import NotesLibrary from './NotesLibrary.vue';
+import EmptyStateArtwork from '@/components/empty-state/EmptyStateArtwork.vue';
 import { computed, ref, watch } from 'vue';
 import { VueDraggable } from 'vue-draggable-plus';
 import { Plus, Upload, KeyboardIcon, LayoutList, LayoutGrid, FolderPlus, Folder, ChevronDown, ChevronRight, MoreHorizontal, Play, FileText, Image, Presentation, HandHeart, NotebookPen, SlidersHorizontal } from 'lucide-vue-next';
@@ -16,26 +18,20 @@ import { useIdentityStore } from '@/stores/identity';
 import { usePresenceStore } from '@/stores/presence';
 import { api, mediaUrl } from '@/lib/api';
 import { shortId } from '@/lib/ids';
-import { notesRoot } from '@/lib/notes-slides';
 import { presentationOutline, groupOptions, groupDescendants, orderPresentationGroups } from '@/lib/presentation-groups';
 import { probeVideoDurationMs } from '@/lib/media-duration';
 import { MAX_MEDIA_BYTES, mediaExtensions } from '@/lib/studio/media-library';
 import type { Channel, Item, PresentationGroup } from '@/types';
 
-const props = defineProps<{ channel: Channel | null }>();
+const props = defineProps<{ channel: Channel | null; notesRefreshKey?: number }>();
 const emit = defineEmits<{ (e: 'edit', item: Item): void; (e: 'open-shortcuts'): void }>();
 const content = useContentStore(), playback = usePlaybackStore(), identity = useIdentityStore(), presence = usePresenceStore();
 const canEdit = computed(() => !!props.channel && identity.can(props.channel.id, 'author') && !playback.readOnly);
+const notesView = ref<'library'|'slides'>('library');
+watch(() => props.channel?.id, () => { notesView.value = 'library'; });
 const notesMode = computed(() => props.channel?.kind === 'notes');
 const editorPlaylistId = computed(() => props.channel?.playlistId ?? null);
 const editorPlaylist = computed(() => content.playlists.find(playlist => playlist.id === editorPlaylistId.value) ?? null);
-const workspaceNote = computed(() => {
-  const items = editorPlaylist.value?.items ?? [];
-  const current = items.find(item => item.id === playback.current?.id && item.type === 'notes');
-  const note = current ?? items.find(item => item.type === 'notes');
-  return note ? notesRoot(items, note) : null;
-});
-function openNotesWorkspace() { if (canEdit.value && workspaceNote.value) emit('edit', workspaceNote.value); }
 const graphicsOpen = ref(false), chooserOpen = ref(false), selectedGroup = ref('');
 const importOpen = ref(false), importKind = ref<'pdf'|'powerpoint'>('pdf');
 const importDestination = ref<{playlistId:string;channelId:string;groupId?:string}|null>(null);
@@ -151,6 +147,8 @@ async function handleDrop(files: File[] | null) {
 </script>
 <template>
   <main ref="dropTarget" class="panel presentation-editor" :class="{'drop-active':isOverDropZone && !notesMode}" :aria-label="notesMode ? 'Notes editor' : 'Slide editor'">
+    <NotesLibrary v-if="notesMode && channel && notesView === 'library'" :channel="channel" :items="editorPlaylist?.items ?? []" :can-edit="canEdit" :creating="creatingNote" :refresh-key="notesRefreshKey ?? 0" @create="newContent" @edit="emit('edit',$event)" />
+    <template v-else>
     <input v-if="!notesMode" ref="mediaInput" type="file" class="hidden" accept=".png,.jpg,.jpeg,.webp,.gif,.mp4,.webm,.mov,.m4v" multiple aria-label="Upload presentation media" @change="selectMedia" />
     <header class="presentation-editor-heading">
       <div class="presentation-editor-title">
@@ -159,7 +157,7 @@ async function handleDrop(files: File[] | null) {
       </div>
       <TooltipProvider :delay-duration="350" :skip-delay-duration="100">
         <div class="presentation-editor-actions" role="group" :aria-label="notesMode ? 'Notes tools' : 'Presentation tools'">
-          <Button v-if="notesMode && workspaceNote" variant="outline" :disabled="!canEdit" aria-label="Open Notes workspace" @click="openNotesWorkspace"><NotebookPen :size="15" />Open workspace</Button>
+          <Button v-if="notesMode" variant="outline" @click="notesView = 'library'"><LayoutGrid :size="15"/>Visual library</Button>
           <div class="presentation-view-options" role="group" aria-label="Slide view">
             <Tooltip v-for="view in (['list', 'grid'] as const)" :key="view">
               <TooltipTrigger as-child>
@@ -194,7 +192,7 @@ async function handleDrop(files: File[] | null) {
     </header>
     <div v-if="chooserOpen && !notesMode" class="content-chooser" aria-label="Choose content type"><button v-for="choice in choices.filter(choice => choice.kind !== 'notes')" :key="choice.kind" @click="addSlide(choice.kind)"><component :is="choice.icon" :size="18"/><b>{{choice.label}}</b><small>{{choice.detail}}</small></button></div>
     <div class="outline-toolbar"><label class="min-w-0">Add to <select v-model="selectedGroup" aria-label="Destination group"><option value="">{{ notesMode ? 'Notes' : 'Presentation' }}</option><option v-for="option in options" :key="option.id" :value="option.id">{{option.label}}</option></select></label><button :disabled="!canEdit" @click="editGroup()"><FolderPlus :size="13"/>New group</button><button v-if="!notesMode" :disabled="!canEdit || uploading" @click="mediaInput?.click()" title="Import images or videos"><Upload :size="13"/><span>Media</span></button></div>
-    <div v-if="!editorPlaylist || !outline.length" class="presentation-empty"><div><component :is="notesMode ? NotebookPen : Presentation" :size="32" class="mx-auto text-accent mb-4"/><b>{{editorPlaylist ? notesMode ? 'Capture the next thought' : 'Build your presentation' : 'Choose a channel'}}</b><p class="text-xs text-white/50 mt-2">{{ notesMode ? 'Write a point, collect a transcript, and shape it into slides.' : 'Add prayer points, media or documents. Organize them into groups.' }}</p><Button v-if="editorPlaylist" class="mt-5" variant="accent" :disabled="!canEdit || creatingNote" @click="newContent"><Plus :size="14"/>{{ notesMode ? 'New note' : 'New slide' }}</Button></div></div>
+    <div v-if="!editorPlaylist || !outline.length" class="presentation-empty"><div><EmptyStateArtwork :subject="notesMode ? 'notes' : 'presentation'" class="mb-4" /><b>{{editorPlaylist ? notesMode ? 'Capture the next thought' : 'Build your presentation' : 'Choose a channel'}}</b><p class="text-xs text-white/50 mt-2">{{ notesMode ? 'Write a point, collect a transcript, and shape it into slides.' : 'Add prayer points, media or documents. Organize them into groups.' }}</p><Button v-if="editorPlaylist" class="mt-5" variant="accent" :disabled="!canEdit || creatingNote" @click="newContent"><Plus :size="14"/>{{ notesMode ? 'New note' : 'New slide' }}</Button></div></div>
     <VueDraggable v-else :model-value="visibleRows" handle=".drag-handle" :animation="180" :disabled="!canEdit" ghost-class="opacity-30" class="presentation-slide-list" :class="slideView==='grid'?'slide-grid':'slide-list'" @end="onSorted">
       <div v-for="row in visibleRows" :key="row.key" :class="row.group?'group-row':'slide-outline-row'" :style="{'--depth':Math.min(row.depth,4)}">
         <template v-if="row.group"><button class="group-toggle" :aria-label="`${collapsed.has(row.group.id)?'Expand':'Collapse'} ${row.group.name}`" :aria-expanded="!collapsed.has(row.group.id)" @click="toggleGroup(row.group.id)"><ChevronRight v-if="collapsed.has(row.group.id)" :size="14"/><ChevronDown v-else :size="14"/><Folder :size="14"/><b>{{row.group.name}}</b><small>{{groupCount(row.group.id)}}</small></button><button class="group-action" :disabled="playback.readOnly || !groupCount(row.group.id)" :aria-label="`Show first slide in ${row.group.name}`" @click="jumpGroup(row.group.id)"><Play :size="12"/></button><button class="group-action" :disabled="!canEdit" :aria-label="`Edit group ${row.group.name}`" @click="editGroup(row.group)"><MoreHorizontal :size="15"/></button></template>
@@ -202,6 +200,7 @@ async function handleDrop(files: File[] | null) {
       </div>
     </VueDraggable>
     <div class="presentation-editor-footer"><span role="status">{{!canEdit?'Read-only workspace':uploading?uploadStatus:'Double-click to show · Drag to reorder'}}</span><span>{{playback.mode==='auto'?'Auto advance':'Manual control'}}</span></div>
+    </template>
   </main>
   <PresentationGraphicsDialog v-if="channel && !notesMode" v-model:open="graphicsOpen" :channel="channel"/>
   <PresentationDocumentImportDialog v-if="importDestination" v-model:open="importOpen" :kind="importKind" :channel-id="importDestination.channelId" @imported="imported"/>

@@ -67,11 +67,11 @@ try{
   const dialog=()=>page.getByRole('dialog',{name:'Notes workspace',exact:true});
   const openNote=async()=>{const card=page.getByRole('article',{name:/Slide \d+: Sermon notes/});await card.hover();await card.getByRole('button',{name:'Edit',exact:true}).click();await dialog().getByLabel('Notes draft text',{exact:true}).waitFor();};
   await openNote();
-  assert.equal(await dialog().getByLabel('Private transcript text',{exact:true}).count(),0,'New note starts manual even while shared listening runs');
+  assert.equal(await dialog().getByLabel('Private transcript text',{exact:true}).getByRole('button').count(),0,'New note stays unlinked even while shared listening runs');
   assert.equal(await dialog().getByLabel('Notes recognition provider',{exact:true}).count(),0,'Linking offers no second audio/provider setup');
   assert.equal((await note()).segments.length,0,'Unlinked Note does not backfill earlier speech');
   assert.equal(await page.evaluate(()=>window.__captures.length),1);
-  await dialog().getByRole('button',{name:'Show transcript',exact:true}).click();
+  await dialog().getByRole('group',{name:'Private transcript text',exact:true}).waitFor();
   await dialog().getByRole('button',{name:'Link live transcript',exact:true}).click();
   await dialog().getByRole('button',{name:'Unlink transcript',exact:true}).waitFor();
   const linked=await(await request.get(`${endpoint}/listening/link`)).json();assert.equal(linked.sessionId,sourceSession.id);assert.equal(linked.linked,true);

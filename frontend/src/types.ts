@@ -19,7 +19,7 @@ export interface Stanza {
 }
 export type BackgroundKind = 'image' | 'video' | 'color' | 'gradient';
 export type Mode = 'auto' | 'manual';
-export type MusicMode = 'loop' | 'playlist' | 'off';
+export type MusicMode = 'loop' | 'playlist' | 'repeat-queue' | 'off';
 
 // A channel is a runtime presentation "lane": it has a kind, its own playback
 // engine + projection output (`/live/:channelId`), an owner, and a route. It
@@ -193,6 +193,8 @@ export interface Content {
   updatedAt: string;
   settings: Settings;
   playlists: Playlist[];
+  notesTrash?: {channelId:string;itemId:string;playlistId:string;deletedAt:string;slides:{item:Item;index:number}[]}[];
+  deletedNotes?: {channelId:string;playlistId:string;itemIds:string[];deletedAt:string}[];
   music: Music;
   // Populated by the backend's ensureChannels() normalizer on every read, so
   // these are always present at runtime even when loading a legacy v1 file.

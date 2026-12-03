@@ -150,13 +150,26 @@ installer verification; the manual browser download is not verified by Lumen.
   disabled. Provide a support process for password recovery and machine transfer.
 - Host and publish real installers for each supported OS/architecture. Test Windows
   on Windows; a Mac check does not qualify the Windows package.
-- Replace embedded paid-provider keys with a server proxy that checks the active
-  workspace entitlement and applies usage limits. Rotate the old keys afterward.
+- Provision the hosted listening credential described below before distributing
+  the managed-listening build. No permanent provider key belongs in an installer.
 - Obtain production signing/notarization and code-signing certificates before a
   broad release. Manual installation does not replace OS trust requirements.
 - Document privacy, support and commercial terms before taking payments.
 
 ## Verification
+
+Cloud listening checks: `cloud-listening-service.test.ts` covers token scope,
+readiness without token issuance, rejected activations and safe provider errors.
+`distribution-access.test.ts` also checks fresh activation without a station
+`.env`, offline cloud refusal, revocation and credentials staying out of saved
+activation data. `cloud-listening-policy.sql` checks the deployed database policy
+with fixtures that roll back. `listening-availability-browser.mjs` verifies the
+Notes, Scripture and Lyrics controls and retry behaviour with synthetic audio.
+`cloud-listening-install.mjs` runs the exact packaged backend with a disposable
+empty station and a signed activation-service fixture. It verifies Notes and
+Scripture start preflight without provider configuration, offline/revoked access
+and recovery, and confirms that readiness/preflight never mint a token. It does
+not replace the real hosted transcription acceptance check below.
 
 `backend/test/distribution-policy.test.ts` covers signatures, binding, expiry,
 clock rollback and version comparisons. `distribution-access.test.ts` covers
@@ -227,3 +240,109 @@ project. A new Auth project has different user IDs unless they are migrated;
 changing projects is not equivalent to changing only a URL. Preserve or rotate
 signing keys deliberately and reissue activations as necessary. Set up SMTP and
 real installer hosting in the destination project before distributing that build.
+
+## Managed cloud listening
+
+Deploy `supabase/functions/lumen-listening` after applying the cloud-listening
+migration. With the credential owner's authorization, store the provider API key
+in encrypted Vault as `lumen_listening_api_key_v1`. Provision it separately from
+migrations and application builds; never commit its value. The service-only
+`lumen_listening_key()` function reads that one named secret. Client roles cannot
+execute either listening function or read the counters. Missing server setup
+fails closed with a retryable message; it never requests a key from operators.
+
+Fresh managed desktop apps use their existing installation proof. Stations with
+an explicitly configured provider key retain the previous direct connection;
+those credentials are never copied to a fresh installation. Every managed
+status and token request validates the proof,
+non-revoked installation, approved workspace and expiry against the server.
+Status checks do not mint tokens. Only the authenticated backend WebSocket
+bridge obtains a credential on Start. Audio goes directly from the station
+backend to the speech provider, not through Supabase.
+
+The token disables all non-streaming products, has a 15-second redemption window
+and caps a streaming session at three hours. It remains in backend memory and
+is never returned to the interface. Provider tokens are **not single-use**:
+a token copied during that short window can open concurrent sessions. Server
+counters limit issuance attempts to one per five seconds, 30 per hour and 120
+per day per workspace; they are not a strict cap on paid audio minutes. Maintain
+provider account usage/billing limits and monitoring. These counters contain no
+audio, transcripts or credential values. Approval changes block new starts;
+already-issued tokens and active streams are not remotely revoked by this flow.
+
+Fresh-install acceptance: activate a disposable station without any provider
+environment variables or `.env` files, check Cloud readiness, then transcribe a
+synthetic audio clip from both Scripture and Notes. Confirm that the installer,
+station export, frontend responses and saved activation contain no provider key
+or temporary token. Test offline and expired/revoked activation rejection too.
+This cloud service setup must accompany deployment to a different project.
+
+### Live Mac acceptance check
+
+Run the installed application with a newly created disposable profile and an
+approved diagnostic workspace that has no active installation:
+
+```sh
+LUMEN_SMOKE_ACCOUNTS_FILE=/private/path/diagnostic-accounts.json \
+LUMEN_SYNTHETIC_SPEECH=/private/path/synthetic-speech.wav \
+node desktop/scripts/test-cloud-listening.mjs
+```
+
+The account file must be owner-only and contain email/password objects. The
+script uses the first account unless `LUMEN_CLOUD_TEST_ACCOUNT` selects another
+index. It refuses to activate a workspace whose name does not identify it as a
+diagnostic workspace. `LUMEN_CLOUD_TEST_APP` can select a different native Mac
+package; the default is `/Applications/Lumen.app`.
+
+This check uses real activation, hosted token issuance and cloud transcription
+from both Scripture and Notes. It strips provider environment variables, checks
+that the app and station contain no `.env`, supplies synthetic audio instead of
+a physical microphone, verifies final transcripts and clean stopping, then
+restarts to verify cloud readiness. It releases its diagnostic activation and
+removes its temporary station afterward. Screenshots and a result report remain
+in the reported temporary artifact directory; never commit diagnostic credentials
+or runtime station data. A failed release preserves the diagnostic station for
+recovery rather than losing its activation proof.
+
+Verified on 2 December 2026 with the installed arm64 Mac application: both live
+transcription flows and restart passed without local provider configuration.
+The approved speech-service credential is provisioned in LAB Vault. Anonymous
+and authenticated client roles cannot execute the key-reading function.
+
+
+### Managed authoring service
+
+`lumen-authoring/generate` accepts only `notes-cleanup`, `lyrics-cleanup` and
+`recap`. The local backend supplies the activated installation ID and proof;
+the renderer never receives that proof or the provider credential. The Edge
+Function validates the current installation, workspace approval and expiry on
+every request, then reserves usage before contacting the provider.
+
+The existing owner-approved OpenAI credential is encrypted in LAB Vault as
+`lumen_authoring_api_key_v1`; only the service-role-only `lumen_authoring_key()`
+function can retrieve it. No credential is bundled, logged, returned to the
+app, or saved in station exports. Requests use `gpt-4.1-mini` with `store:false`.
+The service does not persist transcripts or responses. The provider's own data
+handling still applies; `store:false` is not a zero-retention guarantee.
+
+`shared/authoring-cloud.js` defines the fixed prompts, model and request budgets
+for the three operations. The service does not accept custom endpoints, models,
+system prompts or arbitrary chat messages. Notes/lyrics are limited to 20,000
+characters and recaps to 160,000. Provider responses are bounded to 1 MB.
+Lyrics output contains section indexes; the station validates them and uses the
+original lines, preserving distinct verses and removing exact repetitions.
+
+The private `lumen_authoring_limits` table stores counters only. A cleanup costs
+one unit, a recap eight; the current limits are 60 units/hour and 240/day per
+workspace. Consecutive actions are allowed; failed provider attempts count.
+These bounds complement provider account budgets; they do not constitute a
+precise monetary cap. Anonymous and authenticated client roles have no access
+to counters, authorization RPCs or the Vault reader. RLS with no client policy
+is intentional for these server-only tables.
+
+Deploy the migration and function together, including the shared request module.
+`verify_jwt=false` is intentional: activation proof authentication is performed
+inside the function, as with managed listening. Release or revocation prevents
+new authoring requests, while existing local authoring and saved exports work.
+Run `backend/test/cloud-authoring-policy.sql` against LAB to test permissions,
+approval, expiry, revocation and quotas; its fixtures roll back.

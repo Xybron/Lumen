@@ -24,20 +24,21 @@ defineOptions({
   inheritAttrs: false,
 })
 
-const props = withDefaults(defineProps<DialogContentProps & { class?: HTMLAttributes['class'], showCloseButton?: boolean, workspaceControls?: boolean, layout?: 'flow' | 'structured', position?: 'center' | 'bottom' | 'left' | 'right' | 'fullscreen' }>(), {
+const props = withDefaults(defineProps<DialogContentProps & { class?: HTMLAttributes['class'], showCloseButton?: boolean, workspaceControls?: boolean, avoidDock?: boolean, layout?: 'flow' | 'structured', position?: 'center' | 'bottom' | 'left' | 'right' | 'fullscreen' }>(), {
   showCloseButton: true,
   workspaceControls: true,
+  avoidDock: true,
   position: 'center',
   layout: 'flow',
 })
 const emits = defineEmits<DialogContentEmits>()
 
-const delegatedProps = reactiveOmit(props, 'class', 'showCloseButton', 'workspaceControls', 'position', 'layout')
+const delegatedProps = reactiveOmit(props, 'class', 'showCloseButton', 'workspaceControls', 'avoidDock', 'position', 'layout')
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 const context = injectDialogRootContext()
 const { zIndex, covered } = useOverlayLayer(() => context.open.value, 'dialog')
-const viewport = useDialogViewport(() => context.open.value, () => props.position !== 'fullscreen' && props.workspaceControls && workspaceDockVisible.value)
+const viewport = useDialogViewport(() => context.open.value, () => props.avoidDock && props.position !== 'fullscreen' && props.workspaceControls && workspaceDockVisible.value)
 const panelStyle = computed(() => {
   const { availableHeight, top, bottom, height } = viewport.value
   if (props.position === 'fullscreen') return { maxHeight: `${height}px` }

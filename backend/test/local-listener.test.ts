@@ -81,7 +81,7 @@ test('malformed input, unsupported language, silence and concurrent model change
 });
 test('explicit environment model remains administrator-controlled',async()=>{
   const f=await fixture(),custom=new LocalListener({dataDir:f.dir,executable:f.executable,model:path.join(f.models,'ggml-base.en.bin')});
-  try{assert.equal((await custom.status()).modelId,'custom');await assert.rejects(()=>custom.selectModel('small.en'),/administrator override/);assert.equal((await custom.selectModel('custom')).modelId,'custom');}
+  try{assert.equal((await custom.status()).modelId,'custom');await assert.rejects(()=>custom.selectModel('small.en'),/custom speech model.*administrator/);assert.equal((await custom.selectModel('custom')).modelId,'custom');}
   finally{custom.close();await f.close();}
 });
 test('low-confidence/no-speech segments cannot masquerade as a reliable transcript',()=>{

@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { computed, ref, watch } from 'vue';
 import { useResizeObserver } from '@vueuse/core';
-import { ArrowRightLeft, Circle, Layers, VolumeX } from 'lucide-vue-next';
+import { ArrowRightLeft, VolumeX } from 'lucide-vue-next';
 import StudioMonitor from './StudioMonitor.vue';
 import ScenePoster from './ScenePoster.vue';
 import MultiviewAtlas from './MultiviewAtlas.vue';
@@ -115,7 +116,7 @@ function focusBoard(event: PointerEvent) {
         <div class="multiview-monitor">
           <ScenePoster v-if="(!previewReady || !engineRunning) && studio.selectedScene" :scene="studio.selectedScene" :sources="studio.state?.sources" />
           <StudioMonitor v-if="engineRunning" output-id="preview" :audible="false" @ready="previewReady = $event" />
-          <div v-if="!studio.selectedScene" class="multiview-monitor-empty"><Layers :size="22" :stroke-width="1.25" /><span>Select a scene below</span></div>
+          <div v-if="!studio.selectedScene" class="multiview-monitor-empty"><EmptyStateIcon subject="studio" /><span>Select a scene below</span></div>
           <span v-else-if="!engineRunning || !previewReady" class="multiview-feed-state">{{ engineRunning ? 'Connecting…' : 'Engine offline · design preview' }}</span>
         </div>
       </div>
@@ -131,7 +132,7 @@ function focusBoard(event: PointerEvent) {
         <div class="multiview-monitor">
           <ScenePoster v-if="(!programReady || !engineRunning) && studio.state?.program" :scene="studio.state.program" :sources="studio.state.sources" />
           <StudioMonitor v-if="engineRunning" output-id="program" compact-program :audible="false" @ready="programReady = $event" />
-          <div v-if="!studio.state?.program" class="multiview-monitor-empty"><Circle :size="20" :stroke-width="1.25" /><span>No scene on Program</span></div>
+          <div v-if="!studio.state?.program" class="multiview-monitor-empty"><EmptyStateIcon subject="output" /><span>No scene on Program</span></div>
           <span v-else-if="!engineRunning || !programReady" class="multiview-feed-state">{{ engineRunning ? 'Connecting…' : 'Engine offline · last composition' }}</span>
         </div>
       </div>
@@ -151,7 +152,7 @@ function focusBoard(event: PointerEvent) {
               <span class="multiview-scene-status"><span v-if="studio.state?.previewSceneId === scene.id" class="is-preview">Preview</span><span v-if="studio.state?.program?.id === scene.id" class="is-program">Program</span></span>
               <span class="multiview-scene-caption"><b>{{ scene.name }}</b><kbd v-if="shortcut(scene.id)">{{ shortcut(scene.id) }}</kbd></span>
             </button>
-            <div v-else class="multiview-scene is-empty" data-testid="multiview-empty-slot" aria-label="Empty scene slot" aria-disabled="true"><Layers :size="19" :stroke-width="1.25" /><span>Empty scene slot</span><small>Create scenes in Studio</small></div>
+            <div v-else class="multiview-scene is-empty" data-testid="multiview-empty-slot" aria-label="Empty scene slot" aria-disabled="true"><EmptyStateIcon subject="studio" /><span>Empty scene slot</span><small>Create scenes in Studio</small></div>
           </template>
         </div>
       </div>

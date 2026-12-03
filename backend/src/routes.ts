@@ -2,8 +2,11 @@ import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { preserveNotesTrash } from './notes-trash.js';
+import { preserveNoteDeletions } from './notes-deletion.js';
 import { ContentSchema } from './schema.js';
 import { ensureChannels } from './migrate-content.js';
+import { scriptureChannelChangeError, notesChannelChangeError } from './scripture-channel.js';
 import { requireSession, readSession, userCan } from './auth.js';
 import { atomicWriteJson, backupContent } from './atomic.js';
 import { withContentLock } from './content-writer.js';
@@ -77,6 +80,7 @@ router.put('/content', requireSession, async (req: Request, res: Response) => {
   const next = { ...parsed.data, updatedAt: new Date().toISOString() };
   let stale = false;
   let denied = false;
+  let scriptureError: string | null = null;
   await withContentLock(async () => {
     // Current editors send the version they loaded. In particular, a queued
     // save from another window must not erase newly imported presentations.
@@ -85,20 +89,25 @@ router.put('/content', requireSession, async (req: Request, res: Response) => {
       try {
         const current = ContentSchema.parse(ensureChannels(JSON.parse(await fs.readFile(CONTENT_FILE, 'utf8'))));
         if (expected && current.updatedAt !== expected) { stale = true; return; }
+        scriptureError = preserveNoteDeletions(current, next) ?? preserveNotesTrash(current, next) ?? scriptureChannelChangeError(current.channels, next.channels) ?? notesChannelChangeError(current.channels, next.channels);
+        if (scriptureError) return;
         const user = readSession(req)!;
         for (const channel of [...current.channels, ...next.channels].filter(channel => channel.kind === 'timer')) {
           const before = current.channels.find(item => item.id === channel.id), after = next.channels.find(item => item.id === channel.id);
           if (JSON.stringify(before) === JSON.stringify(after)) continue;
-          if (!userCan(user, channel.id, 'author') || after?.timer?.actionsEnabled && !userCan(user, '*', 'author')) { denied = true; return; }
+          if (!userCan(user, channel.id, 'author') || (after?.timer?.actionsEnabled || after?.timer?.schedule?.takeOnStart) && !userCan(user, '*', 'author')) { denied = true; return; }
         }
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        scriptureError = scriptureChannelChangeError([], next.channels) ?? notesChannelChangeError([], next.channels);
+        if (scriptureError) return;
       }
     }
     await backupContent();
     await atomicWriteJson(CONTENT_FILE, next);
   });
   if (denied) return res.status(403).json({ error: 'Editing this timer requires channel access. Automatic Program actions require Studio access.' });
+  if (scriptureError) return res.status(409).json({ error: scriptureError });
   if (stale) return res.status(409).json({ error: 'Content changed on this station. Your view has been refreshed; please try the edit again.' });
   // Drop secret stream keys for any destination removed by this write.
   pruneOrphanTargets(next.destinations.map((d) => d.id));

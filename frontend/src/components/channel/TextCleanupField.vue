@@ -19,10 +19,13 @@ const contextOpen = ref(false);
 const { zIndex, covered } = useOverlayLayer(() => contextOpen.value);
 let controller: AbortController | undefined, generation = 0;
 const hasSelection = computed(() => selection.value.end > selection.value.start);
+const cleanupHelp = computed(() => props.kind === 'lyrics'
+  ? 'Lumen intelligently organizes your lyrics and removes repetitions. Uses selected text, or the whole song.'
+  : 'Lumen intelligently refines your notes while preserving their meaning. Uses selected text, or the whole draft.');
 function capture() { const el = props.target; selection.value = { start: el?.selectionStart ?? 0, end: el?.selectionEnd ?? 0 }; }
 function cancel() { generation++; controller?.abort(); controller = undefined; busy.value = false; }
 watch(() => [props.active, props.scopeKey], () => { cancel(); error.value = ''; notice.value = ''; undo.value = null; pending.value = null; });
-watch(() => connectivity.internetUnavailable, offline => { if (offline && busy.value) { cancel(); notice.value = 'AI cleanup paused while offline. Your draft is unchanged.'; } });
+watch(() => connectivity.internetUnavailable, offline => { if (offline && busy.value) { cancel(); notice.value = 'Intelligent cleanup paused while offline. Your draft is unchanged.'; } });
 onBeforeUnmount(cancel);
 async function write(value: string, start = value.length, end = start) {
   text.value = value;
@@ -79,29 +82,29 @@ async function clipboard(action: 'copy' | 'cut' | 'paste') {
     <div class="cleanup-label-row">
       <span>{{ label }}</span>
       <div class="cleanup-tools">
-        <button v-if="undo && text === undo.after" type="button" class="cleanup-action" aria-label="Undo AI cleanup" title="Restore text before cleanup" @click="undoEdit"><Undo2 :size="13" />Undo</button>
+        <button v-if="undo && text === undo.after" type="button" class="cleanup-action" aria-label="Undo intelligent cleanup" title="Restore text before cleanup" @click="undoEdit"><Undo2 :size="13" />Undo</button>
         <button v-if="busy" type="button" class="cleanup-action" @click="cancel"><LoaderCircle :size="13" class="cleanup-spinner" />Cleaning…<X :size="12" /></button>
         <template v-else>
-          <button type="button" class="cleanup-action" :disabled="disabled || !text.trim() || connectivity.internetUnavailable" :title="connectivity.internetUnavailable ? 'AI cleanup requires internet' : 'Clean selected text, or the whole draft'" @pointerdown="capture" @click="cleanup()"><Sparkles :size="13" />Clean up</button>
+          <button type="button" class="cleanup-action" :disabled="disabled || !text.trim() || connectivity.internetUnavailable" :title="connectivity.internetUnavailable ? 'Intelligent cleanup requires internet' : cleanupHelp" @pointerdown="capture" @click="cleanup()"><Sparkles :size="13" />Clean up</button>
           <DropdownMenu v-if="kind === 'notes'">
-            <DropdownMenuTrigger as-child><button type="button" class="cleanup-action cleanup-more" aria-label="More AI cleanup actions" :disabled="disabled || !text.trim() || connectivity.internetUnavailable" @pointerdown="capture"><ChevronDown :size="13" /></button></DropdownMenuTrigger>
+            <DropdownMenuTrigger as-child><button type="button" class="cleanup-action cleanup-more" aria-label="More intelligent cleanup actions" :disabled="disabled || !text.trim() || connectivity.internetUnavailable" @pointerdown="capture"><ChevronDown :size="13" /></button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" class="!w-44"><DropdownMenuItem @select="cleanup('points')">Turn into key points</DropdownMenuItem><DropdownMenuItem @select="cleanup('concise')">Make concise</DropdownMenuItem></DropdownMenuContent>
           </DropdownMenu>
         </template>
       </div>
     </div>
-    <p v-if="connectivity.internetUnavailable" class="cleanup-feedback" role="status">AI cleanup requires internet. You can keep editing offline.</p>
+    <p v-if="connectivity.internetUnavailable" class="cleanup-feedback" role="status">Intelligent cleanup requires internet. You can keep editing offline.</p>
     <ContextMenuRoot @update:open="contextOpen = $event">
       <ContextMenuTrigger as-child><div class="cleanup-input-slot" @contextmenu.capture="capture"><slot /></div></ContextMenuTrigger>
       <ContextMenuPortal><ContextMenuContent class="cleanup-context-menu panel" :side-offset="4" :collision-padding="8" :prioritize-position="true" sticky="always" @pointerup.capture="($event.button !== 0) && $event.preventDefault()" :style="{ zIndex }" :inert="covered || undefined" :aria-hidden="covered ? true : undefined" @close-auto-focus.prevent>
-        <ContextMenuItem :disabled="busy || disabled || !text.trim() || connectivity.internetUnavailable" @select="cleanup()"><Sparkles :size="14" />Clean {{ hasSelection ? 'selection' : kind }} with AI</ContextMenuItem>
+        <ContextMenuItem :disabled="busy || disabled || !text.trim() || connectivity.internetUnavailable" @select="cleanup()"><Sparkles :size="14" />Intelligently clean {{ hasSelection ? 'selection' : kind }}</ContextMenuItem>
         <template v-if="kind === 'notes'"><ContextMenuItem :disabled="busy || disabled || !text.trim() || connectivity.internetUnavailable" @select="cleanup('points')">Turn into key points</ContextMenuItem><ContextMenuItem :disabled="busy || disabled || !text.trim() || connectivity.internetUnavailable" @select="cleanup('concise')">Make concise</ContextMenuItem></template>
-        <ContextMenuItem v-if="undo && text === undo.after" @select="undoEdit">Undo AI cleanup</ContextMenuItem>
+        <ContextMenuItem v-if="undo && text === undo.after" @select="undoEdit">Undo intelligent cleanup</ContextMenuItem>
         <ContextMenuSeparator class="cleanup-menu-separator" />
         <ContextMenuItem :disabled="!hasSelection" @select="clipboard('copy')">Copy</ContextMenuItem><ContextMenuItem :disabled="!hasSelection || disabled" @select="clipboard('cut')">Cut</ContextMenuItem><ContextMenuItem :disabled="disabled" @select="clipboard('paste')">Paste</ContextMenuItem><ContextMenuItem @select="write(text, 0, text.length)">Select all</ContextMenuItem>
       </ContextMenuContent></ContextMenuPortal>
     </ContextMenuRoot>
-    <div v-if="pending" class="cleanup-review" role="status"><div><b>Your draft changed while AI was working.</b><p>Review the suggestion before replacing your current text.</p></div><pre>{{ pending.result }}</pre><div class="cleanup-review-actions"><button class="w-button" @click="pending = null">Keep my draft</button><button class="w-button" @click="apply(text, pending.result)"><Check :size="13" />Use suggestion</button></div></div>
+    <div v-if="pending" class="cleanup-review" role="status"><div><b>Your draft changed while Lumen was preparing a suggestion.</b><p>Review the suggestion before replacing your current text.</p></div><pre>{{ pending.result }}</pre><div class="cleanup-review-actions"><button class="w-button" @click="pending = null">Keep my draft</button><button class="w-button" @click="apply(text, pending.result)"><Check :size="13" />Use suggestion</button></div></div>
     <p v-if="error" class="cleanup-feedback is-error" role="alert">{{ error }}</p><p v-else-if="notice" class="cleanup-feedback" role="status">{{ notice }}</p>
   </div>
 </template>

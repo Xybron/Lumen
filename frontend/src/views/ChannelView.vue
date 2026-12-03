@@ -11,6 +11,7 @@ import NotesWorkspaceDialog from '@/components/channel/NotesWorkspaceDialog.vue'
 import EditItemDialog from '@/components/dashboard/EditItemDialog.vue';
 import SettingsDialog from '@/components/dashboard/SettingsDialog.vue';
 import ChannelEditor from '@/components/channel/ChannelEditor.vue';
+import NotesLibrary from '@/components/channel/NotesLibrary.vue';
 import MobileTransportStrip from '@/components/channel/MobileTransportStrip.vue';
 import ShortcutsDialog from '@/components/channel/ShortcutsDialog.vue';
 
@@ -19,8 +20,6 @@ import { useEnginesStore } from '@/stores/engines';
 import { useIdentityStore } from '@/stores/identity';
 import { usePresenceStore } from '@/stores/presence';
 import { useChannelKeyboard } from '@/composables/useChannelKeyboard';
-import { workspaceNavigating } from '@/composables/useWorkspaceDock';
-import { useNotesWorkspaceResume } from '@/composables/useNotesWorkspaceResume';
 import { orderPresentationGroups } from '@/lib/presentation-groups';
 import { notesRoot, notesSeries, replaceNotesSeries } from '@/lib/notes-slides';
 import type { Item } from '@/types';
@@ -29,17 +28,20 @@ const content = useContentStore();
 const engines = useEnginesStore();
 const identity = useIdentityStore();
 const presence = usePresenceStore();
-const notesResume = useNotesWorkspaceResume();
-const workspaceReady = ref(content.loaded);
-const pendingResume = ref<string | null>(null);
 
 // The focused channel drives the editor (kind, name, default new-slide type).
 const channel = computed(() => content.channels.find((c) => c.id === engines.focusedChannelId) ?? null);
+const notesMode = computed(() => channel.value?.kind === 'notes');
+// Preserve legacy channel/item IDs: the library unifies navigation, not storage.
+const notesSources = computed(() => content.channels.filter(c => c.kind === 'notes' && identity.can(c.id, 'author')).map(channel => ({channel, items:content.playlistForChannel(channel.id)?.items ?? []})));
+const notesDestination = computed(() => notesSources.value.find(source => !presence.controlledByOther(source.channel.id))?.channel);
+const creatingNote = ref(false);
 
 const editing = ref<Item | null>(null);
 const editDestination = ref<{ channelId: string; playlistId: string } | null>(null);
 const editOpen = ref(false);
-const notesOpen = ref(false);
+const notesOpen = ref(false), notesRefreshKey = ref(0);
+watch(notesOpen, open => { if (!open) notesRefreshKey.value++; });
 const editingChannel = computed(() => content.channels.find(c => c.id === editDestination.value?.channelId) ?? null);
 const editingSeries = computed(() => {
   const items = content.playlists.find(playlist => playlist.id === editDestination.value?.playlistId)?.items;
@@ -73,18 +75,28 @@ function closeSheets() {
 function openPlaylists() { playlistsSheetOpen.value = true; }
 function openUpNext() { upNextSheetOpen.value = true; }
 
-function openEdit(item: Item) {
-  if (!channel.value || !identity.can(channel.value.id, 'author') || presence.controlledByOther(channel.value.id)) return;
-  const playlist = content.playlistForChannel(channel.value.id);
+function openEdit(item: Item, channelId = channel.value?.id) {
+  const destination = content.channels.find(c => c.id === channelId);
+  if (!destination || !identity.can(destination.id, 'author') || presence.controlledByOther(destination.id)) return;
+  const playlist = content.playlistForChannel(destination.id);
   if (!playlist?.items.some(slide => slide.id === item.id)) return;
   editing.value = item.type === 'notes' ? notesRoot(playlist.items, item) : item;
-  editDestination.value = { channelId: channel.value.id, playlistId: channel.value.playlistId };
+  editDestination.value = { channelId: destination.id, playlistId: destination.playlistId };
   if (item.type === 'notes') notesOpen.value = true; else editOpen.value = true;
 }
 async function saveEdit(item: Item) {
   const destination = editDestination.value;
   if (!destination || !identity.can(destination.channelId, 'author') || presence.controlledByOther(destination.channelId)) return;
   await content.updateItem(destination.playlistId, item.id, item);
+}
+async function newNotesCreation() {
+  const destination=notesDestination.value;
+  if(!destination||creatingNote.value)return;
+  creatingNote.value=true;
+  try {
+    const item=await content.addItem(destination.playlistId,{type:'notes',title:'Untitled notes',body:'',layout:'key-points',background:{kind:'gradient',gradient:'linear-gradient(135deg, #182b45 0%, #0b111e 100%)',overlayOpacity:0},typography:{size:'lg',align:'left',weight:500}});
+    if(item)openEdit(item,destination.id);
+  } finally { creatingNote.value=false; }
 }
 async function commitNotes(items: Item[]): Promise<boolean> {
   const destination = editDestination.value;
@@ -105,58 +117,31 @@ async function commitNotes(items: Item[]): Promise<boolean> {
   return saved;
 }
 
-function resumeNotesOnEntry() {
-  if (!workspaceReady.value || workspaceNavigating.value || !identity.ready || !identity.isAuthenticated) return;
-  const channelId = pendingResume.value;
-  if (!channelId || channel.value?.id !== channelId) return;
-  // Consume this entry even when there is no suspended editor. Closing Notes
-  // explicitly, or a later content refresh, must not open it again.
-  pendingResume.value = null;
-  const saved = notesResume.peek(channelId);
-  if (!saved) return;
-  const playlist = content.playlistForChannel(channelId);
-  const item = playlist?.items.find(slide => slide.id === saved.itemId && slide.type === 'notes');
-  if (!identity.can(channelId, 'author') || presence.controlledByOther(channelId)
-    || !playlist || playlist.id !== saved.playlistId || !item || notesRoot(playlist.items, item).id !== saved.itemId) {
-    notesResume.clear(channelId);
-    return;
-  }
-  if (!notesOpen.value && !editOpen.value) openEdit(item);
-}
-
-watch(() => channel.value?.id, id => {
-  pendingResume.value = id ?? null;
-  resumeNotesOnEntry();
-}, { immediate: true, flush: 'post' });
-// The dock first closes the outgoing panels, then changes channel/route. Wait
-// until that transaction ends so its close pass cannot dismiss the resumed note.
-watch([workspaceNavigating, workspaceReady, () => identity.ready, () => identity.isAuthenticated], resumeNotesOnEntry, { flush: 'post' });
-
-useChannelKeyboard({ onToggleShortcuts: () => (shortcutsOpen.value = !shortcutsOpen.value) });
+useChannelKeyboard({ enabled: () => !notesMode.value, onToggleShortcuts: () => (shortcutsOpen.value = !shortcutsOpen.value) });
 
 onMounted(async () => {
   await content.ensureLoaded();
-  workspaceReady.value = content.loaded;
 });
 </script>
 
 <template>
   <div
-    class="presentation-workspace"
+    class="presentation-workspace" :class="{'notes-home':notesMode}"
   >
-    <div class="presentation-transport">
+    <div v-if="!notesMode" class="presentation-transport">
       <TransportBar @open-playlists="openPlaylists" @open-upnext="openUpNext" />
     </div>
 
-    <div v-if="lgUp" ref="playlistDesktop" class="min-h-0 min-w-0 flex flex-col" />
+    <div v-if="!notesMode && lgUp" ref="playlistDesktop" class="min-h-0 min-w-0 flex flex-col" />
 
     <!-- Keep the editor and its mobile controls in one grid column. -->
     <div class="presentation-center flex flex-col gap-2 sm:gap-3 min-h-0 min-w-0">
-      <MobileTransportStrip />
-      <ChannelEditor :channel="channel" @edit="openEdit" @open-shortcuts="shortcutsOpen = true" />
+      <MobileTransportStrip v-if="!notesMode" />
+      <NotesLibrary v-if="notesMode && channel" :channel="channel" :items="[]" :sources="notesSources" :can-edit="notesSources.length > 0" :can-create="!!notesDestination" :creating="creatingNote" :refresh-key="notesRefreshKey" @create="newNotesCreation" @edit="openEdit" />
+      <ChannelEditor v-else :channel="channel" :notes-refresh-key="notesRefreshKey" @edit="openEdit" @open-shortcuts="shortcutsOpen = true" />
     </div>
 
-    <div v-if="mdUp" ref="upcomingDesktop" class="min-h-0 min-w-0 flex flex-col" />
+    <div v-if="!notesMode && mdUp" ref="upcomingDesktop" class="min-h-0 min-w-0 flex flex-col" />
 
     <Dialog :open="!lgUp && playlistsSheetOpen" @update:open="playlistsSheetOpen = $event">
       <DialogContent position="left" :show-close-button="false">
@@ -171,8 +156,8 @@ onMounted(async () => {
       </DialogContent>
     </Dialog>
     <div ref="playlistParking" hidden /><div ref="upcomingParking" hidden />
-    <Teleport v-if="playlistTarget" :to="playlistTarget"><PlaylistRail @open-settings="settingsOpen = true; closeSheets()" /></Teleport>
-    <Teleport v-if="upcomingTarget" :to="upcomingTarget"><UpNextRail /></Teleport>
+    <Teleport v-if="!notesMode && playlistTarget" :to="playlistTarget"><PlaylistRail @open-settings="settingsOpen = true; closeSheets()" /></Teleport>
+    <Teleport v-if="!notesMode && upcomingTarget" :to="upcomingTarget"><UpNextRail /></Teleport>
 
     <EditItemDialog v-model:open="editOpen" :item="editing" :playlist-id="editDestination?.playlistId" @save="saveEdit" />
     <NotesWorkspaceDialog v-model:open="notesOpen" :channel="editingChannel" :item="editing" :series="editingSeries" :commit="commitNotes" />
@@ -211,4 +196,5 @@ onMounted(async () => {
 @media (max-width: 767px) {
   .presentation-workspace { padding: 8px; gap: 8px; }
 }
+.presentation-workspace.notes-home{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
 </style>

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { teamConfiguration } from '../src/team-config.js';
 import { teamEnvironment } from '../../scripts/dev-team.mjs';
 import { overlayPending, validateDraft, type TeamResource } from '../../frontend/src/lib/team/model.js';
@@ -19,7 +20,7 @@ test('team integration is opt-in and exposes only public LAB client configuratio
 
 test('team launcher cannot inherit real station files, saved keys, audio or remote bridges', () => {
   const env = teamEnvironment({ LUMEN_DATA_DIR: '/real-station', LUMEN_VPS_URL: 'https://prod.example', LUMEN_WATCH_RELAY_TOKEN: 'saved-key', LUMEN_TEAM_SUPABASE_URL: 'http://bad.example', VITE_SECRET: 'not-public', SUPABASE_SERVICE_ROLE_KEY: 'private', POWERSYNC_PASSWORD: 'private', PATH: '/usr/bin' });
-  assert.ok(env.LUMEN_DATA_DIR.endsWith('/Lumen/.team-local/station'));
+  assert.equal(env.LUMEN_DATA_DIR, fileURLToPath(new URL('../../.team-local/station', import.meta.url)));
   for (const key of ['LUMEN_VPS_URL', 'LUMEN_WATCH_RELAY_TOKEN', 'VITE_SECRET', 'SUPABASE_SERVICE_ROLE_KEY', 'POWERSYNC_PASSWORD']) assert.equal((env as Record<string, string>)[key], undefined);
   assert.equal(env.HOST, '127.0.0.1'); assert.equal(env.PORT, '3300'); assert.equal(env.PATH, '/usr/bin');
   assert.throws(() => teamEnvironment({ NODE_ENV: 'production' }), /local development/);

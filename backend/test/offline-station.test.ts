@@ -36,18 +36,23 @@ test('a station boots offline, authenticates locally, saves content and notes, a
   assert.equal((await (await request('/api/connectivity/check', 'POST')).json()).state, 'offline');
   assert.equal(probes, 2);
   assert.equal((await request('/api/auth/me')).status, 200);
-  const fixture = { version: 2, updatedAt: new Date().toISOString(), settings: {}, music: {},
-    channels: [
-      { id: 'notes', name: 'Notes', kind: 'notes', playlistId: 'p_notes', defaultMode: 'manual' },
-      { id: 'scripture', name: 'Scripture', kind: 'scripture', playlistId: 'p_scripture', defaultMode: 'manual' },
-    ],
-    playlists: [{ id: 'p_notes', name: 'Notes', items: [{ id: 'note', type: 'notes', title: 'Offline service', body: 'Ready without internet', layout: 'statement' }] }, { id: 'p_scripture', name: 'Scripture', items: [] }],
-  };
+  const fixture = await (await request('/api/content')).json();
+  const notesChannel = fixture.channels.find((channel: { kind: string }) => channel.kind === 'notes');
+  const scriptureChannel = fixture.channels.find((channel: { kind: string }) => channel.kind === 'scripture')
+    ?? { id: 'scripture', name: 'Scripture', kind: 'scripture', playlistId: 'p_scripture', defaultMode: 'manual' };
+  assert.ok(notesChannel);
+  if (!fixture.channels.includes(scriptureChannel)) {
+    fixture.channels.push(scriptureChannel);
+    fixture.playlists.push({ id: scriptureChannel.playlistId, name: 'Scripture', items: [] });
+  }
+  fixture.playlists.find((playlist: { id: string }) => playlist.id === notesChannel.playlistId).items = [
+    { id: 'note', type: 'notes', title: 'Offline service', body: 'Ready without internet', layout: 'statement' },
+  ];
   const saved = await request('/api/content', 'PUT', fixture);
   assert.equal(saved.status, 200, await saved.text());
   const content = await (await request('/api/content')).json();
-  assert.equal(content.playlists.find((p: { id: string }) => p.id === 'p_notes').items[0].body, 'Ready without internet');
-  const notesPath = '/api/notes/channels/notes/items/note';
+  assert.equal(content.playlists.find((p: { id: string }) => p.id === notesChannel.playlistId).items[0].body, 'Ready without internet');
+  const notesPath = `/api/notes/channels/${notesChannel.id}/items/note`;
   const note = await (await request(notesPath)).json();
   const updated = await request(notesPath, 'PUT', { revision: note.revision, draft: { ...note.draft, body: 'Saved while offline' } });
   assert.equal(updated.status, 200, await updated.text());
@@ -69,7 +74,7 @@ test('a station boots offline, authenticates locally, saves content and notes, a
     ['/api/worship/online-songs?q=hope', 'GET'], ['/api/worship/web-songs?q=hope', 'GET'],
     ['/api/worship/cleanup', 'POST', { kind: 'notes', text: 'Keep my original' }],
     ['/api/worship/song-link', 'POST', { url: 'https://example.org/song' }],
-    ['/api/worship/channels/scripture/listening', 'POST', { provider: 'assemblyai', mode: 'assisted' }],
+    [`/api/worship/channels/${scriptureChannel.id}/listening`, 'POST', { provider: 'assemblyai', mode: 'assisted' }],
     [`${notesPath}/listening`, 'POST', { provider: 'assemblyai' }],
   ] as const) {
     const result = await request(route, method, body);

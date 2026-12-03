@@ -196,7 +196,7 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
     for (const candidate of candidates) { try { await fs.access(candidate); return candidate; } catch { /* next */ } }
     throw new RendererStartupError('Chrome/Chromium was not found. Install Chrome or set LUMEN_CHROME_PATH to its executable.');
   }
-  async function start(req: Request) {
+  async function start(req?: Request) {
     dependencies.assertProduction?.();
     if (status.state === 'running' && hub.hasEngine()) return;
     if (launchTask) return launchTask;
@@ -233,7 +233,7 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
         });
         startup.phase = 'selecting';
         rendererHealth.transition('stage', startup.phase);
-        const resolved = await resolveRendererOrigin({ ...rendererOptions, requestOrigin: req.get('origin'), requestReferer: req.get('referer'), requestHost: req.get('host') }, stationId, async rendererUrl => {
+        const resolved = await resolveRendererOrigin({ ...rendererOptions, requestOrigin: req?.get('origin'), requestReferer: req?.get('referer'), requestHost: req?.get('host') }, stationId, async rendererUrl => {
           startup!.origin = rendererUrl;
           const context = await browser!.newContext({ viewport: { width: 1920, height: 1080 } });
           try {
@@ -333,7 +333,9 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
     try {
       if (broadcastRequiresInternet(broadcastSnapshot())) await dependencies.assertInternet?.();
       await start(req);
-      const shouldRecord = input.record ?? service.snapshot().config.recordOnStart;
+      // Recording requires explicit consent for this stream. Older station
+      // defaults must never create files when a caller omits the choice.
+      const shouldRecord = input.record === true;
       if (shouldRecord && !recordings.active()) {
         const disk = await fs.statfs(DATA_DIR);
         if (disk.bavail * disk.bsize < 512 * 1024 * 1024) throw new ProductionError(507, 'Free at least 512 MB before starting a local recording.');
@@ -475,7 +477,7 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
     if (code === 500) console.error('[studio]', 'The operation could not be completed.');
     res.status(code).json({ error: error instanceof z.ZodError ? error.issues[0].message : error.message });
   });
-  return { router, wss: hub.wss, media, timerProduction: store,
+  return { router, wss: hub.wss, media, timerProduction: store, prepareTimerProgram: start, timerProgramReady: () => status.state === 'running' && hub.hasEngine(),
     busy: () => productionBusy() || broadcasting() || broadcastChanging,
     transfer: new ProductionDataTransfer(store, recordings, 'transfer' in clips ? clips.transfer : undefined, productionBusy),
     mobile: {

@@ -164,7 +164,7 @@ try {
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByLabel('Media location', { exact: true }).selectOption('clip');
   await until(async () => await page.locator('[data-asset-id]').count() === 1, 'private clip filter');
-  assert.match(await inspector().innerText(), /Private asset/);
+  assert.match(await inspector().innerText(), /Private to the Clip editor/);
   checks.push('Bulk cleanup protects used selections; private Clip images remain in their own catalog');
   await page.getByLabel('Media location', { exact: true }).selectOption('all'); await refresh();
   await page.screenshot({ path: path.join(dir, 'media-library-desktop.png'), fullPage: true });

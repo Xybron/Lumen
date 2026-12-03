@@ -58,7 +58,7 @@ export class LocalListener {
     if(this.closed)throw new ProductionError(503,'Station is shutting down.');
     if(!listeningModel(id)&&!(id==='custom'&&this.customModel))throw new ProductionError(422,'Choose a known local listening model.');
     if(this.busy||this.starting||this.switching)throw new ProductionError(409,'Stop listening and wait for the current audio window before changing models.');
-    if(this.customModel&&id!=='custom')throw new ProductionError(409,'This station uses LUMEN_WHISPER_MODEL. Remove that administrator override before selecting another model.');
+    if(this.customModel&&id!=='custom')throw new ProductionError(409,'This station uses a custom speech model. Ask your station administrator to remove that override before selecting another model.');
     this.switching=true;
     try {
       if(!await this.exists(this.modelPath(id)))throw new ProductionError(409,'Install this model on the station before selecting it. No model is downloaded automatically.');

@@ -16,12 +16,13 @@ import { groupOptions } from '@/lib/presentation-groups';
 import { computePrayerLabels } from '@/lib/prayers';
 import BackgroundLayer from '@/components/live/BackgroundLayer.vue';
 import MediaImagePicker from '@/components/media/MediaImagePicker.vue';
+import BackgroundPresetPicker from '@/components/appearance/BackgroundPresetPicker.vue';
 import { mediaAssetReference } from '@/lib/media-library';
 import { useIdentityStore } from '@/stores/identity';
 import { useWorkspaceNavigationGuard, workspaceNavigating } from '@/composables/useWorkspaceDock';
 import { useWorkspaceDraftCache } from '@/composables/useWorkspaceDraftCache';
 import type { MediaLibraryAsset } from '../../../../shared/media-library';
-import type { Item, ItemType } from '@/types';
+import type { Background, Item, ItemType } from '@/types';
 import { api, mediaUrl, type MediaLibraryFile } from '@/lib/api';
 import { MAX_MEDIA_BYTES, mediaExtensions, mediaFileLabel } from '@/lib/studio/media-library';
 import { probeVideoDurationMs } from '@/lib/media-duration';
@@ -190,9 +191,9 @@ function chooseLibraryImage(asset: MediaLibraryAsset) {
   void api.listMedia('backgrounds').then(files => { backgrounds.value = files; }).catch(() => {});
 }
 
-function pickColor(color: string) {
+function pickPreset(background: Background) {
   if (!draft.value) return;
-  draft.value.background = { kind: 'color', color, overlayOpacity: 0 };
+  draft.value.background = background;
   listening.value = false;
   durationProbe++;
   readingDuration.value = false;
@@ -254,7 +255,6 @@ function save() {
   emit('update:open', false);
 }
 
-const COLORS = [{ color: '#0a0a0c', name: 'Midnight' }, { color: '#1e3a8a', name: 'Royal blue' }, { color: '#7c2d12', name: 'Terracotta' }, { color: '#064e3b', name: 'Forest' }, { color: '#581c87', name: 'Violet' }, { color: '#831843', name: 'Berry' }];
 </script>
 
 <template>
@@ -296,7 +296,7 @@ const COLORS = [{ color: '#0a0a0c', name: 'Midnight' }, { color: '#1e3a8a', name
             <label v-if="['scripture', 'prayer', 'prayer-sub', 'text', 'notes'].includes(draft.type)" class="editor-field"><span class="field-label">Reference<span class="field-optional">Optional</span></span><input v-model="draft.reference" class="editor-input" placeholder="e.g. John 4:14" /></label>
             <div class="content-details">
               <label class="editor-field"><span class="field-label"><Folder :size="13" />Place in group</span><select class="editor-input" :value="draft.groupId ?? ''" @change="draft.groupId = ($event.target as HTMLSelectElement).value || undefined"><option value="">Presentation</option><option v-for="group in groups" :key="group.id" :value="group.id">{{ group.label }}</option></select></label>
-              <div v-if="draft.type !== 'section'" class="editor-field editor-duration-field"><label class="field-label" for="slide-duration"><Clock3 :size="13" />Duration</label><div class="unit-input"><input id="slide-duration" type="number" min="0" step="1" aria-label="Duration in seconds" :value="Math.round(draft.durationMs / 1000)" @input="draft.durationMs = Math.max(0, Number(($event.target as HTMLInputElement).value) * 1000)" /><span>sec</span></div></div>
+              <div v-if="draft.type !== 'section'" class="editor-field editor-duration-field"><label class="field-label" for="slide-duration"><Clock3 :size="13" />Duration</label><div data-field-group class="unit-input"><input id="slide-duration" type="number" min="0" step="1" aria-label="Duration in seconds" :value="Math.round(draft.durationMs / 1000)" @input="draft.durationMs = Math.max(0, Number(($event.target as HTMLInputElement).value) * 1000)" /><span>sec</span></div></div>
             </div>
             <div v-if="draft.type !== 'section'" class="timing-help"><p class="field-help">{{ readingDuration ? 'Reading video length…' : 'Duration applies in Auto. Manual advances when you’re ready.' }}</p><button v-if="draft.type === 'video' && draft.background?.kind === 'video'" type="button" class="editor-link" @click="autofillDurationFromVideo"><Wand2 :size="13" />Use video length</button></div>
           </section>
@@ -323,9 +323,7 @@ const COLORS = [{ color: '#0a0a0c', name: 'Midnight' }, { color: '#1e3a8a', name
 
           <section v-if="draft.type !== 'section'" class="editor-section" aria-labelledby="slide-background-heading">
             <div class="section-heading"><Images v-if="isMediaSlide" :size="15" /><Palette v-else :size="15" /><h3 id="slide-background-heading">{{ draft.type === 'video' ? 'Video' : draft.type === 'image' ? 'Image' : 'Background' }}</h3></div>
-            <div v-if="!isMediaSlide" class="color-options" role="group" aria-label="Background color">
-              <button v-for="c in COLORS" :key="c.color" type="button" :aria-label="`Use ${c.color} background`" :title="c.name" :aria-pressed="draft.background?.kind === 'color' && draft.background.color === c.color" :style="{ background: c.color }" @click="pickColor(c.color)"><Check v-if="draft.background?.kind === 'color' && draft.background.color === c.color" :size="15" /></button>
-            </div>
+            <BackgroundPresetPicker v-if="!isMediaSlide" :model-value="draft.background" @update:model-value="pickPreset" />
             <div class="media-actions"><button v-if="identity.can('*', 'author')" type="button" class="editor-action" :disabled="uploading" @click="imagePickerOpen = true"><Images :size="15" />Choose from Media</button><label class="editor-action upload-action" :class="{ 'is-disabled': uploading }"><Upload :size="14" />{{ uploading ? 'Uploading…' : 'Upload' }}<input type="file" :accept="fileAccept" :disabled="uploading" aria-label="Upload slide media" @change="onUpload" /></label></div>
             <div v-if="draft.background?.src && ['image', 'video'].includes(draft.background.kind)" class="selected-asset"><Film v-if="draft.background.kind === 'video'" :size="15" /><Images v-else :size="15" /><span :title="selectedMediaName">{{ selectedMediaName }}</span><span class="asset-selected"><Check :size="12" />Selected</span></div>
             <div v-if="mediaChoices.length" class="media-grid" role="group" aria-label="Recent media">
@@ -442,9 +440,6 @@ select.editor-input { cursor: pointer; color-scheme: dark; padding-right: 8px; }
 .layout-mini--key-points .mini-body { justify-items: start; gap: 4px; padding-left: 6px; }
 .layout-mini--key-points .mini-body i { position: relative; width: 85%; }
 .layout-mini--key-points .mini-body i::before { content: ''; position: absolute; width: 2px; height: 2px; border-radius: 50%; background: currentColor; left: -6px; }
-.color-options { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
-.color-options button { display: grid; place-items: center; height: 32px; border-radius: 6px; border: 1px solid #ffffff20; color: white; transition: box-shadow .15s; }
-.color-options button[aria-pressed="true"] { box-shadow: 0 0 0 2px #18191c, 0 0 0 3px #ddfb73; }
 .media-actions, .video-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .editor-action { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid #ffffff18; border-radius: 7px; padding: 8px 11px; font-size: 11px; font-weight: 500; color: #c8cdd6; background: #ffffff03; cursor: pointer; transition: background .15s, border-color .15s; }
 .editor-action:hover { background: #ffffff08; border-color: #ffffff30; }
