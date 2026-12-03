@@ -34,3 +34,5 @@ https://github.com/darkroomengineering/lenis
 MIT license; full license: /vendor/Lenis-LICENSE.txt
 The speaker-and-congregation header is original generated photographic artwork,
 created December 3, 2026. It depicts fictional people, not customers or endorsers.
+The social-sharing card combines original generated refracted-glass artwork
+with Lumen's Facet identity and brand message. Created December 3, 2026.

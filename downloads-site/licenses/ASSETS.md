@@ -73,5 +73,16 @@ third parties to reuse Lumen's brand assets in unrelated products.
   connecting with a church congregation.
 - Exact prompt: `message-connects-header-prompt.txt`. The people are fictional,
   not customers or endorsers. Resized to 16:9 responsive WebP assets at quality 86.
-- Used by the full-width hero and social-sharing metadata. Existing gradients,
+- Used by the full-width hero. Existing gradients,
   navigation, motion and loading priority are retained.
+
+## Refracted-glass social card
+
+- `public/images/lumen-social-card-v1.jpg`: dedicated 1200 × 630 social preview,
+  generated with the built-in image tool on December 3, 2026 using the existing
+  glass artwork and official Facet mark as references. A focused edit corrected
+  the small flat mark to match the brand reference.
+- Exact generation and edit prompts: `social-card-prompt.txt`.
+- Resized and encoded as a quality-92 JPEG with 4:4:4 chroma for clean lettering.
+  The versioned path is used by Open Graph and X large-image metadata, independent
+  of the changing website hero. No customer content or operator media is used.

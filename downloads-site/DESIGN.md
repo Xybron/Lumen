@@ -81,3 +81,12 @@ edge stays subordinate to the people. No Three.js or additional animation.
 
 Built-in image generation; prompt in licenses/message-connects-header-prompt.txt.
 Use responsive WebP assets, descriptive alt text and the same social-share image.
+
+## Dedicated social preview
+
+Social links now use an evergreen Lumen card: charcoal, a compact Facet wordmark,
+the two-line “Make room for the message” headline, and separated citron optical
+glass facets. The original glass and mark serve as references for the built-in
+image tool. A 1200 × 630 JPEG keeps the branding readable at preview size.
+Open Graph and X metadata share one title, description and absolute image URL.
+The website hero and motion system stay independent of social artwork.

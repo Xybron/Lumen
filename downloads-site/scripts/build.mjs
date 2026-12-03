@@ -51,8 +51,19 @@ export async function build({
   };
   const mark =
     '<svg class="mark" viewBox="0 0 62 62" fill="currentColor" aria-hidden="true" focusable="false"><path d="M0 0H28V10C28 20 20 28 10 28H0Z M34 0H40C52 0 62 10 62 22V28H34Z M0 50C0 41 7 34 16 34H28V62H12C5 62 0 57 0 50Z M34 62V58C34 45 45 34 58 34H62V62Z"/></svg>';
+  const socialTitle = "Lumen — Make room for the message.";
+  const socialDescription =
+    "Bring your church service together with lyrics, scripture, screens, sound and shareable sermon notes. Discover Lumen and get ready for Sunday.";
+  const socialImageAlt =
+    "Lumen logo and the words ‘Make room for the message’ beside four citron-green refracted glass facets on charcoal.";
+  const socialUrl = config.siteUrl ? new URL("/", config.siteUrl).href : "";
+  const socialImageUrl = config.siteUrl
+    ? new URL("/images/lumen-social-card-v1.jpg", config.siteUrl).href
+    : "";
   const replacements = {
     MARK: mark,
+    SOCIAL_TITLE: e(socialTitle),
+    SOCIAL_DESCRIPTION: e(socialDescription),
     CHANNEL: e(config.channel),
     HERO_AVAILABILITY: config.downloads.some(available)
       ? config.downloads
@@ -87,7 +98,21 @@ export async function build({
       .map(card)
       .join(""),
     SOCIAL_META: config.siteUrl
-      ? `<link rel="canonical" href="${e(new URL("/", config.siteUrl).href)}"><meta property="og:url" content="${e(new URL("/", config.siteUrl).href)}"><meta property="og:image" content="${e(new URL("/images/lumen-message-connects-1600.webp", config.siteUrl).href)}">`
+      ? [
+          `<link rel="canonical" href="${e(socialUrl)}">`,
+          `<meta property="og:url" content="${e(socialUrl)}">`,
+          `<meta property="og:image" content="${e(socialImageUrl)}">`,
+          `<meta property="og:image:secure_url" content="${e(socialImageUrl)}">`,
+          '<meta property="og:image:type" content="image/jpeg">',
+          '<meta property="og:image:width" content="1200">',
+          '<meta property="og:image:height" content="630">',
+          `<meta property="og:image:alt" content="${e(socialImageAlt)}">`,
+          '<meta name="twitter:card" content="summary_large_image">',
+          `<meta name="twitter:title" content="${e(socialTitle)}">`,
+          `<meta name="twitter:description" content="${e(socialDescription)}">`,
+          `<meta name="twitter:image" content="${e(socialImageUrl)}">`,
+          `<meta name="twitter:image:alt" content="${e(socialImageAlt)}">`,
+        ].join("\n    ")
       : "",
   };
   let html = await fs.readFile(path.join(root, "src/index.html"), "utf8");
