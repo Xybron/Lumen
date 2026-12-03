@@ -78,7 +78,7 @@ third parties to reuse Lumen's brand assets in unrelated products.
 
 ## Refracted-glass social card
 
-- `public/images/lumen-social-card-v2.jpg`: dedicated 1200 × 630 social preview,
+- `public/images/lumen-social-card-v3.jpg`: dedicated 1200 × 630 social preview,
   generated with the built-in image tool on December 3, 2026 using the existing
   glass artwork and official Facet mark as references. A focused edit corrected
   the small flat mark to match the brand reference.
@@ -86,5 +86,7 @@ third parties to reuse Lumen's brand assets in unrelated products.
 - Resized and encoded as a quality-92 JPEG with 4:4:4 chroma for clean lettering.
   The versioned path is used by Open Graph and X large-image metadata, independent
   of the changing website hero. No customer content or operator media is used.
-- Version 2 removes the printed website address at the user's request. Version 1
-  is retained as prior artwork; social metadata points to version 2.
+- Version 3 is the user-selected “Light in motion” variation, with a centered
+  logo and headline and restrained glass along the lower edge. It contains no
+  printed website address. Earlier versions remain as prior artwork; Open Graph
+  and X metadata point to version 3.
