@@ -63,5 +63,15 @@ third parties to reuse Lumen's brand assets in unrelated products.
 - Exact prompts: `practical-header-options-prompts.txt`. Fictional people in a
   practical church setup, not customer evidence. The source was resized and
   encoded to WebP quality 86; the two responsive assets total about 137 KB.
-- Natural-hero assets remain as earlier artwork; the team image is now used by
-  the hero and social sharing metadata.
+- Natural-hero and team assets remain as earlier artwork.
+
+## A message that connects
+
+- `public/images/lumen-message-connects-{1600,800}.webp`: original photographic
+  artwork generated with the built-in image tool on December 3, 2026. The user
+  selected the second image in the latest set of three options: a speaker
+  connecting with a church congregation.
+- Exact prompt: `message-connects-header-prompt.txt`. The people are fictional,
+  not customers or endorsers. Resized to 16:9 responsive WebP assets at quality 86.
+- Used by the full-width hero and social-sharing metadata. Existing gradients,
+  navigation, motion and loading priority are retained.

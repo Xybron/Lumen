@@ -32,5 +32,5 @@ Original copyright and license headers are retained in the bundled scripts.
 Lenis by darkroom.engineering
 https://github.com/darkroomengineering/lenis
 MIT license; full license: /vendor/Lenis-LICENSE.txt
-The team-preparation header is original generated photographic artwork, created
-December 3, 2026. It depicts fictional volunteers, not customers or endorsers.
+The speaker-and-congregation header is original generated photographic artwork,
+created December 3, 2026. It depicts fictional people, not customers or endorsers.

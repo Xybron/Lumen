@@ -69,3 +69,15 @@ Keep exact menu names where they help someone act, and retain license approval,
 computer compatibility, offline limits and installation cautions in clear terms.
 Keep publisher/signing implementation details and internal export terminology
 out of the first-visit flow. This copy pass changes no product behavior.
+
+## Header selection: a message that connects
+
+Replace the preparation scene with the user-selected speaker and congregation
+photograph. Focus the first viewport on the human impact of a service, with the
+speaker to the right and the headline over quiet space to the left. Retain the
+full-bleed layout, transparent-to-solid navigation, typography, neutral charcoal
+and citron palette, section sequence and GSAP/Lenis motion. A fine green optical
+edge stays subordinate to the people. No Three.js or additional animation.
+
+Built-in image generation; prompt in licenses/message-connects-header-prompt.txt.
+Use responsive WebP assets, descriptive alt text and the same social-share image.
