@@ -1,30 +1,36 @@
-# Lumen / Into focus
+# Lumen / Light connects us
 
-An immersive, usable download page: generous white typography cuts through Lumen’s
-original citron optical glass. Preserve the Facet mark and existing product
-identity. This is an extension of the user’s own brand, not a new brand exercise.
+Visual thesis: people carry the message; Lumen connects their moments. Original
+photographic scenes of a church volunteer, a conversation after Sunday service,
+and someone joining from home are framed by vivid green refracted optical glass.
+Charcoal and white stay neutral. Citron and emerald belong to the light, imagery
+and small actions. Replace repeated split image/copy sections with cinematic
+canvases, oversized editorial typography and overlapping product artifacts.
 
-Hero: one full-bleed glass environment, dark readable space, a large two-line
-headline, and an immediate route to downloads. No dashboard mockup, split image
-and form, fake testimonials, stock photos or invented customer logos.
+Hero: a volunteer behind the production desk, green glass framing her work,
+large left-aligned message and immediately available download action. Local Inter
+Variable is the interface/editorial face; Georgia appears only on example sermon
+cards to reflect the product's document designs. Body copy 16–18px; functional
+labels 14px. No invented awards, testimonials, endorsements or customer claims.
 
-Type: locally hosted Inter Variable, large tight display headings, 16–18 px body
-copy and 14 px labels. Charcoal, warm white and citron; amber only for meaningful
-release availability. Controls are solid, lightly bordered and spacious.
+Sequence: human-led hero → product walkthrough → centered Notes headline and
+full-width people photograph with a layered creative deck → immersive recording
+and streaming panorama → practical platform downloads → setup → release notes →
+answers → final invitation. Copy is short and specific. Examples remain clearly
+illustrative; generated people do not represent customers or endorsements.
 
-Sequence: invitation → platform/processor-specific downloads → release notes →
-installation and activation → practical questions → quiet branded footer.
+Motion: GSAP intro, accessible word reveals, restrained scroll-linked image depth
+and a rising creative stack. Lenis is the sole smooth-scroll engine, preferred
+over Locomotive to preserve native document flow. Touch and reduced motion use
+native scrolling and complete static frames. No Three.js: photographic optical
+materials tell the story without WebGL, continuous shaders or extra loading.
+No pinned section or forced scroll journey delays the installer.
 
-Motion: GSAP introduces the hero and reveals section content. Lenis is the sole
-smooth-scroll engine; native scrolling on touch and with reduced motion. Lenis
-was chosen over Locomotive because this short page needs no scroll container or
-pinned environment. ScrollTrigger shares its ticker; clean up on pagehide,
-visibility changes and preference changes. Navigation and downloads work before
-animation, without JavaScript, and with reduced motion. No Three.js: the original
-crystal photography already supplies the optical depth without a render loop.
+Workflow: build-awwwards-quality-sites with the compatible Sites presentation-led
+and local-preview guidance. Preserve the existing Cloudflare Pages project,
+release metadata, installer route and R2 binding. No new hosted Site.
 
-Skills: Sites (local-only/static deployment) and build-awwwards-quality-sites.
-Assets: existing original Lumen generated artwork and Facet brand mark, bundled
-Inter with OFL license, Solar UI icons from the Iconify Solar collection. Keep
-all provenance and license information with the source. Nothing calls the app,
-licensing service or an analytics endpoint from the visitor’s browser.
+Assets: three new original human-and-glass photographs from the built-in image
+generation tool, optimized to responsive WebP. Exact prompts in
+licenses/people-glass-prompts.txt. Existing Lumen Facet mark, local Inter and Solar
+icons via Iconify. No operator notes, media or recordings used in examples.

@@ -1,5 +1,8 @@
 # Provenance and licenses
 
+- Service, Studio and creative-set illustrations use fictional example content
+  in semantic HTML; no operator notes, recordings or media were used.
+
 - `public/images/lumen-glass.webp` and `lumen-glass-small.webp`: existing original
   Lumen refractive-glass brand artwork, copied from the main app's
   `lumen-refract-onboarding-1586.webp` and `lumen-refract-onboarding-900.webp`.
@@ -20,3 +23,14 @@ The source package includes no stock photos, customer logos, testimonials,
 private application source, keys, installer binaries or operator data.
 The website is a separate deliverable; it does not confer permission for
 third parties to reuse Lumen's brand assets in unrelated products.
+
+## Light connects us — people and green glass
+
+- `public/images/lumen-{service,community,home}-green-{1600,800}.webp`:
+  three original photographic illustrations created with the built-in image
+  generation tool. Exact briefs are in `people-glass-prompts.txt`. Large community
+  source is 1536px; other large sources are 1600px. WebP quality 84.
+- People are fictional illustrative subjects, not customers, staff, or endorsers.
+  The alt text and scene captions make the illustrative role clear.
+- The layered sermon notes use HTML and fictional example content. They are
+  illustrative document layouts, not a product screenshot or operator data.

@@ -32,6 +32,12 @@ export async function build({
   const replacements = {
     MARK: mark,
     CHANNEL: e(config.channel),
+    HERO_AVAILABILITY: config.downloads.some(available)
+      ? config.downloads
+          .filter(available)
+          .map((d) => `${e(d.name)} available`)
+          .join(" · ")
+      : "Installers coming soon",
     VERSION: e(config.version),
     YEAR: String(new Date().getUTCFullYear()),
     RELEASE_TITLE: e(config.releaseTitle),
@@ -62,7 +68,7 @@ export async function build({
       ? "Choose the installer for your production computer. Downloading Lumen does not activate a license."
       : "We’re preparing the installers for this release. Download links will appear here when each build is ready. Already have Lumen? Keep using your installed version unless the app asks you to update.",
     SOCIAL_META: config.siteUrl
-      ? `<link rel="canonical" href="${e(new URL("/", config.siteUrl).href)}"><meta property="og:url" content="${e(new URL("/", config.siteUrl).href)}"><meta property="og:image" content="${e(new URL("/images/lumen-glass.webp", config.siteUrl).href)}">`
+      ? `<link rel="canonical" href="${e(new URL("/", config.siteUrl).href)}"><meta property="og:url" content="${e(new URL("/", config.siteUrl).href)}"><meta property="og:image" content="${e(new URL("/images/lumen-service-green-1600.webp", config.siteUrl).href)}">`
       : "",
   };
   let html = await fs.readFile(path.join(root, "src/index.html"), "utf8");

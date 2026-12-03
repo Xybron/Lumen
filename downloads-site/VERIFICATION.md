@@ -1,49 +1,77 @@
-# Delivery verification — 1 December 2026
+# Downloads-page redesign verification — 3 December 2026
 
-The standalone static build passes. No website, repository, installer or app
-release has been published as part of this task.
+## Implementation
 
-## Checked
+A neutral charcoal product introduction with original people-and-green-glass imagery,
+a selectable Prepare / Present / Share walkthrough, Notes and recording stories,
+release-driven installer cards, first-run instructions, release notes and FAQs.
+All service examples are fictional and explicitly labeled.
 
-- 8 automated release/build tests pass: unpublished state, required metadata,
-  unsafe URLs, target/architecture matching, dates and versions, escaping, and
-  generated HTML download links that work without JavaScript.
-- 13 isolated Chrome browser scenarios pass: unavailable buttons, keyboard tabs,
-  native FAQs, all three app deep links, invalid queries, real-link/checksum
-  rendering using a disposable fixture, clipboard success and permission denial,
-  JavaScript disabled, desktop smooth scrolling, changed motion preferences,
-  page cleanup/restoration, touch scrolling, missing artwork, and no external
-  runtime requests or browser/CSP errors. Related checks are grouped into 13
-  scenarios in the browser report.
-- Responsive checks at 1440×1000, 834×1112, 844×390, 390×844 and 320×700 report no
-  horizontal overflow. Desktop and mobile screenshots were visually reviewed.
-- Narrow-screen animated headings preserve their accessible name. The keyboard
-  skip link moves focus to the download section.
-- The page serves its font, art and scripts locally. It has no API credentials,
-  desktop-app imports, licensing calls, or access to projection/streaming.
+The existing Cloudflare Pages project, R2 handler, installer metadata, app update
+records and operator data are not changed by this redesign. Release metadata
+already had independent changes in the working tree; those values are preserved.
 
-Browser checks use Chrome and emulated touch/viewport sizes. This is not a
-physical iPhone/iPad or Safari device certification. Installer installation and
-hosted-file integrity are separate checks once binaries are available.
+## Checks completed
 
-## Design and performance
+- `npm test`: all 14 release/build and download-route tests pass.
+- `npm run build`: passes, with one published installer and two unpublished
+  targets from the existing release manifest.
+- `npm run check:release`: passes. Installer publication, versions and checksums
+  are not changed by this page work.
+- Isolated Chrome checks: service tabs, arrow and Home navigation, platform tabs,
+  checksum copying, linked FAQs, valid in-page anchors, all three app-originated
+  platform/architecture links, keyboard skip-link focus and visible focus styles.
+- No horizontal overflow at 1440×1000, 1024×768, 834×1112, 844×390,
+  390×844 and 320×700, across all three walkthrough scenarios.
+- JavaScript disabled: all three stories and both platform sections remain
+  visible, with the real installer link present in generated HTML.
+- Reduced motion bypasses smooth scrolling; changing the preference removes
+  split text and cleans up ScrollTrigger instances. Missing images leave the
+  message and download controls usable.
+- No external runtime requests or browser JavaScript errors in the local checks.
+- Desktop, mobile, story, Notes, recording and download screenshots were reviewed.
 
-The Sites local-only workflow and Awwwards design skill guided the implementation.
-Original existing Lumen citron glass art and the Facet mark anchor the page;
-Inter is locally hosted, with Solar icons credited to 480 Design. GSAP provides
-short hero and section reveals; Lenis is the only smooth-scroll engine. Touch
-and reduced-motion visitors use native scrolling. Scroll resources are destroyed
-on page exit or a reduced-motion change, and restored for back-forward navigation.
-Three.js, continuous background animation and video are unnecessary here.
+Browser checks use Chrome and emulated viewports, not physical Safari/iOS devices.
+Test report and screenshots: `/private/tmp/lumen-download-redesign-check/`.
+The browser check uses only the static preview; no real installer was downloaded
+and no app data, notes, media, licensing or production controls were accessed.
 
-## Publishing inputs still needed
+## Revised human-and-glass direction
 
-`npm run check:release` intentionally refuses the current draft because `siteUrl`
-is null and no hosted installers are configured. `npm run build` succeeds so the
-site can be previewed or published with an honest unavailable state.
+The split editorial sections were replaced by a centered Notes composition with
+an overlapping creative deck and a full-width broadcast scene. Three new original
+photographic illustrations show a production volunteer, friends discussing notes,
+and a viewer at home. Green optical refractions connect the imagery to Lumen.
 
-Before announcing downloads, supply the public site address and each tested
-installer's immutable HTTPS link, exact version, SHA-256, byte size and date in
-`content/releases.json`. Verify the uploaded binaries before updating the desktop
-app's separate release records. Intel Mac and Windows builds have not been built
-or certified by this website task.
+- Production build, all 14 tests and release metadata validation pass again.
+- Browser review through the existing Chrome session: desktop hero, Notes collage
+  and broadcast panorama; mobile Notes/hero at 390×844 and broadcast at 320×700;
+  tablet downloads at 834×1112. No horizontal overflow or broken story images.
+- Walkthrough click and ArrowRight navigation and Windows/macOS ArrowLeft navigation
+  pass. The unavailable Windows installer remains disabled.
+- The existing reduced-motion guard and GSAP context cleanup encompass new
+  scroll-linked image depth and creative-deck transforms; no new scroll engine.
+- The earlier comprehensive browser checks above cover the retained download,
+  FAQ and static behavior. No physical Safari/iOS verification was performed.
+
+## Assets and motion
+
+Awwwards-quality and Sites presentation/local-preview guidance informed the work.
+Three original images were generated with the built-in image tool; six responsive
+WebP files total about 498 KB. Prompts: `licenses/people-glass-prompts.txt`.
+Asset provenance: `licenses/ASSETS.md`. The Facet mark, local Inter, Solar icons,
+and existing green Lumen closing artwork retain the platform identity.
+
+GSAP and ScrollTrigger provide introductions, heading reveals and scroll-linked
+image depth. Lenis remains the only smooth-scroll engine. Native scrolling and
+complete static compositions remain for touch and reduced motion. No Three.js,
+video background, tracking or externally hosted runtime fonts.
+
+## Publication
+
+The authenticated browser confirms the existing `lumen-downloads` project deploys
+`downloads-site` from the repository's `prod` branch. The existing R2 binding is
+`INSTALLERS` → `lumen-releases`. Its live v1.1.3 manifest matches the local release
+metadata. The website commit includes that metadata to preserve the live release
+when the connected production build runs. No app source or operator data is part
+of this website deployment.

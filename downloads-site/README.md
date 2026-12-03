@@ -35,10 +35,16 @@ Control-C. Set `PORT` if 4175 is already in use.
 
 - `src/index.html` — accessible page structure and product copy.
 - `src/styles.css` — responsive layout, typography and visual design.
-- `src/app.js` — platform tabs, checksum copy, FAQ links and optional motion.
+- `src/app.js` — service walkthrough, platform tabs, checksum copy, FAQ links and optional motion.
 - `content/releases.json` — the only file needed for routine release updates.
 - `public/` — original Lumen art, font, favicon, credits and Cloudflare headers.
 - `dist/` — generated website; do not commit it or `node_modules/`.
+
+The product introduction includes a keyboard-accessible Prepare / Present / Share
+walkthrough, original human-and-green-glass Notes and broadcast stories, and a
+first-run guide.
+Its examples are fictional and labeled; they never load operator content.
+The walkthrough shows all three stories when JavaScript is unavailable.
 
 All fonts, imagery, icons and scripts are served locally. The page has no account
 form, analytics, API keys or connection to Lumen's production engine. Download

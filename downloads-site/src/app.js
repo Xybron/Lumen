@@ -1,5 +1,50 @@
 (() => {
   "use strict";
+  // The complete walkthrough is readable without JavaScript. Enhancement turns
+  // it into an explicitly controlled tab set; it never advances on a timer.
+  const storyTabs = [...document.querySelectorAll("[data-story]")];
+  const storyPanels = [...document.querySelectorAll("[data-story-panel]")];
+  function selectStory(selected, focus = false) {
+    storyTabs.forEach((tab) => {
+      const active = tab.dataset.story === selected;
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+      if (active && focus) tab.focus();
+    });
+    storyPanels.forEach((panel) => {
+      panel.hidden = panel.dataset.storyPanel !== selected;
+      panel.setAttribute("role", "tabpanel");
+      panel.setAttribute(
+        "aria-labelledby",
+        `story-tab-${panel.dataset.storyPanel}`,
+      );
+      panel.tabIndex = 0;
+    });
+    window.ScrollTrigger?.refresh();
+  }
+  if (storyTabs.length && storyPanels.length) {
+    storyTabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => selectStory(tab.dataset.story));
+      tab.addEventListener("keydown", (event) => {
+        const next =
+          event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? storyTabs.length - 1
+              : event.key === "ArrowRight"
+                ? (index + 1) % storyTabs.length
+                : event.key === "ArrowLeft"
+                  ? (index - 1 + storyTabs.length) % storyTabs.length
+                  : null;
+        if (next === null) return;
+        event.preventDefault();
+        selectStory(storyTabs[next].dataset.story, true);
+      });
+    });
+    document.querySelector(".story-tabs").hidden = false;
+    document.documentElement.classList.add("stories-enhanced");
+    selectStory("prepare");
+  }
   const tabs = [...document.querySelectorAll("[data-platform]")];
   const panels = [...document.querySelectorAll("[data-panel]")];
   const hint = document.querySelector("#platform-hint");
@@ -197,6 +242,39 @@
           sequence.from(words, { ...reveal, y: 10, stagger: 0.045 }, 0);
         sequence.from(element, { ...reveal, y: 16 }, words.length ? 0.12 : 0);
       });
+      // Optical depth follows the visitor's scroll, never a looping animation.
+      // The untransformed composition is the complete touch/no-motion fallback.
+      if (finePointer.matches) {
+        gsap.utils
+          .toArray(".community-scene img, .broadcast-photo")
+          .forEach((photo) => {
+            gsap.fromTo(
+              photo,
+              { yPercent: -3, scale: 1.08 },
+              {
+                yPercent: 3,
+                scale: 1.08,
+                ease: "none",
+                scrollTrigger: {
+                  trigger: photo.parentElement,
+                  start: "top bottom",
+                  end: "bottom top",
+                  scrub: true,
+                },
+              },
+            );
+          });
+        gsap.from(".notes-artifacts", {
+          y: 55,
+          ease: "none",
+          scrollTrigger: {
+            trigger: ".notes-canvas",
+            start: "top 85%",
+            end: "center center",
+            scrub: true,
+          },
+        });
+      }
     });
     const tick = (seconds) => lenis?.raf(seconds * 1000);
     if (finePointer.matches && Lenis) {
@@ -205,7 +283,7 @@
         smoothWheel: true,
         syncTouch: false,
         duration: 0.85,
-        anchors: true,
+        anchors: { offset: -110 },
       });
       lenis.on("scroll", ScrollTrigger.update);
     }

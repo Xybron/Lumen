@@ -2,8 +2,9 @@ Lumen — design and asset credits
 
 Lumen name, Facet mark and product artwork
 Original Lumen brand assets, reused with the product owner's authorization.
-The citron optical-glass artwork was generated for Lumen. Generation prompts
-are included in the source project's licenses/ directory.
+The human scenes with green glass are original AI-generated photographic
+illustrations. People are fictional, not customers, staff or endorsers.
+Exact generation prompts are included in the source project's licenses/ directory.
 
 Solar icons by 480 Design, distributed through Iconify
 https://www.figma.com/community/file/1166831539721848736
