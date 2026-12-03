@@ -31,6 +31,17 @@ third parties to reuse Lumen's brand assets in unrelated products.
   generation tool. Exact briefs are in `people-glass-prompts.txt`. Large community
   source is 1536px; other large sources are 1600px. WebP quality 84.
 - People are fictional illustrative subjects, not customers, staff, or endorsers.
-  The alt text and scene captions make the illustrative role clear.
+  Provenance is recorded here and in the public credits; scene descriptions are
+  kept concise in the interface.
 - The layered sermon notes use HTML and fictional example content. They are
   illustrative document layouts, not a product screenshot or operator data.
+
+## Practical service hero and optical accents
+
+- `public/images/lumen-service-natural-{1600,800}.webp`: original generated
+  documentary-style church production scene. Replaces the previous service hero.
+- `public/images/lumen-glass-{orbit,steps}-{640,320}.webp`: original generated
+  optical glass cutouts with transparent alpha, used as small decorative accents.
+- Built-in image generation tool, December 3, 2026. Exact prompts are preserved in
+  `natural-hero-and-accents-prompts.txt`. WebP quality 86, alpha quality 100.
+- The service photograph depicts fictional people; it is not customer evidence.

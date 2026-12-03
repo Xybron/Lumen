@@ -7,8 +7,11 @@ Charcoal and white stay neutral. Citron and emerald belong to the light, imagery
 and small actions. Replace repeated split image/copy sections with cinematic
 canvases, oversized editorial typography and overlapping product artifacts.
 
-Hero: a volunteer behind the production desk, green glass framing her work,
-large left-aligned message and immediately available download action. Local Inter
+Hero: a candid, practical volunteer desk at the back of a modest church. The
+photograph fills the first viewport behind transparent navigation; scrolling
+turns that surface into a compact charcoal bar. Natural daylight, ordinary
+equipment and small green stage reflections make the scene relatable. A large
+left-aligned message and download action stay immediately available. Local Inter
 Variable is the interface/editorial face; Georgia appears only on example sermon
 cards to reflect the product's document designs. Body copy 16–18px; functional
 labels 14px. No invented awards, testimonials, endorsements or customer claims.
@@ -16,8 +19,9 @@ labels 14px. No invented awards, testimonials, endorsements or customer claims.
 Sequence: human-led hero → product walkthrough → centered Notes headline and
 full-width people photograph with a layered creative deck → immersive recording
 and streaming panorama → practical platform downloads → setup → release notes →
-answers → final invitation. Copy is short and specific. Examples remain clearly
-illustrative; generated people do not represent customers or endorsements.
+answers → final invitation. Copy is short and specific. Provenance stays in the
+credits rather than repeated scene captions; generated people do not represent
+customers or endorsements.
 
 Motion: GSAP intro, accessible word reveals, restrained scroll-linked image depth
 and a rising creative stack. Lenis is the sole smooth-scroll engine, preferred
@@ -34,3 +38,9 @@ Assets: three new original human-and-glass photographs from the built-in image
 generation tool, optimized to responsive WebP. Exact prompts in
 licenses/people-glass-prompts.txt. Existing Lumen Facet mark, local Inter and Solar
 icons via Iconify. No operator notes, media or recordings used in examples.
+
+Refinement: an original transparent optical loop and three glass plates act as
+small editorial accents near setup, release and answer sections. Numbered setup
+steps, a typographic release masthead and a centered final invitation give the
+lower page a varied rhythm. Accents have bounded scroll-linked movement on fine
+pointers only. Exact new image briefs: licenses/natural-hero-and-accents-prompts.txt.

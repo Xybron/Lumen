@@ -2,8 +2,9 @@ Lumen — design and asset credits
 
 Lumen name, Facet mark and product artwork
 Original Lumen brand assets, reused with the product owner's authorization.
-The human scenes with green glass are original AI-generated photographic
+The church-production and community scenes are original AI-generated photographic
 illustrations. People are fictional, not customers, staff or endorsers.
+The optical glass loop and stacked plates are original AI-generated accents.
 Exact generation prompts are included in the source project's licenses/ directory.
 
 Solar icons by 480 Design, distributed through Iconify

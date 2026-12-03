@@ -1,5 +1,22 @@
 (() => {
   "use strict";
+  // Keep the first photograph continuous. Only the navigation surface changes;
+  // fixed positioning means shrinking never shifts the document or its anchors.
+  const header = document.querySelector(".site-header");
+  let headerFrame = 0;
+  function updateHeader() {
+    headerFrame = 0;
+    header?.classList.toggle("is-scrolled", window.scrollY > 40);
+  }
+  function queueHeader() {
+    if (!headerFrame) headerFrame = requestAnimationFrame(updateHeader);
+  }
+  function connectHeader() {
+    header?.classList.add("header-enhanced");
+    updateHeader();
+    window.addEventListener("scroll", queueHeader, { passive: true });
+  }
+  connectHeader();
   // The complete walkthrough is readable without JavaScript. Enhancement turns
   // it into an explicitly controlled tab set; it never advances on a timer.
   const storyTabs = [...document.querySelectorAll("[data-story]")];
@@ -245,6 +262,19 @@
       // Optical depth follows the visitor's scroll, never a looping animation.
       // The untransformed composition is the complete touch/no-motion fallback.
       if (finePointer.matches) {
+        gsap.utils.toArray(".glass-accent").forEach((accent) => {
+          gsap.from(accent, {
+            y: 24,
+            rotation: -7,
+            ease: "none",
+            scrollTrigger: {
+              trigger: accent,
+              start: "top bottom",
+              end: "bottom center",
+              scrub: true,
+            },
+          });
+        });
         gsap.utils
           .toArray(".community-scene img, .broadcast-photo")
           .forEach((photo) => {
@@ -283,7 +313,8 @@
         smoothWheel: true,
         syncTouch: false,
         duration: 0.85,
-        anchors: { offset: -110 },
+        // Lenis already reads the same CSS scroll-padding as native anchors.
+        anchors: true,
       });
       lenis.on("scroll", ScrollTrigger.update);
     }
@@ -338,6 +369,9 @@
   reduced.addEventListener("change", startMotion);
   finePointer.addEventListener("change", startMotion);
   window.addEventListener("pagehide", () => {
+    window.removeEventListener("scroll", queueHeader);
+    cancelAnimationFrame(headerFrame);
+    headerFrame = 0;
     suspended = true;
     disposeMotion();
     clearTimeout(toastTimer);
@@ -345,6 +379,7 @@
   });
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) {
+      connectHeader();
       suspended = false;
       startMotion();
     }

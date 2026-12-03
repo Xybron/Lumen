@@ -51,13 +51,13 @@
       <section class="hero" id="top" aria-labelledby="hero-title">
         <div class="hero-art">
           <img
-            src="/images/lumen-service-green-1600.webp"
+            src="/images/lumen-service-natural-1600.webp"
             srcset="
-              /images/lumen-service-green-800.webp   800w,
-              /images/lumen-service-green-1600.webp 1600w
+              /images/lumen-service-natural-800.webp   800w,
+              /images/lumen-service-natural-1600.webp 1600w
             "
             sizes="100vw"
-            alt="Illustrative scene of a church production volunteer at her desk, framed by green optical glass."
+            alt="A volunteer operates a laptop and compact mixer at the back of a Sunday service."
             width="1600"
             height="900"
             fetchpriority="high"
@@ -212,7 +212,6 @@
               ><strong>05:00</strong
               ><span class="demo-pill">Scheduled start</span>
             </div>
-            <figcaption>Illustrative service setup</figcaption>
           </figure>
         </article>
         <article
@@ -267,7 +266,6 @@
               {{ICON:monitor-linear}}<span>Auditorium screen</span
               ><span class="demo-pill">Follows Program</span>
             </div>
-            <figcaption>Illustrative preview and output</figcaption>
           </figure>
         </article>
         <article
@@ -306,7 +304,7 @@
           <figure class="story-visual share-visual">
             <div class="demo-topline">
               <span>{{MARK}} Notes &amp; creatives</span
-              ><span>Example creative set</span>
+              ><span>Image carousel</span>
             </div>
             <div class="creative-deck">
               <div class="creative-page creative-back">
@@ -325,7 +323,6 @@
               <span>Image carousel</span><span>Study notes</span
               ><span>Text recap</span>
             </div>
-            <figcaption>Illustrative content and design</figcaption>
           </figure>
         </article>
         <div class="occasion-strip">
@@ -363,12 +360,12 @@
               sizes="(max-width: 800px) 100vw, 90vw"
               width="1536"
               height="1024"
-              alt="Illustrative scene of friends sharing notes after church, framed by green refracted glass."
+              alt="Friends sharing notes after church, framed by green refracted glass."
               loading="lazy"
               decoding="async"
             />
           </figure>
-          <div class="notes-artifacts" aria-label="Example Lumen creatives">
+          <div class="notes-artifacts" aria-label="Lumen creative formats">
             <div class="artifact artifact-study">
               <span>STUDY NOTES</span>
               <h3>A little faith.<br />A new beginning.</h3>
@@ -388,8 +385,7 @@
             <span class="artifact-caption">Your message. Your design.</span>
           </div>
           <div class="notes-caption">
-            <span>FROM A MOMENT TO A KEEPSAKE</span
-            ><span>Illustrative scene &amp; creative set</span>
+            <span>FROM A MOMENT TO A KEEPSAKE</span>
           </div>
         </div>
         <div class="notes-path wrap">
@@ -436,7 +432,7 @@
             sizes="100vw"
             width="1600"
             height="900"
-            alt="Illustrative scene of a woman joining a church service from home, seen through green optical glass."
+            alt="A woman joining a church service from home, seen through green optical glass."
             loading="lazy"
             decoding="async"
           />
@@ -446,8 +442,7 @@
             <h2 id="recording-title">Beyond<br /><em>the room.</em></h2>
           </div>
           <div class="broadcast-caption wrap">
-            <span>FOR EVERYONE WHO COULDN’T BE THERE</span
-            ><span>Illustrative scene</span>
+            <span>FOR EVERYONE WHO COULDN’T BE THERE</span>
           </div>
         </div>
         <div class="broadcast-controls wrap">
@@ -573,19 +568,35 @@
         id="install"
         aria-labelledby="install-title"
       >
-        <div class="section-top reveal">
+        <div class="setup-heading reveal">
           <div>
             <p class="eyebrow">FROM DOWNLOAD TO FIRST SERVICE</p>
-            <h2 id="install-title">Your first service starts here.</h2>
+            <h2 id="install-title">A little setup.<br />A calmer Sunday.</h2>
+            <p>
+              Three steps to your first scene. Then take a moment to rehearse.
+            </p>
           </div>
-          <p>
-            New to Lumen? Follow these three steps.<br />Rehearse once before
-            you go live.
-          </p>
+          <img
+            class="glass-accent setup-accent"
+            src="/images/lumen-glass-steps-640.webp"
+            srcset="
+              /images/lumen-glass-steps-320.webp 320w,
+              /images/lumen-glass-steps-640.webp 640w
+            "
+            sizes="(max-width: 560px) 130px, 250px"
+            width="640"
+            height="427"
+            alt=""
+            loading="lazy"
+            decoding="async"
+          />
         </div>
         <ol class="setup-steps reveal">
           <li>
-            <span class="step-icon">{{ICON:download-minimalistic-linear}}</span>
+            <div class="step-top">
+              <span class="step-number" aria-hidden="true">01</span
+              >{{ICON:download-minimalistic-linear}}
+            </div>
             <h3>Install the app.</h3>
             <p>
               On Mac, open the downloaded disk image and drag Lumen into
@@ -597,7 +608,10 @@
             >
           </li>
           <li>
-            <span class="step-icon">{{ICON:key-minimalistic-linear}}</span>
+            <div class="step-top">
+              <span class="step-number" aria-hidden="true">02</span
+              >{{ICON:key-minimalistic-linear}}
+            </div>
             <h3>Activate your workspace.</h3>
             <p>
               Create an account, confirm your email and name your church
@@ -608,7 +622,10 @@
             >
           </li>
           <li>
-            <span class="step-icon">{{ICON:play-circle-linear}}</span>
+            <div class="step-top">
+              <span class="step-number" aria-hidden="true">03</span
+              >{{ICON:play-circle-linear}}
+            </div>
             <h3>Build a simple first scene.</h3>
             <p>
               Start with a welcome slide in the Main scene. Connect a screen in
@@ -639,22 +656,31 @@
         id="whats-new"
         aria-labelledby="release-title"
       >
-        <div class="release-art" aria-hidden="true">
-          <img
-            src="/images/lumen-prism.webp"
-            width="1200"
-            height="400"
-            alt=""
-            loading="lazy"
-            decoding="async"
-          />
-        </div>
         <div class="wrap release-layout">
-          <div class="release-intro reveal">
-            <p class="eyebrow">THE LATEST BUILD · {{VERSION}}</p>
-            <h2 id="release-title">{{RELEASE_TITLE}}</h2>
-            <p>{{RELEASE_SUMMARY}}</p>
-            <span class="release-date">{{RELEASE_DATE}}</span>
+          <div class="release-masthead reveal">
+            <div class="release-intro">
+              <p class="eyebrow">THE LATEST BUILD · {{VERSION}}</p>
+              <h2 id="release-title">{{RELEASE_TITLE}}</h2>
+              <p>{{RELEASE_SUMMARY}}</p>
+              <span class="release-date">{{RELEASE_DATE}}</span>
+            </div>
+            <div class="release-edition" aria-hidden="true">
+              <img
+                class="glass-accent"
+                src="/images/lumen-glass-orbit-640.webp"
+                srcset="
+                  /images/lumen-glass-orbit-320.webp 320w,
+                  /images/lumen-glass-orbit-640.webp 640w
+                "
+                sizes="(max-width: 560px) 180px, 280px"
+                width="640"
+                height="427"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+              <span>{{VERSION}}</span>
+            </div>
           </div>
           <div class="release-notes reveal">{{RELEASE_NOTES}}</div>
         </div>
@@ -669,6 +695,15 @@
           <p class="eyebrow">A FEW THINGS TO KNOW</p>
           <h2 id="questions-title">Good questions.<br />Clear answers.</h2>
           <p>A few things to know before <br />your first download.</p>
+          <img
+            class="glass-accent questions-accent"
+            src="/images/lumen-glass-steps-320.webp"
+            width="320"
+            height="213"
+            alt=""
+            loading="lazy"
+            decoding="async"
+          />
         </div>
         <div class="faq-list reveal">
           <details id="which-computer">
@@ -797,7 +832,7 @@
         <div class="closing-content reveal">
           <p class="eyebrow">YOUR NEXT SUNDAY STARTS HERE</p>
           <h2 id="closing-title">
-            A clearer space.<br />For a meaningful moment.
+            You bring the message.<br /><em>We’ll make room.</em>
           </h2>
           <a class="button button-primary" href="#downloads"
             >{{ICON:download-minimalistic-linear}}Find your download</a
@@ -805,9 +840,10 @@
           <p>{{CHANNEL}} · Account and workspace approval required</p>
         </div>
         <img
-          src="/images/lumen-glass-small.webp"
-          width="900"
-          height="506"
+          class="glass-accent closing-accent"
+          src="/images/lumen-glass-orbit-320.webp"
+          width="320"
+          height="213"
           alt=""
           loading="lazy"
           decoding="async"

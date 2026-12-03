@@ -5,7 +5,7 @@
 A neutral charcoal product introduction with original people-and-green-glass imagery,
 a selectable Prepare / Present / Share walkthrough, Notes and recording stories,
 release-driven installer cards, first-run instructions, release notes and FAQs.
-All service examples are fictional and explicitly labeled.
+All service examples are fictional; provenance is recorded in the credits.
 
 The existing Cloudflare Pages project, R2 handler, installer metadata, app update
 records and operator data are not changed by this redesign. Release metadata
@@ -75,3 +75,28 @@ The authenticated browser confirms the existing `lumen-downloads` project deploy
 metadata. The website commit includes that metadata to preserve the live release
 when the connected production build runs. No app source or operator data is part
 of this website deployment.
+
+## Full-bleed header and restrained lower-page accents
+
+- Replaced the hero with a new practical church-production photograph. The image
+  covers the first viewport, including behind the navigation. Social preview
+  metadata uses the same new asset.
+- Transparent navigation at the top transitions from 108px to 72px on desktop;
+  mobile transitions from 122px to 102px. It keeps a fixed position so the
+  document does not jump. Scroll listeners clean up and reconnect on page return.
+- Removed repeated illustrative captions; retained public credits and source
+  provenance. Added two original transparent glass sculptures as small accents,
+  numbered setup steps, a release masthead and centered final invitation.
+- Browser review: desktop 1512×949, mobile 390×844 and 320×740. Hero begins at
+  y=0 and fills the viewport, transparent-to-solid navigation verified, no
+  horizontal overflow. Hero, setup, release, FAQ and closing sections inspected.
+- Keyboard ArrowRight and End navigation selects the appropriate story. Linked
+  FAQ opens correctly. Heading names remain complete for assistive technology.
+  All images load and no browser console errors were captured.
+- Reduced-motion and no-JavaScript fallbacks retained and reviewed in source;
+  static build tests pass. This pass did not emulate a new OS motion preference.
+- Six new responsive assets total about 247 KB. Alpha preserved on glass WebPs;
+  below-the-fold imagery loads lazily. Prompts are in
+  `licenses/natural-hero-and-accents-prompts.txt`.
+- Corrected duplicate anchor offsets: CSS scroll-padding is the single source
+  used by both Lenis and native scrolling.
