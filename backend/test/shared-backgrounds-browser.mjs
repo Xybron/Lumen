@@ -14,6 +14,15 @@ const base=`http://127.0.0.1:${port}`, env=Object.fromEntries(Object.entries(pro
 let server,browser,page,logs='';const errors=[];
 async function until(check,label){const end=Date.now()+20000;while(Date.now()<end){try{if(await check())return;}catch{}await new Promise(r=>setTimeout(r,80));}throw Error(`Timed out: ${label}`);}
 try {
+  const fixture={version:2,updatedAt:new Date().toISOString(),settings:{transitionMs:0},music:{mode:'off'},channels:[
+    {id:'presentation',name:'Presentation',kind:'presentation',playlistId:'deck',defaultMode:'manual'},
+    {id:'notes',name:'Notes',kind:'notes',playlistId:'notes-deck',defaultMode:'manual'},
+    {id:'timer',name:'Service timer',kind:'timer',playlistId:'timer-deck',defaultMode:'manual',timer:defaultTimerConfig()},
+  ],playlists:[{id:'deck',name:'Presentation',items:[{id:'slide',type:'text',title:'Welcome',body:'Your saved message',durationMs:30000,background:{kind:'color',color:'#831843',overlayOpacity:0}}]},
+    {id:'notes-deck',name:'Notes',items:[{id:'note',type:'notes',title:'Notes',body:'Keep these words',durationMs:30000}]},
+    {id:'timer-deck',name:'Service timer',items:[]}],sources:[],destinations:[],routes:[],program:{programSourceId:null,previewSourceId:null}};
+  // Seed this disposable station before launch so permanent Notes identities are preserved.
+  await fs.writeFile(path.join(directory,'content.json'),JSON.stringify(fixture));
   server=spawn(process.execPath,['backend/dist/server.js'],{cwd:process.cwd(),env:{...env,HOST:'127.0.0.1',PORT:String(port),LUMEN_DATA_DIR:directory,LUMEN_RENDERER_URL:base},stdio:['ignore','pipe','pipe']});
   server.stdout.on('data',b=>logs+=b);server.stderr.on('data',b=>logs+=b);
   await until(async()=>(await fetch(base+'/api/studio')).ok,'temporary station');
@@ -22,14 +31,6 @@ try {
   await context.addInitScript(()=>Object.defineProperty(navigator,'onLine',{get:()=>false}));
   await context.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
   const request=context.request;assert.equal((await request.post(base+'/api/auth/login',{data:{username:'admin',password:'admin'}})).status(),200);
-  const fixture={version:2,updatedAt:new Date().toISOString(),settings:{transitionMs:0},music:{mode:'off'},channels:[
-    {id:'presentation',name:'Presentation',kind:'presentation',playlistId:'deck',defaultMode:'manual'},
-    {id:'notes',name:'Notes',kind:'notes',playlistId:'notes-deck',defaultMode:'manual'},
-    {id:'timer',name:'Service timer',kind:'timer',playlistId:'timer-deck',defaultMode:'manual',timer:defaultTimerConfig()},
-  ],playlists:[{id:'deck',name:'Presentation',items:[{id:'slide',type:'text',title:'Welcome',body:'Your saved message',durationMs:30000,background:{kind:'color',color:'#831843',overlayOpacity:0}}]},
-    {id:'notes-deck',name:'Notes',items:[{id:'note',type:'notes',title:'Notes',body:'Keep these words',durationMs:30000}]},
-    {id:'timer-deck',name:'Service timer',items:[]}],sources:[],destinations:[],routes:[],program:{programSourceId:null,previewSourceId:null}};
-  assert.equal((await request.put(base+'/api/content',{data:fixture})).status(),200);
   const content=async()=>(await request.get(base+'/api/content')).json();
   const savedSlide=async()=>(await content()).playlists.find(p=>p.id==='deck').items[0];
   const timerConfig=async()=>(await content()).channels.find(c=>c.id==='timer').timer;
@@ -50,7 +51,7 @@ try {
   };
   await openSlide();await slide.getByRole('button',{name:'Slide backgrounds',exact:true}).click();
   await gallery('Slide backgrounds').getByRole('button',{name:'Apply Aurora background',exact:true}).waitFor();
-  const sharedOptions=await options('Slide backgrounds');assert.equal(sharedOptions.length,18);
+  const sharedOptions=await options('Slide backgrounds');assert.equal(sharedOptions.length,28);
   await gallery('Slide backgrounds').getByRole('button',{name:'Apply Aurora background',exact:true}).click();
   assert.equal((await savedSlide()).background.color,'#831843','Choosing a presentation background stays private until Save');
   await page.keyboard.press('Escape');await slide.getByRole('button',{name:'Cancel',exact:true}).click();
@@ -65,7 +66,7 @@ try {
   const notes=page.getByRole('dialog',{name:'Notes workspace',exact:true});await notes.getByRole('button',{name:'Slide backgrounds',exact:true}).click();await gallery('Slide backgrounds').getByRole('button',{name:'Apply Aurora background',exact:true}).waitFor();
   assert.deepEqual(await options('Slide backgrounds'),sharedOptions,'Notes exposes the same backgrounds and thumbnails');
   await page.keyboard.press('Escape');await notes.getByRole('button',{name:'Close',exact:true}).click();
-  await dock.getByRole('button',{name:'Open Timers',exact:true}).click();await page.getByRole('button',{name:'Edit timer',exact:true}).click();await page.getByRole('button',{name:'Appearance',exact:true}).click();
+  await dock.getByRole('button',{name:'Open Timers',exact:true}).click();await page.getByRole('button',{name:'Edit timer',exact:true}).click();await page.getByRole('tab',{name:'Appearance',exact:true}).click();
   await page.getByRole('button',{name:'Timer backgrounds',exact:true}).click();await gallery('Timer backgrounds').getByRole('button',{name:'Apply Aurora background',exact:true}).waitFor();
   assert.deepEqual(await options('Timer backgrounds'),sharedOptions,'Timer exposes the same backgrounds and thumbnails');
   await gallery('Timer backgrounds').getByRole('button',{name:'Apply Aurora background',exact:true}).click();await until(async()=>(await timerConfig()).backgroundGradient===aurora,'timer gradient saved');await page.keyboard.press('Escape');
@@ -74,7 +75,7 @@ try {
   await checkGradient(page.locator('.timer-preview canvas'),'timer preview paints the gradient');
   await page.screenshot({path:path.join(artifacts,'timer-background.png')});
   await checkFit('Timer backgrounds',1024,600);await checkFit('Timer backgrounds',640,560);await page.setViewportSize({width:1440,height:900});
-  assert(await page.getByRole('button',{name:'Appearance',exact:true}).isVisible(),'Escape closes only the gallery, keeping the Timer inspector open');
+  assert(await page.getByRole('tab',{name:'Appearance',exact:true}).isVisible(),'Escape closes only the gallery, keeping the Timer inspector open');
   await page.getByLabel('Channel background',{exact:true}).fill('#445566');await page.getByLabel('Channel background',{exact:true}).dispatchEvent('change');
   await until(async()=>{const c=await timerConfig();return c.background==='#445566'&&c.backgroundGradient===undefined;},'custom solid colour clears the gradient');
   await page.getByRole('button',{name:'Timer backgrounds',exact:true}).click();await gallery('Timer backgrounds').getByRole('button',{name:'Apply Prism background',exact:true}).click();await page.keyboard.press('Escape');
@@ -107,6 +108,6 @@ try {
   await until(async()=>(await savedScene()).backgroundGradient?.includes('#2b3c4b'),'Prism scene background saves');
   await page.reload();await page.getByRole('button',{name:'Edit scene settings',exact:true}).click();
   await until(async()=>/Prism/.test(await page.getByRole('button',{name:'Scene backgrounds',exact:true}).innerText()),'scene background survives reload');
-  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,artifacts,checks:['same 18 options in all four workspaces','offline browsing and saved designs','presentation draft/cancel/save','short and narrow picker reachability and focus','custom solid colour after gradient','timer persistence, direct output and both Studio modes','scene persistence, custom colour and Preview-only changes'],errors}));
+  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,artifacts,checks:['same 28 options in all four workspaces','offline browsing and saved designs','presentation draft/cancel/save','short and narrow picker reachability and focus','custom solid colour after gradient','timer persistence, direct output and both Studio modes','scene persistence, custom colour and Preview-only changes'],errors}));
 } catch(error) {if(page)await page.screenshot({path:path.join(artifacts,'failure.png')}).catch(()=>{});console.error({artifacts,logs:logs.slice(-1500)});throw error;}
 finally {await browser?.close();server?.kill('SIGTERM');}

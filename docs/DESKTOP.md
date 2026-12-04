@@ -161,7 +161,7 @@ Lumen channel** to add Notes, select its layer, then choose **Full screen**, **B
 **Top** in the inspector. Full screen uses the saved slide design. Bottom and
 Top use the layer's own text and background controls over the scene.
 
-Notes, Presentation, Timer and Studio share 18 built-in backgrounds. In Notes or a
+Notes, Presentation, Timer and Studio share 28 built-in backgrounds. In Notes or a
 Presentation slide editor, choose **Background → More backgrounds**; for Timer,
 open **Edit timer → Appearance → Channel design**. The gallery previews each
 style and works offline. Presentation changes apply when saved; Notes keeps
