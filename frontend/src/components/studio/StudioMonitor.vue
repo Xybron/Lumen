@@ -45,7 +45,11 @@ onMounted(() => {
   signal.onDisconnected = reset;
   signal.subscribe(m => {
     if (m.state && !['program', 'preview', MULTIVIEW_OUTPUT_ID, PROGRAM_MONITOR_OUTPUT_ID].includes(props.outputId) && !m.state.outputs.some(o => o.id === props.outputId)) reset();
-    if (m.status && m.status.state !== 'running' && m.status.state !== 'starting') reset();
+    // A delayed renderer heartbeat can report an error while its video still
+    // arrives. Keep that established picture; repeated error telemetry must
+    // not tear down every audience/monitor peer. Actual connection failures
+    // recover below, and an explicit engine stop still clears the output.
+    if (m.status?.state === 'offline') reset();
     if (m.t !== 'signal' || m.key !== `out:${props.outputId}` || !m.peerId || !signal) return;
     if (m.description?.type === 'offer') {
       reset(); peer = new StudioPeer(signal, m.peerId, m.key);

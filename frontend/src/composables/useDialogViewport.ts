@@ -2,8 +2,8 @@ import { computed, ref, watch } from 'vue';
 import { workspaceDockElement } from './useWorkspaceDock';
 
 /** Measure in CSS pixels so browser/Electron zoom and live window resizing use
- * the same bounds. The dock keeps its saved position; the dialog uses the
- * larger clear area above or below it. No user layout preferences are changed. */
+ * the same bounds. Reserve the dock's normal bottom lane, not its draggable
+ * position: moving a utility must never resize or flip an open editor. */
 export function useDialogViewport(active: () => boolean, avoidDock: () => boolean) {
   const viewport = ref({ width: window.innerWidth, height: window.innerHeight, top: 12, bottom: window.innerHeight - 12 });
   watch([active, avoidDock, workspaceDockElement], ([open, reserveDock, dock], _, cleanup) => {
@@ -11,14 +11,18 @@ export function useDialogViewport(active: () => boolean, avoidDock: () => boolea
     let frame = 0;
     const measure = () => {
       const width = window.innerWidth, height = window.innerHeight;
-      let top = 12, bottom = height - 12;
+      const top = 12;
+      let bottom = height - 12;
       const rect = reserveDock ? dock?.getBoundingClientRect() : null;
-      if (rect && rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < height) {
-        const above = Math.max(top, rect.top - 12), below = Math.min(bottom, rect.bottom + 12);
-        if (above - top >= bottom - below) bottom = above;
-        else top = below;
+      if (dock && rect && rect.width > 0 && rect.height > 0) {
+        const inset = dock.classList.contains('dock-above-status')
+          ? (parseFloat(getComputedStyle(dock).getPropertyValue('--studio-footer-height')) || 44) + 12
+          : width < 768 ? 20 : 44;
+        bottom = Math.max(top + 80, height - inset - rect.height - 12);
       }
-      viewport.value = { width, height, top, bottom };
+      const previous = viewport.value;
+      if (previous.width !== width || previous.height !== height || previous.top !== top || previous.bottom !== bottom)
+        viewport.value = { width, height, top, bottom };
     };
     const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure); };
     const resize = new ResizeObserver(schedule), mutation = new MutationObserver(schedule);

@@ -59,6 +59,7 @@
     "test:lyrics:background": "npm run build && node backend/test/lyrics-background-browser.mjs",
     "test:lyrics:typography": "npm run build && node backend/test/lyrics-typography-browser.mjs",
     "test:presentation": "npm run build && node backend/test/presentation-design-browser.mjs",
+    "test:presentation:stability": "npm run build && node backend/test/presentation-stability-browser.mjs",
     "test:channel-program": "npm run build && node backend/test/channel-program-browser.mjs",
     "test:channel-workflow": "npm run build && node backend/test/channel-workflow-browser.mjs",
     "test:studio:audio": "npm run build && node backend/test/main-audio-browser.mjs",
