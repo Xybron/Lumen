@@ -84,9 +84,10 @@ Use responsive WebP assets, descriptive alt text and the same social-share image
 
 ## Dedicated social preview
 
-Social links now use the selected “Light in motion” card: charcoal, a centered
-Facet wordmark, the two-line “Make room for the message” headline, and subtle
-citron optical glass along the lower edge. The original glass and mark serve as references for the built-in
+Social links use the user's screenshot-confirmed “Lumen, unmistakably” card:
+charcoal, a large Facet wordmark on the left, the two-line “Make room for the
+message” headline, and two sculptural citron glass facets on the right.
+The original glass and mark serve as references for the built-in
 image tool. A 1200 × 630 JPEG keeps the branding readable at preview size.
 Open Graph and X metadata share one title, description and absolute image URL.
 The website hero and motion system stay independent of social artwork.

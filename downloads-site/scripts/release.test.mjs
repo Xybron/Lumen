@@ -135,6 +135,37 @@ test("static build works without JavaScript and never invents download links", a
     assert.ok(!html.includes("<img src=x"));
     assert.ok(!html.includes("Verify your download"));
     assert.ok(!html.includes("copy-checksum"));
+    // Social crawlers read the initial HTML without running app.js.
+    const head = html.slice(0, html.indexOf("</head>"));
+    const meta = (name) => {
+      const matches = [...head.matchAll(new RegExp(`<meta (?:name|property)="${name}" content="([^"]+)"`, "g"))];
+      assert.equal(matches.length, 1, `Exactly one ${name} in the initial head`);
+      return matches[0][1];
+    };
+    assert.equal(meta("twitter:card"), "summary_large_image");
+    assert.equal(meta("twitter:title"), meta("og:title"));
+    const imageUrl = new URL(meta("og:image"));
+    assert.equal(imageUrl.origin, config.siteUrl);
+    assert.equal(meta("twitter:image"), imageUrl.href);
+    assert.equal(meta("og:image:secure_url"), imageUrl.href);
+    assert.equal(meta("twitter:image:alt"), meta("og:image:alt"));
+    assert.equal(meta("og:image:type"), "image/jpeg");
+    const socialImage = await fs.readFile(path.join(output, imageUrl.pathname));
+    assert.equal(socialImage.readUInt16BE(0), 0xffd8, "Social image is a real JPEG");
+    assert.ok(socialImage.length < 300_000, "Social image stays lightweight");
+    // Read the JPEG frame to catch metadata dimensions drifting from the asset.
+    let frame;
+    for (let offset = 2; offset < socialImage.length;) {
+      const marker = socialImage.readUInt16BE(offset);
+      const length = socialImage.readUInt16BE(offset + 2);
+      if ([0xffc0, 0xffc1, 0xffc2].includes(marker)) {
+        frame = { height: socialImage.readUInt16BE(offset + 5), width: socialImage.readUInt16BE(offset + 7) };
+        break;
+      }
+      offset += length + 2;
+    }
+    assert.deepEqual(frame, { width: Number(meta("og:image:width")), height: Number(meta("og:image:height")) });
+    assert.deepEqual(frame, { width: 1200, height: 630 });
     const manifest = JSON.parse(
       await fs.readFile(path.join(output, "releases.json"), "utf8"),
     );

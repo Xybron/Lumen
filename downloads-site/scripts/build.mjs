@@ -55,10 +55,10 @@ export async function build({
   const socialDescription =
     "Bring your church service together with lyrics, scripture, screens, sound and shareable sermon notes. Discover Lumen and get ready for Sunday.";
   const socialImageAlt =
-    "Lumen logo above the words ‘Make room for the message’, framed by subtle citron-green refracted glass on charcoal.";
+    "Large Lumen logo and ‘Make room for the message’ beside sculptural citron-green refracted glass on charcoal. Lyrics, scripture, screens & sound.";
   const socialUrl = config.siteUrl ? new URL("/", config.siteUrl).href : "";
   const socialImageUrl = config.siteUrl
-    ? new URL("/images/lumen-social-card-v3.jpg", config.siteUrl).href
+    ? new URL("/images/lumen-social-card-v4.jpg", config.siteUrl).href
     : "";
   const replacements = {
     MARK: mark,
