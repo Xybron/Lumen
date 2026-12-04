@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory } from 'vue-router';
+import { createRouter, createWebHistory, START_LOCATION } from 'vue-router';
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -84,4 +84,11 @@ export const router = createRouter({
       component: () => import('@/views/CameraPublishView.vue'),
     },
   ],
+});
+
+// A fresh launch starts in Studio. The channel dock still navigates to the
+// dashboard in-session, and explicit channel/media links keep their destination.
+router.beforeEach((to, from) => {
+  if (from === START_LOCATION && to.path === '/' && !Object.keys(to.query).length && !to.hash)
+    return { name: 'studio', replace: true };
 });

@@ -63,7 +63,8 @@ try {
   page = await context.newPage(); page.on('pageerror', error => errors.push(error.stack));
   page.on('console', message => { if (message.type() === 'error' && !message.text().startsWith('Failed to load resource:')) errors.push(message.text()); });
   await page.goto(base);
-  await page.getByRole('heading', { name: '12-Hour Prayer Session', exact: true }).waitFor();
+  await page.waitForURL(`${base}/studio`);
+  await page.getByRole('heading', { name: 'Production Studio', exact: true }).waitFor();
   const dock = page.getByRole('navigation', { name: 'Channel toolbar', exact: true });
   async function studio() {
     await dock.getByRole('button', { name: 'Open Production Studio', exact: true }).click();
@@ -83,7 +84,11 @@ try {
     await page.locator('.studio-workspace .workspace-heading').waitFor();
     assert.deepEqual(errors, [], 'Refreshing an existing presentation scene mounts the full Studio');
   }
-  await studio(); await presentation();
+  await dock.getByRole('button', { name: 'Open Notes', exact: true }).click();
+  await page.getByRole('heading', { name: 'Notes', exact: true }).waitFor();
+  await page.getByRole('link', { name: 'Lumen home', exact: true }).click();
+  await page.waitForURL(`${base}/studio`);
+  await presentation();
   await page.getByRole('button', { name: 'Send to Program', exact: true }).click();
   await until(async () => (await json(await request.get(`${base}/api/studio/status`))).state === 'running', 'engine running');
   const output = await context.newPage(); output.on('pageerror', error => errors.push(error.stack));

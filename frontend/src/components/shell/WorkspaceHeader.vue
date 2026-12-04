@@ -33,7 +33,7 @@ async function toggleFullscreen() {
 
 <template>
   <header class="lumen-header" :class="{ 'has-program-controls': programControls }">
-    <div class="lumen-header-identity"><RouterLink to="/" class="lumen-brand" aria-label="Lumen home"><FacetMark />lumen</RouterLink><span v-if="workspace" class="lumen-workspace-label">{{ workspace }}</span></div>
+    <div class="lumen-header-identity"><RouterLink to="/studio" class="lumen-brand" aria-label="Lumen home"><FacetMark />lumen</RouterLink><span v-if="workspace" class="lumen-workspace-label">{{ workspace }}</span></div>
     <SharedListeningBar v-if="active && identity.ready && identity.isAuthenticated" />
     <div class="lumen-header-detail"><slot /></div>
     <ProgramControls v-if="programControls" />
