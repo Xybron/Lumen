@@ -59,7 +59,16 @@ try {
   })) });
   await json(await request.put(`${base}/api/content`, { data: content }));
   const initialStudio = await json(await request.get(`${base}/api/studio`));
-  await json(await request.put(`${base}/api/studio`, { data: { ...initialStudio, scenes: [], sources: [], previewSceneId: null, program: null } }));
+  // Start with an imported channel already selected, before any live engine or
+  // cached Studio instance exists. This exercises the first offline poster mount.
+  const importedScene = { id: 'marathon-scene', name: '12-Hour Prayer Session', background: '#174e79', layers: [{
+    id: 'marathon-layer', name: 'Prayer slides', kind: 'source', sourceId: 'marathon-source', visible: true, locked: false,
+    x: 0, y: 0, width: 100, height: 100, opacity: 1, fit: 'contain', text: '', color: '#ffffff', background: '#00000000',
+    fontSize: 68, fontWeight: 500, align: 'center', radius: 0,
+  }] };
+  await json(await request.put(`${base}/api/studio`, { data: { ...initialStudio, scenes: [importedScene],
+    sources: [{ id: 'marathon-source', name: 'Prayer slides', kind: 'channel', channelId: 'marathon', loop: false,
+      audio: { volume: 1, muted: true, mode: 'follow', delayMs: 0 } }], previewSceneId: importedScene.id, program: null } }));
   page = await context.newPage(); page.on('pageerror', error => errors.push(error.stack));
   page.on('console', message => { if (message.type() === 'error' && !message.text().startsWith('Failed to load resource:')) errors.push(message.text()); });
   await page.goto(base);
@@ -84,6 +93,18 @@ try {
     await page.locator('.studio-workspace .workspace-heading').waitFor();
     assert.deepEqual(errors, [], 'Refreshing an existing presentation scene mounts the full Studio');
   }
+  async function offlinePreview() {
+    await page.locator('.preview-panel .scene-poster [data-layer-id="marathon-layer"] [data-item-id="prayer-0"]').waitFor();
+    assert.deepEqual(errors, [], 'A saved channel scene mounts its offline preview and loads slide content');
+  }
+  await offlinePreview();
+  await refreshStudio();
+  await offlinePreview();
+  const slowContent = async route => { const response = await route.fetch(); await new Promise(resolve => setTimeout(resolve, 1200)); await route.fulfill({ response }); };
+  await page.route('**/api/content', slowContent);
+  await refreshStudio();
+  await offlinePreview();
+  await page.unroute('**/api/content', slowContent);
   await dock.getByRole('button', { name: 'Open Notes', exact: true }).click();
   await page.getByRole('heading', { name: 'Notes', exact: true }).waitFor();
   await page.getByRole('link', { name: 'Lumen home', exact: true }).click();
@@ -124,7 +145,6 @@ try {
   assert.equal(frames.blank, 0, 'Auto playback and navigation never blank the external output');
   assert.equal(frames.missingText, 0, 'Slide text remains visible independently of the background and progress graphics');
   await studio(); await page.screenshot({ path: path.join(directory, 'studio.png') }); await presentation();
-  const slowContent = async route => { const response = await route.fetch(); await new Promise(resolve => setTimeout(resolve, 1200)); await route.fulfill({ response }); };
   await page.route('**/api/content', slowContent);
   await studio(); await refreshStudio(); await presentation();
   await page.unroute('**/api/content', slowContent);

@@ -13,6 +13,8 @@ const props = withDefaults(defineProps<{ scene: StudioScene; sources?: StudioSou
   channels?: Record<string, { item?: Item; textChannel: boolean; notesChannel?: boolean }>; posterForMedia?: (path: string | undefined, kind: 'image' | 'video') => string | undefined;
   sourceStills?: Readonly<Record<string, string>>;
   previewMedia?: boolean; streamForSource?: (id: string) => MediaStream | null }>(), { animationTime: null, animationLayerId: null, previewMedia: false });
+// The immediate poster watcher evaluates layers (and timerId) during setup.
+const content = useContentStore();
 const layers = computed(() => props.scene.layers.filter(layer => {
   if (!layer.visible) return false;
   const channel = channelFor(layer.sourceId);
@@ -27,7 +29,6 @@ function backgroundPoster(layer: SceneLayer) {
   return background ? (props.posterForMedia ?? scenePosterMedia)(background.url, background.kind) : undefined;
 }
 function sourceFor(id?: string) { return props.sources?.find(source => source.id === id); }
-const content = useContentStore();
 function timerId(id?: string) { const source = sourceFor(id); return source?.kind === 'channel' && content.channels.some(channel => channel.id === source.channelId && channel.kind === 'timer') ? source.channelId : undefined; }
 function channelFor(id?: string) { const source = sourceFor(id); return source?.kind === 'channel' && source.channelId ? props.channels?.[source.channelId] : undefined; }
 function mediaUrl(id?: string) { const source = sourceFor(id); return source?.url ? props.posterForMedia && source.kind === 'image' ? props.posterForMedia(source.url, 'image') : `/${source.url.replace(/^\//, '')}` : undefined; }
