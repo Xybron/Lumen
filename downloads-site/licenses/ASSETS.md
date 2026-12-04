@@ -90,3 +90,13 @@ third parties to reuse Lumen's brand assets in unrelated products.
   wordmark on the left with two sculptural glass facets on the right, matching
   the supplied screenshot. It contains no printed website address. Earlier
   versions remain as prior artwork; Open Graph and X metadata point to version 4.
+
+## The message keeps moving
+
+- `public/images/lumen-message-keeps-moving-{1600,800}.webp`: user-selected
+  conversation scene with a church service refracted through a subtle glass
+  ribbon. Generated using the built-in image tool on December 4, 2026; a focused
+  edit removed the baked-in headline. All depicted people are fictional.
+- Exact prompt and cleanup edit: `message-keeps-moving-header-prompt.txt`.
+  Responsive 16:9 WebP assets, quality 86. The image contains no headline or logo;
+  website copy remains accessible HTML. Earlier header artwork is retained.

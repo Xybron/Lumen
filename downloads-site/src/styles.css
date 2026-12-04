@@ -2030,8 +2030,13 @@ html.lenis body {
     height: auto;
     justify-content: flex-start;
   }
+  .hero-art {
+    bottom: auto;
+    height: 560px;
+    mask-image: linear-gradient(#000 72%, transparent);
+  }
   .hero-art img {
-    object-position: 80% 50%;
+    object-position: 78% 50%;
   }
   .hero-shade {
     background: linear-gradient(

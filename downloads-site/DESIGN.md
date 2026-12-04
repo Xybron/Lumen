@@ -91,3 +91,13 @@ The original glass and mark serve as references for the built-in
 image tool. A 1200 × 630 JPEG keeps the branding readable at preview size.
 Open Graph and X metadata share one title, description and absolute image URL.
 The website hero and motion system stay independent of social artwork.
+
+## Header selection: the message keeps moving
+
+Use the selected text-free conversation scene with a church service refracted
+through a fine glass ribbon. Keep the existing left-aligned headline, citron
+accent, full-bleed composition, transparent-to-solid navigation and section order.
+Frame the people and the glass on desktop and use the conversation as the mobile
+focal point. Retain GSAP and Lenis, with no new animation or Three.js. The original
+generated image depicts fictional adults; store the prompt and cleanup edit in
+licenses/message-keeps-moving-header-prompt.txt and ship responsive WebP assets.
