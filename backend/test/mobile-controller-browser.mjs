@@ -56,6 +56,10 @@ try {
   const content = { version: 2, updatedAt: new Date().toISOString(), settings: {}, music: { mode: 'off' }, channels: [
     { id: 'scripture', name: 'Main Scripture', kind: 'scripture', playlistId: 'ps', defaultMode: 'manual' }, { id: 'lyrics', name: 'Worship lyrics', kind: 'lyrics', playlistId: 'pl', defaultMode: 'manual' }, { id: 'slides', name: 'Announcements', kind: 'presentation', playlistId: 'pd', defaultMode: 'manual' }],
     playlists: [{ id: 'ps', name: 'Scripture', items: [] }, { id: 'pl', name: 'Lyrics', items: [] }, { id: 'pd', name: 'Announcements', items: [{ id: 'slide1', type: 'text', title: 'Welcome slide', body: 'Welcome everyone' }, { id: 'slide2', type: 'text', title: 'Closing slide', body: 'See you next week' }] }] };
+  const initialContent = await request.get(`${base}/api/content`).then(response => response.json());
+  const notesChannels = initialContent.channels.filter(channel => channel.kind === 'notes');
+  content.channels.push(...notesChannels);
+  content.playlists.push(...initialContent.playlists.filter(playlist => notesChannels.some(channel => channel.playlistId === playlist.id)));
   assert.equal((await request.put(`${base}/api/content`, { data: content })).status(), 200);
   const song = await request.post(`${base}/api/worship/songs`, { data: { title: 'Amazing Grace QA', author: '', copyright: '', sections: [{ id: 'verse', label: 'Verse', text: 'Amazing grace how sweet the sound' }, { id: 'chorus', label: 'Chorus', text: 'I once was lost but now am found' }] } });
   assert.equal(song.status(), 201);
@@ -71,10 +75,10 @@ try {
   await stationPage.getByRole('button', { name: 'More Program controls', exact: true }).click();
   await stationPage.getByRole('button', { name: 'Remote control', exact: true }).click();
   const manageDialog = stationPage.getByRole('dialog');
-  await manageDialog.getByLabel('Scripture, lyrics and presentations').check();
+  await manageDialog.getByRole('switch', { name: 'Channels', exact: true }).check();
   await manageDialog.getByLabel('Main audio').check();
-  await manageDialog.getByRole('button', { name: 'Create one-time pairing', exact: true }).click();
-  assert.ok((await stationPage.locator('.remote-pair-dialog').boundingBox()).width >= 640, 'Pairing QR and instructions have room side by side');
+  await manageDialog.getByRole('button', { name: 'Create pairing code', exact: true }).click();
+  assert.ok((await stationPage.locator('.remote-pair-dialog').boundingBox()).width >= 640, 'Pairing artwork and controls have room side by side');
   await manageDialog.screenshot({ path: path.join(root, 'work/remote-control/remote-pairing.png') });
   await manageDialog.getByText('Pair manually', { exact: true }).click();
   await manageDialog.getByLabel('Private pairing link', { exact: true }).waitFor();

@@ -31,6 +31,24 @@ test('recap editing has its own revisions and never changes private drafts or ra
     assert.deepEqual(store.get('channel','note'),before);assert.equal(store.getRecap('another-channel','note'),null);
   }finally{store.close();}
 });
+test('a generated set adopts its title atomically while retaining the latest note body and transcript',()=>{
+  const store=new NotesStore(':memory:');try{
+    const original=store.get('channel','note',{title:'Untitled notes',body:'Original draft',reference:'Joshua 1'});
+    store.appendSegment('channel','note','session',0,source,false);
+    store.saveDraft('channel','note',original.revision,{...original.draft,body:'Edited while generating'});
+    const before=store.get('channel','note');
+    const change={content,design:defaultRecapDesign,source:{text:source,hash:'fixture',phrases:1},model:'test',generatedAt:new Date().toISOString()};
+    const result=store.saveGeneratedRecap('channel','note',change);
+    assert.deepEqual(result.document.draft,{...before.draft,title:content.title});
+    assert.equal(result.document.revision,before.revision+1);
+    assert.deepEqual(store.get('channel','note').segments,before.segments);
+    assert.equal(store.library('channel')[0].title,content.title);
+    assert.throws(()=>store.saveDraft('channel','note',before.revision,before.draft),/another window/,'A stale save cannot restore the old title');
+    const saved=store.get('channel','note'),sets=store.listRecaps('channel','note');
+    assert.throws(()=>store.saveGeneratedRecap('channel','note',{...change,content:{...content,title:'x'.repeat(501)}}));
+    assert.deepEqual(store.get('channel','note'),saved);assert.deepEqual(store.listRecaps('channel','note'),sets,'Failed title updates roll back the new set');
+  }finally{store.close();}
+});
 test('copy includes the whole recap and attribution, while HTML escapes source text and rejects external logos',()=>{
   const plain=recapText(content,{emojis:false}),whatsapp=recapText(content,{whatsapp:true});
   assert.match(plain,/Courage is not the absence of fear/);assert.match(plain,/Keep moving with faith/);assert(plain.endsWith('Created with Lumen'));assert.match(whatsapp,/\*Courage for today\*/);assert(!plain.includes('Confirm the speaker'));

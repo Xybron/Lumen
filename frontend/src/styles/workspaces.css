@@ -473,7 +473,6 @@
 .w-pinned-row .w-verse-result>span:first-child{padding-right:0;flex-wrap:wrap}
 .w-scripture-result-row>.w-icon[aria-pressed="true"]{color:var(--accent)}
 @media(pointer:coarse){.w-passage-tabs .w-button,.w-pinned-row>.w-icon,.w-scripture-result-row>.w-icon{min-width:44px;min-height:44px}}
-.w-program-action{display:flex;justify-content:flex-end;margin-bottom:12px}
 
 /* Selected rows retain a neutral fill; accent is a small orientation marker. */
 .w-verse-result.selected, .w-song-result.selected, .w-setlist-song.selected, .w-section-cue.selected { background:var(--surface-3); border-color:var(--border-hair); box-shadow:none; }

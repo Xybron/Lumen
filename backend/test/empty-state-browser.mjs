@@ -68,9 +68,9 @@ try{
  for(const [width,height] of [[980,560],[640,450],[390,844]]){await page.setViewportSize({width,height});await reachable(source.getByRole('button',{name:'Choose a file',exact:true}));await reachable(source.getByRole('button',{name:'Cancel',exact:true}));assert(await source.evaluate(el=>el.scrollWidth<=el.clientWidth+1));}
  await source.getByRole('button',{name:'Cancel',exact:true}).click();
  checks.push('Recording library has primary artwork; Studio and source picker stay quiet with reachable actions on short viewports');
- await page.setViewportSize({width:980,height:560});await page.goto(base+'/settings?section=data');await page.getByRole('button',{name:'Manage devices',exact:true}).click();const agents=page.getByRole('dialog',{name:'Capture agents',exact:true});await quiet(agents);await reachable(agents.getByRole('button',{name:'Add agent',exact:true}));await shot('agents-short');await agents.getByRole('button',{name:'Close',exact:true}).click();
+ await page.setViewportSize({width:980,height:560});await page.goto(base+'/settings?section=data');
  await page.getByRole('button',{name:'Open data settings',exact:true}).click();const data=page.getByRole('dialog',{name:'Data settings',exact:true});await data.getByTestId('transfer-category-media').click();await quiet(data);await reachable(data.getByRole('button',{name:'Cancel',exact:true}));await shot('data-short');await data.getByRole('button',{name:'Cancel',exact:true}).click();
- checks.push('Capture agents and empty data categories keep dialog actions reachable on a short viewport');
+ checks.push('Empty data categories keep dialog actions reachable on a short viewport');
  await page.route('**/images/empty-states/media.webp',route=>route.abort());await page.goto(base+'/media');await page.locator('.lumen-empty-fallback').waitFor();await reachable(page.locator('.media-empty').getByRole('button',{name:'Upload media',exact:true}));
  assert.equal(await page.locator('.lumen-empty-fallback .lumen-empty-icon').count(),1);checks.push('Missing artwork degrades to a simple local icon without blocking actions');assert.equal(new Set(sources.values()).size,sources.size,'Each primary workspace uses distinct artwork');
  assert.deepEqual((await json(await request.get(base+'/api/studio'))).program,initialProgram);assert.deepEqual(errors,[]);

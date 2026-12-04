@@ -258,8 +258,7 @@ export function createNotes(options:{recapOptions?:Parameters<typeof generateRec
     try{
       const result=await generateRecap(source,{title:input.title,preacher:input.preacher,mainScripture:input.mainScripture,serviceDate:input.serviceDate},{...options.recapOptions,signal:abort.signal});
       await authorize(req,true);if(abort.signal.aborted)return;
-      const recap=store.saveRecap(a.channelId,a.itemId,0,{content:result.content,design:previous?.design??{...defaultRecapDesign},generatedAt:new Date().toISOString(),model:result.model,source:{text:source,hash:result.hash,phrases:input.source==='transcript'?segments.length:0}},undefined,true);
-      res.json({recap});
+      res.json(store.saveGeneratedRecap(a.channelId,a.itemId,{content:result.content,design:previous?.design??{...defaultRecapDesign},generatedAt:new Date().toISOString(),model:result.model,source:{text:source,hash:result.hash,phrases:input.source==='transcript'?segments.length:0}}));
     }finally{recapControllers.delete(abort);recapJobs.delete(key);res.removeListener('close',cancel);}
   }));
   router.post(`${prefix}/recap/export`,requireSession,route(async(req,res)=>{

@@ -144,9 +144,8 @@ try {
         channels: ['presentation', 'notes', 'scripture'].map(kind => ({ id: kind, name: kind[0].toUpperCase() + kind.slice(1), kind, playlistId: `p_${kind}`, defaultMode: 'manual' })),
         playlists: ['presentation', 'notes', 'scripture'].map(kind => ({ id: `p_${kind}`, name: `${kind} rehearsal — a deliberately long descriptive service title that should remain usable on small screens`, items: kind === 'scripture' ? [] : [{ id: `${kind}-slide`, type: kind === 'notes' ? 'notes' : 'text', title: 'A long rehearsal title for checking accessible responsive controls', body: 'All saved and published text must remain unchanged while dialogs resize.', layout: 'statement', durationMs: 120000 }] })),
       } }));
-      for (let index = 0; index < 10; index++) await json(await request.post(`${base}/api/agents`, { data: { name: `Rehearsal capture ${index + 1} — North auditorium remote camera and screen device` } }));
     }
-    const before = { content: await json(await request.get(`${base}/api/content`)), studio: await json(await request.get(`${base}/api/studio`)), agents: await json(await request.get(`${base}/api/agents`)) };
+    const before = { content: await json(await request.get(`${base}/api/content`)), studio: await json(await request.get(`${base}/api/studio`)) };
     page = context.pages()[0]; page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => { if (message.type() === 'error' && /TypeError|ReferenceError|Unhandled error/.test(message.text())) errors.push(message.text()); });
     page.on('request', request => { if (request.method() !== 'GET' && (/\/(?:engine\/start|recording\/start|broadcast\/start|listening|command)$/.test(new URL(request.url()).pathname) || /\/api\/data-transfer\/(?:export|import|clear)$/.test(new URL(request.url()).pathname))) forbidden.push(`${request.method()} ${request.url()}`); });
@@ -188,18 +187,6 @@ try {
     await defaults.getByRole('button', { name: 'Cancel', exact: true }).click(); await defaults.waitFor({ state: 'hidden' });
     checks.push(`${zoom * 100}%: Presentation defaults draft remains intact and footer reachable across open-dialog resizing`);
 
-    await page.getByRole('button', { name: 'Manage devices', exact: true }).click(); const agents = dialog('Capture agents'); await agents.waitFor();
-    const remove = () => agents.getByRole('button', { name: /^Remove Rehearsal capture / }).last();
-    await resizeOpen(agents, 'capture-list', () => [['title', agents.locator('[data-slot="dialog-title"]')], ['close', agents.getByRole('button', { name: 'Close', exact: true })], ['agent name', agents.getByPlaceholder('Agent name (e.g. Stage Rack)')], ['add agent', agents.getByRole('button', { name: 'Add agent', exact: true })], ['last remove', remove()]]);
-    await remove().click(); const confirm = dialog('Remove capture agent?'); await confirm.waitFor();
-    await resizeOpen(confirm, 'capture-confirm', () => [['title', confirm.locator('[data-slot="dialog-title"]')], ['description', confirm.locator('[data-slot="dialog-description"]')], ['cancel', confirm.getByRole('button', { name: 'Cancel', exact: true })], ['remove action', confirm.getByRole('button', { name: 'Remove agent', exact: true })]]);
-    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click(); await confirm.waitFor({ state: 'hidden' }); await close(agents);
-    await page.route('**/api/agents', async route => { if (route.request().method() === 'GET') await route.fulfill({ json: { agents: [] } }); else await route.continue(); });
-    await page.getByRole('button', { name: 'Manage devices', exact: true }).click(); await agents.waitFor(); await until(async () => await agents.getByRole('button', { name: /^Remove Rehearsal capture / }).count() === 0, 'empty agents fixture');
-    await resizeOpen(agents, 'capture-empty', () => [['title', agents.locator('[data-slot="dialog-title"]')], ['close', agents.getByRole('button', { name: 'Close', exact: true })], ['agent name', agents.getByPlaceholder('Agent name (e.g. Stage Rack)')], ['add agent', agents.getByRole('button', { name: 'Add agent', exact: true })]]);
-    await close(agents); await page.unroute('**/api/agents');
-    checks.push(`${zoom * 100}%: Capture agents long roster, empty view and nested removal confirmation retain reachable controls without deleting devices`);
-
     await page.goto(base); await recordBundle(`${zoom * 100}-channels-bundle`); await page.getByRole('button', { name: 'Open Notes', exact: true }).click(); await page.getByRole('button',{name:/^Open workspace:/}).first().click();
     const notes = dialog('Notes workspace'); await notes.waitFor();
     await resizeOpen(notes, 'notes', () => [['title', notes.locator('[data-slot="dialog-title"]')], ['close', notes.getByRole('button', { name: 'Close', exact: true })], ['draft', notes.getByLabel('Notes draft text', { exact: true })], ['publish footer', notes.getByRole('button', { name: 'Present now', exact: true })]]);
@@ -229,7 +216,6 @@ try {
     checks.push(`${zoom * 100}%: Notes, nested Media picker and listening popup remain usable while open and resized`);
     assert.deepEqual(await json(await request.get(`${base}/api/content`)), before.content, 'No settings or published content were saved');
     assert.deepEqual(await json(await request.get(`${base}/api/studio`)), before.studio, 'No production state changed');
-    assert.deepEqual(await json(await request.get(`${base}/api/agents`)), before.agents, 'No device was created or removed');
     assert.equal(await page.evaluate(() => window.__captureAttempts), 0); await context.close(); context = null;
   }
   assert.deepEqual(forbidden, []); assert.deepEqual(errors, []);

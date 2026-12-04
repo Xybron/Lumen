@@ -13,7 +13,7 @@ test('recaps enforce channel access, recheck access after AI, and keep source an
   const {initDb}=await import('../src/db.js'),identity=initDb();const {login,createUser,setGrant}=await import('../src/auth.js');
   const admin={Cookie:`lumen_session=${login('admin','admin')!.sessionId}`},author=createUser('recap-author','Author','test-password')!;setGrant(author.id,'channel','author');const authorHeaders={Cookie:`lumen_session=${login('recap-author','test-password')!.sessionId}`};
   const {CONTENT_FILE}=await import('../src/paths.js');const content={version:2,channels:[{id:'channel',kind:'notes',playlistId:'deck'}],playlists:[{id:'deck',items:[{id:'note',type:'notes',title:'Faith',body:'Published words',layout:'statement'}]}]};await fs.writeFile(CONTENT_FILE,JSON.stringify(content));
-  const recapContent={title:'Faith',preacher:'',mainScripture:'',serviceDate:'',sections:[{kind:'summary',heading:'Summary',paragraphs:['Faith remains steady when circumstances change.'],points:[]}],reviewNotes:[]};
+  const recapContent={title:'Steady faith',preacher:'',mainScripture:'',serviceDate:'',sections:[{kind:'summary',heading:'Summary',paragraphs:['Faith remains steady when circumstances change.'],points:[]}],reviewNotes:[]};
   let generatedSource='';
   let calls=0,wait:Promise<void>|undefined,release:(()=>void)|undefined;
   const {createNotes}=await import('../src/notes.js');const notes=createNotes({listener:{} as LocalListener,otherListeningActive:()=>false,recapOptions:{key:async()=>'synthetic',fetch:async(_url,init)=>{calls++;generatedSource=JSON.parse(JSON.parse(String(init?.body)).messages[1].content).transcript;await wait;return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(recapContent)}}]});}}});
@@ -22,12 +22,13 @@ test('recaps enforce channel access, recheck access after AI, and keep source an
   const url=`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/notes/channels/channel/items/note`,source='This is a synthetic sermon transcript about faith. We should keep steady when circumstances change.';
   const generate=(headers=admin,revision=0)=>fetch(`${url}/recap/generate`,{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify({revision,source:'pasted',text:source})});
   assert.equal((await fetch(`${url}/recap`)).status,401);
-  const before=await(await fetch(url,{headers:admin})).json(),response=await generate();assert.equal(response.status,200);const first=(await response.json()).recap;assert.equal(first.source.text,source);assert.equal(first.revision,1);assert.equal(response.headers.get('cache-control'),'private, no-store');
+  const before=await(await fetch(url,{headers:admin})).json(),response=await generate();assert.equal(response.status,200);const generated=await response.json(),first=generated.recap;assert.equal(first.source.text,source);assert.equal(first.revision,1);assert.equal(response.headers.get('cache-control'),'private, no-store');
+  assert.equal(generated.document.draft.title,recapContent.title);assert.equal(generated.document.revision,before.revision+1);
   assert.equal((await generate()).status,409);assert.equal(calls,1);
   const edit=await fetch(`${url}/recap`,{method:'PUT',headers:{...admin,'content-type':'application/json'},body:JSON.stringify({revision:1,content:{...recapContent,title:'Edited'},design:defaultRecapDesign})});assert.equal(edit.status,200);
   wait=new Promise(resolve=>release=resolve);const pending=generate(authorHeaders,2);while(calls<2)await new Promise(resolve=>setTimeout(resolve,5));setGrant(author.id,'channel','viewer');release!();assert.equal((await pending).status,403);
   const saved=(await(await fetch(`${url}/recap`,{headers:admin})).json()).recap;assert.equal(saved.content.title,'Edited');assert.equal(saved.revision,2);assert.equal((await fetch(`${url}/recap`,{headers:authorHeaders})).status,403);
-  assert.deepEqual((await(await fetch(url,{headers:admin})).json()).draft,before.draft);assert.equal(await fs.readFile(CONTENT_FILE,'utf8'),JSON.stringify(content));
+  assert.deepEqual((await(await fetch(url,{headers:admin})).json()).draft,{...before.draft,title:recapContent.title});assert.equal(await fs.readFile(CONTENT_FILE,'utf8'),JSON.stringify(content));
   // A selection creates an independent saved set. IDs are resolved on the server,
   // scoped to this note, and remain in transcript order regardless of click order.
   const {NotesStore}=await import('../src/notes-store.js'),store=new NotesStore(path.join(directory,'notes.db'));
@@ -51,7 +52,7 @@ test('recaps enforce channel access, recheck access after AI, and keep source an
   assert.equal(store.getRecap('channel','note')?.id,selected.id,'editing an old set does not replace the latest set');
   assert.equal((await fetch(`${url}/recap?set=missing`,{method:'PUT',headers:{...admin,'content-type':'application/json'},body:JSON.stringify({revision:0,content:recapContent,design:defaultRecapDesign})})).status,404);
   assert.equal((await fetch(`${url.replace('/items/note','')}/library`,{headers:authorHeaders})).status,403);
-  const library=(await(await fetch(`${url.replace('/items/note','')}/library`,{headers:admin})).json()).entries;assert.equal(library.length,1);assert.equal(library[0].recaps.length,2);
+  const library=(await(await fetch(`${url.replace('/items/note','')}/library`,{headers:admin})).json()).entries;assert.equal(library.length,1);assert.equal(library[0].recaps.length,2);assert.equal(library[0].title,recapContent.title);
   store.close();
   content.playlists[0].items=[];await fs.writeFile(CONTENT_FILE,JSON.stringify(content));assert.equal((await fetch(`${url}/recap`,{headers:admin})).status,404);
 });

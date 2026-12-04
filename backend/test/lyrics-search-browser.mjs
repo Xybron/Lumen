@@ -65,6 +65,11 @@ try {
     channels: ['lyrics', 'scripture'].map(kind => ({ id: kind, name: kind === 'lyrics' ? 'Lyrics' : 'Scripture', kind, playlistId: `p_${kind}`, defaultMode: 'manual' })),
     playlists: ['lyrics', 'scripture'].map(kind => ({ id: `p_${kind}`, name: `${kind} archive`, items: [] })),
   };
+  // Keep the permanent Notes workspace seeded on every new station.
+  const existing = await (await request.get(`${base}/api/content`)).json();
+  const notes = existing.channels.filter(channel => channel.kind === 'notes');
+  content.channels.push(...notes);
+  content.playlists.push(...existing.playlists.filter(playlist => notes.some(channel => channel.playlistId === playlist.id)));
   const saved = await request.put(`${base}/api/content`, { data: content }); assert.equal(saved.status(), 200, await saved.text());
   // The old empty-library endpoint returns at most 500 songs. Matching a song
   // beyond that page must still open its complete sections and prepare it.

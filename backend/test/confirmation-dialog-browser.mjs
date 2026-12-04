@@ -51,10 +51,6 @@ try {
       audio: { volume: 1, muted: true, mode: 'follow', delayMs: 0 } });
     state.outputs.push({ id: 'confirm_output', name: 'Rehearsal screen', mode: 'program', scene: null, blanked: false, audioEnabled: false });
   });
-  const agentResponse = await request.post(`${base}/api/agents`, { data: { name: 'Rehearsal capture' } });
-  assert.equal(agentResponse.status(), 200, await agentResponse.text());
-  const agent = await agentResponse.json();
-  const agents = async () => (await (await request.get(`${base}/api/agents`)).json()).agents;
   page = await context.newPage();
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => { nativeDialogs.push(`${dialog.type()}: ${dialog.message()}`); void dialog.dismiss(); });
@@ -188,58 +184,6 @@ try {
   await liveSourceDialog.getByRole('button', { name: 'Remove source', exact: true }).click();
   await until(async () => { const state = await get(); return !state.sources.some(source => source.id === sourceForReset.id) && !state.program; }, 'source and final live picture removed together');
   checks.push('empty draft scenes explain why Program stays live; clearing Program and removing a live source both use explicit confirmation');
-
-  await accountTrigger.click();
-  await page.getByRole('menu').waitFor();
-  const legacyAgentItem = page.getByRole('menuitem', { name: 'Capture agents', exact: true });
-  const managerViaSettings = !await legacyAgentItem.isVisible();
-  if (managerViaSettings) {
-    await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
-    await page.getByRole('navigation', { name: 'Settings sections', exact: true }).getByRole('button', { name: 'Data & defaults', exact: true }).click();
-    await page.getByRole('button', { name: 'Manage devices', exact: true }).click();
-  } else await legacyAgentItem.click();
-  const manager = dialog('Capture agents'); await manager.waitFor();
-  const managerElement = await manager.elementHandle();
-  const agentTrigger = manager.getByRole('button', { name: 'Remove Rehearsal capture', exact: true });
-  const agentTriggerElement = await agentTrigger.elementHandle();
-  await agentTrigger.click();
-  const nested = dialog('Remove capture agent?'); await nested.waitFor(); await settled();
-  assert.equal(await page.getByRole('dialog', { includeHidden: true }).count(), 2, 'Confirmation layers above the still-mounted manager');
-  assert.equal(await page.getByRole('dialog').count(), 1, 'Only the top confirmation remains exposed to accessibility tools');
-  const accessibility = await context.newCDPSession(page);
-  const exposedDialogs = async () => (await accessibility.send('Accessibility.getFullAXTree')).nodes
-    .filter(node => !node.ignored && node.role?.value === 'dialog').map(node => node.name?.value);
-  assert.deepEqual(await exposedDialogs(), ['Remove capture agent?'], 'The browser accessibility tree exposes only the active confirmation');
-  assert.equal(await managerElement.evaluate(element => element.isConnected), true, 'The background manager keeps its mounted state');
-  await until(() => focusIs(nested.getByRole('button', { name: 'Cancel', exact: true })), 'nested confirmation Cancel focus');
-  await agentTriggerElement.evaluate(element => element.focus());
-  assert.equal(await focusIs(nested.getByRole('button', { name: 'Cancel', exact: true })), true, 'Background manager controls cannot steal focus from the confirmation');
-  await page.keyboard.press('Escape');
-  await nested.waitFor({ state: 'hidden' });
-  assert.ok(await manager.isVisible(), 'Escape closes confirmation only, not its originating manager');
-  assert.equal(await manager.evaluate((element, original) => element === original, managerElement), true, 'Dismissal restores the original manager');
-  await until(() => focusIs(agentTrigger), 'nested confirmation restores focus into parent dialog');
-  assert.deepEqual(await exposedDialogs(), ['Capture agents'], 'Dismissal restores the manager to the accessibility tree');
-  await accessibility.detach();
-  assert.ok((await agents()).some(item => item.agentId === agent.agentId));
-  await agentTrigger.click();
-  await nested.waitFor();
-  await settled();
-  await page.mouse.click(8, 8);
-  await nested.waitFor({ state: 'hidden' });
-  assert.ok(await manager.isVisible(), 'Outside confirmation dismissal keeps originating manager open');
-  await agentTrigger.click();
-  await nested.getByRole('button', { name: 'Remove agent', exact: true }).click();
-  await until(async () => !(await agents()).some(item => item.agentId === agent.agentId), 'confirmed capture agent removal');
-  assert.ok(await manager.isVisible(), 'Confirmed removal returns to Capture agents');
-  await page.screenshot({ path: path.join(dir, 'capture-agents.png') });
-  await page.keyboard.press('Escape'); await manager.waitFor({ state: 'hidden' });
-  checks.push('nested capture-agent confirmation traps focus above parent, Escape/outside close only confirmation, explicit removal returns to manager');
-
-  if (managerViaSettings) {
-    await page.getByRole('link', { name: 'Back to channels', exact: true }).click();
-    await toolbar.waitFor();
-  }
 
   await accountTrigger.click();
   await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();

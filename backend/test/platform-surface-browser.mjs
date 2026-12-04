@@ -73,6 +73,12 @@ async function protectContext(context) {
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== base) return route.abort();
+    // Exercise the installed app's license entry without a cloud activation.
+    if (url.pathname === '/api/access/status') {
+      const response = await route.fetch();
+      return route.fulfill({ response, json: { ...await response.json(), managed: true, admitted: true } });
+    }
+    if (url.pathname === '/api/access/release') { forbidden.push(url.pathname); return route.abort(); }
     if (/\/api\/studio\/(engine\/start|recording\/start|broadcast\/start)$/.test(url.pathname)) { forbidden.push(url.pathname); return route.abort(); }
     if (url.pathname.startsWith('/api/connectivity')) return route.fulfill({ json: { state: 'offline', checking: false, checkedAt: new Date().toISOString() } });
     await route.continue();
@@ -103,7 +109,7 @@ try {
   browser = await chromium.launch({ executablePath: process.env.LUMEN_CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } }); context.setDefaultTimeout(12000);
   const request = context.request; await json(await request.post(`${base}/api/auth/login`, { data: { username: 'admin', password: 'admin' } }));
-  await json(await request.put(`${base}/api/content`, { data: { version: 2, updatedAt: new Date().toISOString(), settings: {}, music: { mode: 'off' }, channels: [{ id: 'notes', name: 'Notes', kind: 'notes', playlistId: 'notes-deck', defaultMode: 'manual' }], playlists: [{ id: 'notes-deck', name: 'Notes', items: [] }] } }));
+  // Use the permanent Notes channel created by the station bootstrap.
   const state = await json(await request.get(`${base}/api/studio`));
   state.scenes.push({ id: 'surface-scene', name: 'Surface rehearsal', background: '#111214', layers: [{ id: 'surface-layer', name: 'Welcome', kind: 'text', visible: true, locked: false, x: 10, y: 10, width: 80, height: 30, opacity: 1, fit: 'contain', text: 'Welcome to our service', color: '#ffffff', background: '#00000000', fontSize: 72, fontWeight: 500, align: 'center', radius: 0 }] });
   state.previewSceneId = 'surface-scene';
@@ -117,8 +123,35 @@ try {
   const menu = page.locator('[data-slot="dropdown-menu-content"]');
   await surface(menu, 'account-menu-desktop');
   await screenshot('account-menu-desktop');
+  await menu.screenshot({ path: path.join(artifacts, 'account-menu-detail.png') });
+  assert.deepEqual(await menu.getByRole('menuitem').evaluateAll(items => items.map(item => item.getAttribute('aria-label'))), ['Settings', 'My account', 'Workspace license', 'Sign out']);
+  assert.equal(await menu.getByText('This computer stays activated.', { exact: true }).count(), 1);
+  await page.keyboard.press('Home');
+  assert(await menu.getByRole('menuitem', { name: 'Settings', exact: true }).evaluate(element => element === document.activeElement));
+  await page.keyboard.press('w');
+  await until(() => menu.getByRole('menuitem', { name: 'Workspace license', exact: true }).evaluate(element => element === document.activeElement), 'license menu item supports typeahead');
+  await page.keyboard.press('Escape'); await menu.waitFor({ state: 'hidden' });
+  await until(() => account().evaluate(element => element === document.activeElement), 'Escape restores account trigger');
+  await account().click();
+  await menu.getByRole('menuitem', { name: 'Workspace license', exact: true }).click();
+  await page.getByRole('heading', { name: 'Workspace license', exact: true }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('section'), 'license');
+  assert.equal(forbidden.length, 0, 'License navigation never releases the computer');
+  await page.locator('.account-trigger-header').click();
+  await until(() => menu.getByRole('menuitem').evaluateAll(items => items.filter(item => !item.matches('[data-highlighted],:focus')).every(item => getComputedStyle(item).backgroundColor === 'rgba(0, 0, 0, 0)')), 'Inactive menu rows stay neutral in page headers too');
+  await surface(menu, 'account-menu-header'); await screenshot('account-menu-header');
+  await menu.getByRole('menuitem', { name: 'My account', exact: true }).click();
+  await page.getByRole('heading', { name: 'Your profile', exact: true }).waitFor();
+  await page.goto(`${base}/studio`); await page.getByRole('heading', { name: 'Production Studio', exact: true }).waitFor();
+  await account().click();
+  await menu.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await until(() => new URL(page.url()).searchParams.get('section') === 'overview', 'Settings opens the workspace overview');
+  await page.goto(`${base}/studio`); await page.getByRole('heading', { name: 'Production Studio', exact: true }).waitFor();
+  await account().click();
+  checks.push('Account menu shares its layout across dock and header; keyboard navigation and focus restoration work; Settings, My account and Workspace license reach the correct sections without releasing activation');
   await menu.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
   const confirmation = page.getByRole('dialog', { name: 'Sign out?', exact: true });
+  await confirmation.getByText('This computer stays activated. Your local content stays here.', { exact: true }).waitFor();
   await surface(confirmation.locator('[data-slot="dialog-content"]'), 'confirmation-desktop');
   assert.equal(await page.locator('[data-slot="dialog-overlay"]').evaluate(element => getComputedStyle(element).backdropFilter), 'none', 'Dialog backdrop is a plain scrim');
   const cancel = confirmation.getByRole('button', { name: 'Cancel', exact: true });
@@ -126,6 +159,19 @@ try {
   await screenshot('confirmation-desktop'); await cancel.click(); await confirmation.waitFor({ state: 'hidden' });
   await until(() => account().evaluate(element => document.activeElement === element), 'Cancel restores menu trigger');
   checks.push('Shared menu and confirmation fit desktop with clear surfaces, a plain backdrop, safe focus and Cancel restoration');
+
+  for (const viewport of [{ width: 720, height: 500 }, { width: 320, height: 568 }, { width: 844, height: 390 }]) {
+    await page.setViewportSize(viewport); await frame();
+    await account().click(); await surface(menu, `account-menu-${viewport.width}x${viewport.height}`);
+    await page.keyboard.press('End');
+    const signout = menu.getByRole('menuitem', { name: 'Sign out', exact: true });
+    await until(() => signout.evaluate(element => element === document.activeElement), 'last menu action remains keyboard reachable');
+    const item = await signout.boundingBox(), bounds = await menu.boundingBox();
+    assert(item.y >= bounds.y && item.y + item.height <= bounds.y + bounds.height + 1, 'Keyboard navigation scrolls Sign out into the visible menu');
+    await closeMenus();
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 }); await frame();
+  checks.push('Account menu fits narrow, short landscape and zoom-equivalent windows; its final action remains reachable');
 
   const layer = page.locator('.layer-row[data-layer-id="surface-layer"]'); await layer.click(); await layer.click({ button: 'right' });
   const layerMenu = page.locator('[data-studio-layer-menu]').first(); await surface(layerMenu, 'layer-menu-desktop');
@@ -154,7 +200,8 @@ try {
   await cancel.click(); await confirmation.waitFor({ state: 'hidden' });
   checks.push('Reduced-motion preference removes decorative dialog movement');
 
-  await page.getByRole('button', { name: 'Notes — notes', exact: true }).click();
+  await page.getByRole('button', { name: 'Open Notes', exact: true }).focus();
+  await page.keyboard.press('Enter');
   await until(() => new URL(page.url()).pathname === '/', 'Notes channel opens');
   // The real Copy action was exercised through its visible control above.
   // Invoke that same read-only action while the channel shell is active to

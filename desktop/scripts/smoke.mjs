@@ -406,11 +406,15 @@ try {
   await until(async () => (await api('studio/status')).state === 'running', 'bundled production Chromium', 90000);
   const state = await api('studio');
   await api('studio/command', { revision: state.revision, command: { type: 'take', sceneId: state.scenes[0].id, transition: 'cut' } });
-  const outputReady = application.waitForEvent('window');
   await page.getByRole('button', { name: 'Open Outputs', exact: true }).click();
-  await page.getByRole('button', { name: 'Set up Program screen', exact: true }).click();
-  await page.getByRole('button', { name: 'Open output', exact: true }).click();
-  const output = await outputReady;
+  const outputs = page.getByRole('dialog', { name: 'Outputs', exact: true });
+  await outputs.getByRole('button', { name: 'More Program output options', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Set up Program screen', exact: true }).click();
+  await outputs.getByRole('radio', { name: /Movable window/ }).check();
+  const [output] = await Promise.all([
+    application.waitForEvent('window'),
+    outputs.getByRole('button', { name: 'Open window', exact: true }).click(),
+  ]);
   output.on('pageerror', error => errors.push(`Output: ${error.message}`));
   await output.waitForURL(url => url.pathname === '/studio/output/program');
   await page.getByRole('dialog', { name: 'Outputs', exact: true }).press('Escape');
@@ -477,9 +481,8 @@ try {
   await run(bundledFfmpeg, ['-v', 'error', '-i', mediaPath, '-f', 'null', '-'], { env: environment, timeout: 30000 });
   pass('Bundled Chromium starts the production engine and records playable video');
   await page.screenshot({ path: path.join(artifacts, 'desktop-studio.png') });
-  await page.getByRole('button', { name: 'Add channel', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Notes', exact: true }).click();
-  await page.getByLabel('New note', { exact: true }).click();
+  await page.getByRole('button', { name: 'Open Notes', exact: true }).click();
+  await page.getByRole('button', { name: 'New creation', exact: true }).click();
   const notes = page.getByRole('dialog', { name: 'Notes workspace', exact: true });
   await notes.getByLabel('Notes draft text', { exact: true }).fill('Desktop verification note');
   await notes.getByLabel('Slide preview', { exact: true }).getByRole('img', { name: /Desktop verification note/ }).waitFor();
@@ -490,7 +493,7 @@ try {
   const notesProgram = await api('studio');
   assert.ok(notesProgram.program?.layers.some(layer => notesProgram.sources.some(source => source.id === layer.sourceId && source.kind === 'channel')), 'Notes is routed to Program');
   await page.screenshot({ path: path.join(artifacts, 'desktop-notes.png') });
-  await notes.getByRole('button', { name: 'Close', exact: true }).click();
+  await notes.getByRole('button', { name: 'Back to visual library', exact: true }).click();
   pass('Packaged Notes opens, previews text, updates and presents without closing the workspace');
   await close();
   assert.deepEqual(errors, [], 'No unhandled application page errors');

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onDeactivated, ref, watch } from 'vue';
+import { onDeactivated, ref, useId, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ChevronDown, ChevronUp, Settings2, CircleUserRound, LogOut } from 'lucide-vue-next';
+import { ChevronDown, ChevronUp, ChevronRight, Settings2, CircleUserRound, KeyRound, LogOut } from 'lucide-vue-next';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useAccessStore } from '@/stores/access';
 import { useIdentityStore } from '@/stores/identity';
@@ -11,6 +11,7 @@ import { navigateWorkspace } from '@/composables/useWorkspaceDock';
 withDefaults(defineProps<{ placement?: 'dock' | 'header' }>(), { placement: 'dock' });
 const identity = useIdentityStore(), access = useAccessStore();
 const route = useRoute(), router = useRouter(), menuOpen = ref(false);
+const descriptionId = useId();
 const dismissMenu = () => { menuOpen.value = false; };
 watch(() => route.fullPath, dismissMenu);
 watch(() => identity.me?.id, dismissMenu);
@@ -26,6 +27,7 @@ async function signOut() {
     title: 'Sign out?',
     description: 'You will need to sign in again to control this station.',
     confirmLabel: 'Sign out',
+    ...(access.status?.managed ? { note: 'This computer stays activated. Your local content stays here.' } : {}),
   })) return;
   if (identity.me?.id === userId) await navigateWorkspace(() => identity.logout());
 }
@@ -39,22 +41,56 @@ async function signOut() {
         <ChevronUp v-if="placement === 'dock'" :size="13" class="account-chevron" /><ChevronDown v-else :size="13" class="account-chevron" />
       </button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" :side="placement === 'dock' ? 'top' : 'bottom'" :side-offset="8" class="w-48">
-      <div class="account-menu-identity"><strong>{{ identity.me.displayName }}</strong><span>{{ identity.me.isAdmin ? 'Administrator' : 'Operator account' }}</span></div>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem @select="openSettings('overview')"><Settings2 :size="15" /> Settings</DropdownMenuItem>
-      <DropdownMenuItem @select="openSettings('account')"><CircleUserRound :size="15" /> My account</DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem v-if="access.status?.managed" @select="openSettings('license')"><LogOut :size="13" /> Release this computer…</DropdownMenuItem>
-      <DropdownMenuItem @select="signOut"><LogOut :size="13" /> Sign out</DropdownMenuItem>
+    <DropdownMenuContent align="end" :side="placement === 'dock' ? 'top' : 'bottom'" :side-offset="10" class="account-menu" aria-label="Account">
+      <div class="account-menu-identity">
+        <img src="/images/lumen-profile-abstract.png" alt="" class="account-menu-avatar" width="36" height="36" />
+        <div><strong>{{ identity.me.displayName }}</strong><span>{{ identity.me.isAdmin ? 'Administrator' : 'Operator account' }}</span></div>
+      </div>
+      <DropdownMenuSeparator class="account-menu-divider" />
+      <DropdownMenuItem class="account-menu-item" aria-label="Settings" :aria-describedby="`${descriptionId}-settings`" text-value="Settings" @select="openSettings('overview')">
+        <Settings2 :size="16" aria-hidden="true" />
+        <span class="account-menu-copy"><span>Settings</span><small :id="`${descriptionId}-settings`">Workspace &amp; preferences</small></span>
+        <ChevronRight :size="12" class="account-menu-arrow" aria-hidden="true" />
+      </DropdownMenuItem>
+      <DropdownMenuItem class="account-menu-item" aria-label="My account" :aria-describedby="`${descriptionId}-profile`" text-value="My account" @select="openSettings('account')">
+        <CircleUserRound :size="16" aria-hidden="true" />
+        <span class="account-menu-copy"><span>My account</span><small :id="`${descriptionId}-profile`">Profile &amp; sign-in</small></span>
+        <ChevronRight :size="12" class="account-menu-arrow" aria-hidden="true" />
+      </DropdownMenuItem>
+      <DropdownMenuItem v-if="access.status?.managed" class="account-menu-item" aria-label="Workspace license" :aria-describedby="`${descriptionId}-license`" text-value="Workspace license" @select="openSettings('license')">
+        <KeyRound :size="16" aria-hidden="true" />
+        <span class="account-menu-copy"><span>Workspace license</span><small :id="`${descriptionId}-license`">Activation &amp; computer transfer</small></span>
+        <ChevronRight :size="12" class="account-menu-arrow" aria-hidden="true" />
+      </DropdownMenuItem>
+      <DropdownMenuSeparator class="account-menu-divider" />
+      <DropdownMenuItem class="account-menu-item account-menu-signout" aria-label="Sign out" :aria-describedby="access.status?.managed ? `${descriptionId}-signout` : undefined" text-value="Sign out" @select="signOut">
+        <LogOut :size="16" aria-hidden="true" /><span>Sign out</span>
+      </DropdownMenuItem>
+      <p v-if="access.status?.managed" :id="`${descriptionId}-signout`" class="account-menu-hint">This computer stays activated.</p>
     </DropdownMenuContent>
   </DropdownMenu>
 </template>
 
 <style scoped>
-.account-menu-identity{display:grid;gap:4px;padding:9px 8px;min-width:0}.account-menu-identity strong{font-size:12px;font-weight:500;overflow-wrap:anywhere}.account-menu-identity span{font-size:11px;color:var(--text-muted)}
-.account-trigger{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex-shrink:0;height:38px;padding:0 7px;border-radius:7px;color:var(--text-muted);background:transparent;cursor:pointer}
+:global(.account-menu[data-slot="dropdown-menu-content"]){width:284px;padding:6px;font-family:inherit}
+.account-menu-identity{display:flex;align-items:center;gap:11px;padding:12px 10px 10px;min-width:0}
+.account-menu-avatar{width:36px;height:36px;flex:none;object-fit:cover;border-radius:50%;border:1px solid var(--border-glow);background:var(--surface-3)}
+.account-menu-identity>div{display:grid;gap:3px;min-width:0}
+.account-menu-identity strong{font-size:13px;line-height:1.45;font-weight:600;overflow-wrap:anywhere}
+.account-menu-identity span{font-size:11px;line-height:1.5;color:var(--text-muted)}
+.account-menu .account-menu-divider{margin:6px 8px;background:var(--border-hair)}
+.account-menu .account-menu-item{display:grid;grid-template-columns:18px minmax(0,1fr) 12px;gap:10px;min-height:48px;padding:9px 10px;border-radius:var(--radius-control);background:transparent;font-size:12px;line-height:1.4}
+.account-menu .account-menu-item:is([data-highlighted],:focus){background:var(--surface-3)}
+.account-menu .account-menu-item>svg{width:16px;height:16px;color:var(--text-muted)}
+.account-menu-copy{display:grid;gap:3px;min-width:0}
+.account-menu-copy>span{font-weight:500}
+.account-menu-copy small{font-size:11px;line-height:1.45;color:var(--text-muted)}
+.account-menu .account-menu-item>.account-menu-arrow{width:12px;height:12px;color:var(--text-subtle)}
+.account-menu .account-menu-signout{min-height:36px;font-weight:500}
+.account-menu-hint{margin:0;padding:0 10px 8px 38px;font-size:11px;line-height:1.5;color:var(--text-muted)}
+.account-trigger{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex-shrink:0;height:38px;padding:0 7px;border-radius:var(--radius-control);color:var(--text-muted);background:transparent;cursor:pointer}
 .account-trigger-header{height:36px;padding:3px 5px;border:1px solid var(--border-hair)}
-.account-trigger:hover{color:var(--text-primary);background:#ffffff0a}.account-trigger:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.account-trigger:hover{color:var(--text-primary);background:var(--bg-hover)}.account-trigger[data-state="open"]{color:var(--accent);background:var(--accent-soft)}.account-trigger:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .account-avatar{width:28px;height:28px;object-fit:cover;border-radius:50%;border:1px solid #ffffff20;background:var(--accent-soft)}.account-chevron{opacity:.6}
+@media(pointer:coarse){.account-trigger{min-width:44px;min-height:44px}.account-menu .account-menu-signout{min-height:44px}}
 </style>

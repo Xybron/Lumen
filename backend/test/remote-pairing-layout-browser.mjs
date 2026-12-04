@@ -1,4 +1,4 @@
-// Layout regression only: disposable station, no engine or physical capture.
+// Pairing UX and layout on a disposable station; no engine or physical capture.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -28,6 +28,18 @@ try {
   await until(() => fetch(`${base}/api/workspace`).then(r => r.ok));
   browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  let networkReady = false, failPair = false, expirePair = false;
+  const issued = [];
+  await context.route('**/api/mobile/manage', async route => {
+    const response = await route.fetch(), value = await response.json();
+    await route.fulfill({ response, json: { ...value, enabled: networkReady, ...(networkReady ? { url: `${base}/remote` } : {}) } });
+  });
+  await context.route('**/api/mobile/manage/pair', async route => {
+    issued.push(route.request().postDataJSON());
+    if (failPair) { await route.fulfill({ status: 503, json: { error: 'Pairing is temporarily unavailable. Try again.' } }); return; }
+    const response = await route.fetch(), value = await response.json();
+    await route.fulfill({ response, json: { ...value, expiresAt: expirePair ? Date.now() - 1 : value.expiresAt, url: `${base}/remote#pair=${encodeURIComponent(value.code)}` } });
+  });
   await context.request.post(`${base}/api/auth/login`, { data: { username: 'admin', password: 'admin' } });
   page = await context.newPage(); page.setDefaultTimeout(12000);
   page.on('pageerror', e => errors.push(e.message));
@@ -36,6 +48,17 @@ try {
   await page.getByRole('button', { name: 'More Program controls', exact: true }).click();
   await page.getByRole('button', { name: 'Remote control', exact: true }).click();
   const panel = page.locator('.remote-pair-dialog');
+  await panel.getByText('This computer only', { exact: true }).waitFor();
+  assert.equal(await panel.getByRole('button', { name: 'Network setup needed', exact: true }).isDisabled(), true);
+  assert.equal(await panel.getByRole('link', { name: 'Open local controller', exact: true }).count(), 1);
+  await panel.getByRole('button', { name: 'Connection help', exact: true }).click();
+  assert(await panel.getByText(/Secure local-network access must be configured/).isVisible());
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  networkReady = true;
+  await page.getByRole('button', { name: 'More Program controls', exact: true }).click();
+  await page.getByRole('button', { name: 'Remote control', exact: true }).click();
+  await panel.getByText('Ready on your network', { exact: true }).waitFor();
+  assert(await page.getByLabel('Device name', { exact: true }).evaluate(el => el === document.activeElement), 'Device name receives initial focus');
   await page.getByLabel('Device name', { exact: true }).fill('Layout rehearsal');
   for (const [width, height] of [[1440, 900], [1024, 600], [640, 400], [390, 844], [320, 568], [844, 390]]) {
     await page.setViewportSize({ width, height }); await frame();
@@ -45,25 +68,50 @@ try {
       const rows = [...group.querySelectorAll('label')].map(row => { const b = row.getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; });
       return { gap: options.top - legend.bottom, background: getComputedStyle(group).backgroundColor, overflow: el.scrollWidth - el.clientWidth, rows };
     });
-    assert(geometry.gap >= 9, `Heading stays above the rounded panel at ${width}×${height}: ${JSON.stringify(geometry)}`);
+    assert(geometry.gap >= 9, `Heading stays above permission controls at ${width}×${height}: ${JSON.stringify(geometry)}`);
     assert.equal(geometry.background, 'rgba(0, 0, 0, 0)', 'The native fieldset has no background to overlap its legend');
     assert(geometry.overflow <= 1, 'No horizontal clipping');
     for (let i = 1; i < geometry.rows.length; i++) assert(geometry.rows[i].top >= geometry.rows[i - 1].bottom - 1, 'Permission rows do not overlap');
-    for (const input of await panel.getByRole('checkbox').all()) await reachable(input, 'Permission checkbox');
-    await reachable(panel.getByRole('button', { name: 'Create one-time pairing', exact: true }), 'Pairing action');
+    for (const input of await panel.getByRole('switch').all()) await reachable(input, 'Permission switch');
+    await reachable(panel.getByRole('button', { name: 'Create pairing code', exact: true }), 'Pairing action');
     assert.equal(await page.getByLabel('Device name', { exact: true }).inputValue(), 'Layout rehearsal');
     if (width === 1440 || width === 390) { await panel.evaluate(el => { el.scrollTop = 0; }); await page.screenshot({ path: path.join(artifacts, `pairing-setup-${width}.png`) }); }
     measurements.push({ width, height, ...geometry });
   }
   await page.setViewportSize({ width: 1440, height: 900 }); await frame();
-  await panel.getByRole('button', { name: 'Create one-time pairing', exact: true }).click();
+  const create = panel.getByRole('button', { name: 'Create pairing code', exact: true });
+  await panel.getByRole('switch', { name: 'Scenes', exact: true }).uncheck();
+  assert.equal(await create.isDisabled(), true, 'At least one permission is required');
+  await panel.getByRole('switch', { name: 'Channels', exact: true }).check();
+  await panel.getByLabel('Device name', { exact: true }).fill('   ');
+  assert.equal(await create.isDisabled(), true, 'An identifiable device name is required');
+  await panel.getByLabel('Device name', { exact: true }).fill('Layout rehearsal');
+  failPair = true; await create.click();
+  await panel.getByRole('alert').filter({ hasText: 'Pairing is temporarily unavailable' }).waitFor();
+  assert.equal(await panel.getByLabel('Device name', { exact: true }).inputValue(), 'Layout rehearsal', 'Failed pairing preserves choices');
+  failPair = false; await create.click();
+  await panel.getByRole('img', { name: 'Scan to pair this device with Lumen' }).waitFor();
+  assert.deepEqual(issued.at(-1), { name: 'Layout rehearsal', permissions: { studio: false, channels: true, audio: false } }, 'Only selected permissions are issued');
+  assert(await panel.getByRole('button', { name: 'Edit device access', exact: true }).evaluate(el => el === document.activeElement), 'Pairing moves focus to its back action');
+  await panel.getByRole('button', { name: 'Copy pairing link', exact: true }).click();
+  await panel.getByRole('button', { name: 'Link copied', exact: true }).waitFor();
   await panel.getByText('Pair manually', { exact: true }).click();
   for (const [width, height] of [[1440, 900], [390, 844], [640, 400]]) {
     await page.setViewportSize({ width, height }); await frame();
     assert(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'QR and manual pairing fit');
     await reachable(panel.getByLabel('Pairing code', { exact: true }), 'Manual pairing code');
-    await reachable(panel.getByRole('button', { name: 'Change device access', exact: true }), 'Change access');
+    await reachable(panel.getByRole('button', { name: 'Edit device access', exact: true }), 'Change access');
+    assert.equal(await panel.locator('.remote-pair-instructions').isVisible(), true, 'Instructions remain visible on phones');
   }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await panel.getByRole('button', { name: 'Edit device access', exact: true }).click();
+  expirePair = true; await create.click();
+  await panel.getByRole('heading', { name: 'Pairing expired', exact: true }).waitFor();
+  assert.equal(await panel.getByRole('img', { name: 'Scan to pair this device with Lumen' }).count(), 0, 'Expired QR codes are hidden');
+  expirePair = false;
+  await panel.getByRole('button', { name: 'Create fresh pairing', exact: true }).click();
+  await panel.getByRole('heading', { name: 'Scan to connect', exact: true }).waitFor();
+  assert.equal(await panel.getByText('Channels only', { exact: false }).count(), 1, 'Refresh retains access choices');
   await panel.getByRole('button', { name: 'Close', exact: true }).click();
   await page.setViewportSize({ width: 1440, height: 900 }); await frame();
   await page.getByRole('button', { name: 'Add production source', exact: true }).click();
@@ -78,7 +126,7 @@ try {
   }
   assert.deepEqual(errors, []); assert.deepEqual(mutations, []);
   await fs.writeFile(path.join(artifacts, 'report.json'), JSON.stringify({ ok: true, measurements }, null, 2));
-  console.log(JSON.stringify({ ok: true, artifacts, checks: 'Permission heading/rows, setup actions, QR/manual pairing and source playback at desktop, phone and short landscape sizes; no production mutations' }));
+  console.log(JSON.stringify({ ok: true, artifacts, checks: 'Network readiness, permission/name validation, failed requests, QR/manual pairing, copying, expiry/renewal, keyboard focus, desktop/phone/landscape layout and source playback; no production mutations' }));
 } catch (error) {
   await page?.screenshot({ path: path.join(artifacts, 'failure.png') }).catch(() => {});
   console.error(error); console.error({ artifacts, logs }); process.exitCode = 1;

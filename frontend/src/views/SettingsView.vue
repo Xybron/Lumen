@@ -2,10 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { toast } from 'vue-sonner';
-import { ArrowLeft, ArrowUpRight, Building2, Check, ChevronRight, CircleUserRound, Cloud, Cpu, FileArchive, HardDrive, KeyRound, Library, Monitor, RefreshCw, Settings2, ShieldCheck, WifiOff } from 'lucide-vue-next';
+import { ArrowLeft, ArrowUpRight, Building2, Check, ChevronRight, CircleUserRound, Cloud, FileArchive, HardDrive, KeyRound, Library, Monitor, RefreshCw, Settings2, ShieldCheck, WifiOff } from 'lucide-vue-next';
 import WorkspaceHeader from '@/components/shell/WorkspaceHeader.vue';
 import LoginGate from '@/components/shell/LoginGate.vue';
-import AgentManagerDialog from '@/components/shell/AgentManagerDialog.vue';
 import DataTransferDialog from '@/components/data-transfer/DataTransferDialog.vue';
 import SettingsDialog from '@/components/dashboard/SettingsDialog.vue';
 import LicenseStatus from '@/components/settings/LicenseStatus.vue';
@@ -44,7 +43,7 @@ const dirty = computed(() => !!workspace.value && (draft.name !== workspace.valu
 const canManage = computed(() => !!identity.me?.isAdmin && workspace.value?.access.canManageWorkspace === true);
 const valid = computed(() => !!draft.name.trim() && draft.name.trim().length <= 80 && draft.location.trim().length <= 120 && !/[\u0000-\u001f\u007f]/.test(draft.name + draft.location));
 const initials = computed(() => (workspace.value?.workspace.name || 'Church workspace').split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join('').toUpperCase());
-const agentsOpen = ref(false), transferOpen = ref(false), defaultsOpen = ref(false);
+const transferOpen = ref(false), defaultsOpen = ref(false);
 const versions = ref<BibleVersion[] | null>(null), listening = ref<ListeningStatus | null>(null), readinessBusy = ref(false), bibleError = ref(''), listeningError = ref('');
 const installedVersions = computed(() => versions.value?.filter(version => version.installed).length ?? 0);
 const installedModels = computed(() => listening.value?.profiles.filter(model => model.installed) ?? []);
@@ -121,7 +120,7 @@ useWorkspaceNavigationGuard(mayLeave);
 onBeforeRouteLeave(mayLeave);
 watch(() => identity.me?.id, id => {
   generation++; readController?.abort(); readinessController?.abort(); toast.dismiss('settings-workspace-saved'); workspace.value = null; versions.value = null; listening.value = null; draft.name = ''; draft.location = ''; draft.logo = ''; saving.value = false; readinessBusy.value = false;
- agentsOpen.value = false; transferOpen.value = false; defaultsOpen.value = false;
+  transferOpen.value = false; defaultsOpen.value = false;
   if (id) { void loadWorkspace(); void content.ensureLoaded(); if (section.value === 'offline') void loadReadiness(); }
 }, { immediate: true });
 watch(section, value => { if (value === 'offline' && !versions.value && !listening.value) void loadReadiness(); });
@@ -183,10 +182,9 @@ onBeforeUnmount(() => { disposed = true; generation++; readController?.abort(); 
         </section>
 
         <section v-show="section === 'data'" aria-labelledby="settings-data-title">
-          <div class="settings-heading"><div><p class="settings-eyebrow">This computer</p><h1 id="settings-data-title">Data &amp; defaults</h1><p>Manage this station’s library, presentation defaults, and connected capture devices.</p></div></div>
+          <div class="settings-heading"><div><p class="settings-eyebrow">This computer</p><h1 id="settings-data-title">Data &amp; defaults</h1><p>Manage this station’s library and presentation defaults.</p></div></div>
           <div class="settings-section settings-section-first"><div class="settings-section-heading"><h2>Library &amp; recovery</h2></div><div class="settings-action-row"><FileArchive :size="21" /><div><h3>Export, import &amp; clear data</h3><p>Choose what to include in a Lumen archive, or review an archive before importing. Clearing data requires a separate review.</p></div><button v-if="identity.can('*', 'author')" type="button" class="settings-button" @click="transferOpen = true">Open data settings<ArrowUpRight :size="14" /></button><span v-else class="settings-scope">Administrator or author access required</span></div></div>
           <div class="settings-section"><div class="settings-section-heading"><h2>Presentation defaults</h2><span class="settings-scope">This station</span></div><div class="settings-action-row"><Settings2 :size="21" /><div><h3>Timing &amp; typography</h3><p>Default slide duration, transitions, countdowns, and presentation fonts.</p></div><button v-if="identity.can('*', 'author')" type="button" class="settings-button" @click="defaultsOpen = true">Edit defaults<ArrowUpRight :size="14" /></button><span v-else class="settings-scope">Author access required</span></div></div>
-          <div class="settings-section"><div class="settings-section-heading"><h2>Connected capture devices</h2><span class="settings-scope">Administrator access</span></div><div class="settings-action-row"><Cpu :size="21" /><div><h3>Capture agents</h3><p>Manage devices that supply camera and screen sources to this station.</p></div><button v-if="identity.me?.isAdmin" type="button" class="settings-button" @click="agentsOpen = true">Manage devices<ArrowUpRight :size="14" /></button><span v-else class="settings-scope">Ask your station administrator</span></div></div>
           <div class="settings-notice"><Library :size="19" /><p>Workspace settings do not move your station’s media, notes, or recordings. Keep a current archive somewhere separate from this computer.</p></div>
         </section>
 
@@ -196,7 +194,6 @@ onBeforeUnmount(() => { disposed = true; generation++; readController?.abort(); 
         </section>
       </main>
     </div>
-    <AgentManagerDialog v-if="identity.me?.isAdmin" v-model:open="agentsOpen" />
     <DataTransferDialog v-if="identity.can('*', 'author')" v-model:open="transferOpen" />
     <SettingsDialog v-if="identity.can('*', 'author')" v-model:open="defaultsOpen" />
   </div>

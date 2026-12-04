@@ -126,5 +126,15 @@ export class NotesStore {
       return next;
     })();
   }
+  saveGeneratedRecap(channelId:string,itemId:string,change:Parameters<NotesStore['saveRecap']>[3]) {
+    return this.db.transaction(()=>{
+      const recap=this.saveRecap(channelId,itemId,0,change,undefined,true);
+      const current=this.document(channelId,itemId,false);
+      // Read the latest draft after generation so concurrent edits are preserved.
+      // Keep the title and creative set in one transaction; never publish here.
+      const document=current.draft.title===recap.content.title?current:this.saveDraft(channelId,itemId,current.revision,{...current.draft,title:recap.content.title},false);
+      return {recap,document};
+    })();
+  }
   close(){this.db.close();}
 }

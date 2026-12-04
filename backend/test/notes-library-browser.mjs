@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import { NotesStore } from '../dist/notes-store.js';
+import { ContentSchema } from '../dist/schema.js';
 import { defaultRecapDesign } from '../../shared/recap.js';
 const root=path.resolve(import.meta.dirname,'../..'),directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-library-station-')),artifacts=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-library-report-'));
 const port=Number(process.env.LUMEN_TEST_PORT||3536),base=`http://127.0.0.1:${port}`,chrome='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -15,16 +16,16 @@ const creative={title:'Courage for the week ahead',preacher:'Guest speaker',main
 const withNotes=fn=>{const store=new NotesStore(path.join(directory,'notes.db'));try{return fn(store);}finally{store.close();}};
 async function until(fn,label,timeout=20000){const end=Date.now()+timeout;while(Date.now()<end){try{if(await fn())return;}catch{}await new Promise(resolve=>setTimeout(resolve,80));}throw Error(`Timed out: ${label}`);}
 try{
+ const fixture={version:2,updatedAt:new Date().toISOString(),settings:{transitionMs:0},music:{mode:'off'},channels:[{id:'notes',name:'Sunday messages',kind:'notes',playlistId:'deck',defaultMode:'manual'}],playlists:[{id:'deck',name:'Notes',items:[{id:'note',type:'notes',title:'Courage',body:'Published first point.',layout:'key-points'},{id:'child',type:'notes',notesSourceId:'note',title:'Courage',body:'Published second point.',layout:'statement'}]}],schedules:[]};
+ await fs.writeFile(path.join(directory,'content.json'),JSON.stringify(ContentSchema.parse(fixture)));
  server=spawn(process.execPath,['backend/dist/server.js'],{cwd:root,env:{...environment,PORT:String(port),HOST:'127.0.0.1',LUMEN_DATA_DIR:directory,LUMEN_RENDERER_URL:base,LUMEN_CHROME_PATH:chrome},stdio:['ignore','pipe','pipe']});server.stdout.on('data',b=>logs+=b);server.stderr.on('data',b=>logs+=b);
  await until(async()=>(await fetch(`${base}/api/studio`)).ok,'isolated station');
  browser=await chromium.launch({executablePath:chrome,headless:true});const context=await browser.newContext({viewport:{width:1512,height:982},permissions:['clipboard-read','clipboard-write'],acceptDownloads:true});context.setDefaultTimeout(15000);const api=context.request;
  assert.equal((await api.post(`${base}/api/auth/login`,{data:{username:'admin',password:'admin'}})).status(),200);
- const fixture={version:2,updatedAt:new Date().toISOString(),settings:{transitionMs:0},music:{mode:'off'},channels:[{id:'notes',name:'Sunday messages',kind:'notes',playlistId:'deck',defaultMode:'manual'}],playlists:[{id:'deck',name:'Notes',items:[{id:'note',type:'notes',title:'Courage',body:'Published first point.',layout:'key-points'},{id:'child',type:'notes',notesSourceId:'note',title:'Courage',body:'Published second point.',layout:'statement'}]}],schedules:[]};
- const seeded=await api.put(`${base}/api/content`,{data:fixture});assert.equal(seeded.status(),200,await seeded.text());
  const original=withNotes(store=>{store.get('notes','note',{title:'Courage',body:'Private draft stays unchanged.',reference:'Joshua 1',layout:'key-points'});passages.forEach((text,index)=>store.appendSegment('notes','note','fixture',index,text,false));return store.saveRecap('notes','note',0,{content:creative,design:{...defaultRecapDesign,theme:'editorial'},source:{text:passages.join('\n\n'),hash:'fixture',phrases:2},model:'test-fixture',generatedAt:new Date().toISOString()});});
  const beforeNotes=withNotes(store=>store.get('notes','note'));const beforeContent=(await(await api.get(`${base}/api/content`)).json()).playlists.find(p=>p.id==='deck').items;
  page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));let generated=[];
- await page.route('**/recap/generate**',async route=>{const input=route.request().postDataJSON();generated.push(input);assert.equal(input.newSet,true);const recap=withNotes(store=>{const doc=store.get('notes','note'),segments=doc.segments.filter(s=>input.segmentIds.includes(s.id));return store.saveRecap('notes','note',0,{content:{...creative,title:'Selected teaching'},design:defaultRecapDesign,source:{text:segments.map(s=>s.text).join('\n\n'),hash:'selection',phrases:segments.length},model:'test-fixture',generatedAt:new Date().toISOString()},undefined,true);});await route.fulfill({json:{recap}});});
+ await page.route('**/recap/generate**',async route=>{const input=route.request().postDataJSON();generated.push(input);assert.equal(input.newSet,true);const result=withNotes(store=>{const doc=store.get('notes','note'),segments=doc.segments.filter(s=>input.segmentIds.includes(s.id));return store.saveGeneratedRecap('notes','note',{content:{...creative,title:'Selected teaching'},design:defaultRecapDesign,source:{text:segments.map(s=>s.text).join('\n\n'),hash:'selection',phrases:segments.length},model:'test-fixture',generatedAt:new Date().toISOString()});});await route.fulfill({json:result});});
  await page.goto(base);await page.getByRole('button',{name:'Open Notes',exact:true}).click();
  const library=page.getByRole('region',{name:'Notes visual library',exact:true});await library.waitFor();
  await until(()=>library.locator('.notes-deck-cover').count().then(n=>n===1),'saved deck thumbnail');assert.equal(await library.locator('.notes-creation-card').count(),1,'generated slides group into one creation');
@@ -32,31 +33,32 @@ try{
  assert.equal(await library.getByRole('button',{name:'Open Notes workspace',exact:true}).count(),0,'no ambiguous global workspace');
  const palette=await library.evaluate(el=>{const bg=getComputedStyle(el).backgroundColor;return {bg,card:getComputedStyle(el.querySelector('article')).backgroundColor};});assert.deepEqual(palette,{bg:'rgb(23, 24, 27)',card:'rgb(23, 24, 27)'},'neutral platform surfaces');
  await page.screenshot({path:path.join(artifacts,'notes-library.png')});
- await library.getByRole('button',{name:'Creatives',exact:true}).click();const recap=page.locator('.recap-studio');await recap.getByRole('region',{name:'Share recap',exact:true}).waitFor();
+ const workspace=page.locator('.notes-workspace-dialog');await library.getByRole('button',{name:'Open workspace: Courage',exact:true}).click();await workspace.getByRole('button',{name:'View creatives',exact:true}).click();const recap=page.locator('.recap-studio');await recap.getByRole('region',{name:'Share recap',exact:true}).waitFor();
  assert.equal(await recap.locator('.recap-delivery').count(),3);assert.equal(await recap.locator('.recap-text-art strong').textContent(),creative.title);assert.equal(await recap.locator('.recap-mini-card strong').textContent(),creative.title);assert.equal(await recap.locator('.recap-mini-document strong').textContent(),creative.title);assert.equal(await recap.locator('.recap-mini-document p').first().textContent(),creative.sections[0].heading);
  await page.screenshot({path:path.join(artifacts,'illustrated-sharing.png')});await recap.getByRole('button',{name:'Close recap',exact:true}).click();
- await library.getByRole('button',{name:'Open workspace: Courage',exact:true}).click();const workspace=page.locator('.notes-workspace-dialog');await workspace.getByRole('textbox',{name:'Notes draft text',exact:true}).waitFor();
+ await workspace.getByRole('textbox',{name:'Notes draft text',exact:true}).waitFor();
  assert.equal(await workspace.locator('.notes-transcript-pane,.notes-writing-pane,.notes-preview-pane').count(),3);
  assert.equal(await workspace.getByRole('textbox',{name:'Notes draft text',exact:true}).inputValue(),beforeNotes.draft.body);
  for(const name of ['Key points layout','Statement layout','Quote layout','General layout','Present now'])assert(await workspace.getByRole('button',{name,exact:true}).isVisible(),name);
  await workspace.locator('.notes-phrase').first().click({button:'right'});await page.getByRole('menuitem',{name:'Create & share selection',exact:true}).click();await recap.getByRole('heading',{name:'Create from selection',exact:true}).waitFor();
  assert.equal(await recap.locator('.recap-selection-text').textContent(),passages[0]);assert(await recap.getByText('Only the 1 selected phrase will be used.',{exact:true}).isVisible());
  await recap.getByRole('button',{name:'Create new set',exact:true}).click();await recap.getByRole('heading',{name:'Selected teaching',exact:true}).waitFor();assert.deepEqual(generated[0].segmentIds,[beforeNotes.segments[0].id]);
+ const generatedNote=withNotes(store=>store.get('notes','note'));assert.deepEqual(generatedNote.draft,{...beforeNotes.draft,title:'Selected teaching'});assert.deepEqual(generatedNote.segments,beforeNotes.segments);
  const sets=withNotes(store=>store.listRecaps('notes','note'));assert.equal(sets.length,2);assert.deepEqual(withNotes(store=>store.getRecap('notes','note',original.id)),original);
  assert.equal(withNotes(store=>store.getRecap('notes','note')).source.text,passages[0]);
  await recap.getByRole('combobox',{name:'Saved creative set',exact:true}).selectOption(original.id);await recap.getByRole('heading',{name:creative.title,exact:true}).waitFor();
  await recap.getByRole('button',{name:'Close recap',exact:true}).click();assert.equal(await workspace.locator('.notes-phrase[aria-pressed=true]').count(),1);
  await workspace.locator('.notes-insert-actions').getByRole('button',{name:'Create & share',exact:true}).click();await recap.getByRole('heading',{name:'Create from selection',exact:true}).waitFor();await recap.getByRole('button',{name:'Close recap',exact:true}).click();assert.equal(generated.length,1,'opening or cancelling never generates');
  await page.screenshot({path:path.join(artifacts,'notes-selection-workspace.png')});
- await workspace.getByRole('button',{name:'Back to visual library',exact:true}).click();await until(()=>library.getByText('2 creative sets',{exact:true}).isVisible(),'library refresh');
+ await workspace.getByRole('button',{name:'Back to visual library',exact:true}).click();await until(()=>library.getByRole('button',{name:'Open workspace: Selected teaching',exact:true}).isVisible(),'library refresh');
  await library.getByRole('button',{name:'New creation',exact:true}).click();await workspace.waitFor();await until(()=>workspace.getByRole('textbox',{name:'Notes draft text',exact:true}).inputValue().then(text=>text===''),'new blank workspace');
  assert.equal(await workspace.locator('.notes-phrase').count(),0);await workspace.getByRole('textbox',{name:'Notes slide title',exact:true}).fill('Next Sunday');await workspace.getByRole('textbox',{name:'Notes draft text',exact:true}).fill('A fresh message for the new service.');
- await workspace.getByRole('button',{name:'Back to visual library',exact:true}).click();await until(()=>library.getByRole('heading',{name:'Next Sunday',exact:true}).isVisible(),'saved private title');
- assert.deepEqual(withNotes(store=>store.get('notes','note')),beforeNotes,'fresh creation preserves old draft and transcript');
+ await workspace.getByRole('button',{name:'Back to visual library',exact:true}).click();await until(()=>library.getByRole('button',{name:'Open workspace: Next Sunday',exact:true}).isVisible(),'saved private title');
+ assert.deepEqual(withNotes(store=>store.get('notes','note')),generatedNote,'fresh creation preserves old draft and transcript');
  assert.deepEqual((await(await api.get(`${base}/api/content`)).json()).playlists.find(p=>p.id==='deck').items.slice(0,2),beforeContent,'live slides unchanged');
  await library.getByRole('searchbox',{name:'Find a creation',exact:true}).fill('Next Sunday');assert.equal(await library.locator('.notes-creation-card').count(),1);await library.getByRole('searchbox',{name:'Find a creation',exact:true}).fill('');
  for(const [width,height] of [[1512,982],[1024,768],[720,560],[390,844]]){await page.setViewportSize({width,height});await page.waitForTimeout(150);assert(await library.evaluate(el=>el.scrollWidth<=el.clientWidth+1),`library fits ${width}`);await page.screenshot({path:path.join(artifacts,`library-${width}.png`)});}
- await page.setViewportSize({width:1512,height:982});await page.reload();await library.waitFor();await until(()=>library.getByText('2 creative sets',{exact:true}).isVisible(),'saved sets survive reload');assert.equal(await library.locator('.notes-creation-card').count(),2);
+ await page.setViewportSize({width:1512,height:982});await page.reload();await library.waitFor();await until(()=>library.getByRole('button',{name:'Open workspace: Selected teaching',exact:true}).isVisible(),'saved sets survive reload');assert.equal(await library.locator('.notes-creation-card').count(),2);
  assert.deepEqual(errors,[]);console.log(JSON.stringify({ok:true,artifacts,checks:['neutral library','root grouping','illustrated sharing','preserved workspace','right-click and footer selection','independent saved sets','new blank creation','old notes and live slides preserved','responsive and reload']},null,2));
 }catch(error){if(page)await page.screenshot({path:path.join(artifacts,'failure.png')}).catch(()=>{});console.error(logs.slice(-2500));console.error('Artifacts:',artifacts);throw error;}
 finally{await browser?.close();if(server){server.kill('SIGTERM');await new Promise(resolve=>server.once('exit',resolve));}await fs.rm(directory,{recursive:true,force:true});}

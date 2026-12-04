@@ -1,4 +1,4 @@
-import type { AgentSnapshot, Content, Role, RoleGrant, User } from '@/types';
+import type { Content, Role, RoleGrant, User } from '@/types';
 
 const BASE = '/api';
 export class ApiError extends Error { constructor(message: string, readonly status: number) { super(message); } }
@@ -120,23 +120,6 @@ export const api = {
         body: JSON.stringify({ channelId, role }),
       }),
     );
-  },
-  // ── Admin: capture agents ──
-  async listAgents(): Promise<{ agents: AgentSnapshot[] }> {
-    return json(await fetch(`${BASE}/agents`, { credentials: 'include' }));
-  },
-  async createAgent(name: string): Promise<{ agentId: string; token: string; name: string }> {
-    return json(
-      await fetch(`${BASE}/agents`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name }),
-      }),
-    );
-  },
-  async deleteAgent(id: string): Promise<void> {
-    await json(await fetch(`${BASE}/agents/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' }));
   },
   async setUserPassword(userId: string, password: string): Promise<void> {
     await json(

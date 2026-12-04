@@ -6,13 +6,14 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import { useWorkspaceNavigationGuard } from '@/composables/useWorkspaceDock';
 import { recapText } from '../../../../shared/recap.js';
 import type { NotesRecap, RecapSummary, RecapBrand, RecapContent, RecapDesign } from '../../../../shared/recap.js';
+import type { NotesDocument } from '../../../../shared/notes';
 import type { WorkspaceSettingsSnapshot } from '../../../../shared/workspace-settings';
 import '@/styles/notes-recap.css';
 import RecapDesignPreview from './RecapDesignPreview.vue';
 import LumenCredit from '@/components/shell/LumenCredit.vue';
 
 const props=defineProps<{open:boolean;endpoint:string;transcript:string;title:string;reference:string;canEdit:boolean;selection?:{ids:number[];text:string};initialTab?:'notes'|'design'|'share'}>();
-const emit=defineEmits<{'update:open':[value:boolean]}>();
+const emit=defineEmits<{'update:open':[value:boolean];generated:[document:NotesDocument]}>();
 const sets=ref<RecapSummary[]>([]);
 const selectedSet=ref<string|undefined>();
 const sourceTranscript=computed(()=>props.selection?.text??props.transcript);
@@ -83,8 +84,9 @@ async function generate(){
   if(!canGenerate.value)return;
   if(!await save())return;
   const token=generation.value,url=recapPath('/generate'),controller=new AbortController();operation=controller;busy.value=true;error.value='';notice.value='';
-  try{const result=await request<{recap:NotesRecap}>(url,{method:'POST',signal:controller.signal,body:JSON.stringify({revision:0,newSet:true,source:source.value,...(source.value==='transcript'&&props.selection?{segmentIds:props.selection.ids}:{}),...(source.value==='pasted'?{text:pasted.value}:{}),...metadata.value})});
+  try{const result=await request<{recap:NotesRecap;document:NotesDocument}>(url,{method:'POST',signal:controller.signal,body:JSON.stringify({revision:0,newSet:true,source:source.value,...(source.value==='transcript'&&props.selection?{segmentIds:props.selection.ids}:{}),...(source.value==='pasted'?{text:pasted.value}:{}),...metadata.value})});
     if(token!==generation.value||disposed||controller.signal.aborted)return;
+    emit('generated',result.document);
     recap.value=result.recap;selectedSet.value=result.recap.id;void refreshSets().catch(()=>{});saved.value=signature.value;sectionIndex.value=0;editing.value=false;navigate('notes');notice.value='Your recap is ready. Review the teaching, names and references before sharing.';
   }catch(cause){if(token===generation.value&&!controller.signal.aborted)error.value=(cause as Error).message;}
   finally{if(token===generation.value&&operation===controller)busy.value=false;}

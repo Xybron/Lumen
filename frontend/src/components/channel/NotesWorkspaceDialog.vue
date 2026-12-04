@@ -57,6 +57,13 @@ async function refreshRecaps(){
   try{const result=await request<{recaps:unknown[]}>(`${path}/recaps`);if(sequence===generation)recapCount.value=result.recaps.length;}catch{if(sequence===generation)recapCount.value=null;}
 }
 function closeRecap(open:boolean){recapOpen.value=open;if(!open)void refreshRecaps();}
+function applyGeneratedNote(document:NotesDocument){
+  if(!privateDocument.value||document.channelId!==props.channel?.id||document.itemId!==props.item?.id)return;
+  clearTimeout(autosaveTimer);hydrating=true;
+  privateDocument.value={...document,segments:privateDocument.value.segments};
+  draft.value={...document.draft,grouping:document.draft.grouping??(props.series.length>1?'pointers':'single'),background:document.draft.background??props.item?.background,typography:document.draft.typography??props.item?.typography};
+  savedDraft.value=JSON.stringify(draft.value);hydrating=false;
+}
 const recapSelection=ref<{ids:number[];text:string}|undefined>();
 const phraseMenuOpen=ref(false),phraseMenuLayer=useOverlayLayer(()=>phraseMenuOpen.value);
 async function openRecap(selection=false){
@@ -658,7 +665,7 @@ onBeforeUnmount(()=>{endPhraseDrag();clearTimeout(autosaveTimer);++generation;++
     </DialogContent>
   </Dialog>
   <MediaImagePicker v-model:open="imagePickerOpen" :selected-path="draft.background?.src" :accepted-kinds="['image']" title="Choose a slide background" @select="chooseImage" />
-  <NotesRecapDialog v-if="recapOpen && open" :open="recapOpen" :endpoint="endpoint" :transcript="transcript" :selection="recapSelection" :title="draft.title" :reference="draft.reference" :can-edit="canEdit" :initial-tab="recapSelection?'notes':'share'" @update:open="closeRecap" />
+  <NotesRecapDialog v-if="recapOpen && open" :open="recapOpen" :endpoint="endpoint" :transcript="transcript" :selection="recapSelection" :title="draft.title" :reference="draft.reference" :can-edit="canEdit" :initial-tab="recapSelection?'notes':'share'" @update:open="closeRecap" @generated="applyGeneratedNote" />
 </template>
 
 <style scoped>

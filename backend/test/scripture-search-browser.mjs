@@ -44,6 +44,11 @@ try {
     channels: ['scripture', 'lyrics'].map(kind => ({ id: kind, name: kind === 'scripture' ? 'Scripture' : 'Lyrics', kind, playlistId: `p_${kind}`, defaultMode: 'manual' })),
     playlists: ['scripture', 'lyrics'].map(kind => ({ id: `p_${kind}`, name: `${kind} archive`, items: [] })),
   };
+  // Keep the permanent Notes workspace seeded on every new station.
+  const existing = await (await request.get(`${base}/api/content`)).json();
+  const notes = existing.channels.filter(channel => channel.kind === 'notes');
+  content.channels.push(...notes);
+  content.playlists.push(...existing.playlists.filter(playlist => notes.some(channel => channel.playlistId === playlist.id)));
   const saved = await request.put(`${base}/api/content`, { data: content }); assert.equal(saved.status(), 200, await saved.text());
   const workspace = async () => (await request.get(`${base}/api/worship/channels/scripture`)).json();
   const production = async () => (await request.get(`${base}/api/studio`)).json();
