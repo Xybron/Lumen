@@ -1,18 +1,18 @@
 {
-  "siteUrl": "https://lumen-downloads.pages.dev",
-  "version": "1.1.3",
-  "releaseDate": "2026-12-03",
+  "siteUrl": "https://lumen.xybron.com",
+  "version": "1.1.4",
+  "releaseDate": "2026-12-05",
   "channel": "Early access",
-  "releaseTitle": "More room for your message.",
-  "releaseSummary": "Keep your notes together, set timers ahead of time and give your slides a consistent look.",
+  "releaseTitle": "A clearer start. More room to grow.",
+  "releaseSummary": "Start with Lumen Free, discover Pro tools and get back to your service with a refreshed account experience.",
   "changes": [
     {
-      "title": "Your notes, together.",
-      "description": "Find past messages in your Notes library, pick up where you left off and create designs to share. Your backups now include saved notes and designs."
+      "title": "Start with Free. Grow with Pro.",
+      "description": "Core production tools are included with Free. Lumen Listen, Remote Control, Create & Share and AI writing assistance are available with Pro. Request an upgrade in Account & billing."
     },
     {
-      "title": "Plan the moment.",
-      "description": "Set a timer to start automatically and choose what happens when it ends. Match your slides with the same background choices across Lumen."
+      "title": "A smoother return to your studio.",
+      "description": "Refreshed sign-in and signup, email confirmation codes and password recovery help you get started. Studio opens by default, with fixes for blank previews and dialogs that resized with the control dock."
     }
   ],
   "downloads": [
@@ -24,11 +24,11 @@
       "chip": "Apple M-series",
       "requirements": "macOS 13 or later",
       "extension": "dmg",
-      "version": "1.1.3",
-      "url": "https://lumen-downloads.pages.dev/downloads/v1.1.3/Lumen-1.1.3-mac-arm64.dmg",
-      "sha256": "8c42bd8c0af7038fff18416328042229564588cecb700448024993308c79f3f9",
-      "sizeBytes": 862076660,
-      "publishedAt": "2026-12-03"
+      "version": "1.1.4",
+      "url": "https://lumen.xybron.com/downloads/v1.1.4/Lumen-1.1.4-mac-arm64.dmg",
+      "sha256": "5d54911f3f0330ee944e05e700b9bb2395673759496c878a0d2db23c158ca5f3",
+      "sizeBytes": 862850459,
+      "publishedAt": "2026-12-05"
     },
     {
       "id": "mac-x64",
