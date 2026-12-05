@@ -46,18 +46,20 @@ export async function textAIKey(environment: NodeJS.ProcessEnv = process.env, fi
   for (const file of files) { try { const key = parseEnv(await fs.readFile(file, 'utf8')).OPENAI_API_KEY?.trim(); if (key) return key; } catch { /* Never log credentials. */ } }
   return '';
 }
-interface Dependencies { remote?:CloudAuthoring; fetch?: typeof fetch; key?: () => Promise<string>; openAIKey?: () => Promise<string>; model?: string; page?: typeof readLyricPage }
+interface Dependencies { assertAI?: () => void; remote?:CloudAuthoring; fetch?: typeof fetch; key?: () => Promise<string>; openAIKey?: () => Promise<string>; model?: string; page?: typeof readLyricPage }
 export class AuthoringAssist {
   private fetcher: typeof fetch;
   private key: () => Promise<string>;
   private openAIKey: () => Promise<string>;
   private model?: string;
   private remote?:CloudAuthoring;
+  private assertAI: () => void;
   private queries = new Map<string, { until: number; value: OnlineSong[] }>();
   private tracks = new Map<number, { until: number; value: TrackRecord }>();
   private previews = new Map<number | string, { until: number; value: OnlineSongPreview }>();
   private web: WebSongDiscovery;
   constructor(options: Dependencies = {}) {
+    this.assertAI = options.assertAI ?? (() => {});
     this.fetcher = options.fetch ?? fetch; this.key = options.key ?? assemblyKey;
     this.openAIKey = options.openAIKey ?? (options.key ? async () => '' : textAIKey);
     this.remote = options.remote;
@@ -65,6 +67,7 @@ export class AuthoringAssist {
     this.web = new WebSongDiscovery({ key: this.openAIKey, json: this.json.bind(this), complete: this.complete.bind(this), page: options.page });
   }
   private async json(url: string, init: RequestInit, signal?: AbortSignal, timeout = 25000) {
+    if (new URL(url).hostname === 'api.openai.com' || new URL(url).hostname === 'llm-gateway.assemblyai.com') this.assertAI();
     const combined = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout);
     let response: globalThis.Response;
     try { response = await this.fetcher(url, { ...init, signal: combined, redirect: 'error' }); }
@@ -96,6 +99,7 @@ export class AuthoringAssist {
     catch { throw new ProductionError(502, 'Lumen could not prepare a usable edit. Your original text is unchanged.'); }
   }
   async cleanup(kind: 'notes' | 'lyrics', text: string, action: CleanupAction, signal?: AbortSignal): Promise<CleanupResult> {
+    this.assertAI();
     // A managed installation needs no station credential. Explicit local keys
     // keep their established behaviour for development and configured stations.
     const remote = this.remote && !(await this.openAIKey()) && !(await this.key()) ? this.remote : undefined;

@@ -4,12 +4,15 @@ import { Sparkles, ChevronDown, LoaderCircle, Undo2, X, Check } from 'lucide-vue
 import { ContextMenuRoot, ContextMenuTrigger, ContextMenuPortal, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from 'reka-ui';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { useConnectivityStore } from '@/stores/connectivity';
+import ProBadge from '@/components/licensing/ProBadge.vue';
+import { useAccessStore } from '@/stores/access';
 import { useOverlayLayer } from '@/composables/useOverlayLayer';
 import { worshipRequest } from '@/lib/worship/api';
 import type { CleanupAction, CleanupResult } from '../../../../shared/authoring';
 
 const props = defineProps<{ kind: 'notes' | 'lyrics'; label: string; target: HTMLTextAreaElement | null; active: boolean; scopeKey: string; channelId?: string; disabled?: boolean }>();
 const connectivity = useConnectivityStore();
+const access = useAccessStore();
 const text = defineModel<string>({ required: true });
 const busy = ref(false), error = ref(''), notice = ref('');
 const undo = ref<{ before: string; after: string } | null>(null);
@@ -38,7 +41,8 @@ function apply(before: string, result: string) {
   void write(result); notice.value = props.kind === 'lyrics' ? 'Lyrics cleaned · repetitions removed' : 'Draft cleaned';
 }
 async function cleanup(action: CleanupAction = 'clean') {
-  if (busy.value || props.disabled || !props.active || connectivity.internetUnavailable) return;
+  if (busy.value || props.disabled || !props.active) return;
+  if (!access.requirePro('ai-writing') || connectivity.internetUnavailable) return;
   capture();
   const before = text.value, { start, end } = selection.value, selected = end > start;
   const source = selected ? before.slice(start, end) : before;
@@ -85,7 +89,7 @@ async function clipboard(action: 'copy' | 'cut' | 'paste') {
         <button v-if="undo && text === undo.after" type="button" class="cleanup-action" aria-label="Undo intelligent cleanup" title="Restore text before cleanup" @click="undoEdit"><Undo2 :size="13" />Undo</button>
         <button v-if="busy" type="button" class="cleanup-action" @click="cancel"><LoaderCircle :size="13" class="cleanup-spinner" />Cleaning…<X :size="12" /></button>
         <template v-else>
-          <button type="button" class="cleanup-action" :disabled="disabled || !text.trim() || connectivity.internetUnavailable" :title="connectivity.internetUnavailable ? 'Intelligent cleanup requires internet' : cleanupHelp" @pointerdown="capture" @click="cleanup()"><Sparkles :size="13" />Clean up</button>
+          <button type="button" class="cleanup-action" :disabled="disabled || (access.allows('ai-writing') && (!text.trim() || connectivity.internetUnavailable))" :title="!access.allows('ai-writing') ? 'AI writing assistance is included with Pro' : connectivity.internetUnavailable ? 'Intelligent cleanup requires internet' : cleanupHelp" @pointerdown="capture" @click="cleanup()"><Sparkles :size="13" />Clean up<ProBadge feature="ai-writing"/></button>
           <DropdownMenu v-if="kind === 'notes'">
             <DropdownMenuTrigger as-child><button type="button" class="cleanup-action cleanup-more" aria-label="More intelligent cleanup actions" :disabled="disabled || !text.trim() || connectivity.internetUnavailable" @pointerdown="capture"><ChevronDown :size="13" /></button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" class="!w-44"><DropdownMenuItem @select="cleanup('points')">Turn into key points</DropdownMenuItem><DropdownMenuItem @select="cleanup('concise')">Make concise</DropdownMenuItem></DropdownMenuContent>
@@ -97,7 +101,7 @@ async function clipboard(action: 'copy' | 'cut' | 'paste') {
     <ContextMenuRoot @update:open="contextOpen = $event">
       <ContextMenuTrigger as-child><div class="cleanup-input-slot" @contextmenu.capture="capture"><slot /></div></ContextMenuTrigger>
       <ContextMenuPortal><ContextMenuContent class="cleanup-context-menu panel" :side-offset="4" :collision-padding="8" :prioritize-position="true" sticky="always" @pointerup.capture="($event.button !== 0) && $event.preventDefault()" :style="{ zIndex }" :inert="covered || undefined" :aria-hidden="covered ? true : undefined" @close-auto-focus.prevent>
-        <ContextMenuItem :disabled="busy || disabled || !text.trim() || connectivity.internetUnavailable" @select="cleanup()"><Sparkles :size="14" />Intelligently clean {{ hasSelection ? 'selection' : kind }}</ContextMenuItem>
+        <ContextMenuItem :disabled="busy || disabled || !text.trim() || connectivity.internetUnavailable" @select="cleanup()"><Sparkles :size="14" />Intelligently clean {{ hasSelection ? 'selection' : kind }}<ProBadge feature="ai-writing"/></ContextMenuItem>
         <template v-if="kind === 'notes'"><ContextMenuItem :disabled="busy || disabled || !text.trim() || connectivity.internetUnavailable" @select="cleanup('points')">Turn into key points</ContextMenuItem><ContextMenuItem :disabled="busy || disabled || !text.trim() || connectivity.internetUnavailable" @select="cleanup('concise')">Make concise</ContextMenuItem></template>
         <ContextMenuItem v-if="undo && text === undo.after" @select="undoEdit">Undo intelligent cleanup</ContextMenuItem>
         <ContextMenuSeparator class="cleanup-menu-separator" />

@@ -9,6 +9,18 @@ const response = (value: unknown, status = 200) => new Response(JSON.stringify(v
 const completion = (value: unknown, finish_reason = 'stop') => response({ choices: [{ finish_reason, message: { content: JSON.stringify(value) } }] });
 const key = async () => 'synthetic-test-key';
 const track = (id: number, title: string, text = 'Morning light\nMorning light\nWe gather here') => ({ id, trackName: title, artistName: 'Test writer', albumName: 'Test album', plainLyrics: text, instrumental: false });
+test('Free blocks direct-key AI and automatic lyric cleanup before any paid request', async () => {
+  let paid = 0;
+  const service = new AuthoringAssist({ key, openAIKey: key, assertAI: () => { throw new Error('Pro required'); }, fetch: async url => {
+    if (String(url).includes('lrclib.net')) return response(track(1,'Morning light'));
+    paid++; return completion({text:'Should not run'});
+  } });
+  await assert.rejects(service.cleanup('notes','Original draft','clean'), /Pro required/);
+  await assert.rejects(service.searchWeb('Morning light'));
+  const preview=await service.preview(1);
+  assert.match(preview.cleaned,/Morning light/);
+  assert.equal(paid,0,'Free keeps catalogue previews without paid AI');
+});
 
 test('dedupes repeated sections and lines, preserving unique verses and negations', () => {
   const input = '[Verse 1]\nWe will go\nWe will go\nWe will not go\n\n[Chorus]\nMorning light\nMorning light!\n\n[Verse 2]\nEvening light\n\n[Chorus]\nMorning light';

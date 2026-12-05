@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import ListeningMethodPicker from './ListeningMethodPicker.vue';
+import ProBadge from '@/components/licensing/ProBadge.vue';
+import { useAccessStore } from '@/stores/access';
 import SegmentedMeter from '@/components/audio/SegmentedMeter.vue';
 import { ref,computed,onMounted,watch } from 'vue';
 import { AudioLines,Mic,Square,ShieldCheck,Cloud,Cpu,Settings2,Link2,Unlink,ChevronDown,RefreshCw,Headphones,AlertCircle,Check,X,Info,ArrowUpRight,BookOpen } from 'lucide-vue-next';
@@ -19,6 +21,7 @@ import type { ListeningDecision, ListeningRecognition } from '../../../../shared
 
 const props=defineProps<{channelId:string;kind:string;canOperate:boolean;compact?:boolean;popover?:boolean}>(),store=useWorshipStore(),identity=useIdentityStore();
 const shared=useSharedListeningStore(),connectivity=useConnectivityStore();
+const access=useAccessStore();
 const sharedSession=computed(()=>shared.session);
 const linkedChannel=computed(()=>sharedSession.value?.linkedChannels?.find(channel=>channel.channelId===props.channelId));
 const linked=computed(()=>shared.isLinked(props.channelId));
@@ -99,6 +102,7 @@ watch(settingsOpen,open=>{
   else {stopTest();if(props.popover)popoverOpen.value=true;}
 });
 async function toggle(){
+  if (!active.value && !access.requirePro('listen')) return;
   if(active.value){await stop();return;}
   if(linking.value)return;
   const sessionId=sharedSession.value?.id;
@@ -160,9 +164,9 @@ async function checkModels(){
 </script>
 
 <template>
-  <Popover v-model:open="popoverOpen">
+  <Popover :open="popoverOpen" @update:open="(!$event || active || access.requirePro('listen')) && (popoverOpen=$event)">
     <div v-if="popover" class="w-listening-control">
-      <PopoverTrigger as-child><button class="w-button w-listening-trigger" :class="{'is-listening':active,armed:active&&mode==='automatic','needs-attention':needsAttention}" aria-label="Open listening controls" :aria-description="triggerDescription" :title="triggerDescription"><SkeletonIndicator v-if="view?.starting" /><AlertCircle v-else-if="needsAttention" :size="14" /><span v-else-if="active" class="w-listening-dot" /><AudioLines v-else :size="15" /><span role="status">{{triggerLabel}}</span></button></PopoverTrigger>
+      <PopoverTrigger as-child><button class="w-button w-listening-trigger" :class="{'is-listening':active,armed:active&&mode==='automatic','needs-attention':needsAttention&&access.allows('listen')}" aria-label="Open listening controls" :aria-description="access.allows('listen')?triggerDescription:'Lumen Listen is included with Pro.'" :title="access.allows('listen')?triggerDescription:'Lumen Listen is included with Pro.'"><SkeletonIndicator v-if="view?.starting" /><AlertCircle v-else-if="needsAttention&&access.allows('listen')" :size="14" /><span v-else-if="active" class="w-listening-dot" /><AudioLines v-else :size="15" /><span role="status">{{!access.allows('listen')&&!active?'Lumen Listen':triggerLabel}}</span><ProBadge feature="listen"/></button></PopoverTrigger>
       <button v-if="active&&!popoverOpen" class="w-button w-listening-stop" :disabled="linking&&!ownView?.starting||shared.busy||!canOperate" :aria-label="view?.starting?'Cancel start':linked?'Unlink channel':'Stop listening'" @click="stop"><Square :size="11" />{{view?.starting?'Cancel':linked?'Unlink':'Stop'}}</button>
     </div>
     <!-- Only the controls close. The input/controller above stays mounted, so

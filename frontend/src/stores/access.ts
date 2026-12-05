@@ -1,8 +1,15 @@
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
-import type { AccessStatus } from '../../../shared/distribution.js';
+import { computed, ref } from 'vue';
+import type { AccessStatus, ProFeature } from '../../../shared/distribution.js';
+export class AccessActionError extends Error {
+  constructor(message: string, readonly recoveryVerified = false) { super(message); }
+}
 export const useAccessStore = defineStore('access', () => {
   const status = ref<AccessStatus | null>(null), error = ref('');
+  const proPrompt = ref<ProFeature | null>(null);
+  const plan = computed(() => status.value?.managed === false ? 'pro' : status.value?.plan ?? 'free');
+  function allows(feature: ProFeature) { return status.value?.managed === false || status.value?.features?.[feature] === true; }
+  function requirePro(feature: ProFeature) { if (allows(feature)) return true; proPrompt.value = feature; return false; }
   let started = false, timer: ReturnType<typeof setTimeout> | undefined, generation = 0;
   async function load() {
     const request = ++generation;
@@ -23,9 +30,9 @@ export const useAccessStore = defineStore('access', () => {
     try {
       const res = await fetch(`/api/access/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(25000) });
       const value = await res.json();
-      if (!res.ok) throw new Error(typeof value.error === 'string' ? value.error : 'Please try again.');
+      if (!res.ok) throw new AccessActionError(typeof value.error === 'string' ? value.error : 'Please try again.', value.recoveryVerified === true);
       return value;
     } finally { await load(); }
   }
-  return { status, error, load, start, stop, action };
+  return { status, error, plan, proPrompt, allows, requirePro, load, start, stop, action };
 });

@@ -21,6 +21,7 @@ import { mediaReturnPath } from '@/lib/media-navigation';
 import { useConnectivityStore } from '@/stores/connectivity';
 const WelcomeFlow = defineAsyncComponent(() => import('@/components/onboarding/WelcomeFlow.vue'));
 import UpdateBanner from '@/components/shell/UpdateBanner.vue';
+import ProUpgradeDialog from '@/components/licensing/ProUpgradeDialog.vue';
 import { useAccessStore } from '@/stores/access';
 const route = useRoute(), router = useRouter(), identity = useIdentityStore();
 const connectivity = useConnectivityStore();
@@ -82,6 +83,7 @@ const broadcastSurface = computed(() => identity.ready && identity.isAuthenticat
   <TimerStartNotifications v-if="identity.ready && identity.isAuthenticated && operatorSurface" />
   <StudioMultiviewOverlay v-if="identity.ready && identity.isAuthenticated && identity.can('*', 'author') && floatingMultiviewSurface" />
   <ConfirmationDialog />
+  <ProUpgradeDialog v-if="operatorSurface && identity.isAuthenticated" />
   <ExportProgressOverlay v-if="exportSurface" :visible="exportSurface" />
   <template v-if="broadcastSurface"><BroadcastPanel /><BroadcastAlert /><SharedOutputsDialog /></template>
   <Toaster theme="dark" :position="route.name === 'settings' ? 'top-right' : 'bottom-right'" close-button :class="route.name === 'studio' ? 'studio-toaster' : route.name === 'settings' ? 'settings-toaster' : dockVisible ? 'workspace-toaster' : ''" :style="{ '--studio-status-height': studioStatusHeight + 'px' }" />

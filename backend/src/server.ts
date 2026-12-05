@@ -161,6 +161,7 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
     app.use('/api/timers', (_req, res) => res.status(503).json({ error: 'Timer storage could not be opened. Restart Lumen after restoring timers.json from a working station backup.' }));
   }
   const mobile = await createMobileController({
+    assertRemote: () => access.assertFeature('remote'),
     assertProduction: access.assertProduction, workspaceId: workspace.id, production: production.mobile, worship: worship.mobile, relay,
     content: mobileContent,
     frontendDir: FRONTEND_DIST, allowedLocalOrigins: localOrigins, gateway: mobileGateway,
@@ -174,6 +175,7 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   server.on('upgrade', (req, socket, head) => {
     if (!access.admitted || access.releasing) { socket.destroy(); return; }
     const pathname = (req.url ?? '').split('?')[0];
+    if ((pathname === '/worship/listening/stream' || pathname === '/notes/listening/stream') && !access.hasFeature('listen')) { socket.destroy(); return; }
     if (!access.productionAllowed && (pathname !== '/ws' || new URL(req.url || '/', 'http://localhost').searchParams.get('surface') === 'output' || !userFromCookieHeader(req.headers.cookie, false))) { socket.destroy(); return; }
     if(pathname==='/worship/listening/stream'){
       worship.cloudWss.handleUpgrade(req,socket,head,ws=>worship.cloudWss.emit('connection',ws,req));
@@ -200,7 +202,7 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   app.use('/api', dataTransfer.router);
   app.use('/api', sharedListening.router);
   app.use('/api', worship.router);
-  app.use('/api', createAuthoringRouter(new AuthoringAssist({remote:authoringRemote})));
+  app.use('/api', createAuthoringRouter(new AuthoringAssist({remote:authoringRemote, assertAI: () => access.assertFeature('ai-writing')})));
   app.use('/api', notes.router);
   app.use('/api', presentationDocuments.router);
   app.use('/api', createMediaDeleteRouter(production.media));

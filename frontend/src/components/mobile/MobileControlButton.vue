@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { Skeleton, SkeletonIndicator } from '@/components/ui/skeleton';
+import ProBadge from '@/components/licensing/ProBadge.vue';
+import { useAccessStore } from '@/stores/access';
 import { computed, nextTick, onBeforeUnmount, onDeactivated, ref, useId, watch } from 'vue';
 import QRCode from 'qrcode';
 import { useRoute } from 'vue-router';
@@ -10,9 +12,11 @@ import { mobileRequest } from '@/lib/mobile/controller';
 import type { MobileManagement, MobilePairing, MobilePermissions } from '../../../../shared/mobile-controller';
 defineProps<{ hideTrigger?: boolean }>();
 const route = useRoute();
+const access = useAccessStore();
+function show() { if (access.requirePro('remote')) open.value = true; }
 
 const open = ref(false), management = ref<MobileManagement | null>(null), pairing = ref<MobilePairing | null>(null), loading = ref(false), busy = ref(false), error = ref(''), copied = ref('');
-defineExpose({ show: () => { open.value = true; } });
+defineExpose({ show });
 watch(() => route.fullPath, () => { open.value = false; });
 onDeactivated(() => { open.value = false; });
 const qr = ref(''), clock = ref(Date.now());
@@ -85,7 +89,7 @@ function editAccess() { pairing.value = null; copied.value = ''; manualOpen.valu
 </script>
 
 <template>
-  <button v-if="!hideTrigger" type="button" class="s-button mobile-control-entry" aria-label="Remote control" title="Pair a device for remote control" @click="open = true"><Smartphone :size="15" /><span class="button-label">Remote</span></button>
+  <button v-if="!hideTrigger" type="button" class="s-button mobile-control-entry" aria-label="Remote control" title="Pair a device for remote control" @click="show"><Smartphone :size="15" /><span class="button-label">Remote</span><ProBadge feature="remote"/></button>
   <Dialog :open="open" @update:open="open = $event">
     <DialogContent class="remote-pair-dialog p-0 gap-0 sm:max-w-[736px]" @open-auto-focus="focusSetup">
       <DialogHeader class="remote-pair-header">

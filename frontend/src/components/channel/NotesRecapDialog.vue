@@ -11,6 +11,9 @@ import type { WorkspaceSettingsSnapshot } from '../../../../shared/workspace-set
 import '@/styles/notes-recap.css';
 import RecapDesignPreview from './RecapDesignPreview.vue';
 import LumenCredit from '@/components/shell/LumenCredit.vue';
+import ProBadge from '@/components/licensing/ProBadge.vue';
+import { useAccessStore } from '@/stores/access';
+const access=useAccessStore();
 
 const props=defineProps<{open:boolean;endpoint:string;transcript:string;title:string;reference:string;canEdit:boolean;selection?:{ids:number[];text:string};initialTab?:'notes'|'design'|'share'}>();
 const emit=defineEmits<{'update:open':[value:boolean];generated:[document:NotesDocument]}>();
@@ -81,6 +84,7 @@ async function save():Promise<boolean>{
 async function close(){if(!await save())return;operation?.abort();busy.value=false;exporting.value=null;emit('update:open',false);}
 useWorkspaceNavigationGuard(async()=>{if(!props.open)return true;if(!await save())return false;operation?.abort();return true;});
 async function generate(){
+  if (!access.requirePro('create-share')) return;
   if(!canGenerate.value)return;
   if(!await save())return;
   const token=generation.value,url=recapPath('/generate'),controller=new AbortController();operation=controller;busy.value=true;error.value='';notice.value='';
@@ -139,7 +143,7 @@ onBeforeUnmount(()=>{disposed=true;generation.value++;operation?.abort();clearTi
               <select v-if="sets.length>1" class="recap-set-picker" aria-label="Saved creative set" :value="selectedSet" :disabled="busy||saving" @change="switchSet(($event.target as HTMLSelectElement).value)"><option v-for="set in sets" :key="set.id" :value="set.id">{{set.title}} · {{new Date(set.generatedAt).toLocaleDateString()}}</option></select>
               <DialogDescription :class="{'sr-only':!recap.content.preacher&&!recap.content.mainScripture}">{{[recap.content.preacher,recap.content.mainScripture].filter(Boolean).join(' · ') || 'Saved creative set'}}</DialogDescription>
             </div>
-            <DropdownMenu><DropdownMenuTrigger as-child><button class="recap-icon" aria-label="Creative options" :disabled="busy"><MoreHorizontal :size="19"/></button></DropdownMenuTrigger><DropdownMenuContent align="end" class="w-48" @close-auto-focus="closeCreativeOptions"><DropdownMenuItem v-if="canEdit" @select="selectCreativeOption('new')"><Plus :size="15"/>New creative set</DropdownMenuItem><DropdownMenuItem @select="selectCreativeOption('source')"><AudioLines :size="15"/>Transcript source</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
+            <DropdownMenu><DropdownMenuTrigger as-child><button class="recap-icon" aria-label="Creative options" :disabled="busy"><MoreHorizontal :size="19"/></button></DropdownMenuTrigger><DropdownMenuContent align="end" class="w-48" @close-auto-focus="closeCreativeOptions"><DropdownMenuItem v-if="canEdit" @select="selectCreativeOption('new')"><Plus :size="15"/>New creative set<ProBadge feature="create-share"/></DropdownMenuItem><DropdownMenuItem @select="selectCreativeOption('source')"><AudioLines :size="15"/>Transcript source</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
           </header>
           <div v-if="error" class="recap-alert" role="alert"><span>{{error}}</span><button v-if="dirty&&!saving" @click="save">Retry save</button><button v-if="!dirty&&!busy" @click="load(false)">Reload</button></div>
           <div v-if="notice" class="recap-notice" role="status"><Check :size="15" /><span>{{notice}}</span><button class="recap-icon" aria-label="Dismiss notice" @click="notice=''" ><X :size="14" /></button></div>
@@ -170,7 +174,7 @@ onBeforeUnmount(()=>{disposed=true;generation.value++;operation?.abort();clearTi
                 <summary>Service details<span>Optional</span><ChevronDown :size="15" /></summary>
                 <div class="recap-meta-fields"><label>Sermon title<input v-model="metadata.title" maxlength="180" :disabled="busy" placeholder="Let the transcript guide the title" /></label><label>Preacher<input v-model="metadata.preacher" maxlength="180" :disabled="busy" placeholder="Name of the speaker" /></label><label>Main Scripture<input v-model="metadata.mainScripture" maxlength="180" :disabled="busy" placeholder="e.g. Joshua 1" /></label><label>Service date<input v-model="metadata.serviceDate" type="date" :disabled="busy" /></label></div>
               </details>
-              <div class="recap-create recap-entry-footer"><p class="recap-help">Your transcript is processed <br/>when you create.</p><div class="recap-generate-row"><button class="recap-primary" :disabled="!canGenerate" @click="generate"><LoaderCircle v-if="busy" class="recap-spin" :size="17" /><Sparkles v-else :size="17" />{{busy?'Preparing your recap…':recap?'Create new set':'Create recap'}}<ArrowRight v-if="!busy" :size="17" /></button><button v-if="busy" @click="cancel">Cancel</button></div></div>
+              <div class="recap-create recap-entry-footer"><p class="recap-help">Your transcript is processed <br/>when you create.</p><div class="recap-generate-row"><button class="recap-primary" :disabled="!canGenerate" @click="generate"><LoaderCircle v-if="busy" class="recap-spin" :size="17" /><Sparkles v-else :size="17" />{{busy?'Preparing your recap…':recap?'Create new set':'Create recap'}}<ProBadge feature="create-share"/><ArrowRight v-if="!busy" :size="17" /></button><button v-if="busy" @click="cancel">Cancel</button></div></div>
             </div>
           </section>
           <template v-if="recap&&view==='recap'">

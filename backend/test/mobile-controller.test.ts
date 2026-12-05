@@ -26,7 +26,7 @@ const user: SessionUser = { id: 'operator', username: 'qa', displayName: 'QA ope
 const parseCookie = (response: Response) => response.headers.get('set-cookie')?.split(';')[0] ?? '';
 
 async function fixture(options: { gateway?: boolean; occupied?: boolean; backgroundGradient?: string } = {}) {
-  let now = Date.now(), authorized = true, sourceOwned = true;
+  let now = Date.now(), authorized = true, sourceOwned = true, pro = true;
   const channelOwners: Record<string, string> = {};
   let state = initialProduction();
   if (options.backgroundGradient) state.scenes[0].backgroundGradient = options.backgroundGradient;
@@ -75,6 +75,7 @@ async function fixture(options: { gateway?: boolean; occupied?: boolean; backgro
   await fs.writeFile(path.join(frontend, 'remote-icon.png'), 'fixture-icon');
   await fs.writeFile(path.join(frontend, 'secret.json'), '{"private":"not-served"}');
   const controller = await createMobileController({
+    assertRemote: () => { if (!pro) throw new ProductionError(402, 'Remote Control requires Lumen Pro'); },
     workspaceId: teamId, now: () => now, allowedLocalOrigins: [origin], frontendDir: frontend, gateway, owners: () => channelOwners,
     attachSceneViewer: ws => { viewerConnections.push(ws); ws.send(JSON.stringify({ t: 'atlas-ready' })); },
     attachProgramViewer: ws => { viewerConnections.push(ws); ws.send(JSON.stringify({ t: 'program-ready' })); },
@@ -112,11 +113,24 @@ async function fixture(options: { gateway?: boolean; occupied?: boolean; backgro
   }
   async function close() { if (reservedServer) await new Promise<void>(resolve => reservedServer!.close(() => resolve())); await controller.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await fs.rm(directory, { recursive: true, force: true }); }
   return { origin, gateway, directory, request, pair, snapshot, lease, action, close, mutations, events, controller, viewerConnections,
+    setPro(value: boolean) { pro = value; },
     get state() { return structuredClone(state); }, status, worship,
     advance(ms: number) { now += ms; }, revoke() { authorized = false; }, revokeChannels() { sourceOwned = false; }, ownChannel(channelId: string, operatorId: string) { channelOwners[channelId] = operatorId; },
     intervene() { state.revision++; }, hold(fn?: () => Promise<void>) { hold = fn; },
   };
 }
+
+test('Free rejects pairing and paired requests; downgrade still permits disconnection', async t => {
+  const f = await fixture(); t.after(f.close);
+  f.setPro(false);
+  assert.equal((await f.request('/manage/pair','POST',{permissions:all},'lumen_session=operator-session')).status,402);
+  f.setPro(true); const paired = await f.pair();
+  f.setPro(false);
+  assert.equal((await f.request('/state','GET',undefined,paired.cookie)).status,402);
+  assert.equal((await f.request('/lease','POST',{},paired.cookie)).status,402);
+  assert.equal((await f.request('/session','DELETE',undefined,paired.cookie)).status,200);
+  assert.equal(f.mutations.length,0);
+});
 
 test('mobile previews retain scene gradients and omit unsupported background values', async t => {
   const gradient = 'linear-gradient(125deg, #152535 0%, #342842 100%)';

@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import RecordingConfirmDialog from '@/components/shell/RecordingConfirmDialog.vue';
 import BroadcastButton from '@/components/broadcast/BroadcastButton.vue';
 import MobileControlButton from '@/components/mobile/MobileControlButton.vue';
+import ProBadge from '@/components/licensing/ProBadge.vue';
 import { useAccessStore } from '@/stores/access';
 import { useStudioStore } from '@/stores/studio';
 import { useBroadcastStore } from '@/stores/broadcast';
@@ -67,7 +68,7 @@ function openMobile() { menu.value = false; mobile.value?.show(); }
     <button type="button" class="program-button engine-button engine-control" :class="{ running: studio.statusLoaded && studio.status.state === 'running' }" :disabled="(productionBlocked && studio.status.state !== 'running') || !studio.statusLoaded || busy || studio.engineBusy || studio.status.state === 'starting' || !!recording || broadcast.active" :aria-label="!studio.statusLoaded ? 'Checking engine status' : studio.status.state === 'running' ? 'Stop engine' : 'Start engine'" :title="productionBlocked ? 'Update Lumen or finish releasing this computer before starting production.' : !studio.statusLoaded ? 'Waiting for this station to confirm its engine status.' : recording || broadcast.active ? 'Stop recording and broadcasting before stopping the engine.' : 'Runs the live Program picture and audio. Starts automatically when needed.'" @click="toggleEngine"><Power :size="15" /><span>{{ !studio.statusLoaded ? 'Checking engine…' : studio.engineBusy ? studio.status.state === 'running' ? 'Stopping…' : 'Starting…' : studio.status.state === 'starting' ? 'Starting…' : studio.status.state === 'running' ? 'Stop engine' : 'Start engine' }}</span></button>
     <Popover v-model:open="menu"><PopoverTrigger as-child><button type="button" class="program-button program-more" aria-label="More Program controls"><MoreHorizontal :size="17" /></button></PopoverTrigger><PopoverContent align="end" class="program-menu !p-2 w-56">
       <span class="program-menu-label">Workspace</span>
-      <button type="button" @click="openMobile"><Smartphone :size="15" />Remote control</button>
+      <button type="button" @click="openMobile"><Smartphone :size="15" />Remote control<ProBadge feature="remote"/></button>
       <button type="button" @click="menu = false; $router.push('/recordings')"><FolderOpen :size="15" />Recordings</button>
       <button v-if="isSupported" type="button" :aria-label="isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'" @click="toggleFullscreen"><Minimize2 v-if="isFullscreen" :size="15" /><Maximize2 v-else :size="15" />{{ isFullscreen ? 'Exit fullscreen' : 'Fullscreen' }}<kbd>F</kbd></button>
 

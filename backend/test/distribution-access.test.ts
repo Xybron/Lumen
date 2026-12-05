@@ -18,6 +18,7 @@ test('managed onboarding, approval, offline restart, update gate and production 
   const keys=generateKeyPairSync('ed25519'), originalKey=distribution.publicKey; distribution.publicKey=keys.publicKey.export({type:'spki',format:'pem'}) as string;
   const owner=randomUUID(), workspace={id:randomUUID(),name:'Test Church',location:'Accra',owner_id:owner,license_status:'pending'};
   const signed=(data:unknown)=>{const payload=Buffer.from(JSON.stringify(data)).toString('base64url');return {payload,signature:sign(null,Buffer.from(payload),keys.privateKey).toString('base64url')}};
+  let plan: 'free'|'pro' = 'pro', proExpiresAt: number|null = null, upgradeCalls=0;
   let dropReleaseReply=false, releaseStarted: (()=>void)|undefined, releaseReplyGate: Promise<void>|undefined;
   const nativeFetch=globalThis.fetch; let cloudStarts=0, online=true, revoked=false, releaseCalls=0, releasedId='', activeId='', cloudWorkspace:any=null, currentRelease:any=null, cookie='';
   globalThis.fetch=async (input,init) => {
@@ -38,6 +39,11 @@ test('managed onboarding, approval, offline restart, update gate and production 
     }
     if(url.includes('/releases?')) return json(signed({kind:'release',issuer:distribution.issuer,platform:process.platform,arch:process.arch,channel:'stable',checkedAt:Math.floor(Date.now()/1000),release:currentRelease}));
     if(url.includes('/token?')) return json({access_token:'test-only',user:{id:owner,email_confirmed_at:new Date().toISOString()}});
+    if(url.endsWith('/upgrade-status')||url.endsWith('/upgrade-request')) {
+      assert.equal(body.deviceId,activeId);assert.match(body.secret,/^[a-f0-9]{64}$/);
+      if(url.endsWith('/upgrade-request'))upgradeCalls++;
+      return json({request:upgradeCalls?{id:'request',status:'pending',requestedAt:new Date().toISOString(),reviewedAt:null}:null,alreadyPro:plan==='pro'});
+    }
     if(url.endsWith('/workspace')) {if(body.name) cloudWorkspace={...workspace,name:body.name};return json({workspace:cloudWorkspace});}
     if(url.endsWith('/release')) { releaseCalls++; releasedId=body.deviceId; if(activeId===body.deviceId)activeId='';releaseStarted?.();await releaseReplyGate;if(dropReleaseReply)throw Error('Response lost after server commit');return json({released:true}); }
     if(url.endsWith('/activate')||url.endsWith('/renew')) {
@@ -46,16 +52,17 @@ test('managed onboarding, approval, offline restart, update gate and production 
       activeId=body.deviceId;
       if(revoked) return json({error:'Activation revoked'},403);
       if(cloudWorkspace?.license_status!=='approved') return json({error:'Pending approval'},409);
-      return json({lease:signed({kind:'license',issuer:distribution.issuer,version:1,workspaceId:workspace.id,ownerId:owner,deviceId:body.deviceId,name:workspace.name,location:workspace.location,issuedAt:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+30*86400})});
+      return json({lease:signed({kind:'license',issuer:distribution.issuer,version:1,plan,proExpiresAt,workspaceId:workspace.id,ownerId:owner,deviceId:body.deviceId,name:workspace.name,location:workspace.location,issuedAt:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+30*86400})});
     }
     return json({verifyEmail:true});
   };
   const station={id:randomUUID(),createdAt:new Date().toISOString(),mode:'local' as const};
   let access=new DistributionAccess(directory,station as any);await access.init();
   const app=express();app.use(express.json());app.use('/api',(req,res,next)=>access.router(req,res,next));app.use('/api',identityRouter);app.use('/api',(req,res,next)=>access.middleware(req,res,next));app.get('/api/library',(_req,res)=>res.json({ok:true}));app.get('/api/production',(_req,res)=>{try{access.assertProduction();res.json({ok:true});}catch{res.status(402).json({error:'production blocked'});}});app.post('/api/studio/engine/start',(_req,res)=>res.json({ok:true}));
+  for (const route of ['/worship/cleanup','/notes/channels/test/items/test/recap/generate','/notes/channels/test/items/test/listening','/worship/channels/test/listening','/worship/channels/test/listening/link','/notes/channels/test/items/test/recap/export','/notes/channels/test/items/test/listening/heartbeat']) app.post('/api'+route,(_req,res)=>res.json({ok:true}));
   const server=app.listen(0,'127.0.0.1');await new Promise<void>(r=>server.once('listening',r));const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   t.after(async()=>{access.close();globalThis.fetch=nativeFetch;distribution.publicKey=originalKey;await new Promise<void>(r=>server.close(()=>r()));getDb().close();delete process.env.LUMEN_DISTRIBUTION;await fs.rm(directory,{recursive:true,force:true});});
-  const request=async(route:string,body?:unknown)=>{const res=await nativeFetch(base+'/api/'+route,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',Cookie:cookie},body:body===undefined?undefined:JSON.stringify(body)});if(res.headers.get('set-cookie'))cookie=res.headers.get('set-cookie')!.split(';')[0];return {status:res.status,body:await res.json()};};
+  const request=async(route:string,body?:unknown)=>{const res=await nativeFetch(base+'/api/'+route,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',Cookie:cookie},body:body===undefined?undefined:JSON.stringify(body)});const sessionCookie=res.headers.getSetCookie().find(value=>value.startsWith('lumen_session='));if(sessionCookie)cookie=sessionCookie.split(';')[0];return {status:res.status,body:await res.json()};};
   const settled=async()=>{for(let i=0;i<100;i++){const s=await request('access/status');if(!s.body.checking)return s.body;await new Promise(r=>setTimeout(r,10));}throw new Error('check timeout')};
   await settled();assert.equal((await request('production')).status,402);
   assert.equal((await access.listeningStatus()).available,false);
@@ -76,6 +83,27 @@ test('managed onboarding, approval, offline restart, update gate and production 
   assert.equal(await access.listeningToken(),'ephemeral-listening-token');assert.equal(cloudStarts,1);
   assert(!(await fs.readFile(path.join(directory,'activation.json'),'utf8')).includes('ephemeral'));
   assert.deepEqual(await access.authoring('notes-cleanup',{text:'note',action:'clean'}),{result:{text:'A clean note.'},model:'gpt-4.1-mini'});
+  plan='free'; await request('access/check',{});
+  assert.equal((await request('access/status')).body.plan,'free');
+  assert.equal((await request('production')).status,200,'Free keeps production available');
+  assert.equal(access.hasFeature('remote'),false);
+  assert.equal((await nativeFetch(base+'/api/access/upgrade-request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmed:true})})).status,401);
+  assert.equal((await request('access/upgrade-status',{})).body.request,null);
+  assert.equal((await request('access/upgrade-request',{})).status,400);
+  assert.equal(upgradeCalls,0,'opening status or missing confirmation cannot submit');
+  assert.equal((await request('access/upgrade-request',{confirmed:true})).body.request.status,'pending');
+  assert.equal(upgradeCalls,1);assert.equal(access.hasFeature('remote'),false,'request is not a Pro entitlement');
+
+  for(const route of ['worship/cleanup','notes/channels/test/items/test/recap/generate','notes/channels/test/items/test/listening','worship/channels/test/listening','worship/channels/test/listening/link']) assert.equal((await request(route,{})).status,402,route);
+  assert.equal((await request('notes/channels/test/items/test/recap/export',{})).status,200,'saved creations remain exportable');
+  assert.equal((await request('notes/channels/test/items/test/listening/heartbeat',{})).status,200,'an admitted listener can finish');
+  await assert.rejects(access.listeningToken(),/Lumen Pro/);
+  await assert.rejects(access.authoring('notes-cleanup',{text:'note',action:'clean'}),/Lumen Pro/);
+  plan='pro';proExpiresAt=Math.floor(Date.now()/1000)-1;await request('access/check',{});
+  assert.equal((await request('access/status')).body.plan,'free','expired Pro falls back to Free');
+  assert.equal((await request('production')).status,200);
+  proExpiresAt=null;await request('access/check',{});
+  assert.equal(access.hasFeature('remote'),true,'refresh applies an upgrade without restarting');
   revoked=true;await assert.rejects(access.authoring('notes-cleanup',{text:'note',action:'clean'}),/active workspace/);assert.equal((await access.listeningStatus()).available,false);await assert.rejects(access.listeningToken(),/active workspace/);revoked=false;
   online=false; access.close();access=new DistributionAccess(directory,station as any);await access.init();
   assert.equal((await settled()).admitted,true,'cached license and local session permit offline restart');

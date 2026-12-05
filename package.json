@@ -85,6 +85,7 @@
     "test:accessibility": "npm run build && node backend/test/dialog-keyboard-browser.mjs && node backend/test/confirmation-dialog-browser.mjs && node backend/test/overlay-stacking-browser.mjs && node backend/test/dialog-responsive-browser.mjs && node backend/test/editor-dialog-responsive-browser.mjs && node backend/test/notes-short-viewport-browser.mjs",
     "setup:ai": "node scripts/setup-listening.mjs",
     "install:all": "npm install && npm --prefix frontend install && npm --prefix backend install && npm --prefix watch-relay install",
+    "test:licensing": "npm run build && node --import ./backend/node_modules/tsx/dist/loader.mjs --test backend/test/distribution-policy.test.ts backend/test/distribution-access.test.ts backend/test/authoring-assist.test.ts backend/test/mobile-controller.test.ts && node backend/test/license-plans-browser.mjs",
     "test:offline": "npm run build && node --import ./backend/node_modules/tsx/dist/loader.mjs --test backend/test/connectivity.test.ts backend/test/offline-station.test.ts backend/test/media-status-poller.test.ts && node backend/test/offline-platform-browser.mjs && node backend/test/offline-authoring-browser.mjs",
     "test:worship:loading": "npm run build && node backend/test/worship-loading-browser.mjs",
     "test:navigation": "npm run build && node backend/test/platform-navigation-browser.mjs",

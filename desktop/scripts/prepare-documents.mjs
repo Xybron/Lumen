@@ -9,7 +9,8 @@ import { pipeline } from 'node:stream/promises';
 
 const version = '26.8.3';
 const distributions = {
-  'darwin-arm64': { folder: 'mac/aarch64', file: `LibreOffice_${version}_MacOS_aarch64.dmg`, sha256: 'de943203795e5057785f65515063e2db5eb60b0bb6d8e2534fec59e5cc5fb988' },
+  // Verified against the publisher's .dmg.sha256 and downloaded artifact on 2026-12-05.
+  'darwin-arm64': { folder: 'mac/aarch64', file: `LibreOffice_${version}_MacOS_aarch64.dmg`, sha256: '66524a2350123ab7dfd48c76be86f3e8e371fb2e2acb606cd0e734e9aa455454' },
   'darwin-x64': { folder: 'mac/x86_64', file: `LibreOffice_${version}_MacOS_x86-64.dmg`, sha256: 'bb3c35d628780510915ad9e759d7ed898094d7985d01b2181bd1d4ecd94fd159' },
   'win32-x64': { folder: 'win/x86_64', file: `LibreOffice_${version}_Win_x86-64.msi`, sha256: '0e6918c273eabbdbbd800ee0dacbbf130a14c13c2e4cec861b06dd59e015bf94' },
 };

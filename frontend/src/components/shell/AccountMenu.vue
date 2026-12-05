@@ -57,9 +57,9 @@ async function signOut() {
         <span class="account-menu-copy"><span>My account</span><small :id="`${descriptionId}-profile`">Profile &amp; sign-in</small></span>
         <ChevronRight :size="12" class="account-menu-arrow" aria-hidden="true" />
       </DropdownMenuItem>
-      <DropdownMenuItem v-if="access.status?.managed" class="account-menu-item" aria-label="Workspace license" :aria-describedby="`${descriptionId}-license`" text-value="Workspace license" @select="openSettings('license')">
+      <DropdownMenuItem v-if="access.status?.managed" class="account-menu-item" aria-label="Account &amp; billing" :aria-describedby="`${descriptionId}-license`" text-value="Account &amp; billing" @select="openSettings('license')">
         <KeyRound :size="16" aria-hidden="true" />
-        <span class="account-menu-copy"><span>Workspace license</span><small :id="`${descriptionId}-license`">Activation &amp; computer transfer</small></span>
+        <span class="account-menu-copy"><span>Account &amp; billing</span><small :id="`${descriptionId}-license`">Plan, activation &amp; computer transfer</small></span>
         <ChevronRight :size="12" class="account-menu-arrow" aria-hidden="true" />
       </DropdownMenuItem>
       <DropdownMenuSeparator class="account-menu-divider" />

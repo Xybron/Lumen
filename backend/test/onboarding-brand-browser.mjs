@@ -14,10 +14,14 @@ const base=`http://127.0.0.1:${port}`;
 const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^(LUMEN_|VPS_|ASSEMBLYAI_|OPENAI_|SUPABASE_|NODE_OPTIONS)/i.test(k)));
 const server=spawn(process.execPath,['backend/dist/server.js'],{env:{...env,PORT:String(port),HOST:'127.0.0.1',LUMEN_DATA_DIR:path.join(directory,'station')},stdio:['ignore','pipe','pipe']});
 let logs='',browser;for(const p of [server.stdout,server.stderr])p.on('data',d=>logs+=d);
-const initial={managed:true,checking:false,admitted:false,ready:false,complete:false,account:null,workspace:null,offlineUntil:null,issue:null,cloudSession:false,version:'1.1.1',update:null,updateError:null};
+const initial={managed:true,checking:false,admitted:false,ready:false,complete:false,account:null,workspace:null,offlineUntil:null,issue:null,cloudSession:false,version:'1.1.4',update:null,updateError:null};
 const scenarios=[
- ['welcome',initial],
- ['account',initial],
+ ['signin',initial],
+ ['signup',initial],
+ ['recovery',initial],
+ ['reset',initial],
+ ['loading',{...initial,checking:true}],
+ ['released',{...initial,released:true,account:{email:'operator@example.invalid',signedIn:false}}],
  ['workspace',{...initial,account:{email:'operator@example.invalid',signedIn:true},cloudSession:true}],
  ['approval',{...initial,account:{email:'operator@example.invalid',signedIn:true},cloudSession:true,workspace:{id:'example',name:'Grace Community Church',location:'Accra',license_status:'pending'}}],
  ['ready',{...initial,account:{email:'operator@example.invalid',signedIn:true},cloudSession:true,ready:true,offlineUntil:'2026-12-31T12:00:00Z',workspace:{id:'example',name:'Grace Community Church',location:'Accra',license_status:'approved'}}],
@@ -29,9 +33,13 @@ try {
  browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
  const context=await browser.newContext({reducedMotion:'reduce'}),page=await context.newPage();page.setDefaultTimeout(10000);let response=initial;const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await context.route('**/api/access/status',route=>route.fulfill({json:response}));
+ await context.route('**/api/access/recover',route=>route.fulfill({json:{ok:true}}));
  for(const size of sizes){await page.setViewportSize(size);for(const [name,state] of scenarios){
   response=state;await page.goto(base+'/studio');await page.locator('.welcome-card :is(h1,h2)').waitFor();
-  if(name==='account'){await page.getByRole('button',{name:'Get started',exact:true}).click();await page.getByLabel('Email address',{exact:true}).waitFor();}
+  if(name==='signup'){await page.getByRole('button',{name:'Create account',exact:true}).click();await page.getByLabel('Email address',{exact:true}).waitFor();}
+  if(name==='recovery'||name==='reset'){await page.getByRole('button',{name:'Forgot password?',exact:true}).click();if(name==='reset'){await page.getByLabel('Email address',{exact:true}).fill('operator@example.invalid');await page.getByRole('button',{name:'Send recovery code',exact:true}).click();await page.getByLabel('Recovery code',{exact:true}).waitFor();}}
+  if(name==='signin'||name==='released')assert.equal(await page.getByRole('button',{name:'Sign in',exact:true}).getAttribute('aria-pressed'),'true','Sign in is the default for fresh and remembered stations');
+  if(name==='loading'){const [ring,mark]=await Promise.all([page.locator('.welcome-loading-ring').boundingBox(),page.locator('.welcome-loading-symbol .facet-mark').boundingBox()]);assert(Math.abs(ring.x+ring.width/2-mark.x-mark.width/2)<1&&Math.abs(ring.y+ring.height/2-mark.y-mark.height/2)<1,'Spinner is centered around the brand mark');}
   await page.locator('.welcome-art img').evaluate(img=>img.decode());
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`${name} ${size.width}: document fits`);
   assert.equal(await page.locator('.welcome-shell').evaluate(el=>el.scrollWidth>el.clientWidth+1),false,`${name} ${size.width}: shell fits`);
@@ -41,16 +49,39 @@ try {
    await control.scrollIntoViewIfNeeded();const b=await control.boundingBox();assert(b.x>=-1&&b.x+b.width<=size.width+1&&b.y>=-1&&b.y+b.height<=size.height+1,`${name} ${size.width}: control reachable ${JSON.stringify(b)} ${await control.evaluate(el=>el.outerHTML)}`);
   }
   const overlap=await page.locator('.welcome-card').evaluate(el=>{
-   const nodes=[...el.querySelectorAll('input,button,a')].filter(n=>n.getClientRects().length).map(n=>n.getBoundingClientRect());
+   const nodes=[...el.querySelectorAll('input,button:not(.welcome-password-toggle),a')].filter(n=>n.getClientRects().length).map(n=>n.getBoundingClientRect());
    return nodes.some((a,i)=>nodes.slice(i+1).some(b=>Math.min(a.right,b.right)>Math.max(a.left,b.left)+1&&Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)+1));
   });assert.equal(overlap,false,`${name} ${size.width}: controls do not overlap`);
   await page.locator('.welcome-shell').evaluate(el=>el.scrollTop=0);
   if(size.width===1440||size.width===390)await page.screenshot({path:path.join(directory,`${name}-${size.width}.png`)});
  }}
- response=initial;await page.setViewportSize({width:1440,height:960});await page.goto(base+'/studio');await page.getByRole('button',{name:'Get started',exact:true}).click();
+ response=initial;await page.setViewportSize({width:1440,height:960});await page.goto(base+'/studio');await page.getByRole('button',{name:'Create account',exact:true}).click();
  await page.getByLabel('Email address',{exact:true}).fill('operator@example.invalid');await page.getByLabel('Password',{exact:true}).fill('not-a-real-password');
  await context.route('**/api/access/signup',route=>route.fulfill({status:503,json:{error:'Could not connect. Check your internet connection and try again.'}}));
- await page.getByRole('button',{name:'Create account',exact:true}).click();await page.getByRole('alert').waitFor();assert.equal(await page.getByLabel('Email address',{exact:true}).inputValue(),'operator@example.invalid');
+ await page.getByRole('button',{name:'Create free account',exact:true}).click();await page.getByRole('alert').waitFor();assert.equal(await page.getByLabel('Email address',{exact:true}).inputValue(),'operator@example.invalid');
+ await page.getByRole('button',{name:'Show password',exact:true}).click();assert.equal(await page.getByLabel('Password',{exact:true}).getAttribute('type'),'text');
+ await page.getByRole('button',{name:'Sign in',exact:true}).click();assert.equal(await page.getByLabel('Password',{exact:true}).inputValue(),'','Mode switching clears the password');
+ await page.getByRole('button',{name:'Create account',exact:true}).click();await page.getByLabel('Password',{exact:true}).fill('not-a-real-password');
+ await context.unroute('**/api/access/signup');await context.route('**/api/access/signup',route=>route.fulfill({json:{verifyEmail:true}}));
+ await page.getByRole('button',{name:'Create free account',exact:true}).click();await page.getByRole('heading',{name:'Check your inbox.',exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:/Resend email in/}).isDisabled(),true,'Resend has a cooldown');
+ await context.route('**/api/access/confirm-signup',route=>route.fulfill({json:{ok:true}}));await page.getByLabel('Verification code',{exact:true}).fill('12345678');await page.getByRole('button',{name:'Confirm email',exact:true}).click();await page.getByRole('heading',{name:'Welcome back.',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Sign in',exact:true}).getAttribute('aria-pressed'),'true');
+ await page.getByRole('button',{name:'Forgot password?',exact:true}).click();
+ await context.route('**/api/access/recover',route=>route.fulfill({json:{ok:true}}));
+ await page.getByRole('button',{name:'Send recovery code',exact:true}).click();await page.getByRole('heading',{name:'A fresh start.',exact:true}).waitFor();
+ assert(await page.getByRole('button',{name:/Resend code in/}).isDisabled());
+ await page.getByLabel('Recovery code',{exact:true}).fill('12345678');await page.getByLabel('New password',{exact:true}).fill('new-test-password');
+ await context.route('**/api/access/reset-password',route=>route.fulfill({status:403,json:{error:'Token has expired or is invalid'}}));
+ await page.getByRole('button',{name:'Reset password',exact:true}).click();await page.getByRole('alert').waitFor();
+ assert.equal(await page.getByLabel('New password',{exact:true}).inputValue(),'new-test-password');
+ await context.unroute('**/api/access/reset-password');await context.route('**/api/access/reset-password',route=>route.fulfill({status:422,json:{error:'Choose a different password from the one you currently use. Your code is verified; you can try again here.',recoveryVerified:true}}));
+ await page.getByRole('button',{name:'Reset password',exact:true}).click();await page.getByText('Code verified. Choose your new password.',{exact:true}).waitFor();
+ assert.equal(await page.getByLabel('Recovery code',{exact:true}).getAttribute('readonly'),'');
+ assert.equal(await page.getByLabel('Recovery code',{exact:true}).inputValue(),'12345678');
+ await page.getByLabel('New password',{exact:true}).fill('different-test-password');
+ await context.unroute('**/api/access/reset-password');await context.route('**/api/access/reset-password',route=>route.fulfill({json:{ok:true}}));
+ await page.getByRole('button',{name:'Reset password',exact:true}).click();await page.getByRole('heading',{name:'Password updated.',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Back to sign in',exact:true}).click();assert.equal(await page.getByLabel('Password',{exact:true}).inputValue(),'');
  const motion=await browser.newContext({reducedMotion:'no-preference',viewport:{width:1440,height:960}});
  await motion.addInitScript(()=>{
   window.__welcomeSignals=[];
@@ -84,5 +115,5 @@ try {
  await motion.close();
  const output=await browser.newContext(),outputPage=await output.newPage(),requests=[];outputPage.on('request',r=>requests.push(r.url()));await outputPage.goto(base+'/live');await outputPage.waitForTimeout(600);
  assert.equal(requests.some(url=>url.includes('lumen-refract-onboarding')||url.includes('WelcomeFlow-')),false,'audience output does not load onboarding art or module');
- assert.deepEqual(errors,[]);console.log(JSON.stringify({ok:true,directory,layouts:scenarios.length*sizes.length,checks:['responsive steps','reachable controls','no overlapping fields','locally loaded image','error preserves form','pointer depth','reduced motion','motion cleanup on entry','no onboarding assets in audience output']}));
+ assert.deepEqual(errors,[]);console.log(JSON.stringify({ok:true,directory,layouts:scenarios.length*sizes.length,checks:['sign-in default','sign-up and confirmation','recovery errors and success','centered loading indicator','password visibility and clearing','responsive steps','reachable controls','no overlapping fields','locally loaded image','error preserves form','pointer depth','reduced motion','motion cleanup on entry','no onboarding assets in audience output']}));
 }finally{await browser?.close();server.kill('SIGTERM');await once(server,'exit');await fs.writeFile(path.join(directory,'server.log'),logs);}

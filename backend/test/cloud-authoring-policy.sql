@@ -14,7 +14,7 @@ begin
      or has_table_privilege('authenticated','public.lumen_authoring_limits','SELECT')
      then raise exception 'Cloud service is exposed to client roles'; end if;
   insert into auth.users(id) values(owner);
-  insert into public.lumen_workspaces(id,owner_id,name,license_status) values(workspace,owner,'Temporary authoring regression','approved');
+  insert into public.lumen_workspaces(id,owner_id,name,license_status,plan) values(workspace,owner,'Temporary authoring regression','approved','pro');
   insert into public.lumen_installations(id,workspace_id,secret_hash,label) values(device,workspace,repeat('a',64),'Temporary regression');
   result := public.lumen_authoring_access(device,repeat('a',64),0);
   if result->>'available' is distinct from 'true' or exists(select 1 from public.lumen_authoring_limits where workspace_id=workspace) then raise exception 'Readiness incurred a start'; end if;

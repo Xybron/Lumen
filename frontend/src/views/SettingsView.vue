@@ -28,7 +28,7 @@ const route = useRoute(), router = useRouter(), identity = useIdentityStore(), c
 const { confirmAction } = useConfirmation();
 const sections = [
   { id: 'overview', label: 'Overview', icon: Building2, group: 'Church workspace' },
-  { id: 'license', label: 'Workspace license', icon: KeyRound, group: 'Church workspace' },
+  { id: 'license', label: 'Account & billing', icon: KeyRound, group: 'Church workspace' },
   { id: 'offline', label: 'Offline readiness', icon: WifiOff, group: 'This computer' },
   { id: 'data', label: 'Data & defaults', icon: HardDrive, group: 'This computer' },
   { id: 'account', label: 'Profile & security', icon: CircleUserRound, group: 'Your account' },
@@ -135,7 +135,7 @@ onBeforeUnmount(() => { disposed = true; generation++; readController?.abort(); 
     <WorkspaceHeader />
     <div class="settings-layout">
       <aside class="settings-sidebar" aria-label="Settings navigation">
-        <RouterLink to="/" class="settings-back"><ArrowLeft :size="14" />Back to channels</RouterLink>
+        <RouterLink to="/studio" class="settings-back"><ArrowLeft :size="14" />Back to Studio</RouterLink>
         <div class="settings-workspace-identity"><span class="settings-monogram">{{ initials }}</span><div><strong>{{ workspace?.workspace.name || 'Church workspace' }}</strong><small>Workspace settings</small></div></div>
         <nav aria-label="Settings sections"><div v-for="group in navigation" :key="group.label" class="settings-nav-group"><p>{{ group.label }}</p><button v-for="item in group.sections" :key="item.id" type="button" class="settings-nav-item" :aria-current="section === item.id ? 'page' : undefined" :data-settings-section="item.id" @click="selectSection(item.id)"><span class="settings-nav-icon"><component :is="item.icon" :size="16" /></span><span>{{ item.label }}</span><span v-if="item.id === 'overview' && dirty" class="settings-unsaved-dot" aria-label="Unsaved changes" /></button></div></nav>
         <label class="settings-mobile-navigation">Settings section<select aria-label="Settings section" :value="section" @change="selectMobileSection"><optgroup v-for="group in navigation" :key="group.label" :label="group.label"><option v-for="item in group.sections" :key="item.id" :value="item.id">{{ item.label }}{{ item.id === 'overview' && dirty ? ' · Unsaved changes' : '' }}</option></optgroup></select></label>
@@ -159,16 +159,13 @@ onBeforeUnmount(() => { disposed = true; generation++; readController?.abort(); 
             <div class="settings-form-footer"><p v-if="!canManage" class="settings-muted">A station administrator can update these details.</p><p v-else class="settings-form-state" :data-dirty="dirty"><span class="settings-state-dot" />{{ dirty ? 'Unsaved changes' : 'Available offline' }}</p><div v-if="canManage" class="settings-actions"><button type="button" class="settings-button settings-button-quiet" :disabled="!dirty || saving || logoBusy" @click="restoreDraft">Cancel</button><button type="submit" class="settings-button settings-button-primary" :disabled="!dirty || !valid || saving || logoBusy"><SkeletonIndicator v-if="saving" /><Check v-else :size="14" />{{ saving ? 'Saving…' : 'Save changes' }}</button></div></div>
           </form>
           <div v-if="error" id="settings-workspace-error" class="settings-message settings-message-error" role="alert"><p>{{ error }}</p><button type="button" class="settings-button" :disabled="loading || saving" @click="reloadWorkspace"><RefreshCw :size="14" />{{ conflict ? 'Reload latest settings' : 'Try again' }}</button></div>
-          <div class="settings-section settings-section-links"><div class="settings-section-heading"><div><h2>Your workspace</h2><p>One church workspace. One station account.</p></div></div><div class="settings-link-list"><button type="button" class="settings-link-row" @click="selectSection('license')"><span class="settings-row-icon"><KeyRound :size="18" /></span><span><strong>Workspace license</strong><small>The license for this church workspace.</small></span><ChevronRight :size="16" /></button><button type="button" class="settings-link-row" @click="selectSection('offline')"><span class="settings-row-icon"><WifiOff :size="18" /></span><span><strong>Offline readiness</strong><small>Check what’s ready without an internet connection.</small></span><ChevronRight :size="16" /></button></div></div>
+          <div class="settings-section settings-section-links"><div class="settings-section-heading"><div><h2>Your workspace</h2><p>One church workspace. One station account.</p></div></div><div class="settings-link-list"><button type="button" class="settings-link-row" @click="selectSection('license')"><span class="settings-row-icon"><KeyRound :size="18" /></span><span><strong>Account &amp; billing</strong><small>Your workspace plan and Pro access.</small></span><ChevronRight :size="16" /></button><button type="button" class="settings-link-row" @click="selectSection('offline')"><span class="settings-row-icon"><WifiOff :size="18" /></span><span><strong>Offline readiness</strong><small>Check what’s ready without an internet connection.</small></span><ChevronRight :size="16" /></button></div></div>
         </section>
 
 
         <section v-show="section === 'license'" aria-labelledby="settings-license-title">
-          <div class="settings-heading"><div><p class="settings-eyebrow">Church workspace</p><h1 id="settings-license-title">Workspace license</h1><p>One license for this church workspace.</p></div></div>
-          <LicenseStatus v-if="access.status?.managed" />
-          <template v-else>          <div class="settings-license-summary"><KeyRound :size="23" /><div><h2>{{ workspace?.workspace.name || 'Church workspace' }}</h2><p>License status</p></div><span class="settings-status settings-status-neutral">Not activated</span></div>
-          <div class="settings-section"><div class="settings-explanation-row"><span>Church workspace</span><p>{{ workspace?.workspace.name || 'This church workspace' }}</p></div><div class="settings-explanation-row"><span>Station account</span><p>Use this station’s account to manage your church workspace. Remote devices pair temporarily without another account.</p></div><div class="settings-explanation-row"><span>Local access</span><p>Existing station accounts and local production remain available without internet.</p></div></div>
-          <div class="settings-notice"><ShieldCheck :size="19" /><p>License activation is not available yet. There is no new sign-in or activation requirement for using this station.</p></div></template>
+          <div class="settings-heading"><div><p class="settings-eyebrow">Church workspace</p><h1 id="settings-license-title">Account &amp; billing</h1><p>Manage your workspace plan and access.</p></div></div>
+          <LicenseStatus />
         </section>
 
 

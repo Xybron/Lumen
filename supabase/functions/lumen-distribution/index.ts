@@ -23,7 +23,11 @@ async function grant(w: any, deviceId: string) {
   const now = Math.floor(Date.now() / 1000);
   const exp = Math.min(now + 30 * 86400, w.valid_until ? Math.floor(Date.parse(w.valid_until) / 1000) : Infinity);
   if (w.license_status !== 'approved' || exp <= now) fail('Your license is not active. Contact Lumen.', 403);
-  return signed({ kind: 'license', issuer: 'lumen-lab', version: 1, workspaceId: w.id, ownerId: w.owner_id, deviceId, name: w.name, location: w.location, issuedAt: now, expiresAt: exp });
+  const proExpiresAt = w.pro_expires_at ? Math.floor(Date.parse(w.pro_expires_at) / 1000) : null;
+  const plan = w.plan === 'pro' && (proExpiresAt === null || proExpiresAt > now) ? 'pro' : 'free';
+  // Plan expiry is independent of the installation's offline allowance. An
+  // expired paid plan must still renew a Free license for core production.
+  return signed({ kind: 'license', issuer: 'lumen-lab', version: 1, workspaceId: w.id, ownerId: w.owner_id, deviceId, name: w.name, location: w.location, issuedAt: now, expiresAt: exp, plan, proExpiresAt });
 }
 Deno.serve(async req => {
   try {
@@ -58,6 +62,13 @@ Deno.serve(async req => {
       if (error) fail('Release is temporarily unavailable.', 503);
       if (!data) fail('This activation could not be verified. Contact Lumen.', 403);
       return new Response(JSON.stringify({ released: true }), { headers });
+    }
+    if (action === 'upgrade-status' || action === 'upgrade-request') {
+      if (!uuid.test(body.deviceId) || !/^[a-f0-9]{64}$/.test(body.secret)) fail('Invalid activation.', 401);
+      const { data, error } = await db.rpc('lumen_upgrade_request', { p_device: body.deviceId, p_hash: await hash(body.secret), p_submit: action === 'upgrade-request' });
+      if (error) fail('Upgrade requests are temporarily unavailable. Please try again.', 503);
+      if (data?.status) fail(data.error, data.status);
+      return new Response(JSON.stringify(data), { headers });
     }
     if (action === 'renew') {
       if (!uuid.test(body.deviceId) || !/^[a-f0-9]{64}$/.test(body.secret)) fail('Invalid activation.', 401);

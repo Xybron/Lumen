@@ -1,19 +1,23 @@
 # LAB distribution and first-run setup
 
 The desktop release uses LAB (`xfppsgiothkvhndmbixx`). One confirmed email
-account owns one church workspace; a manually approved workspace activates one
-production installation. Pairing a remote helper does not create another account
-or consume another license. There is no automatic trial.
+account owns one church workspace. Confirmed accounts receive an approved Free
+workspace by default, with one active production installation. Pro is a manual
+commercial upgrade. Pairing a remote helper does not consume another license.
 
 ## Operator flow
 
-1. Create an account, confirm the email, then sign in to Lumen.
-2. Enter the church name and optional location; this creates a pending request.
-3. Lumen approves the request manually. The operator chooses **Check approval &
-   activate**, then **Open Studio**.
+1. Lumen opens on **Sign in**. New users choose **Create account**, enter the
+   eight-digit email confirmation code, then sign in.
+2. Enter the church name and optional location to create a Free workspace.
+3. Activate this computer, then choose **Open Studio**.
 4. Subsequent startup checks renew a signed offline allowance for up to 30 days.
-   A shorter license end date limits that allowance. Local sign-in and saved
-   content work during the allowance without internet.
+   Local sign-in and saved content work during that allowance without internet.
+   Pro expiry falls back to Free and does not expire the core production license.
+
+**Forgot password?** sends an eight-digit recovery code. Enter it in Lumen with
+a new password, then sign in again. This requires internet. Codes and passwords
+are not saved in the browser or station settings.
 
 A new installation has one blank Main scene, no uploaded media, no songs and no
 saved notes. The bundled local speech model remains an app dependency. Existing
@@ -26,40 +30,97 @@ account and this computer. The installation secret is an OS-permission-protected
 0600 file, not a hardware-backed credential. The private Ed25519 signing key stays
 in Supabase Vault; only its public verifier ships in shared/distribution.js.
 
-## Manual approvals and transfers
+## Manage Free and Pro in Supabase
 
-Use the LAB dashboard SQL editor or its authenticated administration connection.
-Review the request before approving. Do not grant service-role access to the app.
+Use the [LAB Table Editor](https://supabase.com/dashboard/project/xfppsgiothkvhndmbixx/editor)
+to edit `public.lumen_workspaces`. Find the reviewed workspace by its ID from
+**Settings → Account & billing**, or join its `owner_id` to `auth.users` in SQL.
 
-The saved [Lumen · License approvals notebook](https://supabase.com/dashboard/project/xfppsgiothkvhndmbixx/explorer/notebook/46dd88c4-a330-49dd-b039-a076ecf69bd4)
-provides **Waiting for approval** and **Licenses and computers** queries. Both
-query cells are read-only. The approval recipe is documentation: copy it into
-SQL Editor, replace both the reviewed workspace ID and account email, then run
-it. Exactly one returned row confirms approval. A zero-row result changes
-nothing and should be investigated without broadening the update.
+- `plan`: `free` or `pro`. New workspaces and existing workspaces start on Free.
+- `pro_expires_at`: optional Pro expiry, in UTC. Leave null for open-ended Pro.
+  An expired Pro row behaves as Free even while its stored `plan` says `pro`.
+- `license_status`: keep `approved` for active Free or Pro. `suspended` controls
+  whole-account access; it is not how to downgrade Pro.
+- `valid_until`: legacy whole-account expiry. Leave null for ordinary plans;
+  use `pro_expires_at` for commercial expiry so Free production stays available.
 
-Approval does not send an automatic email. The operator returns to Lumen and
-chooses **Check approval & activate**, then **Open Studio**. Run **Licenses and
-computers** afterward to verify the station binding. This is a Supabase owner
-workflow; a separate Lumen administration app has not been built.
+Example after reviewing both workspace and owner:
 
 ```sql
-select w.id, w.name, w.location, u.email, w.license_status, w.created_at
-from public.lumen_workspaces w
-join auth.users u on u.id = w.owner_id
-where w.license_status = 'pending'
-order by w.created_at;
+select w.id, w.name, u.email, w.plan, w.pro_expires_at, w.license_status
+from public.lumen_workspaces w join auth.users u on u.id = w.owner_id
+order by w.created_at desc;
 
--- Replace the UUID with the reviewed workspace ID.
+update public.lumen_workspaces w
+set plan = 'pro', pro_expires_at = null
+from auth.users u
+where w.owner_id = u.id and w.id = '<reviewed-workspace-uuid>'
+  and u.email = '<reviewed-account-email>'
+returning w.id, w.name, w.plan, w.pro_expires_at;
+```
+
+Exactly one returned row confirms the change. To downgrade, set `plan = 'free'`.
+Plan and expiry changes are recorded in `lumen_plan_events`. This is a restricted
+administrative history; ordinary accounts cannot read or alter it. Client roles
+cannot change plans, and neither service-role keys nor signing secrets ship in
+Lumen. No payment collection or automatic billing is configured yet. The upgrade
+button opens a confirmation and saves a concierge request; it does not collect payment or grant Pro.
+
+### Concierge upgrade queue
+
+In the Table Editor, open `lumen_upgrade_requests` and filter `status = pending`.
+Each row includes the workspace ID/name, verified account email, owner and
+request date. The account owner must confirm **Upgrade to Pro** in Lumen before
+an entry is saved. Status checks never submit requests; retries return the same
+pending row, including after a lost response or app restart.
+
+After arranging the upgrade manually, set that workspace's `plan = pro` and its
+optional `pro_expires_at`. The pending request automatically becomes `fulfilled`
+with a review date. To close a request without upgrading, set `status = declined`
+and `reviewed_at` to the review time. Request status alone never grants features.
+
+The queue is administrative: client roles have no direct table or RPC access.
+The service verifies the installation proof and snapshots the owner's confirmed
+email. It never trusts a client-supplied email, workspace ID or plan. Requests
+from revoked or suspended stations are rejected. No email or payment link is
+sent by this flow. Test it with `backend/test/concierge-upgrades-policy.sql`;
+its synthetic rows are rolled back.
+
+The operator chooses **Refresh license** in **Settings → Account & billing**
+after a change. Online installations also check automatically every ten minutes.
+Signed offline permission lasts up to 30 days; scheduled Pro expiry is enforced
+locally, while an unscheduled downgrade reaches offline local tools on renewal.
+Cloud AI checks the current database plan for every new request immediately.
+A temporary cloud listening token or an already-running request can finish.
+
+Free keeps Studio, manual Scripture, Lyrics, Notes, timers, projection, recording
+and streaming. Pro enables Lumen Listen (local and cloud), Remote Control,
+Create & Share generation and AI writing assistance. Saved creatives remain
+viewable, editable and exportable after downgrade. New paid operations are gated
+at both the UI and backend, including direct provider-key paths. Plan changes
+never stop Program, recording or streaming. Development source stations have Pro
+for development; installed distribution builds enforce signed workspace plans.
+
+Run `npm run test:licensing` for signed claims, local API enforcement, remote
+control and managed Free/Pro browser checks on disposable stations. After
+migrations, run `backend/test/license-plans-policy.sql`,
+`backend/test/cloud-listening-policy.sql` and `backend/test/cloud-authoring-policy.sql`
+in the project's SQL editor; each rolls back its synthetic accounts and data.
+
+## Manual approvals and transfers
+
+Legacy pending requests may still be approved by an administrator after review:
+
+```sql
 update public.lumen_workspaces
 set license_status = 'approved', approved_at = now(), valid_until = null
 where id = '<reviewed-workspace-uuid>' and license_status = 'pending';
 ```
 
-Set `valid_until` for a time-limited entitlement. `null` means approval remains
-valid until suspended; each offline lease still expires within 30 days.
+New confirmed accounts no longer need this approval step. Existing suspension
+and one-computer activation rules remain in place. Approval sends no email.
 
-For a normal transfer, the operator opens **Settings → Workspace license →
+For a normal transfer, the operator opens **Settings → Account & billing →
 Sign out & release this computer**. Stop streaming, recording, listening and the
 Studio engine, and close projection windows first. A confirmation explains that
 content stays on the station; exporting a `.lumen` backup is a separate action.
@@ -99,8 +160,7 @@ minutes while Lumen is open. It retains the last verified
 release when offline. The network checks are outside the rendering/audio loops.
 
 - A newer compatible release shows a dismissible branded banner. Its version is
-  remembered for this window session; details remain in Settings → Workspace
-  license. A new version or required-update escalation shows the banner again.
+  remembered for this window session; details remain in Settings → Account & billing. A new version or required-update escalation shows the banner again.
 - A release whose `minimum_version` is above this app's version shows a required
   banner without a dismiss button. There is no automatic blocking modal.
 - A session admitted before that requirement arrives retains permission to run
@@ -137,15 +197,28 @@ installer verification; the manual browser download is not verified by Lumen.
 
 ## Before inviting customers
 
-- Configure and test Supabase Auth custom SMTP and the confirmation/reset redirect
-  pages. LAB currently has email confirmation enabled. Authentication tests with
-  confirmed diagnostic users do not establish delivery to customer inboxes.
-  Dashboard inspection on 1 December 2026 found custom SMTP enabled through
-  Resend, sender name **Sanflavva**, Site URL `http://localhost:3000`, and no
-  allowlisted redirect URLs. Confirm the intended sender/domain and a hosted
-  Lumen confirmation destination before treating signup as customer-ready.
-  These project-wide settings were inspected, not changed, during the new-user
-  walkthrough. A real inbox signup/confirmation test is still outstanding.
+- Lumen 1.1.4 confirms signup and recovers passwords inside the app using email
+  codes, so these flows do not depend on a hosted callback or the project Site URL.
+  On 5 December 2026, LAB's **Confirm sign up** and **Reset password** templates
+  were updated from `supabase/templates/confirmation.html` and `recovery.html`;
+  subjects are **Confirm your Lumen email** and **Reset your Lumen password**.
+  The existing Resend SMTP configuration is retained, with sender name **Lumen**.
+  Email confirmation remains required; the app matches the project's existing
+  eight-digit OTP setting (one-hour expiry). Keep these settings aligned when
+  provisioning another project. No service-role key is needed in the app.
+  The confirmation email retains a legacy link for older clients; its redirect
+  still needs a hosted destination before public release (Site URL remains
+  `http://localhost:3000`). The product owner confirmed real inbox password
+  recovery on 5 December 2026; a fresh signup delivery walkthrough remains.
+  Recovery validates the code and owner server-side before changing the password,
+  updates the local offline password, revokes local sessions, and requires a fresh
+  sign-in. A rejected password (including one matching the old password) keeps
+  a verified recovery authorization for up to ten minutes in backend memory,
+  bound to an HttpOnly, SameSite=Strict cookie. The cloud token never reaches the
+  UI or disk. Corrections reuse that authorization instead of consuming the
+  single-use email code again. Resending, cancelling, signing in, success,
+  expiry or closing the app clears it. It never changes station ownership,
+  notes, media or licenses.
 - Enable leaked-password protection where available; LAB currently reports it
   disabled. Provide a support process for password recovery and machine transfer.
 - Host and publish real installers for each supported OS/architecture. Test Windows
@@ -184,8 +257,8 @@ banner during measured projection, recording and loopback RTMPS/HLS streaming;
 no external destination is published to. The browser fixture uses a synthetic
 release and never inserts test releases into LAB.
 
-Packaged smoke checks now require two manually approved diagnostic accounts with
-no active installations. Provide an owner-only temporary JSON file containing
+Packaged smoke checks require two approved diagnostic accounts with no active
+installations. Grant temporary Pro access when checking paid features. Provide an owner-only temporary JSON file containing
 `[{"email":"...","password":"..."},{"email":"...","password":"..."}]` through
 `LUMEN_SMOKE_ACCOUNTS_FILE`. Set their license end dates to a short test window.
 The packaged binary always enforces activation, including smoke mode. Delete the
@@ -255,7 +328,8 @@ Fresh managed desktop apps use their existing installation proof. Stations with
 an explicitly configured provider key retain the previous direct connection;
 those credentials are never copied to a fresh installation. Every managed
 status and token request validates the proof,
-non-revoked installation, approved workspace and expiry against the server.
+non-revoked installation, approved workspace, active Pro plan and expiry against
+the server. Direct-provider-key paths also enforce the local signed Pro plan.
 Status checks do not mint tokens. Only the authenticated backend WebSocket
 bridge obtains a credential on Start. Audio goes directly from the station
 backend to the speech provider, not through Supabase.
@@ -267,7 +341,7 @@ a token copied during that short window can open concurrent sessions. Server
 counters limit issuance attempts to one per five seconds, 30 per hour and 120
 per day per workspace; they are not a strict cap on paid audio minutes. Maintain
 provider account usage/billing limits and monitoring. These counters contain no
-audio, transcripts or credential values. Approval changes block new starts;
+audio, transcripts or credential values. Approval and plan changes block new starts;
 already-issued tokens and active streams are not remotely revoked by this flow.
 
 Fresh-install acceptance: activate a disposable station without any provider
@@ -280,7 +354,7 @@ This cloud service setup must accompany deployment to a different project.
 ### Live Mac acceptance check
 
 Run the installed application with a newly created disposable profile and an
-approved diagnostic workspace that has no active installation:
+approved Pro diagnostic workspace that has no active installation:
 
 ```sh
 LUMEN_SMOKE_ACCOUNTS_FILE=/private/path/diagnostic-accounts.json \
@@ -315,8 +389,8 @@ and authenticated client roles cannot execute the key-reading function.
 `lumen-authoring/generate` accepts only `notes-cleanup`, `lyrics-cleanup` and
 `recap`. The local backend supplies the activated installation ID and proof;
 the renderer never receives that proof or the provider credential. The Edge
-Function validates the current installation, workspace approval and expiry on
-every request, then reserves usage before contacting the provider.
+Function validates the current installation, workspace approval, active Pro plan
+and expiry on every request, then reserves usage before contacting the provider.
 
 The existing owner-approved OpenAI credential is encrypted in LAB Vault as
 `lumen_authoring_api_key_v1`; only the service-role-only `lumen_authoring_key()`

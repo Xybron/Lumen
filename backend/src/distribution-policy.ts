@@ -9,6 +9,8 @@ export function readSigned(document: SignedDocument, publicKey: string): any {
 export function verifyLicense(document: SignedDocument, publicKey: string, expected: { issuer: string; deviceId: string; ownerId: string }, now = Date.now(), lastSeen = 0): LicenseGrant {
   const value = readSigned(document, publicKey);
   if (value.kind !== 'license' || value.version !== 1 || value.issuer !== expected.issuer || value.deviceId !== expected.deviceId || value.ownerId !== expected.ownerId
+    || (value.plan !== undefined && value.plan !== 'free' && value.plan !== 'pro')
+    || (value.proExpiresAt != null && (!Number.isSafeInteger(value.proExpiresAt) || value.proExpiresAt <= 0))
     || typeof value.workspaceId !== 'string' || typeof value.name !== 'string' || !Number.isSafeInteger(value.issuedAt) || !Number.isSafeInteger(value.expiresAt)
     || value.expiresAt <= value.issuedAt || value.expiresAt - value.issuedAt > 30 * 86400) throw new Error('This activation does not belong to this computer. Sign in to activate it.');
   if (now + 5 * 60000 < lastSeen || value.issuedAt * 1000 > now + 5 * 60000) throw new Error('Check this computer’s date and time, then reconnect to renew your license.');

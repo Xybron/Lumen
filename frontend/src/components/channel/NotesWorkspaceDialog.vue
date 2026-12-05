@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
+import ProBadge from '@/components/licensing/ProBadge.vue';
+import { useAccessStore } from '@/stores/access';
 import EmptyStateArtwork from '@/components/empty-state/EmptyStateArtwork.vue';
 import ListeningMethodPicker from './ListeningMethodPicker.vue';
 import TextCleanupField from './TextCleanupField.vue';
@@ -38,6 +40,7 @@ import type { NotesDocument,NotesDraft,NotesSegment } from '../../../../shared/n
 
 const props=defineProps<{open:boolean;channel:Channel|null;item:Item|null;series:Item[];commit:(items:Item[])=>Promise<boolean>}>();
 const {confirmAction}=useConfirmation();
+const access=useAccessStore();
 const presenter=useChannelPresenter(()=>props.channel?.id);
 const {targets:presentTargets,targetId:presentTarget,canPresent:canPresentChannel}=presenter;
 const presenting=ref(false),recapOpen=ref(false);
@@ -67,6 +70,7 @@ function applyGeneratedNote(document:NotesDocument){
 const recapSelection=ref<{ids:number[];text:string}|undefined>();
 const phraseMenuOpen=ref(false),phraseMenuLayer=useOverlayLayer(()=>phraseMenuOpen.value);
 async function openRecap(selection=false){
+  if ((selection || !recapCount.value) && !access.requirePro('create-share')) return;
   const snapshot=selection?{ids:selectedPhrases.value.map(phrase=>phrase.id),text:selectedText.value}:undefined;
   if(selection&&!snapshot?.ids.length)return;
   if(await flushDraft()){recapSelection.value=snapshot;recapOpen.value=true;}
@@ -187,6 +191,7 @@ async function refreshLink(){
   finally{refreshingLink=false;if(refreshQueued){refreshQueued=false;void refreshLink();}}
 }
 async function linkTranscript(){
+  if (!access.requirePro('listen')) return;
   const current=shared.session;if(!current||!canEdit.value||linkBusy.value)return;
   const sequence=generation,path=endpoint.value;
   if(!await confirmPublish()||sequence!==generation||shared.session?.id!==current.id)return;
@@ -343,6 +348,7 @@ async function confirmPublish(mode=listenMode.value){
   return mode!=='automatic'||await confirmAction({title:'Enable Auto publish for Notes?',description:'Completed, clear phrases will appear live on this Notes channel. Your written draft stays unchanged.',details:['This affects every output using this channel.','Manual slide controls turn off Auto publish.'],confirmLabel:'Enable Auto publish',tone:'live'});
 }
 async function startListening(){
+  if (!access.requirePro('listen')) return;
   if(shared.session||producer.active||!canEdit.value||!modelReady.value||source.value==='microphone'&&(!canUse.value||missing.value))return;
   const sequence=generation;
   if(!await confirmPublish()||sequence!==generation||shared.session)return;
@@ -546,7 +552,7 @@ onBeforeUnmount(()=>{endPhraseDrag();clearTimeout(autosaveTimer);++generation;++
         <div class="notes-header-actions">
           <span class="notes-save-state" role="status"><LoaderCircle v-if="saving" :size="12" class="notes-spin" /><Check v-else-if="!dirty" :size="12" />{{saving?'Saving draft…':dirty?'Unsaved draft':'Draft saved'}}</span>
 
-          <Button variant="outline" class="notes-header-button" :disabled="loading || !privateDocument" @click="openRecap(false)"><Images v-if="recapCount" :size="15"/><Share2 v-else :size="15" /><span>{{recapCount===null?'Creatives':recapCount?'View creatives':'Create & share'}}</span></Button>
+          <Button variant="outline" class="notes-header-button" :disabled="loading || !privateDocument" @click="openRecap(false)"><Images v-if="recapCount" :size="15"/><Share2 v-else :size="15" /><span>{{recapCount===null?'Creatives':recapCount?'View creatives':'Create & share'}}</span><ProBadge feature="create-share"/></Button>
         </div>
       </DialogHeader>
       <div v-if="loading" class="notes-loading" role="status"><LoaderCircle :size="22" class="notes-spin" />Opening your notes…</div>
@@ -555,8 +561,8 @@ onBeforeUnmount(()=>{endPhraseDrag();clearTimeout(autosaveTimer);++generation;++
       <div v-if="privateDocument" ref="workspaceElement" class="notes-workspace" :inert="restoringView" :class="{'is-restoring':restoringView}" @scroll.capture="refreshDropMarker">
         <aside class="notes-transcript-pane" aria-label="Private transcript">
           <header class="notes-pane-heading notes-transcript-heading"><h3>Transcript</h3>
-          <Popover v-model:open="listenOpen">
-            <PopoverTrigger as-child><Button variant="outline" class="notes-header-button notes-listen-trigger" :class="{'is-listening':linked}" aria-label="Open listening controls" :aria-expanded="listenOpen"><AudioLines :size="15" /><span>{{linked?'Listening':shared.session?'Link listening':'Lumen Listen'}}</span></Button></PopoverTrigger>
+          <Popover :open="listenOpen" @update:open="(!$event || linked || access.requirePro('listen')) && (listenOpen=$event)">
+            <PopoverTrigger as-child><Button variant="outline" class="notes-header-button notes-listen-trigger" :class="{'is-listening':linked}" aria-label="Open listening controls" :aria-expanded="listenOpen"><AudioLines :size="15" /><span>{{linked?'Listening':shared.session?'Link listening':'Lumen Listen'}}</span><ProBadge feature="listen"/></Button></PopoverTrigger>
             <PopoverContent align="end" :side-offset="8" :collision-padding="12" class="notes-listen-popover" aria-label="Lumen Listen">
               <header class="nl-heading"><span class="nl-brand"><AudioLines :size="19" /></span><h3>Lumen Listen</h3><button class="nl-icon" aria-label="Close listening controls" @click="listenOpen=false"><X :size="16" /></button></header>
               <template v-if="!audioSettings">
@@ -615,10 +621,10 @@ onBeforeUnmount(()=>{endPhraseDrag();clearTimeout(autosaveTimer);++generation;++
           </div>
           </ContextMenuTrigger><ContextMenuPortal><ContextMenuContent class="notes-phrase-menu" :style="{zIndex:phraseMenuLayer.zIndex.value}" :collision-padding="12">
             <ContextMenuItem :disabled="!selectedPhrases.length||!canEdit" @select="useSelection"><ArrowDownToLine :size="14"/>Insert into notes</ContextMenuItem>
-            <ContextMenuItem :disabled="!selectedPhrases.length||!canEdit" @select="openRecap(true)"><Share2 :size="14"/>Create &amp; share selection</ContextMenuItem>
+            <ContextMenuItem :disabled="!selectedPhrases.length||!canEdit" @select="openRecap(true)"><Share2 :size="14"/>Create &amp; share selection<ProBadge feature="create-share"/></ContextMenuItem>
           </ContextMenuContent></ContextMenuPortal></ContextMenuRoot>
           <div v-if="hasTranscriptContent" class="notes-transcript-follow"><span v-if="followTranscript">Following latest</span><button v-else class="notes-latest" @click="jumpToLatest"><ArrowDownToLine :size="13" />Jump to latest</button></div>
-          <footer v-if="privateDocument.segments.length" class="notes-insert-footer"><span role="status">{{selectedPhrases.length?`${selectedPhrases.length} ${selectedPhrases.length===1?'phrase':'phrases'} selected`:'Shift-click for a range · Drag into notes'}}</span><div class="notes-insert-actions"><button v-if="selectedPhrases.length" class="notes-clear-selection" aria-label="Clear phrase selection" aria-keyshortcuts="Escape" title="Clear selection (Esc)" @click="clearPhraseSelection">Clear</button><button class="notes-insert-button" :disabled="!selectedPhrases.length||!canEdit" @click="useSelection"><ArrowDownToLine :size="13" />Insert into notes</button><button class="notes-create-selection" :disabled="!selectedPhrases.length||!canEdit" @click="openRecap(true)"><Share2 :size="13"/>Create &amp; share</button></div><small v-if="uncertain" class="notes-transcript-review">{{uncertain}} {{uncertain===1?'passage needs':'passages need'}} checking</small></footer>
+          <footer v-if="privateDocument.segments.length" class="notes-insert-footer"><span role="status">{{selectedPhrases.length?`${selectedPhrases.length} ${selectedPhrases.length===1?'phrase':'phrases'} selected`:'Shift-click for a range · Drag into notes'}}</span><div class="notes-insert-actions"><button v-if="selectedPhrases.length" class="notes-clear-selection" aria-label="Clear phrase selection" aria-keyshortcuts="Escape" title="Clear selection (Esc)" @click="clearPhraseSelection">Clear</button><button class="notes-insert-button" :disabled="!selectedPhrases.length||!canEdit" @click="useSelection"><ArrowDownToLine :size="13" />Insert into notes</button><button class="notes-create-selection" :disabled="!selectedPhrases.length||!canEdit" @click="openRecap(true)"><Share2 :size="13"/>Create &amp; share<ProBadge feature="create-share"/></button></div><small v-if="uncertain" class="notes-transcript-review">{{uncertain}} {{uncertain===1?'passage needs':'passages need'}} checking</small></footer>
         </aside>
         <section ref="writingElement" class="notes-writing-pane" aria-label="Notes editor">
           <div class="notes-pane-heading"><div><NotebookPen :size="15" /><h3>Your notes</h3></div><span class="notes-small-label">PRIVATE DRAFT</span></div>

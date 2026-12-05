@@ -5,7 +5,7 @@ import os from 'node:os';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { z } from 'zod';
-import { distribution, type AccessStatus, type LicenseGrant, type SignedDocument } from '../../shared/distribution.js';
+import { distribution, licensePlan, proFeatures, type ProFeature, type AccessStatus, type LicenseGrant, type SignedDocument } from '../../shared/distribution.js';
 import { readSigned, releasePolicy, verifyLicense } from './distribution-policy.js';
 import { createUser, login, readSession, parseCookie, SESSION_COOKIE, SESSION_TTL_MS, updatePassword } from './auth.js';
 import { WorkspaceSettingsStore } from './workspace-settings.js';
@@ -21,7 +21,10 @@ const savedSchema = z.object({
   localUserId: z.string().optional(), lease: signedSchema.optional(), release: signedSchema.optional(), complete: z.boolean(), lastSeen: z.number().finite().nonnegative(),
 });
 type Saved = z.infer<typeof savedSchema>;
-export class AccessError extends ProductionError { constructor(message: string, status = 400) { super(status, message); } }
+const RECOVERY_COOKIE = 'lumen_recovery';
+const RECOVERY_TTL_MS = 10 * 60 * 1000;
+export class AccessError extends ProductionError { constructor(message: string, status = 400, readonly code?: string) { super(status, message); } }
+class RecoveryPasswordError extends AccessError {}
 
 export class DistributionAccess {
   readonly managed = process.env.LUMEN_DISTRIBUTION === '1';
@@ -35,11 +38,16 @@ export class DistributionAccess {
   setStationGuards(activity: () => string | null, released: () => void) { this.activity = activity; this.released = released; }
   get releasing() { return !!this.state?.releasePending; }
   get productionAllowed() { return !this.managed || (this.admitted && this.productionAdmitted && !this.state?.releasePending); }
+  get plan() { return this.managed ? licensePlan(this.grant()) : 'pro' as const; }
+  hasFeature(_feature: ProFeature) { return !this.managed || (this.productionAllowed && this.plan === 'pro'); }
+  assertFeature = (feature: ProFeature) => {
+    if (!this.hasFeature(feature)) throw new AccessError(`${({ listen: 'Lumen Listen', remote: 'Remote Control', 'create-share': 'Create & Share', 'ai-writing': 'AI writing assistance' })[feature]} requires Lumen Pro. View your plan in Settings → Account & billing.`, 402);
+  };
   assertProduction = () => { if (!this.productionAllowed) throw new AccessError(this.state?.releasePending ? 'Finish releasing this computer before starting production.' : 'Install the required update before starting production.', 402); };
   private canRelease() { return !!this.state && !this.state.released && !!(this.state.complete || this.state.lease || this.state.releasePending); }
   private releaseReason() { return this.activity() || (this.operations ? 'Wait for the current operation to finish.' : null); }
   private admit() { this.admitted = true; if (this.ready()) this.productionAdmitted = true; }
-  close() { clearInterval(this.timer); }
+  close() { clearInterval(this.timer); this.clearRecovery(); }
   private state!: Saved;
   private issue: string | null = null;
   private updateError: string | null = null;
@@ -47,6 +55,14 @@ export class DistributionAccess {
   private otherComputer: string | null = null;
   private pendingWorkspace: AccessStatus['workspace'] = null;
   private tokens = new Map<string, string>();
+  // A verified email code is single-use. Keep its short-lived authorization
+  // server-side so a rejected password can be corrected without reusing the OTP.
+  private recovery?: { id: string; email: string; ownerId: string; accessToken: string; expiresAt: number };
+  private recoveryTimer?: NodeJS.Timeout;
+  private clearRecovery(res?: Response) {
+    this.recovery = undefined; clearTimeout(this.recoveryTimer);
+    res?.clearCookie(RECOVERY_COOKIE, { path: '/api/access', httpOnly: true, sameSite: 'strict' });
+  }
   private checking: Promise<void> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private writes: Promise<void> = Promise.resolve();
@@ -72,7 +88,7 @@ export class DistributionAccess {
     this.router.post('/access/:action', (req, res) => {
       const task = this.queue.then(() => this.action(req, res));
       this.queue = task.catch(() => {});
-      void task.catch(error => res.status(error instanceof AccessError ? error.status : 400).json({ error: error instanceof z.ZodError ? 'Check the details you entered.' : error.message || 'Please try again.' }));
+      void task.catch(error => res.status(error instanceof AccessError ? error.status : 400).json({ error: error instanceof z.ZodError ? 'Check the details you entered.' : error.message || 'Please try again.', ...(req.params.action === 'reset-password' ? { recoveryVerified: error instanceof RecoveryPasswordError } : {}) }));
     });
   }
   async init() {
@@ -118,6 +134,8 @@ export class DistributionAccess {
     return { canRelease: this.canRelease(), productionAllowed: this.productionAllowed, releasePending: !!this.state?.releasePending, released: !!this.state?.released,
       releaseBlockedReason: this.releaseReason(), otherComputer: this.otherComputer,
       managed: this.managed, checking: !!this.checking, admitted: this.admitted, ready: this.ready(), complete: this.state?.complete ?? false,
+      plan: this.plan, proExpiresAt: grant?.proExpiresAt ? new Date(grant.proExpiresAt * 1000).toISOString() : null,
+      features: Object.fromEntries(proFeatures.map(feature => [feature, this.hasFeature(feature)])) as AccessStatus['features'],
       account: this.state?.email ? { email: this.state.email, signedIn: !!user && user.id === this.state.localUserId } : null,
       workspace: this.pendingWorkspace ?? (grant ? { id: grant.workspaceId, name: grant.name, location: grant.location, license_status: 'approved' } : null),
       offlineUntil: grant ? new Date(grant.expiresAt * 1000).toISOString() : null, issue: this.issue,
@@ -126,6 +144,14 @@ export class DistributionAccess {
   middleware = (req: Request, res: Response, next: NextFunction) => {
     if (this.managed && !this.admitted) return res.status(402).json({ error: 'Complete activation before opening your workspace.' });
     const mutation = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+    // Express routes accept case variants and an optional trailing slash.
+    const routePath = req.path.toLowerCase().replace(/\/+$/, '');
+    // Gate new paid work, including stations with their own provider key. Stops,
+    // heartbeats and saved creative reads/exports remain available after expiry.
+    const feature: ProFeature | null = req.method === 'POST' && routePath === '/worship/cleanup' ? 'ai-writing'
+      : req.method === 'POST' && /^\/notes\/.*\/recap\/generate$/.test(routePath) ? 'create-share'
+      : ['POST', 'PATCH'].includes(req.method) && (/^\/(worship\/channels\/[^/]+|notes\/.*)\/listening(?:\/link)?$/.test(routePath) || routePath === '/listening/shared/input' || routePath === '/worship/listening/model') ? 'listen' : null;
+    if (feature && !this.hasFeature(feature)) return res.status(402).json({ error: 'This feature requires Lumen Pro. View your plan in Settings → Account & billing.', code: 'PRO_REQUIRED', feature });
     if (this.managed && mutation) {
       if (this.state.releasePending) return res.status(409).json({ error: 'This computer is being released. Finish the release before making changes.' });
       // Preparation, notes and file export remain available. These endpoints drive
@@ -139,19 +165,20 @@ export class DistributionAccess {
     }
     next();
   };
-  private async remote(endpoint: string, body?: unknown, token?: string, auth = false): Promise<any> {
+  private async remote(endpoint: string, body?: unknown, token?: string, auth = false, method?: 'PUT'): Promise<any> {
     let response: globalThis.Response;
     try { response = await fetch(`${distribution.url}/${auth ? 'auth/v1/' : 'functions/v1/lumen-distribution/'}${endpoint}`, {
-      method: body === undefined ? 'GET' : 'POST', headers: { apikey: distribution.publishableKey, 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      method: method ?? (body === undefined ? 'GET' : 'POST'), headers: { apikey: distribution.publishableKey, 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(6000),
     }); } catch { throw new AccessError('Could not connect. Check your internet connection and try again.', 503); }
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new AccessError(result.error_description || result.msg || result.message || result.error || 'The service is temporarily unavailable.', response.status);
+    if (!response.ok) throw new AccessError(result.error_description || result.msg || result.message || result.error || 'The service is temporarily unavailable.', response.status, result.error_code || result.code);
     return result;
   }
   private async listeningRequest(action:'status'|'token') {
     if (!this.managed || !this.productionAllowed || !this.state?.complete || this.state.released)
       throw new AccessError('Activate this computer to use cloud listening.', 403);
+    this.assertFeature('listen');
     let response: globalThis.Response;
     try {
       response = await fetch(`${distribution.url}/functions/v1/lumen-listening/${action}`, {
@@ -183,6 +210,7 @@ export class DistributionAccess {
   async authoring(operation:AuthoringOperation,input:unknown,signal?:AbortSignal):Promise<{result:unknown;model:string}> {
     if (!this.managed || !this.productionAllowed || !this.state?.complete || this.state.released)
       throw new AccessError('Activate this computer to use intelligent authoring.',403);
+    this.assertFeature(operation === 'recap' ? 'create-share' : 'ai-writing');
     // Validate locally too. No caller-controlled URLs, prompts, models or keys.
     authoringRequest(operation,input);
     let response:globalThis.Response;
@@ -248,7 +276,7 @@ export class DistributionAccess {
       lease: undefined, releasePending: false, released: true, complete: false };
     try { await this.save(); } catch (error) { this.state = previous; throw error; }
     getDb().prepare('DELETE FROM sessions WHERE user_id = ?').run(this.state.localUserId);
-    this.tokens.clear(); this.admitted = false; this.productionAdmitted = false; this.denied = false; this.issue = null;
+    this.clearRecovery(res); this.tokens.clear(); this.admitted = false; this.productionAdmitted = false; this.denied = false; this.issue = null;
     this.released();
     res.clearCookie(SESSION_COOKIE, { httpOnly: true, sameSite: 'strict', path: '/' });
     return res.json({ released: true });
@@ -257,12 +285,73 @@ export class DistributionAccess {
     if (!this.managed) throw new AccessError('This development station does not use online activation.');
     await this.checking;
     const action = String(req.params.action);
-    if (action === 'signup' || action === 'signin') {
+    if (action === 'cancel-recovery') { this.clearRecovery(res); return res.json({ ok: true }); }
+    if (['signup', 'signin', 'resend-signup', 'confirm-signup', 'recover', 'reset-password'].includes(action)) {
       this.attempts = this.attempts.filter(t => t > Date.now() - 60000);
       if (this.attempts.length >= 6) throw new AccessError('Please wait a minute before trying again.', 429);
       this.attempts.push(Date.now());
-      const { email, password } = credentials.parse(req.body);
+      const { email } = credentials.pick({ email: true }).parse(req.body);
       if (this.state.email && this.state.email !== email) throw new AccessError('Sign in with this workspace’s account. Contact Lumen to transfer ownership.', 409);
+      if (action === 'recover') {
+        this.clearRecovery(res);
+        await this.remote('recover', { email }, undefined, true);
+        return res.json({ ok: true });
+      }
+      if (action === 'reset-password' || action === 'confirm-signup') {
+        // Validate the new password before consuming the one-time code.
+        const password = action === 'reset-password' ? credentials.shape.password.parse(req.body.password) : undefined;
+        if (action === 'reset-password' && this.releaseReason()) throw new AccessError('Stop production and wait for active operations to finish before resetting your password.', 409);
+        const cookie = parseCookie(req.headers.cookie, RECOVERY_COOKIE);
+        let recovery = action === 'reset-password' && this.recovery && this.recovery.id === cookie && this.recovery.email === email && this.recovery.expiresAt > Date.now() ? this.recovery : undefined;
+        if (!recovery) {
+          const { token } = z.object({ token: z.string().trim().regex(/^\d{8}$/) }).parse(req.body);
+          let auth;
+          try { auth = await this.remote('verify', { email, token, type: action === 'reset-password' ? 'recovery' : 'email' }, undefined, true); }
+          catch (e) {
+            if (e instanceof AccessError && (e.code === 'otp_expired' || e.status === 403))
+              throw new AccessError('This code is invalid, has already been used, or has expired. Request a new code and use the latest email.', 403);
+            throw e;
+          }
+          if (!auth.access_token || !auth.user?.id || !auth.user.email_confirmed_at || auth.user.email?.toLowerCase() !== email)
+            throw new AccessError('The email could not be verified. Request a new code and try again.', 401);
+          if (this.state.ownerId && this.state.ownerId !== auth.user.id) throw new AccessError('This computer belongs to another account.', 409);
+          if (action === 'confirm-signup') return res.json({ ok: true });
+          this.clearRecovery();
+          recovery = this.recovery = { id: randomBytes(32).toString('hex'), email, ownerId: auth.user.id, accessToken: auth.access_token, expiresAt: Date.now() + RECOVERY_TTL_MS };
+          this.recoveryTimer = setTimeout(() => this.clearRecovery(), RECOVERY_TTL_MS); this.recoveryTimer.unref();
+          res.cookie(RECOVERY_COOKIE, recovery.id, { path: '/api/access', httpOnly: true, sameSite: 'strict', maxAge: RECOVERY_TTL_MS });
+        }
+        if (this.state.ownerId && this.state.ownerId !== recovery.ownerId) { this.clearRecovery(res); throw new AccessError('This computer belongs to another account.', 409); }
+        if (password !== undefined) {
+          try { await this.remote('user', { password }, recovery.accessToken, true, 'PUT'); }
+          catch (e) {
+            if (e instanceof AccessError && [401,403].includes(e.status)) {
+              this.clearRecovery(res); throw new AccessError('Your recovery session has ended. Request a new code to continue.', e.status);
+            }
+            const message = e instanceof AccessError && e.code === 'same_password'
+              ? 'Choose a different password from the one you currently use.' : (e as Error).message;
+            throw new RecoveryPasswordError(`${message} Your code is verified; you can try again here.`, e instanceof AccessError ? e.status : 503);
+          }
+          // Keep offline credentials in sync without changing station ownership,
+          // content or its license. Recovery never admits a production session.
+          if (this.state.localUserId && this.state.ownerId === recovery.ownerId) {
+            getDb().transaction(() => {
+              updatePassword(this.state.localUserId!, password);
+              getDb().prepare('DELETE FROM sessions WHERE user_id = ?').run(this.state.localUserId);
+            })();
+          }
+          this.clearRecovery(res); this.tokens.clear(); this.admitted = false; this.productionAdmitted = false; this.released();
+          res.clearCookie(SESSION_COOKIE, { path: '/' });
+        }
+        // Supabase credentials remain backend-only; sign in normally afterwards.
+        return res.json({ ok: true });
+      }
+      if (action === 'resend-signup') {
+        // Only resend signup confirmation, never a caller-selected email action.
+        await this.remote('resend', { type: 'signup', email }, undefined, true);
+        return res.json({ verifyEmail: true });
+      }
+      const { password } = credentials.parse(req.body);
       if (action === 'signup') {
         await this.remote('signup', { email, password }, undefined, true);
         return res.json({ verifyEmail: true });
@@ -279,6 +368,7 @@ export class DistributionAccess {
       const session = login(email,password)!;
       this.state.ownerId = auth.user.id; this.state.email = email; this.state.localUserId = local.id;
       this.pendingWorkspace = workspace; this.tokens.clear(); this.tokens.set(session.sessionId, auth.access_token);
+      this.clearRecovery(res);
       await this.save();
       res.cookie(SESSION_COOKIE, session.sessionId, { httpOnly: true, sameSite: 'strict', maxAge: SESSION_TTL_MS, path: '/' });
       return res.json({ ok: true });
@@ -288,6 +378,12 @@ export class DistributionAccess {
     if (action === 'release') return this.releaseComputer(req, res);
     if (this.state.releasePending && action !== 'check') throw new AccessError('Finish releasing this computer before activating it again.', 409);
     if (action === 'check') { await this.check(); return res.json(this.status(req)); }
+    if (action === 'upgrade-status' || action === 'upgrade-request') {
+      if (!this.grant() || !this.state.complete) throw new AccessError('Activate this computer before requesting an upgrade.', 402);
+      if (action === 'upgrade-request' && req.body?.confirmed !== true) throw new AccessError('Confirm your Pro upgrade request first.');
+      const result = await this.remote(action, { deviceId: this.state.deviceId, secret: this.state.secret });
+      return res.json(result);
+    }
     if (action === 'enter') {
       if (!this.ready()) throw new AccessError(this.update()?.required ? 'Install the required update before starting a session.' : this.issue || 'Activate this computer to continue.', 402);
       this.state.complete = true; this.state.lastSeen = Math.max(Date.now(), this.state.lastSeen); await this.save(); this.admit();

@@ -48,6 +48,7 @@ interface WorshipAdapter {
 }
 export interface MobileGatewayOptions { origin: string; host: string; port: number; key: Buffer; cert: Buffer }
 export interface MobileControllerOptions {
+  assertRemote?: () => void;
   assertProduction?: () => void;
   workspaceId: string; production: ProductionAdapter; worship: WorshipAdapter; relay: RelayHandle;
   content(): Promise<Content>; frontendDir: string; allowedLocalOrigins: string[];
@@ -112,6 +113,7 @@ export async function createMobileController(options: MobileControllerOptions) {
     if (value.count > limit) throw new ProductionError(429, 'Too many requests. Try again shortly.');
   }
   function boundary(req: Request, gateway: boolean, mutation = false) {
+    if (req.method !== 'DELETE') options.assertRemote?.();
     if (closing) throw new ProductionError(503, 'The station is shutting down.');
     const allowed = gateway ? new Set([gatewayOrigin!.origin]) : localOrigins;
     if (!gateway && !loopback(req.socket.remoteAddress)) throw new ProductionError(403, 'Use the dedicated secure phone address.');
@@ -136,6 +138,7 @@ export async function createMobileController(options: MobileControllerOptions) {
   function release(id: string) { if (lease?.deviceId === id) lease = null; }
   function revoke(id: string) { for (const [hash, device] of devices) if (device.id === id) { release(id); devices.delete(hash); } for (const [key, viewer] of viewers) if (viewer.deviceId === id) { viewer.ws.terminate(); viewers.delete(key); } }
   function authorize(device: Device, requiredLease?: string, permission?: keyof MobilePermissions, channelId?: string) {
+    options.assertRemote?.();
     options.assertProduction?.();
     prune(); if (devices.get(device.tokenHash) !== device) throw new ProductionError(401, 'This phone was disconnected. Pair again from Studio.');
     const user = issuer(device);

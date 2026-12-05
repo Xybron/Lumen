@@ -10,6 +10,7 @@ const directory=process.env.LUMEN_DATA_DIR, keyfile=path.join(directory,'fixture
 let pem;try{pem=await fs.readFile(keyfile,'utf8')}catch{pem=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'pem'});await fs.writeFile(keyfile,pem,{mode:0o600});}
 const privateKey=createPrivateKey(pem);distribution.publicKey=createPublicKey(privateKey).export({type:'spki',format:'pem'});
 const nativeFetch=globalThis.fetch;
+let plan=process.env.LUMEN_TEST_PLAN || 'pro', proExpiresAt=null, upgradeRequest=null;
 let mode=process.env.LUMEN_TEST_RELEASE || 'none', online=true, released=false, cloudDenied=false, cloudChecks=0, cloudTokens=0, proof;
 const owner='3be6cf05-c388-4456-a6f5-2decd2fe18de', workspace={id:'4be6cf05-c388-4456-a6f5-2decd2fe18de',name:'Light & Life Church',location:'Accra',license_status:'approved'};
 function signed(value){const payload=Buffer.from(JSON.stringify(value)).toString('base64url');return{payload,signature:sign(null,Buffer.from(payload),privateKey).toString('base64url')}}
@@ -24,12 +25,18 @@ globalThis.fetch=async(input,init)=>{
   if(url.endsWith('/status')){cloudChecks++;return json({available:true});}
   if(url.endsWith('/token')){cloudTokens++;return json({token:'synthetic-token-not-a-provider-key'});}
  }
+ if(url.endsWith('/upgrade-status')||url.endsWith('/upgrade-request')) {
+  if(!proof||proof.deviceId!==body.deviceId||proof.secret!==body.secret||released)return json({error:'Invalid activation'},403);
+  const alreadyPro=plan==='pro'&&(proExpiresAt===null||proExpiresAt*1000>Date.now());
+  if(url.endsWith('/upgrade-request')&&!alreadyPro&&!upgradeRequest)upgradeRequest={id:'5be6cf05-c388-4456-a6f5-2decd2fe18de',status:'pending',requestedAt:new Date().toISOString(),reviewedAt:null};
+  return json({alreadyPro,request:upgradeRequest});
+ }
  if(url.endsWith('/workspace'))return json({workspace});
  if(url.endsWith('/release')){released=true;return json({released:true});}
  if(url.endsWith('/renew')&&released)return json({error:'Released'},403);
- if(url.endsWith('/activate')||url.endsWith('/renew')){proof=body;return json({lease:signed({kind:'license',issuer:distribution.issuer,version:1,workspaceId:workspace.id,ownerId:owner,deviceId:body.deviceId,name:workspace.name,location:workspace.location,issuedAt:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+30*86400})});}
+ if(url.endsWith('/activate')||url.endsWith('/renew')){proof=body;return json({lease:signed({kind:'license',issuer:distribution.issuer,version:1,plan,proExpiresAt,workspaceId:workspace.id,ownerId:owner,deviceId:body.deviceId,name:workspace.name,location:workspace.location,issuedAt:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+30*86400})});}
  return json({ok:true});
 };
-process.on('message',message=>{if(message.mode)mode=message.mode;if(typeof message.online==='boolean')online=message.online;if(typeof message.cloudDenied==='boolean')cloudDenied=message.cloudDenied;process.send({ack:message.id,cloudChecks,cloudTokens});});
+process.on('message',message=>{if(message.mode)mode=message.mode;if(message.plan)plan=message.plan;if('proExpiresAt' in message)proExpiresAt=message.proExpiresAt;if(typeof message.online==='boolean')online=message.online;if(typeof message.cloudDenied==='boolean')cloudDenied=message.cloudDenied;process.send({ack:message.id,cloudChecks,cloudTokens});});
 const {startLumenServer}=await import(pathToFileURL(backend).href);const station=await startLumenServer();
 process.send({ready:true});process.on('SIGTERM',()=>void station.close().then(()=>process.exit(0)));

@@ -240,7 +240,7 @@ async function launch(name) {
   page = await application.firstWindow({ timeout: 90000 });
   page.setDefaultTimeout(30000);
   page.on('pageerror', error => errors.push(`${name}: ${error.message}`));
-  await page.getByRole('heading', { name: sourceMode ? 'Sign in to your station' : /Your message/, exact: true }).waitFor({ timeout: 90000 });
+  await page.getByRole('heading', { name: sourceMode ? 'Sign in to your station' : 'Welcome back.', exact: true }).waitFor({ timeout: 90000 });
   const url = new URL(page.url());
   assert.equal(url.hostname, '127.0.0.1');
   assert.equal(url.pathname, '/studio');
@@ -254,10 +254,9 @@ async function launch(name) {
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   } else {
     const account = smokeAccounts[stations.length - 1];
-    await page.getByRole('button', { name: 'Already have an account? Sign in', exact: true }).click();
     await page.getByLabel('Email address', { exact: true }).fill(account.email);
     await page.getByLabel('Password', { exact: true }).fill(account.password);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByRole('button', { name: 'Sign in to Lumen', exact: true }).click();
     await page.getByRole('button', { name: 'Activate this computer', exact: true }).click();
     await page.getByRole('button', { name: 'Open Studio', exact: true }).click();
   }

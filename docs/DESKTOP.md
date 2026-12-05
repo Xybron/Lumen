@@ -517,6 +517,26 @@ the final track; Repeat queue returns to the first track. Changing modes never
 starts music: press Play or choose a track. **Monitor** controls local listening;
 music continues to feed Program's Main mix independently of monitoring.
 
+### Account-screen acceptance check
+
+After building and installing a local Mac update, the focused check below launches
+that installed app in a new `lumen-desktop-smoke-*` temporary station. It signs in
+with the first account in an explicitly supplied diagnostic-accounts file, checks
+Studio and Notes editing/presentation, and releases that diagnostic activation.
+Use an approved diagnostic workspace with no active installation. The check never
+opens or changes the operator's station, and never requests a recovery email or
+changes an account password.
+
+```sh
+LUMEN_SMOKE_ACCOUNTS_FILE=/absolute/path/to/diagnostic-accounts.json \
+  node desktop/scripts/check-account-entry.mjs /Applications/Lumen.app
+```
+
+Email delivery and a real password reset are a separate operator walkthrough:
+choose **Forgot password?**, enter the account email, then enter the eight-digit
+code and a new password. Sign in again after the success message. This does not
+reset station content or change the workspace license.
+
 ### Local Mac update retention
 
 Use `node desktop/scripts/update-mac.mjs /absolute/path/to/Lumen.app` for future
@@ -560,9 +580,10 @@ connection indicators, speech-model preparation, and offline regression checks.
 
 ### Managed distribution builds
 
-Packaged builds now require a confirmed church account and a manually approved
-license. See [Distribution](DISTRIBUTION.md) for LAB setup, 30-day offline
-permission, manual releases, customer readiness and diagnostic smoke accounts.
+Packaged builds require a confirmed church account. New workspaces receive an
+approved Free license; Pro upgrades are managed manually in Supabase. See
+[Distribution](DISTRIBUTION.md) for LAB setup, 30-day offline permission, manual
+releases, customer readiness and diagnostic smoke accounts.
 The local update and `--confirm-working` procedure above is unchanged.
 
 ### Notes recaps and sharing
