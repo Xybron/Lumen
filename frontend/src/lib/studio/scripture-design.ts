@@ -1,0 +1,87 @@
+import type { SceneLayer, ScriptureElement } from '../../../../shared/production';
+import type { Item } from '../../types';
+import { resolveTextPadding } from './text-padding';
+import { fitTextGroup, type ElementTextStyle, type LayerTextBlock, type MeasureElementText } from './layer-text-layout';
+
+export type ScriptureStyle = ElementTextStyle;
+export function scriptureStyle(layer: SceneLayer, element: ScriptureElement): ScriptureStyle {
+  const factor = element === 'body' ? 1 : element === 'reference' ? .62 : .4;
+  return { fontFamily: layer.fontFamily, italic: layer.italic, underline: layer.underline,
+    lineHeight: layer.lineHeight, letterSpacing: layer.letterSpacing, textTransform: layer.textTransform,
+    textStroke: layer.textStroke, textShadow: layer.textShadow, visible: true,
+    fontSize: Math.max(12, layer.fontSize * factor), fontWeight: element === 'body' ? layer.fontWeight : element === 'reference' ? 600 : 400,
+    color: layer.color, align: layer.align, ...layer.scripture?.[element] };
+}
+
+/** Worship cues use “Book chapter:verse · VERSION”. Attribution is separate. */
+export function scriptureContent(item: Item, format: 'full' | 'split' | 'numbers' = 'full') {
+  const raw = (item.reference || item.title || '').trim();
+  const separator = raw.lastIndexOf(' · ');
+  const reference = separator < 0 ? raw : raw.slice(0, separator);
+  const version = separator < 0 ? '' : raw.slice(separator + 3).trim();
+  // Match the final chapter/verse segment, leaving numbered and multiword book names intact.
+  const match = reference.match(/^(.*?)\s+(\d+:\d+.*)$/u);
+  return { body: item.body?.trim() ?? '', version,
+    reference: !match || format === 'full' ? reference : format === 'numbers' ? match[2] : `${match[2]}\n${match[1]}`,
+    attribution: item.id.startsWith('cue_') ? item.subtitle?.trim() ?? '' : '' };
+}
+
+export type ScriptureBlock = LayerTextBlock<ScriptureElement | 'attribution'>;
+export interface ScriptureLayout { blocks: ScriptureBlock[]; insets: ReturnType<typeof resolveTextPadding> }
+type Measure = MeasureElementText;
+/** Shared by the canvas and DOM posters. Each column fits independently. */
+export function layoutScripture(item: Item, layer: SceneLayer, width: number, height: number, measure: Measure): ScriptureLayout {
+  const design = layer.scripture ?? {}, content = scriptureContent(item, design.referenceFormat);
+  const insets = resolveTextPadding(width, height, layer.textPadding, 'overlay');
+  const w = Math.max(1, width - insets.left - insets.right), h = Math.max(1, height - insets.top - insets.bottom);
+  const styles = { body: scriptureStyle(layer, 'body'), reference: scriptureStyle(layer, 'reference'), version: scriptureStyle(layer, 'version') };
+  const visible = (key: ScriptureElement) => styles[key].visible && !!content[key];
+  const blocks: ScriptureBlock[] = [];
+  const gap = Math.min(design.gap ?? 12, h / 6, w / 6);
+  const group = (keys: ScriptureElement[], x: number, columnWidth: number) => {
+    const entries = keys.filter(visible).map(key => ({ key: key as ScriptureBlock['key'], text: content[key], style: styles[key] }));
+    if (keys.includes('body') && visible('body') && content.attribution) entries.push({ key: 'attribution', text: content.attribution,
+      style: { ...styles.body, fontSize: Math.max(12, styles.body.fontSize * .3), fontWeight: 400, italic: false, underline: false } });
+    blocks.push(...fitTextGroup(entries, { x, y: insets.top, width: columnWidth, height: h }, gap, layer.verticalAlign, measure));
+  };
+  if (design.layout === 'split' && visible('body') && (visible('reference') || visible('version'))) {
+    const referenceWidth = Math.max(1, (w - gap * 2) * (design.referenceWidth ?? 24) / 100);
+    group(['version', 'reference'], insets.left, referenceWidth);
+    group(['body'], insets.left + referenceWidth + gap * 2, Math.max(1, w - referenceWidth - gap * 2));
+  } else group(design.layout === 'header' ? ['version', 'reference', 'body'] : ['body', 'reference', 'version'], insets.left, w);
+  return { blocks, insets };
+}
+
+export function createScriptureLayoutCache(measure: Measure) {
+  const cache = new WeakMap<Item, Map<string, ScriptureLayout>>();
+  return (item: Item, layer: SceneLayer, w: number, h: number) => {
+    const key = JSON.stringify([item.body, item.title, item.reference, item.subtitle, w, h, layer.scripture, layer.fontSize,
+      layer.fontWeight, layer.color, layer.align, layer.fontFamily, layer.italic, layer.underline, layer.lineHeight,
+      layer.letterSpacing, layer.textTransform, layer.verticalAlign, layer.textPadding, layer.textStroke, layer.textShadow]);
+    let variants = cache.get(item);
+    if (!variants) { variants = new Map(); cache.set(item, variants); }
+    let layout = variants.get(key);
+    if (!layout) { layout = layoutScripture(item, layer, w, h, measure); if (variants.size >= 16) variants.delete(variants.keys().next().value!); variants.set(key, layout); }
+    return layout;
+  };
+}
+
+export const SCRIPTURE_PRESETS = [
+  { id: 'broadcast', name: 'Broadcast split', description: 'A distinct reference column. Clear and familiar.' },
+  { id: 'glass', name: 'Glass ribbon', description: 'A floating ribbon with a soft violet gradient.' },
+  { id: 'minimal', name: 'Minimal', description: 'Open composition. Expressive, elegant typography.' },
+] as const;
+export type ScripturePreset = typeof SCRIPTURE_PRESETS[number]['id'];
+export function scripturePreset(preset: ScripturePreset): Partial<SceneLayer> {
+  const broadcast = preset === 'broadcast', glass = preset === 'glass';
+  return { x: broadcast ? 0 : 5, y: broadcast ? 76 : 70, width: broadcast ? 100 : 90, height: broadcast ? 24 : 25,
+    radius: glass ? 18 : 0, channelStyle: 'overlay', background: preset === 'minimal' ? '#00000000' : '#17191f',
+    backgroundGradient: glass ? 'linear-gradient(110deg, #171a24 0%, #342b48 100%)' : null,
+    mediaBackground: null, fillOpacity: broadcast ? .92 : .88, verticalAlign: 'middle',
+    textPadding: { top: 24, right: 56, bottom: 24, left: 56, linked: false },
+    scripture: { layout: broadcast ? 'split' : glass ? 'header' : 'stack', referenceFormat: broadcast ? 'split' : 'full', referenceWidth: 23, gap: 14,
+      body: { visible: true, fontFamily: preset === 'minimal' ? 'georgia' : 'system', fontSize: preset === 'minimal' ? 44 : 38, fontWeight: 400, align: 'left', color: '#ffffff', italic: false, underline: false, textTransform: 'none', lineHeight: 1.24, letterSpacing: 0 },
+      reference: { visible: true, fontFamily: 'system', fontSize: broadcast ? 44 : 30, fontWeight: 600, align: broadcast ? 'right' : 'left', color: '#ffffff', italic: false, underline: false, textTransform: 'none', lineHeight: 1.16, letterSpacing: 0 },
+      version: { visible: true, fontFamily: 'system', fontSize: 23, fontWeight: 600, align: broadcast ? 'right' : 'left', color: broadcast ? '#ed8c7b' : glass ? '#c8a8ef' : '#e9ddbb', italic: false, underline: false, textTransform: 'uppercase', lineHeight: 1.2, letterSpacing: 1 } },
+  };
+}

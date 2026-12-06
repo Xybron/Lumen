@@ -176,6 +176,50 @@ saves with the scene. Edits stay in Preview until **Cut** or **Fade**; an alread
 live or pinned scene keeps its committed design. Custom colour replaces the
 gradient. Scene thumbnails, Multiview and mobile previews use the same design.
 
+### Scripture layers and media fills
+
+In **Studio**, add a **Lumen channel → Scripture** source to a scene and select
+its layer. The **Design → Scripture** section controls verse body, reference and
+Bible version separately. Select an element row to change its font, size, color,
+alignment, case and spacing; use its eye button to hide or show it. Reference
+formats include the full reference, chapter/verse over the book, or numbers only.
+All elements follow the same live Scripture channel. Bible attribution stays
+with the verse text. Existing layers retain their previous rendering until a
+Scripture control or preset is applied.
+
+**Explore design presets** offers Broadcast split, Glass ribbon and Minimal.
+Presets replace this layer's geometry, fill and Scripture typography. Composition
+controls adjust layout, column width, gap and vertical alignment. **Shared text
+effects** controls the layer's outline and shadow; Layout includes padding.
+
+Lyrics sources have the same controls in **Design → Lyrics**. Choose **Lyric
+lines**, **Song title**, **Section label** or **Credits** to style and show/hide
+it independently. The title comes from the song; credits use its author and
+copyright fields. A song whose section labels are disabled continues to hide
+them. Line and stanza breaks are preserved. The **Worship clean**, **Glass
+ribbon** and **Full screen** presets provide starting layouts. Composition adds
+stacked, title-above and split-details layouts. Existing Lyrics layers keep their
+previous appearance until an element control or preset is applied. The same
+image/video fills and shared outline/shadow settings work with Lyrics.
+
+**Fill** on text, shapes and styled channel layers opens Solid, Gradient, Image
+and Video settings. Choose existing media or upload artwork. **Crop** fills the
+frame, **Fit** preserves the entire image/video with transparent uncovered areas,
+and **Stretch** changes its aspect ratio. The nine-position grid places the media
+inside the frame. Fill opacity leaves text opacity unchanged. Dimming preserves
+PNG/WebP alpha and uncovered space. Transparency inside a video requires a file
+and codec the playback engine supports; an ordinary opaque video remains opaque.
+MOV files prepared as H.264 do not preserve an alpha channel. Video fills are
+always silent. Their preview stops when the fill popover closes.
+
+Design edits stay in Preview until a Cut or Fade. Committed Program and pinned
+output snapshots keep their previous styles. Clearing a Scripture channel also
+hides that layer's fill, revealing the scene beneath. Styles and media references
+are retained in scene copies, saved station data and portable Studio exports.
+
+Run `npm run test:studio:scripture` for the isolated UI/Program regression; the
+test uses synthetic media and a temporary station, never the operator's data.
+
 The floating channel dock stays available above workspace panels, including
 Notes and nested pickers. Choose Studio or another channel directly; Notes saves
 its private draft before switching and stays open if that save fails. Unfinished

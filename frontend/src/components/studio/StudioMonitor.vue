@@ -9,6 +9,7 @@ const video = ref<HTMLVideoElement | null>(null);
 const ready = ref(false);
 let signal: StudioSignal | null = null, peer: StudioPeer | null = null;
 let retry: number | undefined;
+let compactProgram = props.compactProgram, engineOffline = false;
 let requestedAt = 0, disconnectedAt = 0, observedAudio: MediaStreamTrack | null = null, audioReady = false;
 function updateAudioReady() {
   const stream = video.value?.srcObject as MediaStream | null;
@@ -31,7 +32,7 @@ function reset() {
   if (video.value) video.value.srcObject = null;
   updateAudioReady();
 }
-function request() { requestedAt = performance.now(); signal?.send({ t: 'watch', outputId: props.outputId, compactProgram: props.compactProgram, monitorOnly: true }); }
+function request() { requestedAt ||= performance.now(); signal?.send({ t: 'watch', outputId: props.outputId, compactProgram, monitorOnly: true }); }
 function playMonitor(element: HTMLVideoElement) {
   void element.play().catch(error => {
     // Replacing a peer can interrupt an old play() promise. That is not an
@@ -49,7 +50,10 @@ onMounted(() => {
     // arrives. Keep that established picture; repeated error telemetry must
     // not tear down every audience/monitor peer. Actual connection failures
     // recover below, and an explicit engine stop still clears the output.
-    if (m.status?.state === 'offline') reset();
+    if (m.status) {
+      engineOffline = m.status.state === 'offline';
+      if (engineOffline) { reset(); requestedAt = 0; }
+    }
     if (m.t !== 'signal' || m.key !== `out:${props.outputId}` || !m.peerId || !signal) return;
     if (m.description?.type === 'offer') {
       reset(); peer = new StudioPeer(signal, m.peerId, m.key);
@@ -72,9 +76,16 @@ onMounted(() => {
   // Re-request a missing stream after an engine restart or a failed ICE exchange.
   retry = window.setInterval(() => {
     updateAudioReady();
+    if (engineOffline) return;
     const staleOffer = !ready.value && requestedAt > 0 && performance.now() - requestedAt > 9000;
     const lostConnection = disconnectedAt > 0 && performance.now() - disconnectedAt > 6000;
-    if (staleOffer || lostConnection || (!ready.value && !peer)) { reset(); request(); }
+    if (staleOffer) {
+      // A compact capture can fail independently of the full Program bus.
+      // Fall back once for this monitor; audiences/recordings keep their feed.
+      // A fresh socket also picks up any session renewed since this one opened.
+      compactProgram = false;
+      requestedAt = 0; reset(); signal?.reconnect();
+    } else if (lostConnection || (!ready.value && !peer)) { reset(); request(); }
   }, 3000);
 });
 watch(() => props.outputId, (_id, old) => { signal?.send({ t: 'unwatch', outputId: old }); reset(); request(); });
@@ -83,7 +94,7 @@ watch(() => props.audible, value => { if (video.value) { video.value.muted = !va
 // a detached video, so resume that same element when Studio becomes visible.
 onActivated(() => { if (video.value?.srcObject) playMonitor(video.value); });
 onBeforeUnmount(() => { clearInterval(retry); reset(); signal?.close(); });
-function playing() { ready.value = true; emit('ready', true); updateAudioReady(); }
+function playing() { requestedAt = 0; ready.value = true; emit('ready', true); updateAudioReady(); }
 defineExpose({ video });
 </script>
 <template><video ref="video" :muted="!audible" autoplay playsinline class="studio-video" :class="{ 'is-ready': ready }" @playing="playing" /></template>

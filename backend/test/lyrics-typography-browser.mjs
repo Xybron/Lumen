@@ -59,13 +59,14 @@ try {
   const request = context.request;
   const login = async () => assert.equal((await request.post(`${base}/api/auth/login`, { data: { username: 'admin', password: 'admin' } })).status(), 200);
   await login();
+  const seedContent = await (await request.get(`${base}/api/content`)).json();
   const content = { version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 }, music: { mode: 'off' },
-    channels: [{ id: 'lyrics', name: 'Worship lyrics', kind: 'lyrics', playlistId: 'p_lyrics', defaultMode: 'manual' }],
-    playlists: [{ id: 'p_lyrics', name: 'Worship lyrics', items: [] }] };
+    channels: [...seedContent.channels, { id: 'lyrics', name: 'Worship lyrics', kind: 'lyrics', playlistId: 'p_lyrics', defaultMode: 'manual' }],
+    playlists: [...seedContent.playlists, { id: 'p_lyrics', name: 'Worship lyrics', items: [] }] };
   const contentResponse = await request.put(`${base}/api/content`, { data: content });
   assert.equal(contentResponse.status(), 200, await contentResponse.text());
-  const songResponse = await request.post(`${base}/api/worship/songs`, { data: { id: 'typography_song', title: 'Together in this place',
-    sections: [{ id: 'verse', label: 'Verse 1', text: 'Together in this place\nLet every voice sing out with joy' }] } });
+  const songResponse = await request.post(`${base}/api/worship/songs`, { data: { id: 'typography_song', title: 'Together in this place', author: 'Lumen', copyright: 'Sample lyrics',
+    sections: [{ id: 'verse', label: 'Verse 1', text: 'Together in this place\nLet every voice sing out with joy' }, { id: 'chorus', label: 'Chorus', text: 'Let every heart sing as one\nLet every voice rise together' }] } });
   assert.equal(songResponse.status(), 201, await songResponse.text());
   const worship = await (await request.get(`${base}/api/worship/channels/lyrics`)).json();
   const cue = await request.post(`${base}/api/worship/channels/lyrics/command`, { data: { revision: worship.revision,
@@ -105,18 +106,39 @@ try {
     assert.deepEqual(state.sources, baseline.sources, 'Shared Lyrics source is unchanged');
   };
   page = await context.newPage();
+  // Simulate an unavailable compact Program feed. Preview and ordinary
+  // Program streams remain available, so the monitor must recover on its own.
+  await page.addInitScript(() => {
+    const NativeSocket = window.WebSocket;
+    window.__monitorRequests = [];
+    window.WebSocket = class extends NativeSocket {
+      send(data) {
+        if (typeof data === 'string' && this.url.includes('/studio/ws')) {
+          const message = JSON.parse(data);
+          if (message.t === 'watch' && message.outputId === 'program' && message.monitorOnly) {
+            window.__monitorRequests.push(message.compactProgram === true);
+            if (message.compactProgram) return;
+          }
+        }
+        return super.send(data);
+      }
+    };
+  });
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => { errors.push(`Unexpected native ${dialog.type()} dialog`); void dialog.dismiss(); });
   await page.goto(`${base}/studio`);
   await page.getByRole('heading', { name: 'Production Studio' }).waitFor();
   const inspector = page.getByRole('complementary', { name: 'Design inspector' });
   if (!(await inspector.isVisible())) await page.getByRole('button', { name: 'Show inspector', exact: true }).click();
+  let lyricsSelected = true;
   const selectLayer = async (scene = sceneId, id = layerId) => {
     await page.locator(`.scene-card[data-scene-id="${scene}"]`).click();
     await page.locator(`.layer-row[data-layer-id="${id}"]`).click();
-    await inspector.getByLabel('Font family', { exact: true }).waitFor();
+    lyricsSelected = id === layerId;
+    await inspector.getByLabel(lyricsSelected ? 'Lyrics font' : 'Font family', { exact: true }).waitFor();
   };
-  const field = name => inspector.getByLabel(name, { exact: name !== 'Weight' });
+  const names = { 'Font family': 'Lyrics font', Size: 'Lyrics font size', Weight: 'Lyrics font weight', 'Letter spacing': 'Lyrics letter spacing', 'Line height': 'Lyrics line height', 'Text case': 'Lyrics text case', 'Vertical text alignment': 'Lyrics vertical alignment' };
+  const field = name => inspector.getByLabel(lyricsSelected ? names[name] ?? name : name, { exact: true });
   const edit = async (name, value) => { const control = field(name); await control.fill(String(value)); await control.press('Tab'); };
   const color = async (name, value) => field(name).evaluate((input, value) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); }, value);
   await selectLayer();
@@ -148,22 +170,26 @@ try {
 
   await field('Font family').selectOption('courier');
   await edit('Size', 80); await field('Weight').selectOption('700');
-  await inspector.getByRole('button', { name: 'Italic', exact: true }).click();
-  await inspector.getByRole('button', { name: 'Underline', exact: true }).click();
+  await inspector.getByRole('button', { name: 'Italic Lyrics text', exact: true }).click();
+  await inspector.getByRole('button', { name: 'Underline Lyrics text', exact: true }).click();
   await edit('Letter spacing', 3); await edit('Line height', 1.6);
   await field('Text case').selectOption('uppercase');
+  await inspector.locator('.composition-settings > summary').click();
   await field('Vertical text alignment').selectOption('bottom');
-  await inspector.getByRole('button', { name: 'Align text left', exact: true }).click();
-  await color('Text color', '#7dd3fc');
-  await inspector.locator('.typography-effects > summary').click();
+  await inspector.getByRole('button', { name: 'Align lyric lines left', exact: true }).click();
+  await inspector.getByRole('button', { name: 'Lyrics text color', exact: true }).click();
+  await page.getByLabel('Hex color', { exact: true }).fill('#7dd3fc'); await page.getByLabel('Hex color', { exact: true }).press('Tab');
+  await page.keyboard.press('Escape');
+  await inspector.locator('.typography-panel > summary').click();
   await field('Text outline').check(); await edit('Outline width', 2); await color('Outline color', '#18283a');
   await field('Text shadow').check(); await edit('Shadow blur', 8); await edit('Horizontal shadow offset', 3); await edit('Vertical shadow offset', 5);
   await color('Shadow color', '#000000');
   await until(async () => {
     const item = await getLayer();
-    return item.fontFamily === 'courier' && item.fontSize === 80 && item.fontWeight === 700 && item.italic && item.underline
-      && item.letterSpacing === 3 && item.lineHeight === 1.6 && item.textTransform === 'uppercase' && item.verticalAlign === 'bottom' && item.align === 'left'
-      && item.color === '#7dd3fc' && item.textStroke?.width === 2 && item.textStroke.color === '#18283a'
+    const text = item.lyrics?.body;
+    return text?.fontFamily === 'courier' && text.fontSize === 80 && text.fontWeight === 700 && text.italic && text.underline
+      && text.letterSpacing === 3 && text.lineHeight === 1.6 && text.textTransform === 'uppercase' && item.verticalAlign === 'bottom' && text.align === 'left'
+      && text.color === '#7dd3fc' && item.textStroke?.width === 2 && item.textStroke.color === '#18283a'
       && item.textShadow?.blur === 8 && item.textShadow.offsetX === 3 && item.textShadow.offsetY === 5;
   }, 'all typography settings persist');
   let releaseSave, saveStarted = false;
@@ -174,16 +200,16 @@ try {
   });
   await field('Weight').selectOption('800');
   await until(() => saveStarted, 'unrelated typography save is held');
-  for (const name of ['Italic', 'Underline']) {
+  for (const name of ['Italic Lyrics text', 'Underline Lyrics text']) {
     const toggle = inspector.getByRole('button', { name, exact: true });
     await toggle.click(); await toggle.click();
   }
   releaseSave();
   await until(async () => (await inspector.locator('.inspector-footer').innerText()).includes('Changes saved'), 'queued typography edits finish');
-  await until(async () => { const item = await getLayer(); return item.fontWeight === 800 && item.italic === true && item.underline === true; }, 'two quick toggles preserve the original setting while saving');
+  await until(async () => { const item = (await getLayer()).lyrics.body; return item.fontWeight === 800 && item.italic === true && item.underline === true; }, 'two quick toggles preserve the original setting while saving');
   await page.unroute('**/api/studio');
   await field('Weight').selectOption('700');
-  await until(async () => (await getLayer()).fontWeight === 700, 'font weight restored after delayed-save check');
+  await until(async () => (await getLayer()).lyrics?.body?.fontWeight === 700, 'font weight restored after delayed-save check');
   checks.push('quick italic and underline toggles remain correct while another save is delayed');
   await unchangedLive();
   const savedLayer = structuredClone(await getLayer());
@@ -211,7 +237,7 @@ try {
   await page.reload(); await page.getByRole('heading', { name: 'Production Studio' }).waitFor(); await selectLayer();
   assert.equal(await field('Font family').inputValue(), 'courier');
   assert.equal(await field('Line height').inputValue(), '1.6');
-  assert.equal(await inspector.getByRole('button', { name: 'Italic', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await inspector.getByRole('button', { name: 'Italic Lyrics text', exact: true }).getAttribute('aria-pressed'), 'true');
   assert.deepEqual(await getLayer(), savedLayer);
   await unchangedLive();
   checks.push('plain text and Lyrics styles remain independent and reload correctly');
@@ -237,6 +263,9 @@ try {
     return { white, cyan, cyanY: cyan ? cyanY / cyan : 0 };
   });
   await until(async () => { const frame = await sample(); return frame?.white > 80 && frame.cyan < 20; }, 'Program still displays committed white text before Take', 20000);
+  const monitorRequests = await page.evaluate(() => window.__monitorRequests);
+  assert.ok(monitorRequests.includes(true) && monitorRequests.includes(false), 'A missing compact feed falls back to the normal Program stream');
+  checks.push('Program monitor automatically recovers when its compact feed is unavailable');
   await command({ type: 'take', sceneId });
   const live = await get();
   assert.deepEqual(live.program.layers.find(item => item.id === layerId), savedLayer);
@@ -246,8 +275,60 @@ try {
   assert.equal((await request.post(`${base}/api/studio/engine/stop`)).status(), 200); engineRunning = false;
   checks.push('real Program keeps old typography until Take, then displays styled text with bottom alignment');
 
+  // All four elements are independent and follow the same live song.
+  await inspector.getByRole('button', { name: 'Show song title', exact: true }).click();
+  await inspector.getByRole('button', { name: 'Style song title', exact: true }).click();
+  await field('Font family').selectOption('georgia'); await edit('Size', 32);
+  await inspector.getByRole('button', { name: 'Align song title right', exact: true }).click();
+  await inspector.getByRole('button', { name: 'Hide section label', exact: true }).click();
+  await inspector.getByRole('button', { name: 'Style credits', exact: true }).click();
+  await field('Font family').selectOption('times'); await edit('Size', 20);
+  await until(async () => { const d = (await getLayer()).lyrics; return d.title?.visible && d.title.fontFamily === 'georgia' && d.title.fontSize === 32 && d.title.align === 'right' && d.section?.visible === false && d.credits?.fontFamily === 'times' && d.credits.fontSize === 20; }, 'independent Lyrics elements save');
+  assert.deepEqual((await getLayer()).lyrics.body, savedLayer.lyrics.body);
+  const poster = page.locator('.preview-panel');
+  await until(() => poster.locator('[data-lyrics-element="title"]').count().then(n => n > 0), 'song title appears');
+  assert.equal(await poster.locator('[data-lyrics-element="title"]').innerText(), 'Together in this place');
+  assert.equal(await poster.locator('[data-lyrics-element="section"]').count(), 0);
+  assert.equal(await poster.locator('[data-lyrics-element="credits"]').innerText(), 'Lumen · Sample lyrics');
+  await inspector.getByRole('button', { name: 'Hide lyric lines', exact: true }).click();
+  await until(() => poster.locator('[data-lyrics-element="body"]').count().then(n => n === 0), 'metadata only');
+  await inspector.getByRole('button', { name: 'Show lyric lines', exact: true }).click();
+  await until(() => poster.locator('[data-lyrics-element="body"]').count().then(n => n === 1), 'lyrics restored');
+  checks.push('lyric lines, title, section and credits have separate visibility, font, size and alignment');
+  for (const id of ['clean', 'fullscreen', 'ribbon']) {
+    await inspector.getByRole('button', { name: /Explore design presets/ }).click();
+    if (id === 'clean') {
+      await page.screenshot({ path: path.join(dir, 'lyrics-presets.png'), fullPage: true });
+      assert.equal(await page.locator('.scripture-presets [data-lyrics-element="body"]').count(), 3);
+    }
+    await page.locator(`[data-lyrics-preset="${id}"]`).click();
+    await until(async () => { const l = await getLayer(); return id === 'fullscreen' ? l.height === 100 && l.lyrics.body.fontSize === 82 : id === 'ribbon' ? l.lyrics.layout === 'header' && l.lyrics.title.visible : l.background === '#00000000' && l.lyrics.body.fontSize === 54; }, `${id} preset saves`);
+  }
+  await inspector.getByRole('button', { name: 'Style lyric lines', exact: true }).click();
+  const latestLayer = structuredClone(await getLayer());
+  assert.equal(latestLayer.mediaBackground, null, 'Preset replaces the fill explicitly');
+  assert.deepEqual((await get()).program.layers.find(item => item.id === layerId), savedLayer, 'Preset remains in Preview until Take');
+  assert.deepEqual((await get()).outputs, baseline.outputs, 'Presets never alter pinned scenes');
+  await page.screenshot({ path: path.join(dir, 'lyrics-design-controls.png'), fullPage: true });
+  checks.push('clean, glass and full-screen presets show actual text layouts and leave Program and pinned outputs unchanged');
+
+  const nextCue = async command => {
+    const state = await (await request.get(`${base}/api/worship/channels/lyrics`)).json();
+    const response = await request.post(`${base}/api/worship/channels/lyrics/command`, { data: { revision: state.revision, command } });
+    assert.equal(response.status(), 200, await response.text());
+  };
+  await nextCue({ type: 'take', selection: { kind: 'lyrics', songId: 'typography_song', sectionId: 'chorus' } });
+  await until(async () => (await poster.locator('[data-lyrics-element="body"]').innerText()).includes('Let every heart sing as one'), 'new section updates the styled lyrics');
+  assert.equal(await poster.locator('[data-lyrics-element="title"]').innerText(), 'Together in this place');
+  assert.deepEqual(await getLayer(), latestLayer, 'Changing the live song section preserves the scene design');
+  await nextCue({ type: 'blank', value: true });
+  await until(() => poster.locator('.poster-channel').count().then(n => n === 0), 'blank Lyrics removes text and fill from Preview');
+  await nextCue({ type: 'blank', value: false });
+  await until(() => poster.locator('[data-lyrics-element="body"]').count().then(n => n === 1), 'unblank restores the styled lyrics');
+  checks.push('new song sections update the styled text; blanking removes the complete Lyrics layer and restores cleanly');
+
   await page.close(); page = null; await stopServer(); server = launchServer(); await waitForStation(); await login();
-  assert.deepEqual(await getLayer(), savedLayer, 'Typography survives a full station restart');
+  assert.deepEqual(await getLayer(), latestLayer, 'Typography survives a full station restart');
   assert.deepEqual((await get()).program.layers.find(item => item.id === layerId), savedLayer);
   assert.deepEqual(errors, [], `Browser errors: ${errors.join('\n')}`);
   checks.push('draft and committed typography survive a station restart');

@@ -10,7 +10,33 @@ const unit = z.number().finite().min(0).max(1);
 const stationMediaUrl = z.string().regex(/^\/?media\/(backgrounds|music)\/[\w.\-]+$/);
 export const LayerMediaBackgroundSchema = z.object({
   kind: z.enum(['image', 'video']), url: stationMediaUrl,
-  fit: z.enum(['cover', 'contain']), dim: unit, loop: z.boolean(),
+  fit: z.enum(['cover', 'contain', 'fill']), dim: unit, loop: z.boolean(),
+  position: z.object({ x: unit, y: unit }).strict().optional(),
+}).strict();
+const LayerElementTextStyleSchema = z.object({
+  visible: z.boolean().optional(),
+  fontFamily: z.enum(['system', 'arial', 'verdana', 'trebuchet', 'georgia', 'times', 'courier']).optional(),
+  fontSize: z.number().finite().min(12).max(300).optional(),
+  fontWeight: z.number().int().min(100).max(900).optional(),
+  color: color.optional(), align: z.enum(['left', 'center', 'right']).optional(),
+  italic: z.boolean().optional(), underline: z.boolean().optional(),
+  lineHeight: z.number().finite().min(.8).max(2.5).optional(),
+  letterSpacing: z.number().finite().min(-5).max(20).optional(),
+  textTransform: z.enum(['none', 'uppercase', 'lowercase']).optional(),
+}).strict();
+export const ScriptureLayerDesignSchema = z.object({
+  layout: z.enum(['stack', 'split', 'header']).optional(),
+  referenceFormat: z.enum(['full', 'split', 'numbers']).optional(),
+  referenceWidth: z.number().finite().min(10).max(60).optional(),
+  gap: z.number().finite().min(0).max(100).optional(),
+  body: LayerElementTextStyleSchema.optional(), reference: LayerElementTextStyleSchema.optional(), version: LayerElementTextStyleSchema.optional(),
+}).strict();
+export const LyricsLayerDesignSchema = z.object({
+  layout: z.enum(['stack', 'split', 'header']).optional(),
+  metadataWidth: z.number().finite().min(10).max(60).optional(),
+  gap: z.number().finite().min(0).max(100).optional(),
+  body: LayerElementTextStyleSchema.optional(), title: LayerElementTextStyleSchema.optional(),
+  section: LayerElementTextStyleSchema.optional(), credits: LayerElementTextStyleSchema.optional(),
 }).strict();
 export const AnimationKeyframeSchema = z.object({
   offset: unit,
@@ -49,6 +75,8 @@ export const LayerSchema = z.object({
   width: z.number().finite().min(1).max(200), height: z.number().finite().min(1).max(200),
   opacity: unit, fit: z.enum(['cover', 'contain']), text: z.string().max(8000),
   color, background: color, fontSize: z.number().finite().min(12).max(300),
+  backgroundGradient: z.string().max(2000).refine(isBackgroundGradient).nullable().optional(),
+  fillOpacity: unit.optional(), scripture: ScriptureLayerDesignSchema.optional(), lyrics: LyricsLayerDesignSchema.optional(),
   fontWeight: z.number().int().min(100).max(900), align: z.enum(['left', 'center', 'right']),
   fontFamily: z.enum(['system', 'arial', 'verdana', 'trebuchet', 'georgia', 'times', 'courier']).optional(),
   italic: z.boolean().optional(), underline: z.boolean().optional(),

@@ -56,6 +56,7 @@
     "test:scripture:focus": "npm run build && node backend/test/scripture-autofocus-browser.mjs",
     "test:lyrics:search": "npm run build && node backend/test/lyrics-search-browser.mjs",
     "test:lyrics:paste": "npm run build && node backend/test/song-paste-browser.mjs",
+    "test:studio:scripture": "npm run build && node backend/test/scripture-design-browser.mjs",
     "test:lyrics:background": "npm run build && node backend/test/lyrics-background-browser.mjs",
     "test:lyrics:typography": "npm run build && node backend/test/lyrics-typography-browser.mjs",
     "test:presentation": "npm run build && node backend/test/presentation-design-browser.mjs",

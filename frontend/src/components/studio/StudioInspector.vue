@@ -11,7 +11,8 @@ import { ANIMATION_PRESETS, cloneAnimation, createAnimation } from '@/lib/studio
 import LayerAnimationEditor from './LayerAnimationEditor.vue';
 import AnimationPresetLibrary from './AnimationPresetLibrary.vue';
 import StudioPropertyInput from './StudioPropertyInput.vue';
-import LyricsBackgroundPopover from './LyricsBackgroundPopover.vue';
+import LayerFillPopover from './LayerFillPopover.vue';
+import ChannelTextDesignPanel from './ChannelTextDesignPanel.vue';
 import StudioTypographyPanel from './StudioTypographyPanel.vue';
 import StudioTextPadding from './StudioTextPadding.vue';
 import BackgroundPresetPicker from '@/components/appearance/BackgroundPresetPicker.vue';
@@ -30,10 +31,11 @@ const textChannelLayer = computed(() => {
   const source = studio.state?.sources.find(s => s.id === layer.value?.sourceId);
   return channelLayer.value && ['scripture', 'lyrics'].includes(useContentStore().content.channels.find(c => c.id === source?.channelId)?.kind ?? '');
 });
+const scriptureLayer = computed(() => { const source=studio.state?.sources.find(s=>s.id===layer.value?.sourceId); return channelLayer.value && useContentStore().content.channels.find(c=>c.id===source?.channelId)?.kind==='scripture'; });
 const lyricsLayer = computed(() => { const source=studio.state?.sources.find(s=>s.id===layer.value?.sourceId); return channelLayer.value && useContentStore().content.channels.find(c=>c.id===source?.channelId)?.kind==='lyrics'; });
 const notesLayer = computed(() => { const source=studio.state?.sources.find(s=>s.id===layer.value?.sourceId); return channelLayer.value && useContentStore().content.channels.find(c=>c.id===source?.channelId)?.kind==='notes'; });
 const timerLayer = computed(() => { const source = studio.state?.sources.find(s => s.id === layer.value?.sourceId); return channelLayer.value && useContentStore().channels.find(c => c.id === source?.channelId)?.kind === 'timer'; });
-const mediaBackgroundLayer = computed(() => lyricsLayer.value || notesLayer.value && layer.value?.channelStyle === 'overlay');
+const mediaBackgroundLayer = computed(() => !timerLayer.value && (!channelLayer.value || textChannelLayer.value || layer.value?.channelStyle === 'overlay'));
 const textLayer = computed(() => layer.value?.kind === 'text' || textChannelLayer.value || (channelLayer.value && !timerLayer.value && layer.value?.channelStyle === 'overlay'));
 const animationEditorOpen = ref(false);
 const presetDialogOpen = ref(false), presetMode = ref<'save' | 'library'>('library'), presetBusy = ref(false);
@@ -168,7 +170,7 @@ function previewAnimation() {
           <p v-else-if="notesLayer" class="inspector-channel-note">{{ layer.channelStyle === 'overlay' ? 'Notes follow this channel. Style the text and background for this scene below.' : 'Uses the full slide design from Notes. Choose Bottom or Top for a compact overlay.' }}</p>
           <template v-else-if="channelLayer && !timerLayer"><label class="studio-field">Channel presentation<select aria-label="Channel presentation" :value="layer.channelStyle ?? 'slide'" @change="patch({ channelStyle: text($event) as SceneLayer['channelStyle'] })"><option value="slide">Full slide · channel design</option><option value="overlay">Overlay · layer styling</option></select></label><p class="inspector-channel-note">{{ layer.channelStyle === 'overlay' ? 'Uses this layer’s fill and typography. Clearing the channel reveals the layers below it.' : 'Uses the presentation’s full slide design.' }}</p></template>
           <label v-if="layer.kind === 'text'" class="studio-field">Text<StudioPropertyInput multiline :identity="fieldIdentity('text')" :pending="!!studio.saving" :value="layer.text" rows="4" maxlength="8000" @commit="(value, identity) => patch({ text: value }, identity)" /></label>
-          <details class="inspector-group" open>
+          <details class="inspector-group" :open="!scriptureLayer && !lyricsLayer">
             <summary><ChevronDown :size="12" /><span>Layout</span><small>1920 × 1080</small></summary>
             <div v-if="notesLayer" class="inspector-placement" role="group" aria-label="Notes placement"><button class="s-button" :aria-pressed="notesLayerPlacement(layer) === 'full'" @click="studio.presetLayer(layer.id, 'full').catch(() => {})">Full screen</button><button class="s-button" :aria-pressed="notesLayerPlacement(layer) === 'bottom'" @click="studio.presetLayer(layer.id, 'lower-third').catch(() => {})">Bottom</button><button class="s-button" :aria-pressed="notesLayerPlacement(layer) === 'top'" @click="studio.presetLayer(layer.id, 'upper-third').catch(() => {})">Top</button></div>
             <div v-if="textChannelLayer" class="inspector-placement" role="group" aria-label="Channel text placement"><button class="s-button" @click="studio.presetLayer(layer.id, 'lower-third').catch(() => {})">Lower third</button><button class="s-button" @click="studio.presetLayer(layer.id, 'upper-third').catch(() => {})">Upper third</button><button class="s-button" @click="studio.presetLayer(layer.id, 'full').catch(() => {})">Full view</button></div>
@@ -178,13 +180,12 @@ function previewAnimation() {
             <StudioTextPadding v-if="textLayer" :key="scene.id+layer.id" :layer="layer" :scene-id="scene.id" />
             <label v-if="layer.kind === 'source' && !textChannelLayer && !notesLayer && !timerLayer" class="studio-field">Image fit<select :value="layer.fit" @change="patch({ fit: text($event) as SceneLayer['fit'] })"><option value="cover">Fill frame (crop)</option><option value="contain">Fit inside frame</option></select></label>
           </details>
-          <LyricsBackgroundPopover v-if="mediaBackgroundLayer || layer.mediaBackground && !notesLayer" :key="scene.id+layer.id" :layer="layer" :scene-id="scene.id" :label="notesLayer ? 'Notes' : 'Lyrics'" />
-          <StudioTypographyPanel v-if="textLayer" :key="scene.id+layer.id" :layer="layer" :scene-id="scene.id" />
+          <ChannelTextDesignPanel v-if="scriptureLayer || lyricsLayer" :key="scene.id+layer.id+(lyricsLayer ? 'lyrics' : 'scripture')" :layer="layer" :scene-id="scene.id" :kind="lyricsLayer ? 'lyrics' : 'scripture'" />
+          <LayerFillPopover v-if="mediaBackgroundLayer" :key="scene.id+layer.id" :layer="layer" :scene-id="scene.id" :label="notesLayer ? 'Notes' : scriptureLayer ? 'Scripture' : lyricsLayer ? 'Lyrics' : 'Layer'" />
+          <StudioTypographyPanel v-if="textLayer && !scriptureLayer && !lyricsLayer" :key="scene.id+layer.id" :layer="layer" :scene-id="scene.id" />
           <details class="inspector-group" open>
             <summary><ChevronDown :size="12" /><span>Appearance</span></summary>
-            <label class="studio-field">Opacity <span>{{ Math.round(layer.opacity * 100) }}%</span><StudioPropertyInput type="range" live min="0" max="1" step="0.01" :identity="fieldIdentity('opacity')" :pending="!!studio.saving" :value="layer.opacity" @commit="(value, identity) => patch({ opacity: Number(value) }, identity)" /></label>
-            <label v-if="!mediaBackgroundLayer && !notesLayer && !timerLayer" class="studio-field color-field">Fill<StudioPropertyInput type="color" live :identity="fieldIdentity('background')" :pending="!!studio.saving" :value="layer.background.slice(0, 7)" @commit="(value, identity) => colorInput('background', value, identity)" /><code>{{ layer.background }}</code></label>
-            <label v-if="!mediaBackgroundLayer && !notesLayer && !timerLayer" class="studio-check"><input type="checkbox" :checked="layer.background.length === 9 && layer.background.endsWith('00')" @change="patch({ background: ($event.target as HTMLInputElement).checked ? layer.background.slice(0, 7) + '00' : layer.background.slice(0, 7) })" /> Transparent fill</label>
+            <label class="studio-field">Layer opacity <span>{{ Math.round(layer.opacity * 100) }}%</span><StudioPropertyInput type="range" live min="0" max="1" step="0.01" :identity="fieldIdentity('opacity')" :pending="!!studio.saving" :value="layer.opacity" @commit="(value, identity) => patch({ opacity: Number(value) }, identity)" /></label>
             <label class="studio-field">Corner radius<StudioPropertyInput type="number" min="0" max="200" :identity="fieldIdentity('radius')" :pending="!!studio.saving" :value="layer.radius" @commit="(value, identity) => patch({ radius: Number(value) }, identity)" /></label>
           </details>
           <details class="inspector-group inspector-animation" open>

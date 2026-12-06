@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { channelText } from '@/lib/studio/channel-overlay';
-import { channelPosterLayout, notesPosterSlideLayout } from '@/lib/studio/channel-poster-layout';
+import { channelPosterLayout, notesPosterSlideLayout, scripturePosterLayout, lyricsPosterLayout } from '@/lib/studio/channel-poster-layout';
 import { textCss } from '@/lib/studio/text-style';
 import type { Item } from '@/types';
 import type { SceneLayer } from '../../../../shared/production';
 
 const props = defineProps<{ item: Item; layer: SceneLayer; overlay: boolean; posterForMedia?: (path: string | undefined, kind: 'image' | 'video') => string | undefined }>();
+const designed = computed(() => {
+  if (!props.overlay) return null;
+  const render = props.item.type === 'scripture' && props.layer.scripture ? scripturePosterLayout
+    : props.item.type === 'lyrics' && props.layer.lyrics ? lyricsPosterLayout : null;
+  return render?.(props.item, props.layer, props.layer.width * 19.2, props.layer.height * 10.8) ?? null;
+});
 const notesSlide = computed(() => !props.overlay && props.item.type === 'notes');
 const notesBlocks = computed(() => notesSlide.value ? notesPosterSlideLayout(props.item) : []);
 // Measuring is event-driven, at design resolution. No resize loop, playback
@@ -36,7 +42,7 @@ const backgroundStyle = computed(() => props.overlay ? {} : {
 });
 const textClip = computed(() => {
   if (!props.overlay || !props.layer.textPadding) return {};
-  const inset = layout.value.insets;
+  const inset = designed.value?.insets ?? layout.value.insets;
   return { clipPath: `inset(${inset.top / height.value * 100}% ${inset.right / width.value * 100}% ${inset.bottom / height.value * 100}% ${inset.left / width.value * 100}%)` };
 });
 </script>
@@ -51,6 +57,13 @@ const textClip = computed(() => {
         width: block.width / 19.2 + '%', top: block.y / 10.8 + '%',
         fontSize: block.fontSize * scale / 19.2 + 'cqw', lineHeight: block.lineHeight / block.fontSize,
         letterSpacing: block.tracking * scale / 19.2 + 'cqw', fontWeight: block.weight, color: block.color, textAlign: block.align,
+      }">{{ block.lines.join('\n') }}</div>
+    </div>
+    <div v-else-if="designed" class="poster-channel-text-region" :style="textClip">
+      <div v-for="block in designed.blocks" :key="block.key" class="poster-channel-text" :data-scripture-element="item.type==='scripture' ? block.key : undefined" :data-lyrics-element="item.type==='lyrics' ? block.key : undefined" :style="{
+        ...textCss(block.style), left: block.x / width * 100 + '%', top: block.y / height * 100 + '%', width: block.width / width * 100 + '%',
+        fontSize: block.style.fontSize / 19.2 + 'cqw', fontWeight: block.style.fontWeight, lineHeight: block.lineHeight / block.style.fontSize,
+        color: block.style.color, textAlign: block.style.align,
       }">{{ block.lines.join('\n') }}</div>
     </div>
     <div v-else-if="!visual" class="poster-channel-text-region" :style="textClip">

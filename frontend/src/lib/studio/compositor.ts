@@ -5,6 +5,9 @@ import { clearPresentationTextLayouts, drawPresentationGradient, drawPresentatio
 import { SourceBank, type MediaInput, type SceneSourceBank } from './sources';
 import { blendScenes, sceneSourceWeights, transitionProgress, weightedScene, type SceneWeight } from './transition';
 import { AnimationRunTracker, sampleAnimation } from './animation';
+import { createScriptureLayoutCache } from './scripture-design';
+import { createLyricsLayoutCache } from './lyrics-design';
+import type { LayerTextBlock } from './layer-text-layout';
 import { channelText, layoutChannelOverlay, type ChannelOverlayLayout } from './channel-overlay';
 import { drawTimer } from '../timer-render';
 import { drawPreparedText, measureStyledText, prepareTextLine, textFont, textMetricsKey, transformText, type PreparedTextLine, type TextOptions } from './text-style';
@@ -18,13 +21,13 @@ import { PROGRAM_MONITOR_OUTPUT_ID, PROGRAM_MONITOR_WIDTH, PROGRAM_MONITOR_HEIGH
 import { MULTIVIEW_OUTPUT_ID, MULTIVIEW_COLUMNS, MULTIVIEW_TILE_WIDTH, MULTIVIEW_TILE_HEIGHT,
   multiviewCanvasSize, multiviewSlots } from '../../../../shared/multiview-layout';
 
-function drawFitted(ctx: CanvasRenderingContext2D, media: CanvasImageSource, x: number, y: number, w: number, h: number, fit: 'cover' | 'contain' | 'fill') {
+function drawFitted(ctx: CanvasRenderingContext2D, media: CanvasImageSource, x: number, y: number, w: number, h: number, fit: 'cover' | 'contain' | 'fill', position = { x: .5, y: .5 }) {
   const m = media as HTMLVideoElement & HTMLImageElement;
   const mw = m.videoWidth || m.naturalWidth || m.width, mh = m.videoHeight || m.naturalHeight || m.height;
   if (!mw || !mh) return;
   if (fit === 'fill') { try { ctx.drawImage(media, x, y, w, h); } catch { /* media is not ready */ } return; }
   const scale = fit === 'cover' ? Math.max(w / mw, h / mh) : Math.min(w / mw, h / mh);
-  try { ctx.drawImage(media, x + (w - mw * scale) / 2, y + (h - mh * scale) / 2, mw * scale, mh * scale); } catch { /* media is not ready */ }
+  try { ctx.drawImage(media, x + (w - mw * scale) * position.x, y + (h - mh * scale) * position.y, mw * scale, mh * scale); } catch { /* media is not ready */ }
 }
 
 function textLines(ctx: CanvasRenderingContext2D, text: string, width: number, measure = (value: string) => ctx.measureText(value).width, breakLongWords = false) {
@@ -177,7 +180,7 @@ function paintLayers(ctx: CanvasRenderingContext2D, layers: SceneLayer[], bank: 
     ctx.globalAlpha = layer.opacity * pose.opacity;
     const input = layer.sourceId ? bank.inputs.get(layer.sourceId) : undefined;
     const clearBackground = layer.background.length === 9 && layer.background.endsWith('00');
-    const multipleDraws = !!layer.mediaBackground || layer.kind !== 'shape' && (!clearBackground || input?.source.kind === 'channel');
+    const multipleDraws = !!layer.backgroundGradient || !!layer.mediaBackground || layer.kind !== 'shape' && (!clearBackground || input?.source.kind === 'channel');
     if (ctx.globalAlpha > 0 && ctx.globalAlpha < 1 && multipleDraws) {
       // Opacity belongs to the complete element, not each overlapping draw.
       // Rendering its fill and text/media separately at half alpha would tint
@@ -206,6 +209,36 @@ function opacitySurface(bank: SceneSourceBank, width: number, height: number) {
   if (surface.height < height) surface.height = Math.ceil(height);
   return surface;
 }
+const fillSurfaces = new WeakMap<SceneSourceBank, HTMLCanvasElement>();
+function drawLayerFill(ctx: CanvasRenderingContext2D, layer: SceneLayer, bank: SceneSourceBank, w: number, h: number) {
+  const paint = (target: CanvasRenderingContext2D) => {
+    target.fillStyle = layer.background; target.fillRect(0, 0, w, h);
+    if (layer.backgroundGradient) drawPresentationGradient(target, layer.backgroundGradient, w, h);
+    const background = layer.mediaBackground;
+    if (!background) return;
+    const media = bank.layerBackground?.(layer) ?? (background.kind === 'image' ? bank.image(background.url) : undefined);
+    if (media) {
+      target.save();
+      // Brightness affects only the media pixels. Letterboxing and alpha remain
+      // transparent, even with a dimmed PNG or alpha video.
+      target.filter = `brightness(${1 - background.dim})`;
+      drawFitted(target, media, 0, 0, w, h, background.fit, background.position);
+      target.restore();
+    }
+  };
+  if ((layer.fillOpacity ?? 1) >= 1) { paint(ctx); return; }
+  if (layer.fillOpacity === 0) return;
+  // Composite fill once, so fill opacity never changes the text or accumulates
+  // where a legacy solid background overlaps media.
+  let canvas = fillSurfaces.get(bank);
+  if (!canvas) { canvas = document.createElement('canvas'); fillSurfaces.set(bank, canvas); }
+  if (canvas.width < w) canvas.width = Math.ceil(w);
+  if (canvas.height < h) canvas.height = Math.ceil(h);
+  const target = canvas.getContext('2d')!;
+  target.clearRect(0, 0, canvas.width, canvas.height); paint(target);
+  ctx.save(); ctx.globalAlpha *= layer.fillOpacity ?? 1;
+  ctx.drawImage(canvas, 0, 0, w, h, 0, 0, w, h); ctx.restore();
+}
 function drawLayerContent(ctx: CanvasRenderingContext2D, layer: SceneLayer, bank: SceneSourceBank, w: number, h: number) {
   const input = layer.sourceId ? bank.inputs.get(layer.sourceId) : undefined;
   const channel = layer.kind === 'source' && input?.source.kind === 'channel';
@@ -223,13 +256,7 @@ function drawLayerContent(ctx: CanvasRenderingContext2D, layer: SceneLayer, bank
   if (!item && (styledText || channel && bank.isNotesChannel?.(input))) return;
   ctx.save();
   ctx.beginPath(); ctx.roundRect(0, 0, w, h, Math.min(layer.radius, w / 2, h / 2)); ctx.clip();
-  ctx.fillStyle = layer.background; ctx.fillRect(0, 0, w, h);
-  if (layer.mediaBackground) {
-    const background = layer.mediaBackground;
-    const media = bank.layerBackground?.(layer) ?? (background.kind === 'image' ? bank.image(background.url) : undefined);
-    if (media) drawFitted(ctx, media, 0, 0, w, h, background.fit);
-    if (background.dim > 0) { ctx.fillStyle = `rgba(0,0,0,${background.dim})`; ctx.fillRect(0, 0, w, h); }
-  }
+  drawLayerFill(ctx, layer, bank, w, h);
   if (layer.kind === 'text') drawText(ctx, layer, w, h, bank);
   else if (layer.kind === 'source' && layer.sourceId) {
     if (channel) {
@@ -252,7 +279,7 @@ let textLayoutIds = new WeakMap<object, number>(), nextTextLayoutId = 0;
 // every moving video frame. Per-bank storage is capped at four million pixels
 // (~16 MB), and old cues/layouts are evicted before new artwork is retained.
 function paintStyledText(ctx: CanvasRenderingContext2D, bank: SceneSourceBank | undefined, layout: object,
-  style: TextStyle | SceneLayer, w: number, h: number, paint: (target: CanvasRenderingContext2D) => void,
+  style: Pick<TextStyle, 'color' | 'align'> & TextOptions, w: number, h: number, paint: (target: CanvasRenderingContext2D) => void,
   bounds: { top: number; bottom: number }) {
   const spread = (style.textShadow?.blur ?? 0) * 2 + Math.abs(style.textShadow?.offsetY ?? 0) + (style.textStroke?.width ?? 0) + 2;
   const top = Math.max(0, Math.floor(bounds.top - spread)), bottom = Math.min(Math.ceil(h), Math.ceil(bounds.bottom + spread));
@@ -289,11 +316,35 @@ function clearTextLayouts() {
   overlayLayouts = new WeakMap();
   styledTextSurfaces = new WeakMap();
   textLayoutIds = new WeakMap();
+  scriptureCaches = new WeakMap(); lyricsCaches = new WeakMap(); elementLines = new WeakMap();
+}
+let scriptureCaches = new WeakMap<CanvasRenderingContext2D, ReturnType<typeof createScriptureLayoutCache>>();
+let lyricsCaches = new WeakMap<CanvasRenderingContext2D, ReturnType<typeof createLyricsLayoutCache>>();
+let elementLines = new WeakMap<LayerTextBlock, PreparedTextLine[]>();
+function drawDesignedChannel(ctx: CanvasRenderingContext2D, item: Item, layer: SceneLayer, bank: SceneSourceBank, w: number, h: number) {
+  let scripture = scriptureCaches.get(ctx), lyrics = lyricsCaches.get(ctx);
+  if (!scripture) { scripture = createScriptureLayoutCache((text, style) => measureStyledText(ctx, text, style, style.fontSize, style.fontWeight)); scriptureCaches.set(ctx, scripture); }
+  if (!lyrics) { lyrics = createLyricsLayoutCache((text, style) => measureStyledText(ctx, text, style, style.fontSize, style.fontWeight)); lyricsCaches.set(ctx, lyrics); }
+  const cache = item.type === 'lyrics' ? lyrics : scripture;
+  const layout = cache(item, layer, w, h), inset = layout.insets;
+  ctx.save(); ctx.beginPath(); ctx.rect(inset.left, inset.top, w - inset.left - inset.right, h - inset.top - inset.bottom); ctx.clip();
+  for (const block of layout.blocks) {
+    const style = block.style;
+    let lines = elementLines.get(block);
+    if (!lines) { lines = block.lines.map(line => prepareTextLine(ctx, line, style, style.fontSize, style.fontWeight)); elementLines.set(block, lines); }
+    const prepared = lines, x = block.x + block.width * (style.align === 'left' ? 0 : style.align === 'right' ? 1 : .5);
+    paintStyledText(ctx, bank, block, style, w, h, target => {
+      target.fillStyle = style.color; target.textBaseline = 'top';
+      prepared.forEach((line, index) => drawPreparedText(target, line, x, block.y + index * block.lineHeight, style.fontSize, style.fontWeight, style, style.align));
+    }, { top: block.y, bottom: block.y + block.lines.length * block.lineHeight + style.fontSize });
+  }
+  ctx.restore();
 }
 function drawChannelOverlay(ctx: CanvasRenderingContext2D, item: Item, layer: SceneLayer, bank: SceneSourceBank,
   input: MediaInput, w: number, h: number) {
   if (item.type === 'image' && item.background?.src) { drawFitted(ctx, bank.image(item.background.src), 0, 0, w, h, layer.fit); return; }
   if (item.type === 'video' && input.element instanceof HTMLVideoElement) { drawFitted(ctx, input.element, 0, 0, w, h, layer.fit); return; }
+  if ((item.type === 'scripture' && layer.scripture) || (item.type === 'lyrics' && layer.lyrics)) { drawDesignedChannel(ctx, item, layer, bank, w, h); return; }
   // A live cue usually remains unchanged for hundreds of frames. Cache its
   // measured layout rather than wrapping and measuring it 30 times a second.
   let layouts = overlayLayouts.get(item);

@@ -12,7 +12,7 @@ import { textPaddingForLayer, type TextPaddingInsets } from '@/lib/studio/text-p
 import { openDeviceCapture, type InputSelection } from '@/lib/studio/device-capture';
 import { arrangeLayers, layerAlignment, layerPreset, nudgeLayerGeometry, reorderLayers, type LayerAlignment, type LayerArrangeAction, type LayerPreset } from '@/lib/studio/layer-layout';
 import { notesLayerPreset } from '@/lib/studio/notes-layout';
-import type { ProductionState, StudioStatus, StudioRecording, StudioScene, SceneLayer, StudioSource, StudioCommand, LayerAnimation } from '../../../shared/production';
+import type { ProductionState, StudioStatus, StudioRecording, StudioScene, SceneLayer, StudioSource, StudioCommand, LayerAnimation, ScriptureLayerDesign, ScriptureElement, ScriptureTextStyle, LyricsLayerDesign, LyricsElement, LayerElementTextStyle } from '../../../shared/production';
 
 export function newLayer(patch: Partial<SceneLayer> = {}): SceneLayer {
   return { id: shortId('layer'), name: 'Text', kind: 'text', visible: true, locked: false,
@@ -262,8 +262,38 @@ export const useStudioStore = defineStore('studio', () => {
         const { id: _id, ...changes } = patch;
         Object.assign(layer, changes);
       }
-    }, Object.keys(patch).length === 1 && ['color', 'background', 'opacity'].some(key => key in patch)
+    }, Object.keys(patch).length === 1 && ['color', 'background', 'opacity', 'fillOpacity'].some(key => key in patch)
       ? `layer:${sceneId}:${id}:${Object.keys(patch)[0]}` : undefined);
+  }
+  function updateLayerScripture(id: string, patch: ScriptureLayerDesign, sceneId = selectedScene.value?.id) {
+    return edit(draft => {
+      const layer = draft.scenes.find(scene => scene.id === sceneId)?.layers.find(item => item.id === id);
+      if (!layer || layer.locked) return;
+      layer.scripture = { ...layer.scripture, ...patch };
+    });
+  }
+  function updateScriptureElement(id: string, element: ScriptureElement, patch: ScriptureTextStyle, sceneId = selectedScene.value?.id) {
+    return edit(draft => {
+      const layer = draft.scenes.find(scene => scene.id === sceneId)?.layers.find(item => item.id === id);
+      if (!layer || layer.locked) return;
+      layer.scripture ??= {};
+      layer.scripture[element] = { ...layer.scripture[element], ...patch };
+    }, Object.keys(patch).length === 1 ? `layer:${sceneId}:${id}:scripture:${element}:${Object.keys(patch)[0]}` : undefined);
+  }
+  function updateLayerLyrics(id: string, patch: LyricsLayerDesign, sceneId = selectedScene.value?.id) {
+    return edit(draft => {
+      const layer = draft.scenes.find(scene => scene.id === sceneId)?.layers.find(item => item.id === id);
+      if (!layer || layer.locked) return;
+      layer.lyrics = { ...layer.lyrics, ...patch };
+    });
+  }
+  function updateLyricsElement(id: string, element: LyricsElement, patch: LayerElementTextStyle, sceneId = selectedScene.value?.id) {
+    return edit(draft => {
+      const layer = draft.scenes.find(scene => scene.id === sceneId)?.layers.find(item => item.id === id);
+      if (!layer || layer.locked) return;
+      layer.lyrics ??= {};
+      layer.lyrics[element] = { ...layer.lyrics[element], ...patch };
+    }, Object.keys(patch).length === 1 ? `layer:${sceneId}:${id}:lyrics:${element}:${Object.keys(patch)[0]}` : undefined);
   }
   function updateLayerMediaBackground(id: string, patch: Partial<NonNullable<SceneLayer['mediaBackground']>>, sceneId = selectedScene.value?.id) {
     return edit(draft => {
@@ -640,7 +670,7 @@ export const useStudioStore = defineStore('studio', () => {
     if (captures.size) { e.preventDefault(); e.returnValue = ''; }
   });
   return { state, status, statusLoaded, loading, loadError, statusError, ensureLoaded, saving, recordings, engineBusy, recordingBusy, selectedLayerId, selectedScene, selectedLayer, connectedSources, animationPresets, canPasteLayer, copiedLayerName,
-    load, edit, command, selectScene, reorderScene, addScene, removeScene, updateScene, addLayer, updateLayer, updateLayerMediaBackground, updateLayerTextEffect, updateLayerTextPadding, removeLayer, moveLayer, copyLayer, pasteLayer, duplicateLayer, reorderLayer, arrangeLayer, alignLayer, presetLayer, nudgeLayer, addSource, removeSource, updateSource,
+    load, edit, command, selectScene, reorderScene, addScene, removeScene, updateScene, addLayer, updateLayer, updateLayerScripture, updateScriptureElement, updateLayerLyrics, updateLyricsElement, updateLayerMediaBackground, updateLayerTextEffect, updateLayerTextPadding, removeLayer, moveLayer, copyLayer, pasteLayer, duplicateLayer, reorderLayer, arrangeLayer, alignLayer, presetLayer, nudgeLayer, addSource, removeSource, updateSource,
     connectSource, disconnectSource, sourceStream, cameraStreams, inputSelection, saveSourceProperties, setMainAudio, publishPresentationMusic, toggleEngine, refreshRecordings, startRecording: () => setRecording('start'), stopRecording: (id: string) => setRecording('stop', id), recoverRecording,
     saveAnimationPreset, renameAnimationPreset, deleteAnimationPreset, applyAnimationPreset };
 });

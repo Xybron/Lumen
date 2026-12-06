@@ -55,9 +55,45 @@ export interface StudioAnimationPreset {
 export interface LayerMediaBackground {
   kind: 'image' | 'video';
   url: string;
-  fit: 'cover' | 'contain';
+  fit: 'cover' | 'contain' | 'fill';
+  position?: { x: number; y: number }; // normalized anchor; omitted = center
   dim: number;
   loop: boolean;
+}
+
+export type ScriptureElement = 'body' | 'reference' | 'version';
+export interface LayerElementTextStyle {
+  visible?: boolean;
+  fontFamily?: StudioFontFamily;
+  fontSize?: number;
+  fontWeight?: number;
+  color?: string;
+  align?: 'left' | 'center' | 'right';
+  italic?: boolean;
+  underline?: boolean;
+  lineHeight?: number;
+  letterSpacing?: number;
+  textTransform?: 'none' | 'uppercase' | 'lowercase';
+}
+export type ScriptureTextStyle = LayerElementTextStyle;
+export type LyricsElement = 'body' | 'title' | 'section' | 'credits';
+export interface LyricsLayerDesign {
+  layout?: 'stack' | 'split' | 'header';
+  metadataWidth?: number;
+  gap?: number;
+  body?: LayerElementTextStyle;
+  title?: LayerElementTextStyle;
+  section?: LayerElementTextStyle;
+  credits?: LayerElementTextStyle;
+}
+export interface ScriptureLayerDesign {
+  layout?: 'stack' | 'split' | 'header';
+  referenceFormat?: 'full' | 'split' | 'numbers';
+  referenceWidth?: number; // percent of usable width in split layout
+  gap?: number; // design pixels
+  body?: ScriptureTextStyle;
+  reference?: ScriptureTextStyle;
+  version?: ScriptureTextStyle;
 }
 
 export type StudioFontFamily = 'system' | 'arial' | 'verdana' | 'trebuchet' | 'georgia' | 'times' | 'courier';
@@ -96,6 +132,10 @@ export interface SceneLayer {
   text: string;
   color: string;
   background: string;
+  backgroundGradient?: string | null;
+  fillOpacity?: number; // fill only, independent of text and layer opacity
+  scripture?: ScriptureLayerDesign;
+  lyrics?: LyricsLayerDesign;
   fontSize: number; // pixels on a 1920 × 1080 design canvas
   fontWeight: number;
   align: 'left' | 'center' | 'right';

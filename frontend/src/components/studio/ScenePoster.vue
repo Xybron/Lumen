@@ -46,7 +46,7 @@ function styleFor(layer: SceneLayer) {
   return {
     left: layer.x + pose.x / 19.2 + '%', top: layer.y + pose.y / 10.8 + '%', width: layer.width + '%', height: layer.height + '%', opacity: layer.opacity * pose.opacity,
     transform: `rotate(${pose.rotation}deg) scale(${pose.scale})`, transformOrigin: 'center',
-    background: layer.background, color: layer.color, fontSize: layer.fontSize / 19.2 + 'cqw', fontWeight: layer.fontWeight,
+    color: layer.color, fontSize: layer.fontSize / 19.2 + 'cqw', fontWeight: layer.fontWeight,
     alignItems: layer.kind === 'text' && layer.verticalAlign === 'top' ? 'flex-start' : layer.kind === 'text' && layer.verticalAlign === 'bottom' ? 'flex-end' : 'center',
     textAlign: layer.align, justifyContent: layer.align === 'left' ? 'flex-start' : layer.align === 'right' ? 'flex-end' : 'center', borderRadius: layer.radius / 19.2 + 'cqw',
   };
@@ -55,8 +55,9 @@ function styleFor(layer: SceneLayer) {
 <template>
   <div class="scene-poster" :style="{ backgroundColor: scene.background, backgroundImage: scene.backgroundGradient || undefined }" aria-hidden="true">
     <div v-for="layer in layers" :key="layer.id" class="poster-layer" :data-layer-id="layer.id" :style="styleFor(layer)">
-      <img v-if="layer.mediaBackground && backgroundPoster(layer)" class="layer-media-background" :src="backgroundPoster(layer)" :style="{ objectFit: layer.mediaBackground.fit }" loading="lazy" decoding="async" draggable="false" alt="" />
-      <div v-if="layer.mediaBackground?.dim" class="layer-media-dim" :style="{ opacity: layer.mediaBackground.dim }" />
+      <div class="layer-fill" :style="{ background: layer.background, backgroundImage: layer.backgroundGradient || undefined, opacity: layer.fillOpacity ?? 1 }">
+      <img v-if="layer.mediaBackground && backgroundPoster(layer)" class="layer-media-background" :src="backgroundPoster(layer)" :style="{ objectFit: layer.mediaBackground.fit, objectPosition: `${(layer.mediaBackground.position?.x ?? .5) * 100}% ${(layer.mediaBackground.position?.y ?? .5) * 100}%`, filter: `brightness(${1 - layer.mediaBackground.dim})` }" loading="lazy" decoding="async" draggable="false" alt="" />
+      </div>
       <span v-if="layer.kind === 'text' && !layer.textPadding" :style="textCss(layer)">{{ layer.text }}</span>
       <div v-else-if="layer.kind === 'text'" class="poster-text-area" :style="textAreaStyle(layer)"><span :style="textCss(layer)">{{ layer.text }}</span></div>
       <TimerFace v-else-if="timerId(layer.sourceId)" :channel-id="timerId(layer.sourceId)!" :only="layer.channelStyle === 'overlay'" :color="layer.channelStyle === 'overlay' && layer.timerUseChannelStyle === false ? layer.color : undefined" />
@@ -78,7 +79,7 @@ function styleFor(layer: SceneLayer) {
 .poster-text-area { position: absolute; display: flex; z-index: 1; min-width: 0; min-height: 0; }
 .poster-text-area > span { position: relative; white-space: pre-wrap; width: 100%; flex-shrink: 0; }
 .poster-layer img, .poster-layer video { width: 100%; height: 100%; }
-.layer-media-background, .layer-media-dim { position: absolute; inset: 0; pointer-events: none; }
+.layer-fill, .layer-media-background { position: absolute; inset: 0; pointer-events: none; }
 .layer-media-dim { background: #000; }
 .poster-channel { z-index: 1; }
 .source-placeholder { position: relative; width: 100%; height: 100%; background: #12191c; display: grid; place-items: center; font-size: 3cqw; color: var(--text-muted); }

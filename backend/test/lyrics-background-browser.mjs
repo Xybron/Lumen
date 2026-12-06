@@ -62,9 +62,10 @@ try {
   const request = context.request;
   const login = async () => assert.equal((await request.post(`${base}/api/auth/login`, { data: { username: 'admin', password: 'admin' } })).status(), 200);
   await login();
+  const seedContent = await (await request.get(`${base}/api/content`)).json();
   const content = { version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 }, music: { mode: 'off' },
-    channels: [{ id: 'lyrics', name: 'Worship lyrics', kind: 'lyrics', playlistId: 'p_lyrics', defaultMode: 'manual' }],
-    playlists: [{ id: 'p_lyrics', name: 'Worship lyrics', items: [] }] };
+    channels: [...seedContent.channels, { id: 'lyrics', name: 'Worship lyrics', kind: 'lyrics', playlistId: 'p_lyrics', defaultMode: 'manual' }],
+    playlists: [...seedContent.playlists, { id: 'p_lyrics', name: 'Worship lyrics', items: [] }] };
   const seeded = await request.put(`${base}/api/content`, { data: content });
   assert.equal(seeded.status(), 200, await seeded.text());
   const song = await request.post(`${base}/api/worship/songs`, { data: { id: 'lyrics_background_song', title: 'A song for this moment',
@@ -136,7 +137,7 @@ try {
     const poster = scope.locator(`.poster-layer[data-layer-id="${firstLayer}"]`);
     await until(() => poster.locator('.layer-media-background').evaluate(image => image.complete && image.naturalWidth > 0), 'image background is decoded in static Preview and scene thumbnail');
     assert.equal(await poster.locator('.layer-media-background').evaluate(image => getComputedStyle(image).objectFit), 'contain');
-    assert.equal(await poster.locator('.layer-media-dim').evaluate(dim => getComputedStyle(dim).opacity), '0.99');
+    assert.ok(Math.abs(Number((await poster.locator('.layer-media-background').evaluate(image => getComputedStyle(image).filter)).match(/brightness\(([^)]+)\)/)[1]) - .01) < .001, 'Dimming changes media brightness while preserving transparent pixels');
     assert.equal(await poster.locator('video').count(), 0, 'Static scene posters do not start video decoders');
   }
   assert.equal((await getLayer(secondScene, secondLayer)).mediaBackground, undefined, 'Another scene sharing the Lyrics channel remains independent');
@@ -244,7 +245,7 @@ try {
   await selectLayer(); await open();
   await type('None').click();
   await until(async () => !(await getLayer()).mediaBackground && (await getLayer()).background === '#00000000', 'None clears image/video and color');
-  await type('Color').click();
+  await type('Solid color').click();
   await until(async () => !(await getLayer()).mediaBackground && (await getLayer()).background !== '#00000000', 'Color uses layer fill');
   await type('Image').click();
   await page.getByRole('button', { name: `Use background ${imageName}`, exact: true }).click();

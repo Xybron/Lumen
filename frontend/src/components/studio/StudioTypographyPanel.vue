@@ -6,7 +6,7 @@ import { FONT_FAMILIES } from '@/lib/studio/text-style';
 import StudioPropertyInput from './StudioPropertyInput.vue';
 import type { SceneLayer } from '../../../../shared/production';
 
-const props = defineProps<{ layer: SceneLayer; sceneId: string }>();
+const props = defineProps<{ layer: SceneLayer; sceneId: string; effectsOnly?: boolean }>();
 const studio = useStudioStore();
 const identity = computed(() => `${props.sceneId}:${props.layer.id}`);
 const strokeOn = computed(() => !!props.layer.textStroke?.width);
@@ -40,8 +40,9 @@ function textColor(value: string, target: string) {
 </script>
 
 <template>
-  <details class="inspector-group typography-panel" open>
-    <summary><ChevronDown :size="12" /><span>Typography</span></summary>
+  <details class="inspector-group typography-panel" :open="!effectsOnly">
+    <summary><ChevronDown :size="12" /><span>{{ effectsOnly ? 'Shared text effects' : 'Typography' }}</span></summary>
+    <template v-if="!effectsOnly">
     <label class="studio-field">Font
       <select aria-label="Font family" :value="layer.fontFamily ?? 'system'" @change="patch({ fontFamily: ($event.target as HTMLSelectElement).value as SceneLayer['fontFamily'] })">
         <option v-for="font in FONT_FAMILIES" :key="font.value" :value="font.value" :style="{ fontFamily: font.css }">{{ font.label }}</option>
@@ -67,8 +68,9 @@ function textColor(value: string, target: string) {
       <label class="studio-field">Spacing · px<StudioPropertyInput aria-label="Letter spacing" type="number" min="-5" max="20" step="0.5" :identity="identity" :pending="!!studio.saving" :value="layer.letterSpacing ?? 0" @commit="(value, target) => patch({ letterSpacing: Number(value) }, target)" /></label>
     </div>
     <label class="studio-field color-field">Text color<StudioPropertyInput aria-label="Text color" type="color" live :identity="identity" :pending="!!studio.saving" :value="layer.color.slice(0, 7)" @commit="textColor" /><code>{{ layer.color }}</code></label>
-    <details class="typography-effects">
-      <summary><ChevronDown :size="12" /><span>Text effects</span><small v-if="strokeOn || shadowOn">On</small></summary>
+    </template>
+    <details class="typography-effects" :open="effectsOnly">
+      <summary v-if="!effectsOnly"><ChevronDown :size="12" /><span>Text effects</span><small v-if="strokeOn || shadowOn">On</small></summary>
       <label class="studio-check"><input type="checkbox" aria-label="Text outline" :checked="strokeOn" @change="patch({ textStroke: ($event.target as HTMLInputElement).checked ? { color: '#000000', width: 2 } : undefined })" />Outline</label>
       <div v-if="strokeOn" class="field-grid">
         <label class="studio-field">Width · px<StudioPropertyInput aria-label="Outline width" type="number" min="0" max="10" step="0.5" :identity="identity" :pending="!!studio.saving" :value="layer.textStroke!.width" @commit="(value, target) => effect('textStroke', { width: Number(value) }, target)" /></label>

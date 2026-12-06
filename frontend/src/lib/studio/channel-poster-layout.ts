@@ -1,3 +1,5 @@
+import { createScriptureLayoutCache } from './scripture-design';
+import { createLyricsLayoutCache } from './lyrics-design';
 import type { Item } from '../../types';
 import { channelText, layoutChannelOverlay, type ChannelOverlayLayout } from './channel-overlay';
 import { measureStyledText, textMetricsKey, type TextOptions } from './text-style';
@@ -37,4 +39,14 @@ export const channelPosterLayout = createChannelPosterLayoutCache((text, size, w
   measurementContext();
   if (!context) return text.length * size * .55;
   return measureStyledText(context, text, style, size, weight);
+});
+
+export const scripturePosterLayout = createScriptureLayoutCache((text, style) => {
+  const ctx = measurementContext();
+  return ctx ? measureStyledText(ctx, text, style, style.fontSize, style.fontWeight) : text.length * style.fontSize * .55;
+});
+
+export const lyricsPosterLayout = createLyricsLayoutCache((text, style) => {
+  const ctx = measurementContext();
+  return ctx ? measureStyledText(ctx, text, style, style.fontSize, style.fontWeight) : text.length * style.fontSize * .55;
 });
