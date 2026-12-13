@@ -197,4 +197,10 @@ onMounted(async () => {
   .presentation-workspace { padding: 8px; gap: 8px; }
 }
 .presentation-workspace.notes-home{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+@container channel-workspace (max-width: 1160px) {
+  :global(.has-multiview-dock) .presentation-workspace:not(.notes-home) { grid-template-columns: 176px minmax(0, 1fr) 240px; gap: 8px; padding: 10px; }
+}
+@container channel-workspace (max-width: 860px) {
+  :global(.has-multiview-dock) .presentation-workspace:not(.notes-home) { grid-template-columns: 156px minmax(0, 1fr) 212px; gap: 8px; padding: 8px; }
+}
 </style>

@@ -7,14 +7,49 @@ export interface StudioAudio {
   delayMs: number;
 }
 
+export type SlideshowMotion = 'apple-grow' | 'grow' | 'pull-out' | 'drift' | 'none';
+export type SlideshowIntensity = 'subtle' | 'cinematic' | 'bold';
+export type SlideshowScrim = 'none' | 'subtle' | 'strong';
+export type SlideshowCaptionPosition = 'bottom-left' | 'bottom-center' | 'top-left';
+export type SlideshowFitMode = 'cover' | 'blur-backdrop';
+
+export interface SlideshowSlide {
+  id: string;
+  url: string;
+  eyebrow?: string;
+  title?: string;
+  subtitle?: string;
+}
+
+export interface SlideshowConfig {
+  slides: SlideshowSlide[];
+  durationMs: number;
+  transitionMs: number;
+  motion: SlideshowMotion;
+  intensity: SlideshowIntensity;
+  scrim: SlideshowScrim;
+  fitMode: SlideshowFitMode;
+  showCaptions: boolean;
+  captionPosition: SlideshowCaptionPosition;
+  showProgress: boolean;
+  shuffle: boolean;
+}
+
 export interface StudioSource {
   id: string;
   name: string;
-  kind: 'camera' | 'screen' | 'microphone' | 'image' | 'video' | 'audio' | 'channel';
+  kind: 'camera' | 'screen' | 'microphone' | 'image' | 'slideshow' | 'video' | 'audio' | 'channel';
   url?: string;
+  slideshow?: SlideshowConfig;
   channelId?: string;
   loop: boolean;
-  playback?: { paused: boolean; restart: number };
+  playback?: {
+    paused: boolean;
+    restart: number;
+    step?: number;
+    stepDirection?: -1 | 1;
+    targetSlideId?: string;
+  };
   audio: StudioAudio;
 }
 
@@ -52,6 +87,22 @@ export interface StudioAnimationPreset {
   updatedAt: string;
 }
 
+export type LayerMaskShape = 'rect' | 'ellipse';
+export interface LayerCrop {
+  // Percentages inset from each edge of the layer's own frame (0–95).
+  // left + right <= 95 and top + bottom <= 95.
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+  shape?: LayerMaskShape; // omitted = 'rect'
+}
+export interface LayerMediaFrame {
+  // Normalized focal point inside the layer box (0–1, omitted = 0.5) and zoom (1–3).
+  x: number;
+  y: number;
+  zoom: number;
+}
 export interface LayerMediaBackground {
   kind: 'image' | 'video';
   url: string;
@@ -152,6 +203,8 @@ export interface SceneLayer {
   textShadow?: LayerTextShadow;
   textPadding?: LayerTextPadding; // omitted layers keep their existing implicit margins
   radius: number;
+  crop?: LayerCrop | null;
+  mediaFrame?: LayerMediaFrame | null;
   // Channel content can inherit a transparent, geometry-aware Studio overlay
   // rather than the channel's full slide background. Existing layers use slide.
   channelStyle?: 'slide' | 'overlay';
@@ -218,6 +271,9 @@ export interface ProductionState {
   outputs: StudioOutput[];
   masterVolume: number;
   masterMuted: boolean;
+  // When true (or omitted), Fade smoothly morphs layers sharing a sourceId
+  // between outgoing and incoming scenes instead of cross-fading two copies.
+  morphOnFade?: boolean;
   // Routed once to every audio-enabled final output, independently of scenes.
   // Null/absent retains the station's existing explicit mix without choosing an input.
   mainAudioSourceId?: string | null;
@@ -255,6 +311,7 @@ export type StudioCommand =
   | { type: 'clear-program' }
   | { type: 'remove-source'; sourceId: string }
   | { type: 'set-main-audio'; sourceId: string | null }
+  | { type: 'set-transition-settings'; morphOnFade: boolean }
   | { type: 'save-animation-preset'; name: string; animation: LayerAnimation }
   | { type: 'rename-animation-preset'; presetId: string; name: string }
   | { type: 'delete-animation-preset'; presetId: string };

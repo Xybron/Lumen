@@ -1250,3 +1250,21 @@
     transition: none !important;
   }
 }
+
+@container channel-workspace (max-width: 1100px) {
+  .has-multiview-dock .timer-workspace,
+  .has-multiview-dock .timer-workspace.is-editing {
+    grid-template-columns: 180px minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    overflow-y: auto;
+    overflow-x: hidden;
+    align-content: start;
+    padding-bottom: 112px;
+  }
+  .has-multiview-dock .timer-library { min-height: 220px; }
+  .has-multiview-dock .timer-list { padding-bottom: 12px; }
+  .has-multiview-dock .timer-main { overflow: visible; padding: 12px 14px; }
+  .has-multiview-dock .timer-settings { grid-column: 1 / -1; overflow: visible; margin-bottom: 0; }
+  .has-multiview-dock .timer-settings-body { overflow: visible; max-width: 660px; flex: none; }
+  .has-multiview-dock .timer-looks { max-width: 340px; }
+}

@@ -4,6 +4,7 @@ type Point = { x: number; y: number };
 interface FloatingDockOptions {
   legacyStorageKeys: string[];
   bottomInset: () => number;
+  horizontalInsets?: () => { left: number; right: number };
 }
 
 const STORAGE_KEY = 'lumen.toolbar.v1';
@@ -34,7 +35,7 @@ function loadLayout(legacyStorageKeys: string[]) {
 }
 
 /** Operator-only layout: never changes a scene or a public output. */
-export function useFloatingDock({ legacyStorageKeys, bottomInset }: FloatingDockOptions) {
+export function useFloatingDock({ legacyStorageKeys, bottomInset, horizontalInsets }: FloatingDockOptions) {
   const element = ref<HTMLElement | null>(null);
   const dragging = ref(false);
   let drag: { pointerId: number; target: HTMLElement; start: Point; origin: Point; previous: Point | null } | null = null;
@@ -44,15 +45,36 @@ export function useFloatingDock({ legacyStorageKeys, bottomInset }: FloatingDock
 
   loadLayout(legacyStorageKeys);
 
-  const style = computed<CSSProperties>(() => position.value ? {
-    left: `${position.value.x}px`, top: `${position.value.y}px`, bottom: 'auto',
-    transform: 'none', translate: 'none',
-  } : {});
+  function insets() {
+    const raw = horizontalInsets?.();
+    return { left: Math.max(0, raw?.left ?? 0), right: Math.max(0, raw?.right ?? 0) };
+  }
+
+  const style = computed<CSSProperties>(() => {
+    const { left, right } = insets();
+    if (position.value) {
+      return {
+        left: `${position.value.x}px`, top: `${position.value.y}px`, bottom: 'auto',
+        transform: 'none', translate: 'none',
+        ...(left || right ? { maxWidth: `calc(100vw - ${left + right + 24}px)` } : {}),
+      };
+    }
+    if (left || right) {
+      return {
+        left: `calc(50% + ${(left - right) / 2}px)`,
+        maxWidth: `calc(100vw - ${left + right + 24}px)`,
+      };
+    }
+    return {};
+  });
 
   function bounded(point: Point): Point {
     const rect = element.value?.getBoundingClientRect();
+    const { left, right } = insets();
+    const minX = left + 12;
+    const maxX = Math.max(minX, window.innerWidth - right - (rect?.width ?? 0) - 12);
     return {
-      x: Math.max(12, Math.min(point.x, window.innerWidth - (rect?.width ?? 0) - 12)),
+      x: Math.max(minX, Math.min(point.x, maxX)),
       y: Math.max(12, Math.min(point.y, window.innerHeight - (rect?.height ?? 0) - bottomInset())),
     };
   }

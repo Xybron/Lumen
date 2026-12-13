@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { toast } from 'vue-sonner';
-import { ArrowLeft, ArrowUpRight, Building2, Check, ChevronRight, CircleUserRound, Cloud, FileArchive, HardDrive, KeyRound, Library, Monitor, RefreshCw, Settings2, ShieldCheck, WifiOff } from 'lucide-vue-next';
+import { ArrowLeft, ArrowUpRight, Building2, Check, ChevronRight, CircleUserRound, Cloud, FileArchive, HardDrive, KeyRound, Library, Monitor, RefreshCw, Settings2, ShieldCheck, Sparkles, WifiOff } from 'lucide-vue-next';
 import WorkspaceHeader from '@/components/shell/WorkspaceHeader.vue';
 import LoginGate from '@/components/shell/LoginGate.vue';
 import DataTransferDialog from '@/components/data-transfer/DataTransferDialog.vue';
@@ -18,13 +18,15 @@ import { useConfirmation } from '@/composables/useConfirmation';
 import { useWorkspaceNavigationGuard } from '@/composables/useWorkspaceDock';
 import { useIdentityStore } from '@/stores/identity';
 import { useContentStore } from '@/stores/content';
+import { useStudioStore } from '@/stores/studio';
 import { useConnectivityStore } from '@/stores/connectivity';
+import { morphOnFadeEnabled } from '@/lib/studio/morph';
 import type { BibleVersion, ListeningStatus } from '../../../shared/worship';
 import type { WorkspaceSettingsSnapshot } from '../../../shared/workspace-settings';
 import '@/styles/settings.css';
 
 type Section = 'overview' | 'license' | 'offline' | 'data' | 'account';
-const route = useRoute(), router = useRouter(), identity = useIdentityStore(), content = useContentStore(), connectivity = useConnectivityStore();
+const route = useRoute(), router = useRouter(), identity = useIdentityStore(), content = useContentStore(), studio = useStudioStore(), connectivity = useConnectivityStore();
 const { confirmAction } = useConfirmation();
 const sections = [
   { id: 'overview', label: 'Overview', icon: Building2, group: 'Church workspace' },
@@ -43,7 +45,24 @@ const dirty = computed(() => !!workspace.value && (draft.name !== workspace.valu
 const canManage = computed(() => !!identity.me?.isAdmin && workspace.value?.access.canManageWorkspace === true);
 const valid = computed(() => !!draft.name.trim() && draft.name.trim().length <= 80 && draft.location.trim().length <= 120 && !/[\u0000-\u001f\u007f]/.test(draft.name + draft.location));
 const initials = computed(() => (workspace.value?.workspace.name || 'Church workspace').split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join('').toUpperCase());
-const transferOpen = ref(false), defaultsOpen = ref(false);
+const transferOpen = ref(false), defaultsOpen = ref(false), morphSaving = ref(false);
+const morphOnFade = computed(() => morphOnFadeEnabled(studio.state));
+async function toggleMorphOnFade() {
+  if (!identity.can('*', 'author') || morphSaving.value) return;
+  morphSaving.value = true;
+  try {
+    if (!studio.state) await studio.load();
+    if (!studio.state) return;
+    const next = !morphOnFade.value;
+    await studio.setMorphOnFade(next);
+    toast.success(next ? 'Smooth source morph enabled' : 'Smooth source morph disabled', {
+      id: 'settings-studio-morph',
+      description: next ? 'Fade will smoothly move and mask shared sources between scenes.' : 'Fade will use a standard crossfade between scenes.',
+      duration: 3000,
+    });
+  } catch { /* studio store reports errors */ }
+  finally { morphSaving.value = false; }
+}
 const versions = ref<BibleVersion[] | null>(null), listening = ref<ListeningStatus | null>(null), readinessBusy = ref(false), bibleError = ref(''), listeningError = ref('');
 const installedVersions = computed(() => versions.value?.filter(version => version.installed).length ?? 0);
 const installedModels = computed(() => listening.value?.profiles.filter(model => model.installed) ?? []);
@@ -121,9 +140,12 @@ onBeforeRouteLeave(mayLeave);
 watch(() => identity.me?.id, id => {
   generation++; readController?.abort(); readinessController?.abort(); toast.dismiss('settings-workspace-saved'); workspace.value = null; versions.value = null; listening.value = null; draft.name = ''; draft.location = ''; draft.logo = ''; saving.value = false; readinessBusy.value = false;
   transferOpen.value = false; defaultsOpen.value = false;
-  if (id) { void loadWorkspace(); void content.ensureLoaded(); if (section.value === 'offline') void loadReadiness(); }
+  if (id) { void loadWorkspace(); void content.ensureLoaded(); if (section.value === 'offline') void loadReadiness(); if (section.value === 'data' && identity.can('*', 'author')) void studio.ensureLoaded(); }
 }, { immediate: true });
-watch(section, value => { if (value === 'offline' && !versions.value && !listening.value) void loadReadiness(); });
+watch(section, value => {
+  if (value === 'offline' && !versions.value && !listening.value) void loadReadiness();
+  if (value === 'data' && identity.can('*', 'author')) void studio.ensureLoaded();
+});
 watch(dirty, value => { if (value) toast.dismiss('settings-workspace-saved'); });
 onMounted(() => { void identity.ensureLoaded(); window.addEventListener('beforeunload', beforeUnload); });
 onBeforeUnmount(() => { disposed = true; generation++; readController?.abort(); readinessController?.abort(); window.removeEventListener('beforeunload', beforeUnload); });
@@ -181,6 +203,7 @@ onBeforeUnmount(() => { disposed = true; generation++; readController?.abort(); 
         <section v-show="section === 'data'" aria-labelledby="settings-data-title">
           <div class="settings-heading"><div><p class="settings-eyebrow">This computer</p><h1 id="settings-data-title">Data &amp; defaults</h1><p>Manage this station’s library and presentation defaults.</p></div></div>
           <div class="settings-section settings-section-first"><div class="settings-section-heading"><h2>Library &amp; recovery</h2></div><div class="settings-action-row"><FileArchive :size="21" /><div><h3>Export, import &amp; clear data</h3><p>Choose what to include in a Lumen archive, or review an archive before importing. Clearing data requires a separate review.</p></div><button v-if="identity.can('*', 'author')" type="button" class="settings-button" @click="transferOpen = true">Open data settings<ArrowUpRight :size="14" /></button><span v-else class="settings-scope">Administrator or author access required</span></div></div>
+          <div class="settings-section"><div class="settings-section-heading"><h2>Studio transitions</h2><span class="settings-scope">This station</span></div><div class="settings-action-row settings-toggle-row"><Sparkles :size="21" /><div><h3>Morph shared sources on Fade</h3><p>When fading between scenes that share a camera, screen, media, or channel, smoothly move and mask it into the new layout instead of cross-fading two copies.</p></div><button v-if="identity.can('*', 'author')" type="button" role="switch" class="settings-switch" :aria-checked="morphOnFade" aria-label="Morph shared sources on Fade" :disabled="morphSaving || !!studio.saving" @click="toggleMorphOnFade"><span class="settings-switch-track" aria-hidden="true"><span class="settings-switch-thumb" /></span><span class="settings-switch-state">{{ morphOnFade ? 'On' : 'Off' }}</span></button><span v-else class="settings-scope">Author access required</span></div></div>
           <div class="settings-section"><div class="settings-section-heading"><h2>Presentation defaults</h2><span class="settings-scope">This station</span></div><div class="settings-action-row"><Settings2 :size="21" /><div><h3>Timing &amp; typography</h3><p>Default slide duration, transitions, countdowns, and presentation fonts.</p></div><button v-if="identity.can('*', 'author')" type="button" class="settings-button" @click="defaultsOpen = true">Edit defaults<ArrowUpRight :size="14" /></button><span v-else class="settings-scope">Author access required</span></div></div>
           <div class="settings-notice"><Library :size="19" /><p>Workspace settings do not move your station’s media, notes, or recordings. Keep a current archive somewhere separate from this computer.</p></div>
         </section>

@@ -2,14 +2,16 @@
 // The operator shell. Gates the authoring surface behind sign-in (Live outputs
 // at /live/:channelId stay public, read-only mirrors). Engines live app-level in
 // the registry, so switching the focused channel never interrupts the others.
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useResizeObserver } from '@vueuse/core';
 import { ArrowLeft } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 import { useIdentityStore } from '@/stores/identity';
 import { useEnginesStore } from '@/stores/engines';
 import { usePresenceStore } from '@/stores/presence';
 import { useConnection } from '@/lib/ws';
+import { useMultiview } from '@/composables/useMultiview';
 import ChannelView from '@/views/ChannelView.vue';
 import LoginGate from '@/components/shell/LoginGate.vue';
 import WorkspaceHeader from '@/components/shell/WorkspaceHeader.vue';
@@ -28,6 +30,13 @@ const engines = useEnginesStore();
 const presence = usePresenceStore();
 const connection = useConnection();
 const content = useContentStore();
+const multiview = useMultiview();
+const mainEl = ref<HTMLElement | null>(null);
+function syncWorkspaceTop() {
+  const top = mainEl.value?.getBoundingClientRect().top;
+  if (typeof top === 'number' && Number.isFinite(top) && top >= 0) multiview.setWorkspaceTop(top);
+}
+useResizeObserver(mainEl, syncWorkspaceTop);
 const route = useRoute(), router = useRouter();
 const contentReady = computed(() => identity.ready && content.loaded);
 const mediaReturn = computed(() => mediaReturnPath(route.query));
@@ -37,7 +46,12 @@ const mediaEditDestination = ref<{ playlistId: string; channelId: string | null 
 const channel = computed(() => content.channels.find(c => c.id === engines.focusedChannelId));
 const isWorshipChannel = computed(() => !!channel.value && ['scripture', 'lyrics'].includes(channel.value.kind));
 
-onMounted(() => { void identity.ensureLoaded(); });
+onMounted(() => {
+  void identity.ensureLoaded();
+  syncWorkspaceTop();
+  window.addEventListener('resize', syncWorkspaceTop);
+});
+onBeforeUnmount(() => { window.removeEventListener('resize', syncWorkspaceTop); });
 watch([() => identity.ready, () => identity.me?.id], ([ready, id]) => {
   if (!ready || !id) { mediaEditOpen.value = false; mediaMusicOpen.value = false; return; }
   void content.ensureLoaded();
@@ -130,7 +144,16 @@ watch(connection, (status) => {
         <RouterLink v-if="mediaReturn" :to="mediaReturn" class="media-return-link"><ArrowLeft :size="14" />Back to Media</RouterLink>
       </div>
     </WorkspaceHeader>
-    <main class="lumen-main">
+    <main
+      ref="mainEl"
+      class="lumen-main"
+      :class="{ 'has-multiview-dock': !!multiview.activeDock.value }"
+      :style="{
+        paddingLeft: multiview.dockInsets.value.left ? `${multiview.dockInsets.value.left}px` : undefined,
+        paddingRight: multiview.dockInsets.value.right ? `${multiview.dockInsets.value.right}px` : undefined,
+      }"
+    >
+      <div class="lumen-main-workspace">
       <section v-if="!contentReady" class="channel-opening panel" aria-label="Local workspace" role="status">
         <h1>Workspace</h1>
         <p>{{ content.loadError || (!identity.ready ? 'Connecting to this station…' : 'Opening local channels…') }}</p>
@@ -142,6 +165,7 @@ watch(connection, (status) => {
       <TimerView v-else-if="channel?.kind === 'timer'" :channel="channel" />
       <ChannelView v-else />
       </template>
+      </div>
     </main>
     <EditItemDialog v-model:open="mediaEditOpen" :item="mediaEditItem" @save="saveMediaEdit" />
     <MediaMusicQueueDialog v-model:open="mediaMusicOpen" :track="mediaMusicTrack" />

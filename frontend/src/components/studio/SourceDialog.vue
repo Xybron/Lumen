@@ -3,19 +3,21 @@ import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import { Skeleton, LoadingSkeleton, SkeletonIndicator } from '@/components/ui/skeleton';
-import { Camera, Monitor, Mic, Image, Film, Music2, Presentation, Upload, Search, Check, FolderOpen, RefreshCw, X, ArrowUpRight, VolumeX, CircleHelp } from 'lucide-vue-next';
+import { Camera, Monitor, Mic, Image, Images, Film, Music2, Presentation, Upload, Search, Check, FolderOpen, RefreshCw, X, ArrowUpRight, VolumeX, CircleHelp } from 'lucide-vue-next';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import MediaAssetPreview from './MediaAssetPreview.vue';
+import SlideshowSourceEditor from './SlideshowSourceEditor.vue';
 import MediaImagePicker from '@/components/media/MediaImagePicker.vue';
 import { mediaAssetReference } from '@/lib/media-library';
 import { api, type MediaLibraryFile } from '@/lib/api';
 import { shortId } from '@/lib/ids';
 import { mediaAccept, mediaAssetUrl, mediaDisplayName, mediaFileLabel, mediaExtensions, mediaFileSize, mediaFilesForKind, mediaFormatHint, mediaSourceName, MAX_MEDIA_BYTES, type MediaAssetKind } from '@/lib/studio/media-library';
+import { cloneSlideshowConfig, createDefaultSlideshowConfig } from '@/lib/studio/slideshow';
 import { inputCaptureError, openDeviceCapture, type InputSelection } from '@/lib/studio/device-capture';
 import { CameraPreviewCapture } from '@/lib/studio/camera-preview';
 import { useContentStore } from '@/stores/content';
 import { useStudioStore } from '@/stores/studio';
-import type { StudioSource } from '../../../../shared/production';
+import type { SlideshowConfig, StudioSource } from '../../../../shared/production';
 import type { MediaLibraryAsset } from '../../../../shared/media-library';
 
 const open = defineModel<boolean>('open', { required: true });
@@ -29,6 +31,8 @@ const loop = ref(true), playbackPaused = ref(false), restartOnSave = ref(false),
 const imagePickerOpen = ref(false);
 const screenReplacement = shallowRef<MediaStream | null>(null), screenChoosing = ref(false);
 const kind = ref<StudioSource['kind']>('camera'), name = ref(''), nameEdited = ref(false), url = ref(''), channelId = ref('');
+const slideshowConfig = ref<SlideshowConfig>(createDefaultSlideshowConfig());
+const slideshowEditorRef = ref<InstanceType<typeof SlideshowSourceEditor>>();
 const adding = ref(false), error = ref(''), libraryError = ref(''), files = ref<MediaLibraryFile[]>([]), query = ref(''), listing = ref(false);
 const devices = ref<MediaDeviceInfo[]>([]), videoDevice = ref(''), audioDevice = ref(''), withAudio = ref(false);
 const resolution = ref(''), frameRate = ref('');
@@ -93,11 +97,13 @@ const kinds = [
   { id: 'screen', label: 'Screen share', hint: 'A display, window, or tab', icon: Monitor, group: 'Live inputs' },
   { id: 'microphone', label: 'Microphone', hint: 'Audio interface or mic', icon: Mic, group: 'Live inputs' },
   { id: 'image', label: 'Image', hint: 'Artwork, logo, or backdrop', icon: Image, group: 'Media library' },
+  { id: 'slideshow', label: 'Image slideshow', hint: 'Dynamic slow-grow photo reel with optional captions', icon: Images, group: 'Media library' },
   { id: 'video', label: 'Video', hint: 'A film or motion background', icon: Film, group: 'Media library' },
   { id: 'audio', label: 'Audio file', hint: 'Music or a recorded message', icon: Music2, group: 'Media library' },
   { id: 'channel', label: 'Lumen channel', hint: 'Notes, presentation, scripture or lyrics', icon: Presentation, group: 'Channels' },
 ] as const;
 const activeKind = computed(() => kinds.find(item => item.id === kind.value)!);
+const isSlideshow = computed(() => kind.value === 'slideshow');
 const mediaKind = computed<MediaAssetKind | null>(() => ['image', 'video', 'audio'].includes(kind.value) ? kind.value as MediaAssetKind : null);
 const libraryTitle = computed(() => kind.value === 'image' ? 'Images' : kind.value === 'video' ? 'Videos' : 'Audio files');
 const matchingFiles = computed(() => mediaKind.value ? mediaFilesForKind(files.value, mediaKind.value, query.value) : []);
@@ -114,6 +120,7 @@ const canAdd = computed(() => !!name.value.trim() && !adding.value && !uploading
   (!editing.value || !!editingSource.value) &&
   ((editing.value && !selectionChanged.value) || (!videoMissing.value && !audioMissing.value)) &&
   (!mediaKind.value || !!url.value) &&
+  (!isSlideshow.value || slideshowConfig.value.slides.length > 0) &&
   (kind.value !== 'camera' || (editing.value && !selectionChanged.value) || (cameraLive.value && !cameraConnecting.value)) &&
   (kind.value !== 'channel' || !!channelId.value));
 const targetHint = computed(() => editing.value ? 'Changes apply wherever this source is used.' : ['audio', 'microphone'].includes(kind.value)
@@ -285,7 +292,7 @@ navigator.mediaDevices?.addEventListener('devicechange', deviceChanged);
 window.addEventListener('focus', deviceChanged);
 document.addEventListener('visibilitychange', deviceChanged);
 async function loadFiles() {
-  const assetKind = mediaKind.value;
+  const assetKind = mediaKind.value || (isSlideshow.value ? 'image' : null);
   if (!open.value || !assetKind) return;
   const context = epoch, sequence = ++listSequence;
   listController?.abort();
@@ -308,6 +315,7 @@ watch([open, () => props.sourceId], ([value]) => {
   if (editingSource.value) kind.value = editingSource.value.kind;
   settingInitialKind = false;
   name.value = ''; nameEdited.value = false; url.value = ''; query.value = ''; files.value = [];
+  slideshowConfig.value = createDefaultSlideshowConfig();
   channelId.value = ''; loop.value = true; playbackPaused.value = false; restartOnSave.value = false; choosingMedia.value = false;
   error.value = ''; libraryError.value = ''; justUploaded.value = ''; brokenThumbs.value = new Set(); withAudio.value = false;
   devices.value = []; videoDevice.value = ''; audioDevice.value = ''; deviceError.value = ''; deviceAccessError.value = ''; devicesScanned.value = false;
@@ -316,6 +324,7 @@ watch([open, () => props.sourceId], ([value]) => {
   const source = editingSource.value;
   if (source) {
     name.value = source.name; nameEdited.value = true; url.value = source.url || ''; channelId.value = source.channelId || '';
+    if (source.slideshow) slideshowConfig.value = cloneSlideshowConfig(source.slideshow);
     loop.value = source.loop; playbackPaused.value = source.playback?.paused ?? false;
     videoDevice.value = initialInput.value.videoDeviceId || ''; audioDevice.value = initialInput.value.audioDeviceId || '';
     withAudio.value = !!initialInput.value.includeAudio;
@@ -342,6 +351,7 @@ watch(kind, () => {
   initializing.value = false;
   invalidate();
   url.value = ''; files.value = []; query.value = ''; error.value = ''; libraryError.value = ''; justUploaded.value = ''; brokenThumbs.value = new Set();
+  slideshowConfig.value = createDefaultSlideshowConfig();
   if (!nameEdited.value) name.value = '';
   deviceError.value = ''; deviceAccessError.value = ''; devicesScanned.value = false; startDeviceDiscovery();
   void loadFiles();
@@ -363,12 +373,27 @@ function choose(file: MediaLibraryFile) {
   revealPreview();
 }
 function chooseLibraryImage(asset: MediaLibraryAsset) {
-  if (!open.value || asset.kind !== mediaKind.value || adding.value || asset.origin !== 'library') return;
+  if (!open.value || adding.value || asset.origin !== 'library') return;
+  if (isSlideshow.value) {
+    if (asset.kind !== 'image') return;
+    const file: MediaLibraryFile = { name: asset.name, displayName: asset.displayName, path: mediaAssetReference(asset), bytes: asset.bytes, modifiedAt: asset.modifiedAt };
+    files.value = [file, ...files.value.filter(value => value.path !== file.path)];
+    slideshowEditorRef.value?.addSlidesFromUrls([file.path]);
+    imagePickerOpen.value = false;
+    void loadFiles();
+    return;
+  }
+  if (asset.kind !== mediaKind.value) return;
   const file: MediaLibraryFile = { name: asset.name, displayName: asset.displayName, path: mediaAssetReference(asset), bytes: asset.bytes, modifiedAt: asset.modifiedAt };
   files.value = [file, ...files.value.filter(value => value.path !== file.path)];
   choose(file);
   if (!nameEdited.value) name.value = mediaSourceName(asset.displayName);
   imagePickerOpen.value = false;
+  void loadFiles();
+}
+function slideshowFilesUploaded(uploaded: MediaLibraryFile[]) {
+  const paths = new Set(uploaded.map(file => file.path));
+  files.value = [...uploaded, ...files.value.filter(item => !paths.has(item.path))];
   void loadFiles();
 }
 function revealPreview() {
@@ -462,8 +487,10 @@ async function add() {
   adding.value = true; error.value = '';
   const context = epoch, source: StudioSource = {
     id: shortId('input'), name: name.value.trim(), kind: kind.value, loop: loop.value,
-    ...(['video', 'audio'].includes(kind.value) ? { playback: { paused: playbackPaused.value, restart: 0 } } : {}),
-    ...(mediaKind.value ? { url: url.value } : {}), ...(kind.value === 'channel' ? { channelId: channelId.value } : {}),
+    ...(['video', 'audio', 'slideshow'].includes(kind.value) ? { playback: { paused: playbackPaused.value, restart: 0 } } : {}),
+    ...(mediaKind.value ? { url: url.value } : {}),
+    ...(isSlideshow.value ? { slideshow: cloneSlideshowConfig(slideshowConfig.value) } : {}),
+    ...(kind.value === 'channel' ? { channelId: channelId.value } : {}),
     audio: { volume: 0.8, muted: true, mode: ['microphone', 'audio'].includes(kind.value) ? 'always' : 'follow', delayMs: 0 },
   };
   let prepared: MediaStream | null = source.kind === 'camera' ? cameraCapture.copy() : null;
@@ -504,6 +531,11 @@ async function saveProperties() {
   try {
     const patch: Partial<StudioSource> = { name: name.value.trim() };
     if (mediaKind.value) patch.url = url.value;
+    if (source.kind === 'slideshow') {
+      patch.slideshow = cloneSlideshowConfig(slideshowConfig.value);
+      patch.loop = loop.value;
+      patch.playback = { ...(source.playback ?? { paused: false, restart: 0 }), paused: playbackPaused.value };
+    }
     if (source.kind === 'channel') patch.channelId = channelId.value;
     if (['video', 'audio'].includes(source.kind)) {
       patch.loop = loop.value;
@@ -545,7 +577,25 @@ async function saveProperties() {
             </template>
           </nav>
 
-          <section v-if="mediaKind" class="source-media-workspace" :class="{ 'source-media-properties': editing && !choosingMedia }" @dragenter="dragEnter" @dragleave="dragLeave" @dragover="dragOver" @drop="drop">
+          <SlideshowSourceEditor
+            v-if="isSlideshow"
+            ref="slideshowEditorRef"
+            v-model:config="slideshowConfig"
+            v-model:name="name"
+            v-model:loop="loop"
+            v-model:paused="playbackPaused"
+            :files="files"
+            :listing="listing"
+            :library-error="libraryError"
+            :disabled="adding"
+            @name-edited="nameEdited = true"
+            @refresh-files="loadFiles"
+            @browse-library="imagePickerOpen = true"
+            @files-uploaded="slideshowFilesUploaded"
+            @error="error = $event"
+          />
+
+          <section v-else-if="mediaKind" class="source-media-workspace" :class="{ 'source-media-properties': editing && !choosingMedia }" @dragenter="dragEnter" @dragleave="dragLeave" @dragover="dragOver" @drop="drop">
             <div v-if="!editing || choosingMedia" class="source-library">
               <div class="source-library-heading"><h3>{{ libraryTitle }}</h3><span class="source-library-count" role="status">{{ query.trim() ? `${matchingFiles.length} of ${totalFiles}` : totalFiles }}</span><button type="button" class="source-small-icon" aria-label="Refresh media library" title="Refresh library" :disabled="listing" @click="loadFiles"><SkeletonIndicator v-if="listing" /><RefreshCw v-else :size="14" /></button></div>
               <div class="source-library-tools">

@@ -12,7 +12,10 @@ import { textPaddingForLayer, type TextPaddingInsets } from '@/lib/studio/text-p
 import { openDeviceCapture, type InputSelection } from '@/lib/studio/device-capture';
 import { arrangeLayers, layerAlignment, layerPreset, nudgeLayerGeometry, reorderLayers, type LayerAlignment, type LayerArrangeAction, type LayerPreset } from '@/lib/studio/layer-layout';
 import { notesLayerPreset } from '@/lib/studio/notes-layout';
-import type { ProductionState, StudioStatus, StudioRecording, StudioScene, SceneLayer, StudioSource, StudioCommand, LayerAnimation, ScriptureLayerDesign, ScriptureElement, ScriptureTextStyle, LyricsLayerDesign, LyricsElement, LayerElementTextStyle } from '../../../shared/production';
+import { frameAspectPresetPatch, patchLayerCrop, patchMediaFrame, type FrameAspectPreset } from '@/lib/studio/layer-crop';
+import { buildSceneFromTemplate, type SceneTemplate, type SlotBindings } from '@/lib/studio/scene-templates';
+import type { Channel } from '@/types';
+import type { ProductionState, StudioStatus, StudioRecording, StudioScene, SceneLayer, StudioSource, StudioCommand, LayerAnimation, LayerCrop, LayerMediaFrame, SlideshowConfig, ScriptureLayerDesign, ScriptureElement, ScriptureTextStyle, LyricsLayerDesign, LyricsElement, LayerElementTextStyle } from '../../../shared/production';
 
 export function newLayer(patch: Partial<SceneLayer> = {}): SceneLayer {
   return { id: shortId('layer'), name: 'Text', kind: 'text', visible: true, locked: false,
@@ -27,6 +30,7 @@ export const useStudioStore = defineStore('studio', () => {
   const loadError = ref(''), statusError = ref(''), statusLoaded = ref(false);
   const loading = ref(true), saving = ref(0), engineBusy = ref(false), recordingBusy = ref(false);
   const selectedLayerId = ref<string | null>(null);
+  const croppingLayerId = ref<string | null>(null);
   const connectedSources = ref<string[]>([]);
   const captures = new Map<string, { stream: MediaStream; peer: StudioPeer | null }>();
   const signal = new StudioSignal();
@@ -48,7 +52,8 @@ export const useStudioStore = defineStore('studio', () => {
   let pendingPreviewSelection: { id: string } | null = null;
   // Preview can change through a server-side bus swap or another operator,
   // not just selectScene(). Never leave the outgoing scene's layer selected.
-  watch(() => state.value?.previewSceneId, () => { selectedLayerId.value = null; });
+  watch(() => state.value?.previewSceneId, () => { selectedLayerId.value = null; croppingLayerId.value = null; });
+  watch(selectedLayerId, id => { if (croppingLayerId.value && croppingLayerId.value !== id) croppingLayerId.value = null; });
   const animationPresets = computed(() => [...(state.value?.animationPresets ?? [])].sort((a, b) => a.name.localeCompare(b.name)));
   let writes: Promise<unknown> = Promise.resolve();
   const pendingEdits = new Map<string, { mutator: (draft: ProductionState) => void; promise: Promise<void> }>();
@@ -133,6 +138,7 @@ export const useStudioStore = defineStore('studio', () => {
     state.value = confirmedState = null;
     recordings.value = [];
     selectedLayerId.value = null;
+    croppingLayerId.value = null;
     layerClipboard.value = null;
     pendingPreviewSelection = null;
     pendingEdits.clear();
@@ -191,6 +197,7 @@ export const useStudioStore = defineStore('studio', () => {
     });
   }
   function setMainAudio(sourceId: string | null) { return command({ type: 'set-main-audio', sourceId }); }
+  function setMorphOnFade(morphOnFade: boolean) { return command({ type: 'set-transition-settings', morphOnFade }); }
   function saveAnimationPreset(name: string, animation: LayerAnimation) {
     return command({ type: 'save-animation-preset', name: name.trim(), animation: cloneAnimation(animation) });
   }
@@ -230,6 +237,32 @@ export const useStudioStore = defineStore('studio', () => {
         d.previewSceneId = id;
       });
       selectedLayerId.value = null;
+    } finally { if (pendingPreviewSelection === selection) pendingPreviewSelection = null; }
+  }
+  async function addSceneFromTemplate(
+    template: SceneTemplate,
+    bindings: SlotBindings,
+    customName?: string,
+    channels: readonly Channel[] = useContentStore().channels,
+  ) {
+    const existingSources = state.value?.sources ?? [];
+    const built = buildSceneFromTemplate(template, bindings, existingSources, channels, customName);
+    const selection = { id: built.scene.id };
+    pendingPreviewSelection = selection;
+    try {
+      await edit(draft => {
+        if (draft.scenes.length >= 60) throw new Error('This station already has 60 scenes. Delete a scene before adding another.');
+        const rebuilt = buildSceneFromTemplate(template, bindings, draft.sources, channels, customName);
+        rebuilt.scene.id = built.scene.id;
+        if (draft.sources.length + rebuilt.newSources.length > 40) {
+          throw new Error('The source library is full (40 sources). Remove an unused source or choose an existing source.');
+        }
+        for (const source of rebuilt.newSources) draft.sources.push(source);
+        draft.scenes.push(rebuilt.scene);
+        draft.previewSceneId = rebuilt.scene.id;
+      });
+      selectedLayerId.value = null;
+      croppingLayerId.value = null;
     } finally { if (pendingPreviewSelection === selection) pendingPreviewSelection = null; }
   }
   async function removeScene(id: string) {
@@ -337,6 +370,45 @@ export const useStudioStore = defineStore('studio', () => {
       layer.textPadding = next;
     });
   }
+  function updateLayerCrop(id: string, patch: Partial<LayerCrop> | null, sceneId = selectedScene.value?.id) {
+    const keys = patch ? Object.keys(patch) : [];
+    return edit(draft => {
+      const layer = draft.scenes.find(scene => scene.id === sceneId)?.layers.find(item => item.id === id);
+      if (!layer || layer.locked) return;
+      if (!patch) { delete layer.crop; return; }
+      const next = patchLayerCrop(layer.crop, patch);
+      if (next) layer.crop = next;
+      else delete layer.crop;
+    }, keys.length === 1 ? `layer:${sceneId}:${id}:crop:${keys[0]}` : undefined);
+  }
+  function updateLayerMediaFrame(id: string, patch: Partial<LayerMediaFrame> | null, sceneId = selectedScene.value?.id) {
+    const keys = patch ? Object.keys(patch) : [];
+    return edit(draft => {
+      const layer = draft.scenes.find(scene => scene.id === sceneId)?.layers.find(item => item.id === id);
+      if (!layer || layer.locked) return;
+      if (!patch) { delete layer.mediaFrame; return; }
+      const next = patchMediaFrame(layer.mediaFrame, patch);
+      if (next) layer.mediaFrame = next;
+      else delete layer.mediaFrame;
+    }, keys.length === 1 ? `layer:${sceneId}:${id}:mediaFrame:${keys[0]}` : undefined);
+  }
+  function applyLayerFramePreset(id: string, preset: FrameAspectPreset, sceneId = selectedScene.value?.id, preserveFit = false) {
+    return edit(draft => {
+      const layer = draft.scenes.find(scene => scene.id === sceneId)?.layers.find(item => item.id === id);
+      if (!layer || layer.locked) return;
+      const patch = frameAspectPresetPatch(layer, preset, preserveFit);
+      Object.assign(layer, patch);
+      if (patch.crop === null) delete layer.crop;
+    });
+  }
+  function resetLayerCropAndFrame(id: string, sceneId = selectedScene.value?.id) {
+    return edit(draft => {
+      const layer = draft.scenes.find(scene => scene.id === sceneId)?.layers.find(item => item.id === id);
+      if (!layer || layer.locked) return;
+      delete layer.crop;
+      delete layer.mediaFrame;
+    });
+  }
   function removeLayer(id: string) {
     const sceneId = selectedScene.value?.id;
     return edit(d => {
@@ -345,6 +417,7 @@ export const useStudioStore = defineStore('studio', () => {
       if (!scene || !layer || layer.locked) return;
       scene.layers = scene.layers.filter(l => l.id !== id);
       if (selectedLayerId.value === id && state.value?.previewSceneId === sceneId) selectedLayerId.value = null;
+      if (croppingLayerId.value === id && state.value?.previewSceneId === sceneId) croppingLayerId.value = null;
     });
   }
   function moveLayer(id: string, step: number) {
@@ -630,6 +703,37 @@ export const useStudioStore = defineStore('studio', () => {
     try { localStorage.removeItem(`lumen:input:${id}`); } catch { /* storage unavailable */ }
   }
   function updateSource(id: string, patch: Partial<StudioSource>) { return edit(d => { const source = d.sources.find(s => s.id === id); if (source) Object.assign(source, patch); }); }
+  function updateSourceSlideshow(id: string, patch: Partial<SlideshowConfig>) {
+    return edit(d => {
+      const source = d.sources.find(s => s.id === id);
+      if (source?.kind === 'slideshow' && source.slideshow) {
+        source.slideshow = { ...source.slideshow, ...patch };
+      }
+    });
+  }
+  function stepSlideshow(id: string, action: -1 | 1 | { slideId: string }) {
+    return edit(d => {
+      const source = d.sources.find(s => s.id === id);
+      if (source?.kind !== 'slideshow') return;
+      const current = source.playback ?? { paused: false, restart: 0 };
+      const nextStep = (current.step ?? 0) + 1;
+      if (typeof action === 'number') {
+        source.playback = {
+          paused: current.paused,
+          restart: current.restart,
+          step: nextStep,
+          stepDirection: action,
+        };
+      } else {
+        source.playback = {
+          paused: current.paused,
+          restart: current.restart,
+          step: nextStep,
+          targetSlideId: action.slideId,
+        };
+      }
+    });
+  }
   async function toggleEngine() {
     if (engineBusy.value) return;
     engineBusy.value = true;
@@ -669,8 +773,8 @@ export const useStudioStore = defineStore('studio', () => {
   window.addEventListener('beforeunload', e => {
     if (captures.size) { e.preventDefault(); e.returnValue = ''; }
   });
-  return { state, status, statusLoaded, loading, loadError, statusError, ensureLoaded, saving, recordings, engineBusy, recordingBusy, selectedLayerId, selectedScene, selectedLayer, connectedSources, animationPresets, canPasteLayer, copiedLayerName,
-    load, edit, command, selectScene, reorderScene, addScene, removeScene, updateScene, addLayer, updateLayer, updateLayerScripture, updateScriptureElement, updateLayerLyrics, updateLyricsElement, updateLayerMediaBackground, updateLayerTextEffect, updateLayerTextPadding, removeLayer, moveLayer, copyLayer, pasteLayer, duplicateLayer, reorderLayer, arrangeLayer, alignLayer, presetLayer, nudgeLayer, addSource, removeSource, updateSource,
-    connectSource, disconnectSource, sourceStream, cameraStreams, inputSelection, saveSourceProperties, setMainAudio, publishPresentationMusic, toggleEngine, refreshRecordings, startRecording: () => setRecording('start'), stopRecording: (id: string) => setRecording('stop', id), recoverRecording,
+  return { state, status, statusLoaded, loading, loadError, statusError, ensureLoaded, saving, recordings, engineBusy, recordingBusy, selectedLayerId, croppingLayerId, selectedScene, selectedLayer, connectedSources, animationPresets, canPasteLayer, copiedLayerName,
+    load, edit, command, selectScene, reorderScene, addScene, addSceneFromTemplate, removeScene, updateScene, addLayer, updateLayer, updateLayerScripture, updateScriptureElement, updateLayerLyrics, updateLyricsElement, updateLayerMediaBackground, updateLayerTextEffect, updateLayerTextPadding, updateLayerCrop, updateLayerMediaFrame, applyLayerFramePreset, resetLayerCropAndFrame, removeLayer, moveLayer, copyLayer, pasteLayer, duplicateLayer, reorderLayer, arrangeLayer, alignLayer, presetLayer, nudgeLayer, addSource, removeSource, updateSource, updateSourceSlideshow, stepSlideshow,
+    connectSource, disconnectSource, sourceStream, cameraStreams, inputSelection, saveSourceProperties, setMainAudio, setMorphOnFade, publishPresentationMusic, toggleEngine, refreshRecordings, startRecording: () => setRecording('start'), stopRecording: (id: string) => setRecording('stop', id), recoverRecording,
     saveAnimationPreset, renameAnimationPreset, deleteAnimationPreset, applyAnimationPreset };
 });

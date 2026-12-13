@@ -19,6 +19,7 @@ import { useDialogViewport } from '@/composables/useDialogViewport'
 import { Button } from '@/components/ui/button'
 import DialogOverlay from './DialogOverlay.vue'
 import { useWorkspaceDockHost, workspaceDockVisible, workspaceNavigating, workspaceNavigationVersion } from '@/composables/useWorkspaceDock'
+import { useMultiview } from '@/composables/useMultiview'
 
 defineOptions({
   inheritAttrs: false,
@@ -37,16 +38,26 @@ const delegatedProps = reactiveOmit(props, 'class', 'showCloseButton', 'workspac
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 const context = injectDialogRootContext()
+const multiview = useMultiview()
 const { zIndex, covered } = useOverlayLayer(() => context.open.value, 'dialog')
 const viewport = useDialogViewport(() => context.open.value, () => props.avoidDock && props.position !== 'fullscreen' && props.workspaceControls && workspaceDockVisible.value)
 const panelStyle = computed(() => {
-  const { availableHeight, top, bottom, height } = viewport.value
+  const { availableHeight, top, bottom, height, width } = viewport.value
   if (props.position === 'fullscreen') return { maxHeight: `${height}px` }
+  const dockInsets = props.position === 'center' && props.workspaceControls && multiview.activeDock.value
+    ? multiview.dockInsets.value
+    : null
+  const availableWidth = dockInsets ? Math.max(320, width - dockInsets.left - dockInsets.right) : 0
   return {
     '--workspace-dialog-available-height': `${availableHeight}px`,
     maxHeight: `${availableHeight}px`,
     top: props.position === 'bottom' ? 'auto' : `${props.position === 'center' ? (top + bottom) / 2 : top}px`,
     bottom: props.position === 'bottom' ? `${height - bottom}px` : 'auto',
+    ...(dockInsets ? {
+      left: `${dockInsets.left + availableWidth / 2}px`,
+      maxWidth: `${Math.max(300, availableWidth - 32)}px`,
+      '--workspace-dialog-available-width': `${Math.max(300, availableWidth - 32)}px`,
+    } : {}),
     ...(props.position === 'left' || props.position === 'right' ? { height: `${availableHeight}px` } : {}),
   }
 })

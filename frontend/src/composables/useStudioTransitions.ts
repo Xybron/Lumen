@@ -2,6 +2,7 @@ import { computed, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import { useAnimationPreview } from '@/composables/useAnimationPreview';
 import { sceneHasPendingChannelPublication } from '@/lib/studio/scene-shortcuts';
+import { morphOnFadeEnabled, sharedMorphSourceIds } from '@/lib/studio/morph';
 import { useIdentityStore } from '@/stores/identity';
 import { useStudioStore } from '@/stores/studio';
 import { useWorshipStore } from '@/stores/worship';
@@ -38,6 +39,18 @@ export function useStudioTransitions() {
   const ready = computed(() => identity.ready && identity.isAuthenticated && identity.can('*', 'author') &&
     !!studio.state && studio.status.state === 'running' && !studio.saving && !studio.engineBusy && !studio.recordingBusy && !taking.value);
   const canTake = computed(() => ready.value && !!studio.selectedScene);
+  const morphSources = computed(() => {
+    if (!morphOnFadeEnabled(studio.state)) return [];
+    const ids = sharedMorphSourceIds(studio.state?.program, studio.selectedScene);
+    const byId = new Map((studio.state?.sources ?? []).map(source => [source.id, source.name]));
+    return ids.map(id => byId.get(id) ?? 'Source');
+  });
+  const willMorph = computed(() => morphSources.value.length > 0);
+  const fadeTitle = computed(() => {
+    if (!willMorph.value) return 'Fade and swap Preview / Program — Shift + Space';
+    const names = morphSources.value.slice(0, 2).join(', ') + (morphSources.value.length > 2 ? ` +${morphSources.value.length - 2}` : '');
+    return `Fade and smoothly morph ${names} — Shift + Space`;
+  });
 
   async function take(kind: 'cut' | 'fade', sceneId = studio.selectedScene?.id): Promise<void> {
     if (!ready.value || !sceneId) return;
@@ -56,5 +69,5 @@ export function useStudioTransitions() {
     finally { taking.value = false; }
   }
 
-  return { fadeDuration, fadeDurationInput, setFadeDuration, canTake, take };
+  return { fadeDuration, fadeDurationInput, setFadeDuration, canTake, take, morphSources, willMorph, fadeTitle };
 }

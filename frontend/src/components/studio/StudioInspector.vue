@@ -15,12 +15,15 @@ import LayerFillPopover from './LayerFillPopover.vue';
 import ChannelTextDesignPanel from './ChannelTextDesignPanel.vue';
 import StudioTypographyPanel from './StudioTypographyPanel.vue';
 import StudioTextPadding from './StudioTextPadding.vue';
+import LayerCropPanel from './LayerCropPanel.vue';
+import LayerSlideshowPanel from './LayerSlideshowPanel.vue';
 import BackgroundPresetPicker from '@/components/appearance/BackgroundPresetPicker.vue';
+import { isCroppableSourceKind } from '@/lib/studio/layer-crop';
 import type { Background } from '@/types';
-import type { LayerAnimation, SceneLayer, StudioScene } from '../../../../shared/production';
+import type { LayerAnimation, SceneLayer, StudioScene, StudioSource } from '../../../../shared/production';
 const studio = useStudioStore();
 const preview = useAnimationPreview();
-defineEmits<{ collapse: [] }>();
+const emit = defineEmits<{ collapse: []; 'edit-source': [source: StudioSource] }>();
 const layer = computed(() => studio.selectedLayer);
 const scene = computed(() => studio.selectedScene);
 const sceneBackground = computed<Background>(() => scene.value?.backgroundGradient
@@ -35,6 +38,16 @@ const scriptureLayer = computed(() => { const source=studio.state?.sources.find(
 const lyricsLayer = computed(() => { const source=studio.state?.sources.find(s=>s.id===layer.value?.sourceId); return channelLayer.value && useContentStore().content.channels.find(c=>c.id===source?.channelId)?.kind==='lyrics'; });
 const notesLayer = computed(() => { const source=studio.state?.sources.find(s=>s.id===layer.value?.sourceId); return channelLayer.value && useContentStore().content.channels.find(c=>c.id===source?.channelId)?.kind==='notes'; });
 const timerLayer = computed(() => { const source = studio.state?.sources.find(s => s.id === layer.value?.sourceId); return channelLayer.value && useContentStore().channels.find(c => c.id === source?.channelId)?.kind === 'timer'; });
+const mediaSourceLayer = computed(() => {
+  if (layer.value?.kind !== 'source') return false;
+  const source = studio.state?.sources.find(s => s.id === layer.value?.sourceId);
+  return isCroppableSourceKind(source?.kind);
+});
+const slideshowSource = computed<StudioSource | null>(() => {
+  if (layer.value?.kind !== 'source') return null;
+  const source = studio.state?.sources.find(s => s.id === layer.value?.sourceId);
+  return source?.kind === 'slideshow' ? source : null;
+});
 const mediaBackgroundLayer = computed(() => !timerLayer.value && (!channelLayer.value || textChannelLayer.value || layer.value?.channelStyle === 'overlay'));
 const textLayer = computed(() => layer.value?.kind === 'text' || textChannelLayer.value || (channelLayer.value && !timerLayer.value && layer.value?.channelStyle === 'overlay'));
 const animationEditorOpen = ref(false);
@@ -178,8 +191,10 @@ function previewAnimation() {
             <div class="inspector-layout-units"><span>Position & size</span><select aria-label="Layout units" :value="units" @change="setUnits"><option value="px">px</option><option value="%">%</option></select></div>
             <div class="field-grid"><label v-for="field in layoutFields" :key="field.key" class="studio-field">{{ field.label }}<StudioPropertyInput type="number" :identity="fieldIdentity(`${field.key}:${units}`)" :pending="!!studio.saving" :value="geometryValue(field.key)" :step="units === 'px' ? 1 : 0.1" :min="layerGeometryValue(field.key === 'x' || field.key === 'y' ? -100 : 1, field.key, units)" :max="layerGeometryValue(field.key === 'x' || field.key === 'y' ? 100 : 200, field.key, units)" @commit="(value, identity) => geometryInput(field.key, value, identity)" /></label></div>
             <StudioTextPadding v-if="textLayer" :key="scene.id+layer.id" :layer="layer" :scene-id="scene.id" />
-            <label v-if="layer.kind === 'source' && !textChannelLayer && !notesLayer && !timerLayer" class="studio-field">Image fit<select :value="layer.fit" @change="patch({ fit: text($event) as SceneLayer['fit'] })"><option value="cover">Fill frame (crop)</option><option value="contain">Fit inside frame</option></select></label>
+            <label v-if="layer.kind === 'source' && !mediaSourceLayer && !textChannelLayer && !notesLayer && !timerLayer" class="studio-field">Image fit<select :value="layer.fit" @change="patch({ fit: text($event) as SceneLayer['fit'] })"><option value="cover">Fill frame (crop)</option><option value="contain">Fit inside frame</option></select></label>
           </details>
+          <LayerSlideshowPanel v-if="slideshowSource" :key="scene.id+layer.id+slideshowSource.id" :source="slideshowSource" :disabled="layer.locked || !!studio.saving" @edit-source="emit('edit-source', $event)" />
+          <LayerCropPanel :key="scene.id+layer.id" :layer="layer" :scene-id="scene.id" :supports-media-framing="mediaSourceLayer" :default-open="mediaSourceLayer && !slideshowSource" />
           <ChannelTextDesignPanel v-if="scriptureLayer || lyricsLayer" :key="scene.id+layer.id+(lyricsLayer ? 'lyrics' : 'scripture')" :layer="layer" :scene-id="scene.id" :kind="lyricsLayer ? 'lyrics' : 'scripture'" />
           <LayerFillPopover v-if="mediaBackgroundLayer" :key="scene.id+layer.id" :layer="layer" :scene-id="scene.id" :label="notesLayer ? 'Notes' : scriptureLayer ? 'Scripture' : lyricsLayer ? 'Lyrics' : 'Layer'" />
           <StudioTypographyPanel v-if="textLayer && !scriptureLayer && !lyricsLayer" :key="scene.id+layer.id" :layer="layer" :scene-id="scene.id" />

@@ -61,9 +61,40 @@ function scheduleReconnect() {
   }, delay);
 }
 
-function open() {
-  if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
+function probe(ws: WebSocket) {
+  if (socket !== ws || ws.readyState !== WebSocket.OPEN) return;
+  try {
+    ws.send(JSON.stringify({ t: 'ping' }));
+  } catch {
+    try {
+      ws.close();
+    } catch {
+      /* fall through to onclose */
+    }
     return;
+  }
+  // If we don't see any message (pong or otherwise) within the window,
+  // assume the socket is a zombie and force a reconnect. Later pings must
+  // not postpone this deadline: they arrive more often than it expires.
+  if (pongTimer != null) return;
+  pongTimer = window.setTimeout(() => {
+    if (socket !== ws) return;
+    pongTimer = null;
+    try {
+      ws.close();
+    } catch {
+      /* fall through to onclose */
+    }
+  }, HEARTBEAT_TIMEOUT_MS);
+}
+
+function open() {
+  if (socket) {
+    if (socket.readyState === WebSocket.OPEN) {
+      setStatus('online');
+      return;
+    }
+    if (socket.readyState === WebSocket.CONNECTING) return;
   }
   setStatus('connecting');
   let ws: WebSocket;
@@ -93,27 +124,12 @@ function open() {
       }
     }
 
-    pingTimer = window.setInterval(() => {
-      if (socket !== ws || ws.readyState !== WebSocket.OPEN) return;
-      ws.send(JSON.stringify({ t: 'ping' }));
-      // If we don't see any message (pong or otherwise) within the window,
-      // assume the socket is a zombie and force a reconnect. Later pings must
-      // not postpone this deadline: they arrive more often than it expires.
-      if (pongTimer != null) return;
-      pongTimer = window.setTimeout(() => {
-        if (socket !== ws) return;
-        pongTimer = null;
-        try {
-          ws.close();
-        } catch {
-          /* fall through to onclose */
-        }
-      }, HEARTBEAT_TIMEOUT_MS);
-    }, HEARTBEAT_MS);
+    pingTimer = window.setInterval(() => probe(ws), HEARTBEAT_MS);
   });
 
   ws.addEventListener('message', (e) => {
     if (socket !== ws) return;
+    setStatus('online');
     // Any inbound traffic resets the liveness timer.
     if (pongTimer != null) {
       clearTimeout(pongTimer);
@@ -173,6 +189,12 @@ export function startWs() {
     open();
   });
   window.addEventListener('offline', () => {
+    // navigator.onLine tracks internet access, not localhost or LAN station reachability.
+    // Probe an open station socket rather than falsely showing "Waiting for station".
+    if (socket?.readyState === WebSocket.OPEN) {
+      probe(socket);
+      return;
+    }
     setStatus('offline');
   });
 }

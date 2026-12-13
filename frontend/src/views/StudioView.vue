@@ -9,8 +9,8 @@ import { useResizeObserver } from '@vueuse/core';
 import { hasKeyboardPopup } from '@/lib/keyboard-scope';
 import { VueDraggable } from 'vue-draggable-plus';
 import { ArrowLeft, ArrowRightLeft, Plus, Copy, Trash2, Layers, Camera, Monitor,
-  Mic, Image, Film, Music2, Presentation, Lock, Volume2, VolumeX,
-  ChevronRight, Headphones, CircleHelp, RotateCcw, Play, Pause, Repeat, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, Maximize2, Minimize2, AlertCircle, Search, X, LayoutGrid, List, Keyboard, Settings2, GripVertical } from 'lucide-vue-next';
+  Mic, Image, Images, Film, Music2, Presentation, Lock, Volume2, VolumeX,
+  ChevronRight, Headphones, CircleHelp, RotateCcw, Play, Pause, Repeat, SkipForward, PanelRightClose, PanelRightOpen, PanelLeftClose, PanelLeftOpen, Maximize2, Minimize2, AlertCircle, Search, X, LayoutGrid, List, Keyboard, Settings2, GripVertical } from 'lucide-vue-next';
 import { LoadingSkeleton, Skeleton } from '@/components/ui/skeleton';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import LoginGate from '@/components/shell/LoginGate.vue';
@@ -25,6 +25,7 @@ import StudioPropertyInput from '@/components/studio/StudioPropertyInput.vue';
 import StudioCanvas from '@/components/studio/StudioCanvas.vue';
 import StudioLayersPanel from '@/components/studio/StudioLayersPanel.vue';
 import SceneShortcutsDialog from '@/components/studio/SceneShortcutsDialog.vue';
+import SceneTemplateDialog from '@/components/studio/SceneTemplateDialog.vue';
 import SceneContextMenu from '@/components/studio/SceneContextMenu.vue';
 import OutputAudioControl from '@/components/studio/OutputAudioControl.vue';
 import OutputsSummary from '@/components/studio/OutputsSummary.vue';
@@ -55,13 +56,14 @@ const mediaReturn = computed(() => mediaReturnPath(route.query));
 const mediaOutputId = ref<string | null>(null);
 const motion = useAnimationPreview();
 const { confirmAction } = useConfirmation();
-const { fadeDurationInput, setFadeDuration, take, canTake } = useStudioTransitions();
+const { fadeDurationInput, setFadeDuration, take, canTake, willMorph, fadeTitle } = useStudioTransitions();
 const canOperate = computed(() => identity.can('*', 'author'));
 const sourceOpen = ref(false), guideOpen = ref(false);
 const propertiesSourceId = ref<string | null>(null);
 function addSourceDialog() { propertiesSourceId.value = null; sourceOpen.value = true; }
 function editSourceDialog(source: StudioSource) { propertiesSourceId.value = source.id; sourceOpen.value = true; }
 const sceneShortcutsOpen = ref(false);
+const sceneTemplatesOpen = ref(false);
 const { isFullscreen, isSupported: fullscreenSupported, toggle: toggleNativeFullscreen } = useAppFullscreen();
 async function toggleFullscreen() {
   try { await toggleNativeFullscreen(); }
@@ -225,7 +227,7 @@ function previewSceneAnimations() {
 function textOnly(source: StudioSource) {
   return source.kind === 'channel' && ['scripture', 'lyrics'].includes(content.channels.find(channel => channel.id === source.channelId)?.kind ?? '');
 }
-const audioSources = computed(() => studio.state?.sources.filter(source => source.kind !== 'image' && !textOnly(source)) ?? []);
+const audioSources = computed(() => studio.state?.sources.filter(source => !['image', 'slideshow'].includes(source.kind) && !textOnly(source)) ?? []);
 const mainAudio = computed(() => studio.state?.sources.find(source => source.id === studio.state?.mainAudioSourceId));
 const textOnlyMain = computed(() => !!mainAudio.value && textOnly(mainAudio.value));
 const mainAudioBadge = computed(() => mainAudio.value ? describeMainAudioStatus(mainAudio.value, studio.status.state,
@@ -251,7 +253,7 @@ function setMainAudio(sourceId: string | null) {
   if (studio.saving || (sourceId && !audioSources.value.some(source => source.id === sourceId))) return;
   run(studio.setMainAudio(sourceId));
 }
-const icons = { camera: Camera, screen: Monitor, microphone: Mic, image: Image, video: Film, audio: Music2, channel: Presentation };
+const icons = { camera: Camera, screen: Monitor, microphone: Mic, image: Image, slideshow: Images, video: Film, audio: Music2, channel: Presentation };
 const liveEdited = computed(() => selected.value?.id === studio.state?.program?.id && JSON.stringify(selected.value) !== JSON.stringify(studio.state?.program));
 
 async function init() { void content.ensureLoaded(); void studio.refreshRecordings(); await studio.ensureLoaded(); }
@@ -373,8 +375,7 @@ async function clearProgram() {
   if (canOperate.value && studio.state?.program) run(studio.command({ type: 'clear-program' }));
 }
 async function connect(source: StudioSource) { try { await studio.connectSource(source); } catch (e) { toast.error((e as Error).message); } }
-function updateAudio(source: StudioSource, patch: Partial<StudioSource['audio']>) {
-  if (studio.saving) return;
+function updateAudio(source: StudioSource, patch: Partial<StudioSource['audio']>, liveKey?: string) {
   const wasMain = source.id === studio.state?.mainAudioSourceId;
   run(studio.edit(draft => {
     // Main can change on another controller while this edit is queued. Never
@@ -382,7 +383,7 @@ function updateAudio(source: StudioSource, patch: Partial<StudioSource['audio']>
     if (wasMain && draft.mainAudioSourceId !== source.id) return;
     const current = draft.sources.find(input => input.id === source.id);
     if (current) Object.assign(current.audio, patch);
-  }));
+  }, liveKey));
 }
 function playback(source: StudioSource, restart = false) {
   const current = source.playback ?? { paused: false, restart: 0 };
@@ -421,7 +422,7 @@ function keydown(e: KeyboardEvent) {
   const target = e.target instanceof Element ? e.target : null;
   if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey ||
     target?.closest('input, textarea, select, a, summary, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [role="menu"], [role="menuitem"]') ||
-    hasKeyboardPopup() || sourceOpen.value || guideOpen.value) return;
+    hasKeyboardPopup() || sourceOpen.value || guideOpen.value || sceneTemplatesOpen.value) return;
   const button = target?.closest('button');
   // Scene and transition controls keep the Studio shortcuts after a click;
   // Enter still activates the focused button. Other buttons stay native.
@@ -435,7 +436,10 @@ function keydown(e: KeyboardEvent) {
     return;
   }
   if (e.code === 'Space' && canOperate.value && selected.value) { e.preventDefault(); take(e.shiftKey ? 'fade' : 'cut'); }
-  if (e.key === 'Escape') studio.selectedLayerId = null;
+  if (e.key === 'Escape') {
+    if (studio.croppingLayerId) studio.croppingLayerId = null;
+    else studio.selectedLayerId = null;
+  }
 }
 onMounted(() => window.addEventListener('keydown', keydown));
 onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
@@ -450,6 +454,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
     </WorkspaceHeader>
     <template v-if="identity.ready && canOperate && studio.state">
     <SceneShortcutsDialog v-model:open="sceneShortcutsOpen" />
+    <SceneTemplateDialog v-model:open="sceneTemplatesOpen" />
     <Dialog v-model:open="renameSceneOpen"><DialogContent class="studio-dialog sm:max-w-[400px]">
       <DialogHeader><DialogTitle>Rename scene</DialogTitle><DialogDescription>Give this scene a name you can find quickly.</DialogDescription></DialogHeader>
       <form class="scene-rename-form" @submit.prevent="saveSceneName">
@@ -459,7 +464,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
     </DialogContent></Dialog>
 
     <aside id="studio-scenes" v-show="!scenesCollapsed" class="scene-sidebar" aria-label="Scenes">
-      <div class="sidebar-title"><span>Scenes <small class="panel-count">{{ studio.state.scenes.length }}</small></span><button class="s-icon" aria-label="Scene shortcuts" title="Scene shortcuts" @click="sceneShortcutsOpen = true"><Keyboard :size="15" /></button><button class="s-icon" aria-label="Add scene" title="Add scene" @click="run(studio.addScene())"><Plus :size="16" /></button><button class="s-icon" aria-label="Collapse scenes" title="Collapse scenes" @click="collapseScenes"><PanelLeftClose :size="15" /></button></div>
+      <div class="sidebar-title"><span>Scenes <small class="panel-count">{{ studio.state.scenes.length }}</small></span><button class="s-icon" aria-label="Scene shortcuts" title="Scene shortcuts" @click="sceneShortcutsOpen = true"><Keyboard :size="15" /></button><button class="s-icon" aria-label="Add scene" title="Add scene from template or blank" @click="sceneTemplatesOpen = true"><Plus :size="16" /></button><button class="s-icon" aria-label="Collapse scenes" title="Collapse scenes" @click="collapseScenes"><PanelLeftClose :size="15" /></button></div>
       <div class="scene-browser-tools">
         <label data-field-group class="scene-search"><Search :size="13" /><input v-model="sceneSearch" aria-label="Find a scene" placeholder="Find a scene…" @keydown.esc.stop="sceneSearch = ''" /><button v-if="sceneSearch" class="s-icon" aria-label="Clear scene search" @click="sceneSearch = ''"><X :size="12" /></button></label>
         <div class="scene-view-controls" role="group" aria-label="Scene list appearance"><button class="s-icon" :aria-pressed="sceneView === 'thumbnails'" aria-label="Show scene thumbnails" title="Thumbnail view" @click="sceneView = 'thumbnails'"><LayoutGrid :size="13" /></button><button class="s-icon" :aria-pressed="sceneView === 'list'" aria-label="Show compact scene list" title="Compact list" @click="sceneView = 'list'"><List :size="14" /></button></div>
@@ -469,9 +474,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
         <span v-if="canOperate" class="scene-drag-handle" title="Drag to arrange · Alt + ↑ / ↓" aria-hidden="true"><GripVertical :size="14" /></span>
         <div class="scene-thumbnail" title="Scene preview · camera and screen stills refresh periodically"><SceneThumbnail :scene="scene" :sources="studio.state.sources" /><span v-if="isLive(scene)" class="scene-live"><span />PROGRAM</span><span class="scene-number">{{ sceneNumber(scene.id) }}</span></div>
         <div class="scene-meta"><div class="scene-label"><span>{{ scene.name }}</span><span v-if="selected?.id === scene.id" class="preview-dot" /></div><small>{{ scene.layers.length }} layers<span v-if="isLive(scene)" class="scene-inline-live">Program</span></small></div>
-      </button></SceneContextMenu><div v-if="!filteredScenes.length" class="scene-search-empty"><EmptyStateIcon :subject="sceneSearch.trim() ? 'search' : 'studio'" /><b>{{ sceneSearch.trim() ? 'No matching scenes' : 'No scenes yet' }}</b><span>{{ sceneSearch.trim() ? 'Try a different name.' : 'Start with a scene for your service.' }}</span><button v-if="sceneSearch.trim()" class="s-button" @click="sceneSearch = ''">Clear search</button><button v-else class="s-button" @click="run(studio.addScene())"><Plus :size="12" />New scene</button></div></VueDraggable>
+      </button></SceneContextMenu><div v-if="!filteredScenes.length" class="scene-search-empty"><EmptyStateIcon :subject="sceneSearch.trim() ? 'search' : 'studio'" /><b>{{ sceneSearch.trim() ? 'No matching scenes' : 'No scenes yet' }}</b><span>{{ sceneSearch.trim() ? 'Try a different name.' : 'Start with a scene for your service.' }}</span><button v-if="sceneSearch.trim()" class="s-button" @click="sceneSearch = ''">Clear search</button><button v-else class="s-button" @click="sceneTemplatesOpen = true"><Plus :size="12" />New scene</button></div></VueDraggable>
       <span class="sr-only" role="status">{{ sceneOrderMessage }}</span>
-      <div class="scene-sidebar-footer"><button class="s-button" @click="run(studio.addScene())"><Plus :size="13" /> New scene</button><button class="s-icon" title="Duplicate scene" aria-label="Duplicate scene" :disabled="!selected" @click="run(studio.addScene(true))"><Copy :size="14" /></button><button class="s-icon" title="Delete scene" aria-label="Delete scene" :disabled="!selected" @click="deleteScene()"><Trash2 :size="14" /></button></div>
+      <div class="scene-sidebar-footer"><button class="s-button" @click="sceneTemplatesOpen = true"><Plus :size="13" /> New scene</button><button class="s-icon" title="Duplicate scene" aria-label="Duplicate scene" :disabled="!selected" @click="run(studio.addScene(true))"><Copy :size="14" /></button><button class="s-icon" title="Delete scene" aria-label="Delete scene" :disabled="!selected" @click="deleteScene()"><Trash2 :size="14" /></button></div>
     </aside>
 
     <main class="studio-workspace">
@@ -497,7 +502,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
         </StudioMonitorPanel>
         <div class="transition-controls" role="group" aria-label="Scene transitions">
           <button class="transition-button" aria-label="Cut" aria-keyshortcuts="Space" title="Cut and swap Preview / Program — Space" :disabled="!canTake" @click="take('cut')"><span>Cut<ArrowRightLeft :size="14" /></span><kbd aria-hidden="true">Space</kbd></button>
-          <button class="transition-button fade-button" aria-label="Fade" aria-keyshortcuts="Shift+Space" title="Fade and swap Preview / Program — Shift + Space" :disabled="!canTake" @click="take('fade')"><span>Fade<ArrowRightLeft :size="14" /></span><kbd aria-hidden="true">⇧ Space</kbd></button>
+          <button class="transition-button fade-button" :class="{ 'will-morph': willMorph }" :data-morph-ready="willMorph ? 'true' : undefined" aria-label="Fade" aria-keyshortcuts="Shift+Space" :title="fadeTitle" :disabled="!canTake" @click="take('fade')"><span>Fade<ArrowRightLeft :size="14" /><i v-if="willMorph" class="morph-ready-dot" aria-hidden="true" /></span><kbd aria-hidden="true">⇧ Space</kbd></button>
           <label class="transition-duration"><span>Duration</span><span data-field-group class="duration-field"><input v-model="fadeDurationInput" type="number" aria-label="Fade duration" min="100" max="3000" step="50" @change="setFadeDuration" /><span>ms</span></span></label>
         </div>
         <StudioMonitorPanel label="Program" class="program-panel">
@@ -515,10 +520,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
             <div v-if="!studio.state.sources.length" class="sources-empty"><EmptyStateIcon subject="media" /><b>No sources added</b><p>Connect a camera or microphone,<br />or add media and presentation channels.</p><button class="s-button" @click="addSourceDialog"><Plus :size="13" /> Add source</button></div>
             <div v-for="source in studio.state.sources" :key="source.id" class="source-row" :data-source-id="source.id">
               <span class="source-type-icon"><component :is="source.id === 'lumen_presentation_music' ? Music2 : icons[source.kind]" :size="15" /></span>
-              <button type="button" class="source-name source-properties-trigger" :aria-label="'Open properties for ' + source.name" title="Source properties" @click="editSourceDialog(source)"><div class="source-name-line"><b :title="source.name">{{ source.name }}</b><span v-if="source.id === studio.state.mainAudioSourceId && mainAudioBadge" class="main-audio-badge source-main-audio-badge" data-testid="source-main-audio-badge" :data-state="mainAudioBadge.state" :title="mainAudioBadge.title" role="status"><VolumeX v-if="mainAudioBadge.state === 'muted'" :size="10" aria-hidden="true" /><AlertCircle v-else-if="['disconnected', 'error', 'no-audio'].includes(mainAudioBadge.state)" :size="10" aria-hidden="true" />{{ mainAudioBadge.label }}</span></div><small :class="{ 'danger-text': studio.status.sources[source.id] === 'error' }" :title="studio.status.sourceErrors[source.id]">{{ source.id === 'lumen_presentation_music' ? 'Controlled by the Studio music queue' : studio.status.sourceErrors[source.id] || (source.playback?.paused ? 'Paused' : studio.status.sources[source.id] === 'ready' ? 'Ready' : studio.status.sources[source.id] === 'loading' && ['camera', 'screen'].includes(source.kind) ? 'Waiting for video signal' : ['camera', 'screen', 'microphone'].includes(source.kind) ? 'Input not connected' : engineRunning ? studio.status.sources[source.id] || 'Loading' : 'Ready when engine starts') }}</small></button>
+              <button type="button" class="source-name source-properties-trigger" :aria-label="'Open properties for ' + source.name" title="Source properties" @click="editSourceDialog(source)"><div class="source-name-line"><b :title="source.name">{{ source.name }}</b><span v-if="source.id === studio.state.mainAudioSourceId && mainAudioBadge" class="main-audio-badge source-main-audio-badge" data-testid="source-main-audio-badge" :data-state="mainAudioBadge.state" :title="mainAudioBadge.title" role="status"><VolumeX v-if="mainAudioBadge.state === 'muted'" :size="10" aria-hidden="true" /><AlertCircle v-else-if="['disconnected', 'error', 'no-audio'].includes(mainAudioBadge.state)" :size="10" aria-hidden="true" />{{ mainAudioBadge.label }}</span></div><small :class="{ 'danger-text': studio.status.sources[source.id] === 'error' }" :title="studio.status.sourceErrors[source.id]">{{ source.id === 'lumen_presentation_music' ? 'Controlled by the Studio music queue' : studio.status.sourceErrors[source.id] || (source.kind === 'slideshow' ? `${source.slideshow?.slides.length ?? 0} ${(source.slideshow?.slides.length ?? 0) === 1 ? 'slide' : 'slides'} · ${source.playback?.paused ? 'Paused' : studio.status.sources[source.id] === 'ready' ? 'Ready' : engineRunning ? studio.status.sources[source.id] || 'Loading' : 'Ready when engine starts'}` : source.playback?.paused ? 'Paused' : studio.status.sources[source.id] === 'ready' ? 'Ready' : studio.status.sources[source.id] === 'loading' && ['camera', 'screen'].includes(source.kind) ? 'Waiting for video signal' : ['camera', 'screen', 'microphone'].includes(source.kind) ? 'Input not connected' : engineRunning ? studio.status.sources[source.id] || 'Loading' : 'Ready when engine starts') }}</small></button>
               <template v-if="['video', 'audio'].includes(source.kind)">
                 <button class="s-icon" :aria-label="(source.playback?.paused ? 'Play ' : 'Pause ') + source.name" :title="source.playback?.paused ? 'Play source' : 'Pause source'" @click="playback(source)"><Play v-if="source.playback?.paused" :size="13" /><Pause v-else :size="13" /></button>
                 <button class="s-icon" :aria-label="'Restart ' + source.name" title="Restart source" @click="playback(source, true)"><RotateCcw :size="13" /></button>
+                <button class="s-icon" :class="{ 'source-looping': source.loop }" :aria-label="'Loop ' + source.name" :aria-pressed="source.loop" title="Toggle loop" @click="run(studio.updateSource(source.id, { loop: !source.loop }))"><Repeat :size="13" /></button>
+              </template>
+              <template v-else-if="source.kind === 'slideshow'">
+                <button class="s-icon" :aria-label="(source.playback?.paused ? 'Play ' : 'Pause ') + source.name" :title="source.playback?.paused ? 'Play slideshow' : 'Pause slideshow'" @click="playback(source)"><Play v-if="source.playback?.paused" :size="13" /><Pause v-else :size="13" /></button>
+                <button class="s-icon" :disabled="(source.slideshow?.slides.length ?? 0) < 2" :aria-label="'Next slide for ' + source.name" title="Next slide" @click="run(studio.stepSlideshow(source.id, 1))"><SkipForward :size="13" /></button>
                 <button class="s-icon" :class="{ 'source-looping': source.loop }" :aria-label="'Loop ' + source.name" :aria-pressed="source.loop" title="Toggle loop" @click="run(studio.updateSource(source.id, { loop: !source.loop }))"><Repeat :size="13" /></button>
               </template>
               <button v-if="!['microphone', 'audio'].includes(source.kind)" class="s-icon" :aria-label="'Add ' + source.name + ' to scene'" title="Place in selected scene" :disabled="!selected" @click="run(studio.addLayer({ kind: 'source', name: source.name, sourceId: source.id, x: 0, y: 0, width: 100, height: 100 }))"><Layers :size="13" /></button>
@@ -539,7 +549,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
               <div class="audio-strip-top"><b :title="source.name">{{ source.name }}</b><div class="main-audio-actions" data-testid="main-audio-actions"><template v-if="source.id === studio.state.mainAudioSourceId"><span class="main-audio-badge" data-testid="main-audio-badge" title="Main audio · persists across every scene">Main</span><button class="s-icon clear-main-audio" aria-label="Clear Main audio" title="Clear Main audio and mute this input" :disabled="!!studio.saving" @click="setMainAudio(null)"><X :size="11" /></button></template><button v-else class="set-main-audio" :aria-label="'Set ' + source.name + ' as Main audio'" title="Keep this audio input across every scene" :disabled="!!studio.saving" @click="setMainAudio(source.id)">Set as Main</button></div><span>{{ db(source.audio.volume) }} dB</span><button class="s-icon" :class="{ muted: source.audio.muted }" :aria-label="(source.audio.muted ? 'Unmute ' : 'Mute ') + source.name" :aria-pressed="source.audio.muted" :disabled="!!studio.saving" @click="updateAudio(source, { muted: !source.audio.muted })"><VolumeX v-if="source.audio.muted" :size="14" /><Volume2 v-else :size="14" /></button></div>
               <div v-if="mainAudioUnavailable(source)" class="audio-main-warning" data-testid="main-audio-status" role="status"><AlertCircle :size="12" /><span :title="studio.status.sourceErrors[source.id]">{{ studio.status.sourceErrors[source.id] || 'Main input disconnected. No automatic fallback.' }}</span><button @click="editSourceDialog(source)">Source settings</button></div>
               <SegmentedMeter :label="source.name + ' input level'" :percent="audioMeterPercent(studio.status.levels[source.id])" />
-              <StudioPropertyInput type="range" :identity="source.id + ':volume'" min="0" max="1" step="0.01" :aria-label="source.name + ' volume'" :value="source.audio.volume" :pending="!!studio.saving" :disabled="!!studio.saving" @commit="updateAudio(source, { volume: Number($event) })" />
+              <StudioPropertyInput type="range" :identity="source.id + ':volume'" min="0" max="1" step="0.01" :aria-label="source.name + ' volume'" :value="source.audio.volume" :pending="!!studio.saving" @commit="updateAudio(source, { volume: Number($event) }, source.id + ':volume')" />
               <div class="audio-routing"><span v-if="source.id === studio.state.mainAudioSourceId" class="main-audio-routing">Every scene</span><select v-else :aria-label="source.name + ' audio mode'" :value="source.audio.mode" :disabled="!!studio.saving" @change="updateAudio(source, { mode: value($event) as 'always' | 'follow' })"><option value="always">Always on</option><option value="follow">Follow scene</option></select><label>Delay <StudioPropertyInput type="number" :identity="source.id + ':delay'" min="0" max="2000" step="10" integer :value="source.audio.delayMs" :aria-label="source.name + ' delay'" :pending="!!studio.saving" :disabled="!!studio.saving" @commit="updateAudio(source, { delayMs: Number($event) })" /> ms</label></div>
             </div>
           </div>
@@ -549,7 +559,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
       <OutputsSummary :outputs="studio.state.outputs" :engine-running="engineRunning" :program-selected="!!studio.state.program" />
     </main>
 
-    <StudioInspector v-show="!inspectorCollapsed" @collapse="collapseInspector" />
+    <StudioInspector v-show="!inspectorCollapsed" @collapse="collapseInspector" @edit-source="editSourceDialog" />
     <ProductionStatusBar ref="statusBar" />
     <SourceDialog v-model:open="sourceOpen" :source-id="propertiesSourceId" />
     <Dialog v-model:open="guideOpen"><DialogContent class="studio-dialog sm:max-w-[520px]"><DialogHeader><DialogTitle>Your production, in focus.</DialogTitle><DialogDescription>A quick guide to the Studio workflow.</DialogDescription></DialogHeader><ol class="studio-guide"><li><b>Build your scenes.</b><span>Add sources and arrange layers in Preview. Select a layer to edit it; drag to move and use its corner to resize.</span></li><li><b>Start the engine.</b><span>The station runs a dedicated renderer. File playback, outputs, and recording continue when you change workspaces or close the control page.</span></li><li><b>Take the moment live.</b><span>Cut instantly with Space, or Fade with Shift + Space. Preview goes live and the previous Program scene returns to Preview, ready to switch back. Set the fade duration between the monitors. Shortcuts pause while you type or use a dialog. Draft edits stay separate from Program and pinned output snapshots.</span></li><li><b>Choose each screen’s picture.</b><span>Follow Program, or pin a scene. Reapply a pinned scene with its refresh button. Blanking only hides that output’s picture; audio has its own control.</span></li><li><b>Keep a record.</b><span>Record captures Program plus master audio. Browser cameras and screen shares require their publishing tab to remain open. Use headphones for monitoring.</span></li></ol></DialogContent></Dialog>

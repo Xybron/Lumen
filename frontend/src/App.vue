@@ -23,9 +23,11 @@ const WelcomeFlow = defineAsyncComponent(() => import('@/components/onboarding/W
 import UpdateBanner from '@/components/shell/UpdateBanner.vue';
 import ProUpgradeDialog from '@/components/licensing/ProUpgradeDialog.vue';
 import { useAccessStore } from '@/stores/access';
+import { useMultiview } from '@/composables/useMultiview';
 const route = useRoute(), router = useRouter(), identity = useIdentityStore();
 const connectivity = useConnectivityStore();
 const access = useAccessStore(), updateHeight = ref(0);
+const multiview = useMultiview();
 const operatorSurface = computed(() => ['dashboard', 'studio', 'media', 'recordings', 'clip-editor', 'team', 'settings', 'switch', 'studio-multiview'].includes(String(route.name)));
 watch(operatorSurface, active => { if (active) access.start(); else access.stop(); }, { immediate: true });
 const accessBlocked = computed(() => operatorSurface.value && (!access.status || (access.status.managed && !access.status.admitted)));
@@ -56,6 +58,9 @@ const channelOrStudio = computed(() => route.name === 'dashboard' || route.name 
 // editor. Use the shared operator scope so Media and utility pages cannot leave
 // the dock showing an open Multiview whose window has been unmounted.
 const floatingMultiviewSurface = computed(() => operatorSurface.value && route.name !== 'studio-multiview');
+const canDockMultiview = computed(() => route.name === 'dashboard' && identity.ready && identity.isAuthenticated && identity.can('*', 'author'));
+watch(canDockMultiview, eligible => multiview.setDockEligible(eligible), { immediate: true });
+watch(updateHeight, height => multiview.setUpdateBannerHeight(height), { immediate: true });
 const dockVisible = computed(() => identity.ready && identity.isAuthenticated && (channelOrStudio.value || route.name === 'media'));
 watch(dockVisible, visible => { workspaceDockVisible.value = visible; }, { immediate: true });
 const preserveStudio = computed(() => channelOrStudio.value || route.name === 'media' || route.name === 'settings' ||

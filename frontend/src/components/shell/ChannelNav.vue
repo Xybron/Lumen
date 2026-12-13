@@ -25,17 +25,18 @@ import { navigateWorkspace, workspaceDockTarget, workspaceDockElement } from '@/
 import { sceneShortcutProblem } from '@/lib/studio/scene-shortcuts';
 
 const props = defineProps<{ studio?: boolean; statusHeight?: number }>();
+const multiview = useMultiview();
 const { element: dock, style: dockStyle, collapsed, dragging, begin, move, finish, cancel, reset, keyboard, refresh: fitDock } = useFloatingDock({
   legacyStorageKeys: props.studio ? ['lumen.studio.toolbar.v1', 'lumen.present.toolbar.v1'] : ['lumen.present.toolbar.v1', 'lumen.studio.toolbar.v1'],
   bottomInset: () => props.studio ? (props.statusHeight ?? 44) + 12 : window.innerWidth < 768 ? 20 : 44,
+  horizontalInsets: () => multiview.dockInsets.value,
 });
-watch([() => props.statusHeight, () => props.studio], fitDock, { flush: 'post' });
+watch([() => props.statusHeight, () => props.studio, multiview.dockInsets], fitDock, { flush: 'post' });
 watch(dock, element => { workspaceDockElement.value = element; }, { flush: 'post' });
 onUnmounted(() => { if (workspaceDockElement.value === dock.value) workspaceDockElement.value = null; });
 
 const router = useRouter();
 const route = useRoute();
-const multiview = useMultiview();
 const ops = useChannelOperations();
 function navigate(path: string) { return navigateWorkspace(() => router.push(path)); }
 const content = useContentStore();

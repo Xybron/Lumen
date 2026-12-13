@@ -116,7 +116,7 @@ export class ProductionStore {
   }
   command(revision: number, command: StudioCommand, authorize: () => void = () => {}) {
     const caller = authorize;
-    authorize = () => { this.assertProduction(); caller(); };
+    authorize = () => { if (command.type !== 'set-transition-settings') this.assertProduction(); caller(); };
     return this.mutate(revision, async draft => {
       authorize();
       if (command.type === 'take') {
@@ -144,11 +144,13 @@ export class ProductionStore {
       } else if (command.type === 'set-main-audio') {
         const source = command.sourceId ? draft.sources.find(source => source.id === command.sourceId) : null;
         if (command.sourceId && !source) throw new ProductionError(404, 'Main audio source not found.');
-        if (source?.kind === 'image') throw new ProductionError(422, 'An image cannot supply main audio.');
+        if (source?.kind === 'image' || source?.kind === 'slideshow') throw new ProductionError(422, 'An image or slideshow cannot supply main audio.');
         const previous = draft.sources.find(source => source.id === draft.mainAudioSourceId);
         if (previous && previous.id !== source?.id) previous.audio.muted = true;
         if (source) source.audio.muted = false;
         draft.mainAudioSourceId = source?.id ?? null;
+      } else if (command.type === 'set-transition-settings') {
+        draft.morphOnFade = command.morphOnFade;
       } else if (command.type === 'clear-program') {
         if (!draft.program && !draft.channelInsert) return false;
         draft.program = null;

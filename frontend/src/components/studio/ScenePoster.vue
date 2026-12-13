@@ -4,7 +4,9 @@ import { sampleAnimation } from '@/lib/studio/animation';
 import { ensureScenePosterMedia, scenePosterMedia } from '@/lib/studio/scene-poster-media';
 import { textCss } from '@/lib/studio/text-style';
 import { textPaddingForLayer } from '@/lib/studio/text-padding';
+import { layerClipPathCss, layerMediaCss } from '@/lib/studio/layer-crop';
 import ChannelPoster from './ChannelPoster.vue';
+import SlideshowPoster from './SlideshowPoster.vue';
 import TimerFace from '@/components/timer/TimerFace.vue';
 import { useContentStore } from '@/stores/content';
 import type { Item } from '@/types';
@@ -43,12 +45,15 @@ function textAreaStyle(layer: SceneLayer) {
 }
 function styleFor(layer: SceneLayer) {
   const pose = sampleAnimation(layer.animation, props.animationLayerId && props.animationLayerId !== layer.id ? null : props.animationTime);
+  const clipPath = layerClipPathCss(layer);
   return {
     left: layer.x + pose.x / 19.2 + '%', top: layer.y + pose.y / 10.8 + '%', width: layer.width + '%', height: layer.height + '%', opacity: layer.opacity * pose.opacity,
     transform: `rotate(${pose.rotation}deg) scale(${pose.scale})`, transformOrigin: 'center',
     color: layer.color, fontSize: layer.fontSize / 19.2 + 'cqw', fontWeight: layer.fontWeight,
     alignItems: layer.kind === 'text' && layer.verticalAlign === 'top' ? 'flex-start' : layer.kind === 'text' && layer.verticalAlign === 'bottom' ? 'flex-end' : 'center',
-    textAlign: layer.align, justifyContent: layer.align === 'left' ? 'flex-start' : layer.align === 'right' ? 'flex-end' : 'center', borderRadius: layer.radius / 19.2 + 'cqw',
+    textAlign: layer.align, justifyContent: layer.align === 'left' ? 'flex-start' : layer.align === 'right' ? 'flex-end' : 'center',
+    borderRadius: clipPath ? undefined : layer.radius / 19.2 + 'cqw',
+    clipPath,
   };
 }
 </script>
@@ -63,11 +68,12 @@ function styleFor(layer: SceneLayer) {
       <TimerFace v-else-if="timerId(layer.sourceId)" :channel-id="timerId(layer.sourceId)!" :only="layer.channelStyle === 'overlay'" :color="layer.channelStyle === 'overlay' && layer.timerUseChannelStyle === false ? layer.color : undefined" />
       <ChannelPoster v-else-if="channelFor(layer.sourceId)?.item" class="poster-channel" :item="channelFor(layer.sourceId)!.item!" :layer="layer" :overlay="channelFor(layer.sourceId)!.textChannel || layer.channelStyle === 'overlay'" :poster-for-media="posterForMedia" />
       <template v-else-if="channelFor(layer.sourceId)" />
-      <img v-else-if="layer.sourceId && ['camera', 'screen'].includes(sourceFor(layer.sourceId)?.kind ?? '') && sourceStills?.[layer.sourceId]" class="scene-source-still" :data-source-id="layer.sourceId" :src="sourceStills[layer.sourceId]" :style="{ objectFit: layer.fit }" decoding="async" draggable="false" alt="" />
-      <img v-else-if="sourceFor(layer.sourceId)?.kind === 'image' && mediaUrl(layer.sourceId)" :src="mediaUrl(layer.sourceId)" :style="{ objectFit: layer.fit }" loading="lazy" decoding="async" draggable="false" alt="" />
-      <img v-else-if="!previewMedia && sourceFor(layer.sourceId)?.kind === 'video' && posterForMedia?.(sourceFor(layer.sourceId)?.url, 'video')" :src="posterForMedia(sourceFor(layer.sourceId)?.url, 'video')" :style="{ objectFit: layer.fit }" loading="lazy" decoding="async" draggable="false" alt="" />
-      <video v-else-if="previewMedia && sourceFor(layer.sourceId)?.kind === 'video'" :src="mediaUrl(layer.sourceId)" :style="{ objectFit: layer.fit }" muted autoplay loop playsinline />
-      <video v-else-if="previewMedia && stream(layer.sourceId)" :srcObject="stream(layer.sourceId)" :style="{ objectFit: layer.fit }" muted autoplay playsinline />
+      <img v-else-if="layer.sourceId && ['camera', 'screen'].includes(sourceFor(layer.sourceId)?.kind ?? '') && sourceStills?.[layer.sourceId]" class="scene-source-still" :data-source-id="layer.sourceId" :src="sourceStills[layer.sourceId]" :style="layerMediaCss(layer)" decoding="async" draggable="false" alt="" />
+      <img v-else-if="sourceFor(layer.sourceId)?.kind === 'image' && mediaUrl(layer.sourceId)" :src="mediaUrl(layer.sourceId)" :style="layerMediaCss(layer)" loading="lazy" decoding="async" draggable="false" alt="" />
+      <SlideshowPoster v-else-if="sourceFor(layer.sourceId)?.kind === 'slideshow'" :source="sourceFor(layer.sourceId)!" :layer="layer" :animate="previewMedia" :poster-for-media="posterForMedia" />
+      <img v-else-if="!previewMedia && sourceFor(layer.sourceId)?.kind === 'video' && posterForMedia?.(sourceFor(layer.sourceId)?.url, 'video')" :src="posterForMedia(sourceFor(layer.sourceId)?.url, 'video')" :style="layerMediaCss(layer)" loading="lazy" decoding="async" draggable="false" alt="" />
+      <video v-else-if="previewMedia && sourceFor(layer.sourceId)?.kind === 'video'" :src="mediaUrl(layer.sourceId)" :style="layerMediaCss(layer)" muted autoplay loop playsinline />
+      <video v-else-if="previewMedia && stream(layer.sourceId)" :srcObject="stream(layer.sourceId)" :style="layerMediaCss(layer)" muted autoplay playsinline />
       <div v-else-if="layer.kind === 'source'" class="source-placeholder" :class="{ 'channel-overlay-placeholder': sourceFor(layer.sourceId)?.kind === 'channel' && layer.channelStyle === 'overlay' }"><span>{{ sourceFor(layer.sourceId)?.name ?? 'Source' }}<small v-if="previewMedia">{{ sourceFor(layer.sourceId)?.kind === 'channel' && layer.channelStyle === 'overlay' ? 'Channel overlay · content updates from its channel' : 'Source placeholder · live output is unchanged' }}</small></span></div>
     </div>
   </div>

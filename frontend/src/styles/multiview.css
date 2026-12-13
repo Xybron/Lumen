@@ -30,6 +30,9 @@
 .multiview-transition { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 32px; padding: 6px 10px; border: 1px solid var(--border-glow); border-radius: 6px; background: var(--surface-2); font-size: 11px; font-weight: 500; color: var(--text-primary); transition: background .15s ease, border-color .15s ease; }
 .multiview-transition:hover:not(:disabled) { background: var(--surface-3); border-color: #ffffff35; }
 .multiview-transition.is-fade { color: var(--accent); }
+.multiview-transition.is-fade.will-morph { border-color: color-mix(in srgb, var(--accent) 48%, var(--border-glow)); }
+.multiview-transition > span { display: inline-flex; align-items: center; gap: 5px; }
+.multiview-transition .morph-ready-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
 .multiview-transition.is-fade:hover:not(:disabled) { border-color: #ddfb7360; background: var(--accent-soft); }
 .multiview-transition:disabled { opacity: .35; cursor: not-allowed; }
 .multiview-transition kbd { font-family: inherit; font-size: 8px; color: var(--text-subtle); font-weight: 400; white-space: nowrap; }
@@ -116,6 +119,23 @@
   .studio-multiview.has-center-controls .multiview-transition { min-height: 44px; padding: 5px 10px; gap: 3px; }
   .studio-multiview.has-center-controls .multiview-transitions { gap: 8px; padding-top: 14px; }
 }
+.studio-multiview.is-stacked .multiview-buses { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.studio-multiview.is-stacked .multiview-bus.is-preview { grid-column: 1; grid-row: 1; }
+.studio-multiview.is-stacked .multiview-bus.is-program { grid-column: 1; grid-row: 2; }
+.studio-multiview.is-stacked .multiview-transitions { grid-column: 1; grid-row: 3; }
+.studio-multiview.is-stacked .multiview-monitor { height: var(--multiview-stacked-monitor-height); aspect-ratio: auto; }
+.studio-multiview.is-stacked .multiview-monitor > .scene-poster {
+  inset: 50% auto auto 50%;
+  width: min(100%, calc((var(--multiview-stacked-monitor-height) - 2px) * 16 / 9));
+  height: auto;
+  aspect-ratio: 16 / 9;
+  transform: translate(-50%, -50%);
+}
+.studio-multiview.is-compact-rail .multiview-transition-actions { flex: 1; }
+.studio-multiview.is-compact-rail .multiview-transition { flex: 1; padding: 6px 8px; gap: 5px; }
+.studio-multiview.is-compact-rail .multiview-transition kbd { display: none; }
+.studio-multiview.is-compact-rail .multiview-duration-label { display: none; }
+
 @media (max-width: 430px) {
   .studio-multiview { gap: 8px; padding: 8px; }
   .multiview-buses { gap: 6px; }

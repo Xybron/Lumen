@@ -8,20 +8,20 @@ import { audioMeterPercent } from '@/lib/studio/audio-meter';
 const studio = useStudioStore();
 function run(promise: Promise<unknown>) { void promise.catch(() => {}); }
 function volume(value: string) {
-  if (studio.saving) return;
   const amount = Number(value);
-  run(studio.edit(draft => { draft.masterVolume = amount; }));
+  if (!Number.isFinite(amount)) return;
+  run(studio.edit(draft => { draft.masterVolume = amount; }, 'master-volume'));
 }
 function toggleMute() {
-  if (!studio.saving) run(studio.edit(draft => { draft.masterMuted = !draft.masterMuted; }));
+  run(studio.edit(draft => { draft.masterMuted = !draft.masterMuted; }));
 }
 </script>
 
 <template>
   <div v-if="studio.state" class="master-strip" aria-label="Output audio" data-testid="output-audio-control">
     <Volume2 :size="13" aria-hidden="true" /><b>Output</b><SegmentedMeter class="output-meter" label="Final output audio level" :percent="audioMeterPercent(studio.status.levels.master)" />
-    <StudioPropertyInput type="range" identity="master-volume" aria-label="Master volume" min="0" max="1" step="0.01" :value="studio.state.masterVolume" :pending="!!studio.saving" :disabled="!!studio.saving" @commit="volume" />
-    <button class="s-icon" :class="{ muted: studio.state.masterMuted }" aria-label="Toggle master mute" :aria-pressed="studio.state.masterMuted" :disabled="!!studio.saving" :title="studio.state.masterMuted ? 'Unmute final output' : 'Mute final output'" @click="toggleMute"><VolumeX v-if="studio.state.masterMuted" :size="14" /><Volume2 v-else :size="14" /></button>
+    <StudioPropertyInput type="range" identity="master-volume" aria-label="Master volume" min="0" max="1" step="0.01" :value="studio.state.masterVolume" :pending="!!studio.saving" :title="`Output volume: ${Math.round(studio.state.masterVolume * 100)}%`" @commit="volume" />
+    <button class="s-icon" :class="{ muted: studio.state.masterMuted || studio.state.masterVolume <= 0 }" aria-label="Toggle master mute" :aria-pressed="studio.state.masterMuted" :title="studio.state.masterMuted ? 'Unmute final output' : studio.state.masterVolume <= 0 ? 'Output volume is at 0%' : 'Mute final output'" @click="toggleMute"><VolumeX v-if="studio.state.masterMuted || studio.state.masterVolume <= 0" :size="14" /><Volume2 v-else :size="14" /></button>
   </div>
 </template>
 

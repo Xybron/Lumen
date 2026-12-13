@@ -17,11 +17,11 @@ import { multiviewDisplaySize } from '@/lib/studio/multiview-atlas';
 import type { StudioScene } from '../../../../shared/production';
 import '@/styles/multiview.css';
 
-const props = withDefaults(defineProps<{ standalone?: boolean }>(), { standalone: false });
+const props = withDefaults(defineProps<{ standalone?: boolean; docked?: boolean }>(), { standalone: false, docked: false });
 
 const studio = useStudioStore(), identity = useIdentityStore(), motion = useAnimationPreview();
 const shortcuts = useSceneShortcutPreferences();
-const { fadeDurationInput, setFadeDuration, take, canTake } = useStudioTransitions();
+const { fadeDurationInput, setFadeDuration, take, canTake, willMorph, fadeTitle } = useStudioTransitions();
 const board = ref<HTMLElement | null>(null);
 const shelf = ref<HTMLElement | null>(null), shelfHeight = ref(0);
 const boardSize = ref({ width: 0, height: 0 });
@@ -31,6 +31,8 @@ useResizeObserver(board, entries => {
 });
 useResizeObserver(shelf, entries => { shelfHeight.value = entries[0]?.contentRect.height ?? 0; });
 const centerControls = computed(() => props.standalone && boardSize.value.width >= 760);
+const stackedBuses = computed(() => props.docked && !props.standalone && boardSize.value.width > 0 && boardSize.value.width < 480);
+const compactRail = computed(() => stackedBuses.value && boardSize.value.width < 380);
 const displayColumns = computed(() => centerControls.value ? 4 : 2);
 const previewReady = ref(false), programReady = ref(false), atlasReady = ref(false);
 const engineRunning = computed(() => studio.status.state === 'running');
@@ -43,6 +45,12 @@ const displaySize = computed(() => multiviewDisplaySize(scenes.value.length, dis
 const monitorHeight = computed(() => {
   const width = Math.max(0, (boardSize.value.width - (centerControls.value ? 116 : 10)) / 2);
   return Math.max(0, Math.min(width * 9 / 16, Math.max(90, (boardSize.value.height - 100) * .68)));
+});
+const stackedMonitorHeight = computed(() => {
+  const width = Math.max(0, boardSize.value.width - 24);
+  const natural = width * 9 / 16;
+  const maxEach = Math.max(88, (boardSize.value.height - 270) / 2);
+  return Math.max(0, Math.min(natural, maxEach));
 });
 const canSelect = computed(() => identity.ready && identity.isAuthenticated && identity.can('*', 'author') &&
   !!studio.state && !studio.saving && !studio.engineBusy && motion.elapsedMs.value === null);
@@ -108,7 +116,7 @@ function focusBoard(event: PointerEvent) {
 </script>
 
 <template>
-  <section ref="board" class="studio-multiview" :class="{ 'is-standalone': standalone, 'has-center-controls': centerControls }" :style="{ '--multiview-monitor-height': `${monitorHeight}px`, '--multiview-shelf-height': `${Math.max(1, shelfHeight - 1)}px` }" tabindex="0" role="region"
+  <section ref="board" class="studio-multiview" :class="{ 'is-standalone': standalone, 'is-docked': docked && !standalone, 'is-stacked': stackedBuses, 'is-compact-rail': compactRail, 'has-center-controls': centerControls }" :style="{ '--multiview-monitor-height': `${monitorHeight}px`, '--multiview-stacked-monitor-height': `${stackedMonitorHeight}px`, '--multiview-shelf-height': `${Math.max(1, shelfHeight - 1)}px` }" tabindex="0" role="region"
     aria-label="Multiview scene switcher" data-testid="studio-multiview" @keydown="keydown" @pointerdown="focusBoard">
     <div class="multiview-buses">
       <div class="multiview-bus is-preview" data-testid="multiview-preview">
@@ -123,7 +131,7 @@ function focusBoard(event: PointerEvent) {
       <div class="multiview-transitions" role="group" aria-label="Preview to Program transitions">
         <div class="multiview-transition-actions">
           <button class="multiview-transition" :disabled="!canTake" aria-label="Cut in Multiview" aria-keyshortcuts="Space" title="Cut Preview to Program and return the previous Program to Preview (Space)" @click="take('cut')"><span>Cut</span><ArrowRightLeft :size="13" /><kbd>Space</kbd></button>
-          <button class="multiview-transition is-fade" :disabled="!canTake" aria-label="Fade in Multiview" aria-keyshortcuts="Shift+Space" title="Fade Preview to Program and return the previous Program to Preview (Shift + Space)" @click="take('fade')"><span>Fade</span><ArrowRightLeft :size="13" /><kbd>⇧ Space</kbd></button>
+          <button class="multiview-transition is-fade" :class="{ 'will-morph': willMorph }" :data-morph-ready="willMorph ? 'true' : undefined" :disabled="!canTake" aria-label="Fade in Multiview" aria-keyshortcuts="Shift+Space" :title="fadeTitle" @click="take('fade')"><span>Fade<i v-if="willMorph" class="morph-ready-dot" aria-hidden="true" /></span><ArrowRightLeft :size="13" /><kbd>⇧ Space</kbd></button>
         </div>
         <label class="multiview-duration"><span class="multiview-duration-label">Fade duration</span><input v-model="fadeDurationInput" type="number" min="100" max="3000" step="50" aria-label="Multiview fade duration" @change="setFadeDuration" @blur="setFadeDuration" @keydown.enter="setFadeDuration" /><span>ms</span></label>
       </div>

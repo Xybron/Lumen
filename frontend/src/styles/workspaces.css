@@ -1,6 +1,6 @@
 /* Shared operator chrome and worship tools use the presentation design tokens. */
 .lumen-shell{height:var(--workspace-height,100dvh);display:flex;flex-direction:column;background:var(--bg-base);color:var(--text-primary)}
-.lumen-main{flex:1;min-height:0}.lumen-header{height:76px;flex-shrink:0;grid-column:1/-1;display:flex;align-items:center;gap:32px;padding:0 28px;border-bottom:1px solid var(--border-hair);background:rgba(20,20,24,.7);backdrop-filter:blur(40px) saturate(180%);color:var(--text-primary)}
+.lumen-main{flex:1;min-height:0;box-sizing:border-box}.lumen-main-workspace{width:100%;height:100%;min-width:0;min-height:0;container-type:inline-size;container-name:channel-workspace}.lumen-header{height:76px;flex-shrink:0;grid-column:1/-1;display:flex;align-items:center;gap:32px;padding:0 28px;border-bottom:1px solid var(--border-hair);background:rgba(20,20,24,.7);backdrop-filter:blur(40px) saturate(180%);color:var(--text-primary)}
 .lumen-brand{display:flex;align-items:center;gap:10px;font-size:25px;letter-spacing:-1.2px;font-weight:550;text-decoration:none;color:var(--text-primary)}.lumen-brand>span{display:grid;place-items:center;width:37px;height:37px;border:1px solid #ddfb7322;border-radius:12px;background:#ddfb730c;color:var(--accent)}
 .lumen-header-detail{display:flex;gap:24px;align-items:center;flex:1;min-width:0;color:var(--text-muted);font-size:11px}.lumen-header-detail>span{margin-left:auto}
 .lumen-channel-actions{display:flex;align-items:center;gap:20px;margin-left:auto;flex-shrink:0}.lumen-channel-actions button{cursor:pointer;transition:background .16s,border-color .16s,color .16s}.lumen-channel-actions button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
@@ -524,3 +524,43 @@
 .w-sidebar .w-setlist-song.w-setlist-chosen{background:var(--surface-2);box-shadow:0 5px 18px #0003}
 @media(pointer:coarse){.w-sidebar .w-setlist-song>.w-setlist-handle{width:32px;min-width:32px;height:44px}.w-setlist-handle:not(:disabled) span{opacity:0}.w-setlist-handle:not(:disabled) svg{opacity:1}}
 @media(prefers-reduced-motion:reduce){.w-setlist-song{transition:none!important}}
+
+/* Reflow Scripture and Lyrics smoothly inside the remaining workspace width when Multiview is docked. */
+@container channel-workspace (max-width: 1200px) {
+  .has-multiview-dock .w-layout:not(.w-lyrics-layout){grid-template-columns:196px minmax(260px,1fr) 264px;gap:10px}
+  .has-multiview-dock .w-sidebar .w-browse-fields{grid-template-columns:minmax(0,1fr) 58px;gap:6px}
+  .has-multiview-dock .w-workspace{padding:12px}
+  .has-multiview-dock .w-library.panel,.has-multiview-dock .w-cue-panel.panel{padding:13px}
+  .has-multiview-dock .w-listener-controls{grid-template-columns:minmax(0,1fr) auto}
+  .has-multiview-dock .w-listener-controls>select:first-child{grid-column:1/-1}
+  .has-multiview-dock .w-search-hint{display:none}
+  .has-multiview-dock .w-local{font-size:8px}
+  .has-multiview-dock .w-listener-title p{font-size:9px}
+}
+@container channel-workspace (max-width: 980px) {
+  .has-multiview-dock .w-layout:not(.w-lyrics-layout){grid-template-columns:192px minmax(0,1fr);grid-template-rows:auto auto;min-height:0;flex:none;align-items:stretch}
+  .has-multiview-dock .w-layout:not(.w-lyrics-layout)>.w-search-panel.panel{min-height:480px;padding-bottom:16px}
+  .has-multiview-dock .w-layout:not(.w-lyrics-layout)>.w-library{max-height:640px;padding-bottom:16px}
+  .has-multiview-dock .w-layout:not(.w-lyrics-layout)>.w-cue-panel.panel{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:16px;padding:14px;padding-bottom:var(--w-toolbar-clearance)}
+  .has-multiview-dock .w-layout:not(.w-lyrics-layout) .w-cue-group-live{padding:0 0 0 16px;border-top:0;border-left:1px solid var(--border-hair)}
+  .has-multiview-dock .w-layout:not(.w-lyrics-layout) .w-cue-panel>.w-ownership{grid-column:1/-1}
+}
+@container channel-workspace (max-width: 1399px) {
+  .has-multiview-dock .w-lyrics-layout{grid-template-columns:212px minmax(0,.9fr) minmax(0,1.1fr) 244px;gap:10px}
+  .has-multiview-dock .w-lyrics-layout .w-song-icon,.has-multiview-dock .w-lyrics-layout .w-search-hint{display:none}
+}
+@container channel-workspace (max-width: 1200px) {
+  .has-multiview-dock .w-lyrics-layout{flex:none;grid-template-columns:208px minmax(0,.9fr) minmax(0,1.1fr);grid-template-rows:minmax(480px,calc(100dvh - 110px)) auto;gap:10px}
+  .has-multiview-dock .w-lyrics-layout>.w-library,.has-multiview-dock .w-lyrics-layout>.w-search-panel,.has-multiview-dock .w-lyrics-layout>.w-song-panel{padding-bottom:16px;scroll-padding-bottom:16px}
+  .has-multiview-dock .w-lyrics-layout>.w-cue-panel{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:16px;padding-bottom:var(--w-toolbar-clearance)}
+  .has-multiview-dock .w-lyrics-layout .w-cue-group-live{padding:0 0 0 16px;border-top:0;border-left:1px solid var(--border-hair)}
+  .has-multiview-dock .w-lyrics-layout .w-ownership{grid-column:1/-1}
+}
+@container channel-workspace (max-width: 920px) {
+  .has-multiview-dock .w-lyrics-layout{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);grid-template-rows:500px auto}
+  .has-multiview-dock .w-lyrics-layout>.w-search-panel{grid-column:1;grid-row:1;min-height:0}
+  .has-multiview-dock .w-lyrics-layout>.w-song-panel{grid-column:2;grid-row:1}
+  .has-multiview-dock .w-lyrics-layout>.w-library{grid-column:1;grid-row:2;max-height:none;min-height:520px;padding-bottom:var(--w-toolbar-clearance)}
+  .has-multiview-dock .w-lyrics-layout>.w-cue-panel{grid-column:2;grid-row:2;display:flex}
+  .has-multiview-dock .w-lyrics-layout .w-cue-group-live{padding:14px 0 0;border-left:0;border-top:1px solid var(--border-hair)}
+}

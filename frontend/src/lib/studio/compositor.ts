@@ -5,6 +5,9 @@ import { clearPresentationTextLayouts, drawPresentationGradient, drawPresentatio
 import { SourceBank, type MediaInput, type SceneSourceBank } from './sources';
 import { blendScenes, sceneSourceWeights, transitionProgress, weightedScene, type SceneWeight } from './transition';
 import { AnimationRunTracker, sampleAnimation } from './animation';
+import { resolveLayerClip, resolveMediaDrawRect, traceMaskPath, type PixelRect } from './layer-crop';
+import { paintSlideshow } from './slideshow';
+import { captureActiveMorphSnapshot, captureSceneSnapshot, channelLayerStyleMatches, createProgramMorph, morphOnFadeEnabled, sampleMorphFrame, type CapturedMorphLayer, type ProgramMorph } from './morph';
 import { createScriptureLayoutCache } from './scripture-design';
 import { createLyricsLayoutCache } from './lyrics-design';
 import type { LayerTextBlock } from './layer-text-layout';
@@ -28,6 +31,24 @@ function drawFitted(ctx: CanvasRenderingContext2D, media: CanvasImageSource, x: 
   if (fit === 'fill') { try { ctx.drawImage(media, x, y, w, h); } catch { /* media is not ready */ } return; }
   const scale = fit === 'cover' ? Math.max(w / mw, h / mh) : Math.min(w / mw, h / mh);
   try { ctx.drawImage(media, x + (w - mw * scale) * position.x, y + (h - mh * scale) * position.y, mw * scale, mh * scale); } catch { /* media is not ready */ }
+}
+
+function mediaElementSize(media: CanvasImageSource): { width: number; height: number } | null {
+  const m = media as HTMLVideoElement & HTMLImageElement;
+  const width = m.videoWidth || m.naturalWidth || m.width;
+  const height = m.videoHeight || m.naturalHeight || m.height;
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+
+function drawSourceMedia(ctx: CanvasRenderingContext2D, media: CanvasImageSource, layer: SceneLayer, w: number, h: number, drawOverride?: PixelRect) {
+  if (drawOverride) {
+    try { ctx.drawImage(media, drawOverride.x, drawOverride.y, drawOverride.w, drawOverride.h); } catch { /* media is not ready */ }
+    return;
+  }
+  const size = mediaElementSize(media);
+  if (!size) return;
+  const rect = resolveMediaDrawRect(layer, { x: 0, y: 0, w, h }, size.width, size.height);
+  try { ctx.drawImage(media, rect.x, rect.y, rect.w, rect.h); } catch { /* media is not ready */ }
 }
 
 function textLines(ctx: CanvasRenderingContext2D, text: string, width: number, measure = (value: string) => ctx.measureText(value).width, breakLongWords = false) {
@@ -169,18 +190,20 @@ export function paintMultiview(canvas: HTMLCanvasElement, scenes: readonly Studi
   });
 }
 
-function paintLayers(ctx: CanvasRenderingContext2D, layers: SceneLayer[], bank: SceneSourceBank, elapsedMs: number | null) {
+function paintLayers(ctx: CanvasRenderingContext2D, layers: SceneLayer[], bank: SceneSourceBank, elapsedMs: number | null, alphaMultiplier = 1) {
   for (const layer of layers) {
     if (!layer.visible) continue;
     const x = layer.x * 19.2, y = layer.y * 10.8, w = layer.width * 19.2, h = layer.height * 10.8;
     const pose = sampleAnimation(layer.animation, elapsedMs);
     if (pose.opacity <= 0) continue;
+    const alpha = layer.opacity * pose.opacity * alphaMultiplier;
+    if (alpha <= 0.001) continue;
     ctx.save(); ctx.translate(x + pose.x + w / 2, y + pose.y + h / 2);
     ctx.rotate(pose.rotation * Math.PI / 180); ctx.scale(pose.scale, pose.scale); ctx.translate(-w / 2, -h / 2);
-    ctx.globalAlpha = layer.opacity * pose.opacity;
+    ctx.globalAlpha = alpha;
     const input = layer.sourceId ? bank.inputs.get(layer.sourceId) : undefined;
     const clearBackground = layer.background.length === 9 && layer.background.endsWith('00');
-    const multipleDraws = !!layer.backgroundGradient || !!layer.mediaBackground || layer.kind !== 'shape' && (!clearBackground || input?.source.kind === 'channel');
+    const multipleDraws = !!layer.backgroundGradient || !!layer.mediaBackground || layer.kind !== 'shape' && (!clearBackground || input?.source.kind === 'channel' || input?.source.kind === 'slideshow');
     if (ctx.globalAlpha > 0 && ctx.globalAlpha < 1 && multipleDraws) {
       // Opacity belongs to the complete element, not each overlapping draw.
       // Rendering its fill and text/media separately at half alpha would tint
@@ -196,6 +219,38 @@ function paintLayers(ctx: CanvasRenderingContext2D, layers: SceneLayer[], bank: 
     }
     ctx.restore();
   }
+}
+
+function layerHasVisibleFill(layer: SceneLayer): boolean {
+  if ((layer.fillOpacity ?? 1) <= 0) return false;
+  if (layer.backgroundGradient || layer.mediaBackground) return true;
+  return !(layer.background.length === 9 && layer.background.endsWith('00'));
+}
+
+function paintCapturedLayer(ctx: CanvasRenderingContext2D, captured: CapturedMorphLayer, bank: SceneSourceBank, alphaMultiplier: number) {
+  const alpha = captured.opacity * alphaMultiplier;
+  if (alpha <= 0.001) return;
+  const { layer, box, clip, rotation, drawOverride } = captured;
+  const input = layer.sourceId ? bank.inputs.get(layer.sourceId) : undefined;
+  const localClip = { x: clip.x - box.x, y: clip.y - box.y, w: clip.w, h: clip.h, rx: clip.rx, ry: clip.ry };
+  const localDraw = drawOverride ? { x: drawOverride.x - box.x, y: drawOverride.y - box.y, w: drawOverride.w, h: drawOverride.h } : undefined;
+  const multipleDraws = layerHasVisibleFill(layer) && (layer.kind !== 'shape' || !!layer.mediaBackground) || input?.source.kind === 'channel' || input?.source.kind === 'slideshow';
+  ctx.save();
+  ctx.translate(box.x + box.w / 2, box.y + box.h / 2);
+  if (Math.abs(rotation) > 0.01) ctx.rotate(rotation * Math.PI / 180);
+  ctx.translate(-box.w / 2, -box.h / 2);
+  ctx.globalAlpha = alpha;
+  if (alpha < 1 && multipleDraws) {
+    const surface = opacitySurface(bank, box.w, box.h), surfaceContext = surface.getContext('2d')!;
+    surfaceContext.setTransform(1, 0, 0, 1, 0, 0);
+    surfaceContext.globalAlpha = 1;
+    surfaceContext.clearRect(0, 0, Math.ceil(box.w), Math.ceil(box.h));
+    drawLayerContent(surfaceContext, layer, bank, box.w, box.h, localClip, localDraw);
+    ctx.drawImage(surface, 0, 0, box.w, box.h, 0, 0, box.w, box.h);
+  } else {
+    drawLayerContent(ctx, layer, bank, box.w, box.h, localClip, localDraw);
+  }
+  ctx.restore();
 }
 
 // One reusable alpha surface per renderer/source bank. It grows only when
@@ -239,13 +294,22 @@ function drawLayerFill(ctx: CanvasRenderingContext2D, layer: SceneLayer, bank: S
   ctx.save(); ctx.globalAlpha *= layer.fillOpacity ?? 1;
   ctx.drawImage(canvas, 0, 0, w, h, 0, 0, w, h); ctx.restore();
 }
-function drawLayerContent(ctx: CanvasRenderingContext2D, layer: SceneLayer, bank: SceneSourceBank, w: number, h: number) {
+function drawLayerContent(
+  ctx: CanvasRenderingContext2D,
+  layer: SceneLayer,
+  bank: SceneSourceBank,
+  w: number,
+  h: number,
+  clipOverride?: { x: number; y: number; w: number; h: number; rx: number; ry: number },
+  drawOverride?: PixelRect,
+) {
   const input = layer.sourceId ? bank.inputs.get(layer.sourceId) : undefined;
   const channel = layer.kind === 'source' && input?.source.kind === 'channel';
   const item = channel ? bank.channelItem(input) : undefined;
   const timer = channel ? bank.timer?.(input) : undefined;
+  const clip = clipOverride ?? resolveLayerClip(layer, { x: 0, y: 0, w, h });
   if (timer) {
-    ctx.save(); ctx.beginPath(); ctx.roundRect(0, 0, w, h, Math.min(layer.radius, w / 2, h / 2)); ctx.clip();
+    ctx.save(); traceMaskPath(ctx, clip.x, clip.y, clip.w, clip.h, clip.rx, clip.ry); ctx.clip();
     drawTimer(ctx, timer.snapshot.config, timer.snapshot.runtime, timer.now, w, h, layer.channelStyle === 'overlay', layer.channelStyle === 'overlay' && layer.timerUseChannelStyle === false ? layer.color : undefined);
     ctx.restore(); return;
   }
@@ -255,7 +319,7 @@ function drawLayerContent(ctx: CanvasRenderingContext2D, layer: SceneLayer, bank
   // Clearing live content reveals underlying camera/media, never a stale fill.
   if (!item && (styledText || channel && bank.isNotesChannel?.(input))) return;
   ctx.save();
-  ctx.beginPath(); ctx.roundRect(0, 0, w, h, Math.min(layer.radius, w / 2, h / 2)); ctx.clip();
+  traceMaskPath(ctx, clip.x, clip.y, clip.w, clip.h, clip.rx, clip.ry); ctx.clip();
   drawLayerFill(ctx, layer, bank, w, h);
   if (layer.kind === 'text') drawText(ctx, layer, w, h, bank);
   else if (layer.kind === 'source' && layer.sourceId) {
@@ -264,8 +328,11 @@ function drawLayerContent(ctx: CanvasRenderingContext2D, layer: SceneLayer, bank
       else if (item) { ctx.save(); ctx.scale(w / 1920, h / 1080); drawPresentationItem(ctx, item, bank, input.element instanceof HTMLVideoElement ? input.element : null, 1920, 1080, bank.channelPresentationContext?.(input)); ctx.restore(); }
       const graphics = item ? bank.channelGraphics?.(input) : undefined;
       if (graphics) drawPresentationGraphics(ctx, graphics, w, h);
+    } else if (input?.source.kind === 'slideshow') {
+      const frame = bank.slideshowFrame?.(input.source) ?? null;
+      paintSlideshow(ctx, input.source, frame, url => bank.image(url), w, h, layer.mediaFrame);
     } else if (input?.element && !(input.element instanceof HTMLAudioElement)) {
-      drawFitted(ctx, input.element, 0, 0, w, h, layer.fit);
+      drawSourceMedia(ctx, input.element, layer, w, h, drawOverride);
     }
   }
   ctx.restore();
@@ -424,6 +491,7 @@ export class StudioCompositor {
   private masterSamples = new Float32Array(2048);
   private heldMasterLevel = 0;
   private fade: ProgramFade | null = null;
+  private morph: ProgramMorph | null = null;
   private heldProgram: HeldProgram | null = null;
   private cueWaitAt: number | null = null;
   private animationRuns: AnimationRunTracker;
@@ -450,11 +518,31 @@ export class StudioCompositor {
     this.timer = window.setInterval(() => this.draw(), 1000 / 30);
     this.draw();
   }
+  private mediaSizeFor(sourceId: string): { width: number; height: number } | null {
+    const input = this.bank.inputs.get(sourceId);
+    if (!input || input.source.kind === 'channel') return null;
+    if (input.element && !(input.element instanceof HTMLAudioElement)) {
+      return mediaElementSize(input.element) ?? { width: 1920, height: 1080 };
+    }
+    return { width: 1920, height: 1080 };
+  }
+  private captureOutgoingSnapshot(now: number) {
+    if (this.heldProgram) {
+      const held = this.heldProgram.pictures[0];
+      if (!held?.scene) return null;
+      return captureSceneSnapshot(held.scene, held.animationStartedAt === undefined ? null : now - held.animationStartedAt);
+    }
+    if (this.morph) return captureActiveMorphSnapshot(this.morph, now, id => this.mediaSizeFor(id));
+    if (this.fade) return null;
+    const elapsed = this.animationRuns.program ? now - this.animationRuns.program.startedAt : null;
+    return captureSceneSnapshot(this.state.program, elapsed);
+  }
   update(state: ProductionState) {
     const transition = state.programTransition;
     // A persisted transition describes the last Take, not an animation to replay
     // on engine start, reconnection, or an unrelated inspector save.
     const now = performance.now(), outgoing = this.programMix(now), outgoingPictures = this.programPictures(now);
+    const outgoingSnapshot = transition?.kind === 'fade' && transition.durationMs > 0 ? this.captureOutgoingSnapshot(now) : null;
     if (this.animationRuns.update(state, now)) {
       this.cueWaitAt = now;
       const sources = [...this.bank.inputs.values()].map(input => input.source);
@@ -463,10 +551,24 @@ export class StudioCompositor {
       // next transition must start from the held picture, never that unready
       // scene (which could contain the previous verse).
       this.heldProgram = ready ? null : { mix: outgoing, pictures: outgoingPictures, sources };
-      this.fade = transition?.kind === 'fade' && transition.durationMs > 0 ? {
-        startedAt: now, durationMs: transition.durationMs,
-        from: outgoing, pictures: outgoingPictures, sources,
-      } : null;
+      if (transition?.kind === 'fade' && transition.durationMs > 0) {
+        const morph = morphOnFadeEnabled(state) && outgoingSnapshot
+          ? createProgramMorph(outgoingSnapshot, state.program, now, transition.durationMs, outgoing, outgoingPictures, sources)
+          : null;
+        if (morph) {
+          this.morph = morph;
+          this.fade = null;
+        } else {
+          this.morph = null;
+          this.fade = {
+            startedAt: now, durationMs: transition.durationMs,
+            from: outgoing, pictures: outgoingPictures, sources,
+          };
+        }
+      } else {
+        this.morph = null;
+        this.fade = null;
+      }
     }
     this.state = state;
     this.syncSources();
@@ -481,18 +583,28 @@ export class StudioCompositor {
       const input = this.bank.inputs.get(layer.sourceId);
       if (!input) return false;
       if (['camera', 'screen', 'video'].includes(input.source.kind)) return true;
+      if (input.source.kind === 'slideshow') return this.bank.slideshowNeedsMotion(input.source);
       const item = input.source.kind === 'channel' ? this.bank.channelItem(input, false) : undefined;
       return !!item && (layer.mediaBackground?.kind === 'video' || item.background?.kind === 'video');
     }) ?? false;
   }
   private programMix(now: number): SceneWeight[] {
     if (this.heldProgram) return this.heldProgram.mix;
+    if (this.morph) {
+      return blendScenes(this.morph.fromScenes, this.state.program,
+        transitionProgress(this.morph.startedAt, this.morph.durationMs, now), this.animationRuns.program);
+    }
     return this.fade ? blendScenes(this.fade.from, this.state.program,
       transitionProgress(this.fade.startedAt, this.fade.durationMs, now), this.animationRuns.program) :
       [weightedScene(this.state.program, 1, this.animationRuns.program)];
   }
   private programPictures(now: number): ProgramPicture[] {
     if (this.heldProgram) return this.heldProgram.pictures;
+    if (this.morph) {
+      const pictures = blendProgramPictures(this.morph.fromPictures, this.state.program,
+        transitionProgress(this.morph.startedAt, this.morph.durationMs, now), this.animationRuns.program);
+      return withProgramInsert(pictures, this.state.channelInsert);
+    }
     const pictures = this.fade ? blendProgramPictures(this.fade.pictures, this.state.program,
       transitionProgress(this.fade.startedAt, this.fade.durationMs, now), this.animationRuns.program) :
       [{ ...weightedScene(this.state.program, 1, this.animationRuns.program), inserts: [] }];
@@ -501,6 +613,7 @@ export class StudioCompositor {
   private syncSources() {
     const sources = [...this.state.sources], present = new Set(sources.map(source => source.id));
     const retained = this.heldProgram ? { mix: this.heldProgram.mix, pictures: this.heldProgram.pictures, sources: this.heldProgram.sources } :
+      this.morph ? { mix: this.morph.fromScenes, pictures: this.morph.fromPictures, sources: this.morph.fromSources } :
       this.fade ? { mix: this.fade.from, pictures: this.fade.pictures, sources: this.fade.sources } : null;
     if (retained) {
       const outgoing = sceneSourceWeights(retained.mix);
@@ -511,7 +624,132 @@ export class StudioCompositor {
     }
     this.bank.sync(sources);
   }
+  private paintProgramMorph(now: number) {
+    const morph = this.morph!;
+    const frame = sampleMorphFrame(morph, now, id => this.mediaSizeFor(id));
+    const ctx = this.programCanvas.getContext('2d', { alpha: false })!;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, 1920, 1080);
+    ctx.globalCompositeOperation = 'lighter';
+    const bgCtx = this.sceneCanvas.getContext('2d', { alpha: false })!;
+    for (const bg of frame.backgrounds) {
+      if (bg.alpha <= 0.001) continue;
+      bgCtx.setTransform(1, 0, 0, 1, 0, 0);
+      bgCtx.globalAlpha = 1; bgCtx.fillStyle = bg.color; bgCtx.fillRect(0, 0, 1920, 1080);
+      if (bg.gradient) drawPresentationGradient(bgCtx, bg.gradient, 1920, 1080);
+      ctx.globalAlpha = bg.alpha;
+      ctx.drawImage(this.sceneCanvas, 0, 0);
+    }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    const incomingElapsed = this.animationRuns.program ? now - this.animationRuns.program.startedAt : now - morph.startedAt;
+
+    for (const item of frame.items) {
+      if (item.kind === 'outgoing') {
+        paintCapturedLayer(ctx, item.captured, this.bank, item.alpha);
+      } else if (item.kind === 'incoming') {
+        paintLayers(ctx, [item.layer], this.bank, incomingElapsed, item.alpha);
+      } else {
+        if (item.opacity <= 0.001) continue;
+        const input = item.to.sourceId ? this.bank.inputs.get(item.to.sourceId) : undefined;
+        const localClip = {
+          x: item.clip.x - item.box.x, y: item.clip.y - item.box.y,
+          w: item.clip.w, h: item.clip.h, rx: item.clip.rx, ry: item.clip.ry,
+        };
+        if (input?.source.kind === 'channel') {
+          const sameStyle = channelLayerStyleMatches(item.from.layer, item.to);
+          ctx.save();
+          ctx.translate(item.box.x + item.box.w / 2, item.box.y + item.box.h / 2);
+          if (Math.abs(item.rotation) > 0.01) ctx.rotate(item.rotation * Math.PI / 180);
+          ctx.translate(-item.box.w / 2, -item.box.h / 2);
+          if (sameStyle) {
+            ctx.globalAlpha = item.opacity;
+            if (item.opacity < 1) {
+              const surface = opacitySurface(this.bank, item.box.w, item.box.h), sCtx = surface.getContext('2d')!;
+              sCtx.setTransform(1, 0, 0, 1, 0, 0); sCtx.globalAlpha = 1; sCtx.clearRect(0, 0, Math.ceil(item.box.w), Math.ceil(item.box.h));
+              drawLayerContent(sCtx, item.to, this.bank, item.box.w, item.box.h, localClip);
+              ctx.drawImage(surface, 0, 0, item.box.w, item.box.h, 0, 0, item.box.w, item.box.h);
+            } else {
+              drawLayerContent(ctx, item.to, this.bank, item.box.w, item.box.h, localClip);
+            }
+          } else {
+            const drawVariant = (variant: SceneLayer, weight: number) => {
+              const alpha = item.opacity * weight;
+              if (alpha <= 0.001) return;
+              const surface = opacitySurface(this.bank, item.box.w, item.box.h), sCtx = surface.getContext('2d')!;
+              sCtx.setTransform(1, 0, 0, 1, 0, 0); sCtx.globalAlpha = 1; sCtx.clearRect(0, 0, Math.ceil(item.box.w), Math.ceil(item.box.h));
+              drawLayerContent(sCtx, variant, this.bank, item.box.w, item.box.h, localClip);
+              ctx.save(); ctx.globalAlpha = alpha;
+              ctx.drawImage(surface, 0, 0, item.box.w, item.box.h, 0, 0, item.box.w, item.box.h);
+              ctx.restore();
+            };
+            drawVariant(item.from.layer, 1 - item.progress);
+            drawVariant(item.to, item.progress);
+          }
+          ctx.restore();
+        } else {
+          const fromFill = layerHasVisibleFill(item.from.layer), toFill = layerHasVisibleFill(item.to);
+          const paintMatchedMedia = (target: CanvasRenderingContext2D, offsetX: number, offsetY: number) => {
+            target.save();
+            traceMaskPath(target, item.clip.x - offsetX, item.clip.y - offsetY, item.clip.w, item.clip.h, item.clip.rx, item.clip.ry);
+            target.clip();
+            if (fromFill || toFill) {
+              if (fromFill) {
+                target.save(); target.translate(item.box.x - offsetX, item.box.y - offsetY);
+                target.globalAlpha *= 1 - item.progress;
+                drawLayerFill(target, item.from.layer, this.bank, item.box.w, item.box.h);
+                target.restore();
+              }
+              if (toFill) {
+                target.save(); target.translate(item.box.x - offsetX, item.box.y - offsetY);
+                target.globalAlpha *= item.progress;
+                drawLayerFill(target, item.to, this.bank, item.box.w, item.box.h);
+                target.restore();
+              }
+            }
+            if (input?.element && !(input.element instanceof HTMLAudioElement) && item.draw) {
+              try {
+                target.drawImage(input.element, item.draw.x - offsetX, item.draw.y - offsetY, item.draw.w, item.draw.h);
+              } catch { /* media is not ready */ }
+            }
+            target.restore();
+          };
+          ctx.save();
+          if (Math.abs(item.rotation) > 0.01) {
+            ctx.translate(item.box.x + item.box.w / 2, item.box.y + item.box.h / 2);
+            ctx.rotate(item.rotation * Math.PI / 180);
+            ctx.translate(-(item.box.x + item.box.w / 2), -(item.box.y + item.box.h / 2));
+          }
+          if (item.opacity < 0.999 && (fromFill || toFill)) {
+            const surface = opacitySurface(this.bank, item.clip.w + 2, item.clip.h + 2), sCtx = surface.getContext('2d')!;
+            sCtx.setTransform(1, 0, 0, 1, 0, 0); sCtx.globalAlpha = 1;
+            sCtx.clearRect(0, 0, Math.ceil(item.clip.w + 2), Math.ceil(item.clip.h + 2));
+            paintMatchedMedia(sCtx, item.clip.x, item.clip.y);
+            ctx.globalAlpha = item.opacity;
+            ctx.drawImage(surface, 0, 0, item.clip.w, item.clip.h, item.clip.x, item.clip.y, item.clip.w, item.clip.h);
+          } else {
+            ctx.globalAlpha = item.opacity;
+            paintMatchedMedia(ctx, 0, 0);
+          }
+          ctx.restore();
+        }
+      }
+    }
+    // Fade out any legacy outgoing channel insert cleanly on top, then paint any new insert.
+    if (1 - frame.eased > 0.001) {
+      for (const picture of morph.fromPictures) {
+        for (const insert of picture.inserts) {
+          paintLayers(ctx, [insert.layer], this.bank, null, picture.weight * (1 - frame.eased));
+        }
+      }
+    }
+    if (this.state.channelInsert) paintChannelInsert(this.programCanvas, this.state.channelInsert, this.bank);
+  }
   private paintProgram(now: number) {
+    if (this.morph) {
+      this.paintProgramMorph(now);
+      return;
+    }
     const elapsed = (entry: SceneWeight) => entry.animationStartedAt === undefined ? null : now - entry.animationStartedAt;
     const pictures = this.programPictures(now);
     if (!this.fade) {
@@ -651,6 +889,7 @@ export class StudioCompositor {
       // Start the entrance/fade when its text is actually ready, not while
       // holding the previous picture across an independently delayed socket.
       if (this.fade) this.fade.startedAt += waitingMs;
+      if (this.morph) this.morph.startedAt += waitingMs;
       if (this.animationRuns.program) this.animationRuns.program.startedAt += waitingMs;
     }
     this.cueWaitAt = cueReady ? null : now;
@@ -662,10 +901,15 @@ export class StudioCompositor {
       this.fade = null;
       this.syncSources();
     }
+    if (this.morph && transitionProgress(this.morph.startedAt, this.morph.durationMs, now) >= 1) {
+      this.morph = null;
+      this.syncSources();
+    }
     // A channel insert changes the picture only. In particular, full-screen
     // scripture must not duck/remove the preacher's follow-scene microphone.
     const programMix = this.programMix(now), programWeights = sceneSourceWeights(programMix);
-    const outgoingWeight = this.fade ? 1 - transitionProgress(this.fade.startedAt, this.fade.durationMs, now) : 0;
+    const activeTransition = this.morph ?? this.fade;
+    const outgoingWeight = activeTransition ? 1 - transitionProgress(activeTransition.startedAt, activeTransition.durationMs, now) : 0;
     const currentSources = new Set(this.state.sources.map(source => source.id));
     const mainInput = this.state.mainAudioSourceId ? this.bank.inputs.get(this.state.mainAudioSourceId) : undefined;
     // A presentation channel selected for service audio may not appear in the
@@ -794,7 +1038,7 @@ export class StudioCompositor {
     // A Take can hold the outgoing image while its channel cue arrives, then
     // fade it out. Let the server release those media references only after
     // the renderer has actually finished using the previous picture.
-    const mediaSettledRevision = !this.fade && !this.heldProgram && this.cueWaitAt === null
+    const mediaSettledRevision = !this.fade && !this.morph && !this.heldProgram && this.cueWaitAt === null
       ? this.state.revision : null;
     return { fps: this.timing.fps, ...data, mediaSettledRevision };
   }

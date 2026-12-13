@@ -14,6 +14,7 @@ import { computePrayerLabels } from '../prayers';
 import { presentationItem, samePresentationItem } from '../presentation-state';
 import { startTimerClient, timerSnapshot, timerNow } from '../timer-client';
 import type { TimerSnapshot } from '../../../../shared/timers';
+import { SlideshowPlayer, type SlideshowFrameState } from './slideshow';
 
 export interface MediaInput {
   source: StudioSource;
@@ -46,6 +47,7 @@ export interface SceneSourceBank {
   channelGraphics?(input: MediaInput): PresentationGraphicsFrame | undefined;
   channelPresentationContext?(input: MediaInput): PresentationRenderContext;
   layerBackground?(layer: SceneLayer): HTMLImageElement | HTMLVideoElement | undefined;
+  slideshowFrame?(source: StudioSource, now?: number): SlideshowFrameState | null;
 }
 
 interface MultiviewVideo { url: string; element: HTMLVideoElement; paused: boolean }
@@ -57,6 +59,7 @@ const playlistPrayerLabels = new WeakMap<Item[], ReturnType<typeof computePrayer
 
 export class SourceBank {
   readonly inputs = new Map<string, MediaInput>();
+  private slideshows = new Map<string, SlideshowPlayer>();
   private heldLevels = new Map<string, number>();
   private content: Content | null = null;
   private channelStates = new Map<string, ProjectionState>();
@@ -106,7 +109,7 @@ export class SourceBank {
     for (const [id, input] of this.inputs) {
       const next = sources.find(s => s.id === id);
       if (!next || next.kind !== input.source.kind || next.url !== input.source.url || next.channelId !== input.source.channelId) {
-        this.dispose(input); this.inputs.delete(id); this.heldLevels.delete(id);
+        this.dispose(input); this.inputs.delete(id); this.heldLevels.delete(id); this.slideshows.delete(id);
       }
     }
     for (const source of sources) {
@@ -125,6 +128,12 @@ export class SourceBank {
       }
       const previous = input.source;
       input.source = source;
+      if (source.kind === 'slideshow') {
+        let player = this.slideshows.get(source.id);
+        if (!player) { player = new SlideshowPlayer(); this.slideshows.set(source.id, player); }
+        const frame = player.sample(source, performance.now());
+        if (frame) for (const slideUrl of frame.preloadUrls) this.image(mediaAssetUrl(slideUrl));
+      }
       if (source.kind === 'channel') this.applyChannelAudio(input, this.channelItem(input, false));
       else {
         const target = source.audio.muted ? 0 : source.audio.volume;
@@ -187,7 +196,14 @@ export class SourceBank {
     this.imageSweepAt = now + artworkGraceMs;
     // Keep source-owned images and the complete working set of every viewer,
     // including a slow-loading slide. Only older, unused artwork has a budget.
-    const owned = new Set([...this.inputs.values()].map(input => input.element));
+    const owned = new Set<HTMLImageElement | HTMLVideoElement | HTMLAudioElement | null>([...this.inputs.values()].map(input => input.element));
+    for (const input of this.inputs.values()) {
+      if (input.source.kind !== 'slideshow' || !input.source.slideshow) continue;
+      for (const slide of input.source.slideshow.slides) {
+        const cached = this.images.get(mediaAssetUrl(slide.url));
+        if (cached) owned.add(cached.image);
+      }
+    }
     const standby = [...this.images].filter(([, cached]) => !owned.has(cached.image) && now - cached.lastUsedAt >= artworkGraceMs);
     standby.sort((a, b) => b[1].lastUsedAt - a[1].lastUsedAt);
     let kept = 0, pixels = 0;
@@ -417,6 +433,7 @@ export class SourceBank {
       channelGraphics: input => this.channelGraphics(input),
       channelPresentationContext: input => this.channelPresentationContext(input),
       layerBackground: layer => this.multiviewLayerBackground(layer),
+      slideshowFrame: (source, now) => this.slideshowFrame(source, now),
     };
     return this.multiviewBank;
   }
@@ -452,11 +469,40 @@ export class SourceBank {
       this.heldLevels.set(id, Math.max(this.heldLevels.get(id) ?? 0, Math.min(1, peak)));
     }
   }
+  slideshowFrame(source: StudioSource, now = performance.now()): SlideshowFrameState | null {
+    if (source.kind !== 'slideshow' || !source.slideshow?.slides.length) return null;
+    let player = this.slideshows.get(source.id);
+    if (!player) { player = new SlideshowPlayer(); this.slideshows.set(source.id, player); }
+    const frame = player.sample(source, now);
+    if (frame) for (const slideUrl of frame.preloadUrls) this.image(mediaAssetUrl(slideUrl));
+    return frame;
+  }
+  slideshowNeedsMotion(source: StudioSource): boolean {
+    if (source.kind !== 'slideshow') return false;
+    const player = this.slideshows.get(source.id);
+    if (player) return player.needsContinuousRender(source);
+    return !!source.slideshow?.slides.length && !source.playback?.paused;
+  }
   status() {
     this.trimArtwork();
     const sources: Record<string, 'ready' | 'missing' | 'loading' | 'error'> = {}, levels: Record<string, number> = {}, sourceErrors: Record<string, string> = {}, backgroundErrors: Record<string, string> = {};
     for (const [id, input] of this.inputs) {
       const kind = input.source.kind;
+      if (kind === 'slideshow') {
+        const slides = input.source.slideshow?.slides ?? [];
+        if (!slides.length) {
+          sources[id] = 'error';
+          sourceErrors[id] = 'Add at least one image to this slideshow.';
+        } else {
+          const images = slides.map(slide => this.images.get(mediaAssetUrl(slide.url))?.image);
+          const firstLoaded = images.some(img => img?.complete && img.naturalWidth > 0);
+          const anyFailed = images.some(img => img?.complete && !img.naturalWidth);
+          sources[id] = anyFailed && !firstLoaded ? 'error' : firstLoaded ? 'ready' : 'loading';
+          if (anyFailed) sourceErrors[id] = 'One or more slideshow images could not load.';
+        }
+        levels[id] = 0;
+        continue;
+      }
       const live = kind === 'camera' || kind === 'microphone' || kind === 'screen';
       sources[id] = input.preparingVideo && input.element instanceof HTMLMediaElement && input.element.readyState < 2 ? 'loading' : input.error ? 'error' : live ? liveInputStatus(kind, input.stream, input.element instanceof HTMLVideoElement ? input.element : null) :
         input.element instanceof HTMLMediaElement ? input.element.readyState >= 2 ? 'ready' : 'loading' :
@@ -481,5 +527,5 @@ export class SourceBank {
     this.clearElement(input);
     input.node?.disconnect(); input.gain.disconnect(); input.delay.disconnect(); input.analyser.disconnect();
   }
-  close() { this.stopWs(); this.releaseMultiview(); this.backgrounds.close(); for (const input of this.inputs.values()) this.dispose(input); this.inputs.clear(); this.images.clear(); }
+  close() { this.stopWs(); this.releaseMultiview(); this.backgrounds.close(); for (const input of this.inputs.values()) this.dispose(input); this.inputs.clear(); this.slideshows.clear(); this.images.clear(); }
 }

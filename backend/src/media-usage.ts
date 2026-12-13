@@ -63,9 +63,16 @@ export function resolveMediaUsage(content: Content, production: ProductionState,
   for (const [index, value] of [content.music.current, ...content.music.queue].entries()) {
     add(mediaReferences(value), { id: `music:${index}`, type: 'music', label: 'Music playback', detail: index ? `Queued track ${index}` : 'Current track', href: location('/', { music: value ?? '' }) });
   }
+  const sourceMediaRefs = (source?: ProductionState['sources'][number]) => {
+    if (!source) return [];
+    return [
+      ...mediaReferences(source.url),
+      ...(source.slideshow?.slides.flatMap(slide => mediaReferences(slide.url)) ?? []),
+    ];
+  };
   for (const source of production.sources) {
     const scenes = production.scenes.filter(scene => scene.layers.some(layer => layer.sourceId === source.id));
-    add(mediaReferences(source.url), { id: `source:${source.id}`, type: 'source', label: source.name,
+    add(sourceMediaRefs(source), { id: `source:${source.id}`, type: 'source', label: source.name,
       detail: scenes.length ? `Studio source · ${scenes.map(scene => scene.name).join(', ')}` : 'Saved Studio source',
       href: location('/studio', { source: source.id }) });
   }
@@ -73,7 +80,7 @@ export function resolveMediaUsage(content: Content, production: ProductionState,
     for (const layer of scene.layers) {
       add(mediaReferences(layer.mediaBackground?.url), { id: `${scope}:background:${layer.id}`, type,
         label, detail: `${layer.name} · ${live ? 'Output background' : 'Scene background'}`, href: live ? href : location('/studio', { scene: scene.id, layer: layer.id }), ...(live ? { live: true } : {}) });
-      if (live && layer.sourceId) add(mediaReferences(sources.find(source => source.id === layer.sourceId)?.url), {
+      if (live && layer.sourceId) add(sourceMediaRefs(sources.find(source => source.id === layer.sourceId)), {
         id: `${scope}:source:${layer.id}`, type, label, detail: `${scene.name} · ${layer.name}`, href, live: true,
       });
     }

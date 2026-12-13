@@ -8,6 +8,17 @@ const name = z.string().trim().min(1).max(100);
 const color = z.string().regex(/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/);
 const unit = z.number().finite().min(0).max(1);
 const stationMediaUrl = z.string().regex(/^\/?media\/(backgrounds|music)\/[\w.\-]+$/);
+const cropInset = z.number().finite().min(0).max(95);
+export const LayerCropSchema = z.object({
+  top: cropInset, right: cropInset, bottom: cropInset, left: cropInset,
+  shape: z.enum(['rect', 'ellipse']).optional(),
+}).strict().superRefine((crop, ctx) => {
+  if (crop.left + crop.right > 95) ctx.addIssue({ code: 'custom', message: 'Horizontal crop cannot hide the entire layer.' });
+  if (crop.top + crop.bottom > 95) ctx.addIssue({ code: 'custom', message: 'Vertical crop cannot hide the entire layer.' });
+});
+export const LayerMediaFrameSchema = z.object({
+  x: unit, y: unit, zoom: z.number().finite().min(1).max(3),
+}).strict();
 export const LayerMediaBackgroundSchema = z.object({
   kind: z.enum(['image', 'video']), url: stationMediaUrl,
   fit: z.enum(['cover', 'contain', 'fill']), dim: unit, loop: z.boolean(),
@@ -93,6 +104,8 @@ export const LayerSchema = z.object({
     linked: z.boolean().optional(),
   }).strict().optional(),
   radius: z.number().finite().min(0).max(200),
+  crop: LayerCropSchema.nullable().optional(),
+  mediaFrame: LayerMediaFrameSchema.nullable().optional(),
   channelStyle: z.enum(['slide', 'overlay']).optional(),
   timerUseChannelStyle: z.boolean().optional(),
   mediaBackground: LayerMediaBackgroundSchema.nullable().optional(),
@@ -101,16 +114,48 @@ export const LayerSchema = z.object({
 export const SceneSchema = z.object({ id, name, background: color,
   backgroundGradient: z.string().max(2000).refine(isBackgroundGradient, 'Choose a supported background gradient.').nullable().optional(),
   layers: z.array(LayerSchema).max(40) }).strict();
+export const SlideshowSlideSchema = z.object({
+  id,
+  url: stationMediaUrl,
+  eyebrow: z.string().max(60).optional(),
+  title: z.string().max(120).optional(),
+  subtitle: z.string().max(220).optional(),
+}).strict();
+export const SlideshowConfigSchema = z.object({
+  slides: z.array(SlideshowSlideSchema).min(1, 'Add at least one image to this slideshow.').max(60),
+  durationMs: z.number().int().min(3000).max(60000),
+  transitionMs: z.number().int().min(200).max(4000),
+  motion: z.enum(['apple-grow', 'grow', 'pull-out', 'drift', 'none']),
+  intensity: z.enum(['subtle', 'cinematic', 'bold']),
+  scrim: z.enum(['none', 'subtle', 'strong']),
+  fitMode: z.enum(['cover', 'blur-backdrop']),
+  showCaptions: z.boolean(),
+  captionPosition: z.enum(['bottom-left', 'bottom-center', 'top-left']),
+  showProgress: z.boolean(),
+  shuffle: z.boolean(),
+}).strict().superRefine((cfg, ctx) => {
+  if (new Set(cfg.slides.map(slide => slide.id)).size !== cfg.slides.length) {
+    ctx.addIssue({ code: 'custom', message: 'Duplicate slideshow slide IDs.' });
+  }
+});
 export const SourceSchema = z.object({
-  id, name, kind: z.enum(['camera', 'screen', 'microphone', 'image', 'video', 'audio', 'channel']),
+  id, name, kind: z.enum(['camera', 'screen', 'microphone', 'image', 'slideshow', 'video', 'audio', 'channel']),
   // Only the station's uploaded files can enter the compositor. No remote URLs,
   // arbitrary file paths, data URLs or credentials in a saved scene.
   url: stationMediaUrl.optional(),
+  slideshow: SlideshowConfigSchema.optional(),
   channelId: id.optional(), loop: z.boolean(),
-  playback: z.object({ paused: z.boolean(), restart: z.number().int().nonnegative() }).strict().optional(),
+  playback: z.object({
+    paused: z.boolean(),
+    restart: z.number().int().nonnegative(),
+    step: z.number().int().nonnegative().optional(),
+    stepDirection: z.union([z.literal(-1), z.literal(1)]).optional(),
+    targetSlideId: id.optional(),
+  }).strict().optional(),
   audio: z.object({ volume: unit, muted: z.boolean(), mode: z.enum(['always', 'follow']), delayMs: z.number().int().min(0).max(2000) }).strict(),
 }).strict().superRefine((s, ctx) => {
   if (['image', 'video', 'audio'].includes(s.kind) && !s.url) ctx.addIssue({ code: 'custom', message: 'A media source needs a file.' });
+  if (s.kind === 'slideshow' && !s.slideshow?.slides.length) ctx.addIssue({ code: 'custom', message: 'Add at least one image to this slideshow.' });
   if (s.kind === 'channel' && !s.channelId) ctx.addIssue({ code: 'custom', message: 'Choose a presentation channel.' });
 });
 const OutputSchema = z.object({
@@ -134,6 +179,7 @@ export const ProductionSchema = z.object({
   // Older station documents predate the animation library.
   animationPresets: z.array(AnimationPresetSchema).max(100).default([]),
   outputs: z.array(OutputSchema).min(1).max(6), masterVolume: unit, masterMuted: z.boolean(),
+  morphOnFade: z.boolean().optional(),
   mainAudioSourceId: id.nullable().default(null),
 }).strict().superRefine((s, ctx) => {
   const check = (items: { id: string }[], label: string) => {
@@ -149,7 +195,7 @@ export const ProductionSchema = z.object({
   }
   if (s.outputs.some(o => ['program', 'preview', 'multiview', 'recording', PROGRAM_MONITOR_OUTPUT_ID].includes(o.id))) ctx.addIssue({ code: 'custom', message: 'Reserved output ID.' });
   if (s.previewSceneId && !s.scenes.some(scene => scene.id === s.previewSceneId)) ctx.addIssue({ code: 'custom', message: 'Preview scene does not exist.' });
-  if (s.mainAudioSourceId && !s.sources.some(source => source.id === s.mainAudioSourceId && source.kind !== 'image')) {
+  if (s.mainAudioSourceId && !s.sources.some(source => source.id === s.mainAudioSourceId && !['image', 'slideshow'].includes(source.kind))) {
     ctx.addIssue({ code: 'custom', message: 'Choose another main audio input or None before removing this source.' });
   }
   for (const scene of [...s.scenes, s.program, ...s.outputs.map(o => o.scene)]) {
@@ -178,6 +224,7 @@ export const CommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('clear-program') }).strict(),
   z.object({ type: z.literal('remove-source'), sourceId: id }).strict(),
   z.object({ type: z.literal('set-main-audio'), sourceId: id.nullable() }).strict(),
+  z.object({ type: z.literal('set-transition-settings'), morphOnFade: z.boolean() }).strict(),
   z.object({ type: z.literal('save-animation-preset'), name, animation: LayerAnimationSchema }).strict(),
   z.object({ type: z.literal('rename-animation-preset'), presetId: id, name }).strict(),
   z.object({ type: z.literal('delete-animation-preset'), presetId: id }).strict(),

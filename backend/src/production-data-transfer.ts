@@ -58,10 +58,16 @@ export function selectPortableStudio(bundle: PortableStudio, ids: string[]): Por
   const required = new Set(scenes.flatMap(scene => scene.layers.flatMap(layer => layer.sourceId ? [layer.sourceId] : [])));
   return { scenes, sources: bundle.sources.filter(source => required.has(source.id)), animationPresets: scenes.length ? bundle.animationPresets : [] };
 }
+function sourceMediaIds(source: ProductionState['sources'][number]): string[] {
+  const urls: string[] = [];
+  if (source.url) urls.push(source.url.replace(/^\//, ''));
+  for (const slide of source.slideshow?.slides ?? []) urls.push(slide.url.replace(/^\//, ''));
+  return urls;
+}
 export function portableStudioDependencies(bundle: PortableStudio) {
   return {
     mediaIds: [...new Set([
-      ...bundle.sources.flatMap(source => source.url ? [source.url.replace(/^\//, '')] : []),
+      ...bundle.sources.flatMap(sourceMediaIds),
       ...bundle.scenes.flatMap(scene => scene.layers.flatMap(layer => layer.mediaBackground ? [layer.mediaBackground.url.replace(/^\//, '')] : [])),
     ])],
     channelIds: [...new Set(bundle.sources.flatMap(source => source.channelId ? [source.channelId] : []))],
@@ -167,7 +173,9 @@ function removeSourceDependencies(state: ProductionState, ids: string[], kind: '
   if (kind === 'media') {
     assertUnusedBackgrounds(state, ids);
   }
-  const candidates = state.sources.filter(source => kind === 'channel' ? !!source.channelId && ids.includes(source.channelId) : !!source.url && ids.includes(source.url.replace(/^\//, '')));
+  const candidates = state.sources.filter(source => kind === 'channel'
+    ? !!source.channelId && ids.includes(source.channelId)
+    : sourceMediaIds(source).some(id => ids.includes(id)));
   if (!live && state.mainAudioSourceId && candidates.some(source => source.id === state.mainAudioSourceId)
     && !retainedSourceIds({ ...state, mainAudioSourceId: null }).has(state.mainAudioSourceId)) state.mainAudioSourceId = null;
   const retained = retainedSourceIds(state);
@@ -210,7 +218,7 @@ export class ProductionDataTransfer implements ProductionTransferAdapter {
     // changes so a new Take cannot slip between them.
     return this.store.withTransferLock(async ({ state }) => {
       assertUnusedBackgrounds(state, ids);
-      if (state.sources.some(source => source.url && ids.includes(source.url.replace(/^\//, '')))) {
+      if (state.sources.some(source => sourceMediaIds(source).some(id => ids.includes(id)))) {
         fail('This media is used by a Studio source. Remove that source before deleting the file.');
       }
       return operation();
@@ -305,8 +313,16 @@ export class ProductionDataTransfer implements ProductionTransferAdapter {
         assertMutable(); const bundle = PortableStudioSchema.parse(input);
         const sourceIds = new Map(bundle.sources.map(source => [source.id, randomUUID()]));
         for (const source of bundle.sources) {
-          const copy = structuredClone(source); copy.id = sourceIds.get(source.id)!; copy.audio.muted = true; copy.playback = { paused: true, restart: 0 };
+          const copy = structuredClone(source); copy.id = sourceIds.get(source.id)!; copy.audio.muted = true;
+          copy.playback = copy.kind === 'slideshow' ? { paused: false, restart: 0 } : { paused: true, restart: 0 };
           if (copy.url) { const key = copy.url.replace(/^\//, ''); if (!maps.media[key]) fail('A Studio source is missing its media dependency.'); copy.url = maps.media[key]; }
+          if (copy.slideshow) {
+            for (const slide of copy.slideshow.slides) {
+              const key = slide.url.replace(/^\//, '');
+              if (!maps.media[key]) fail('A Studio slideshow is missing a media dependency.');
+              slide.url = maps.media[key];
+            }
+          }
           if (copy.channelId) { if (!maps.channels[copy.channelId]) fail('A Studio source is missing its channel dependency.'); copy.channelId = maps.channels[copy.channelId]; }
           state.sources.push(copy);
         }

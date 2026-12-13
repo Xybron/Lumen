@@ -220,6 +220,62 @@ are retained in scene copies, saved station data and portable Studio exports.
 Run `npm run test:studio:scripture` for the isolated UI/Program regression; the
 test uses synthetic media and a temporary station, never the operator's data.
 
+### Crop, frame masking and smooth source morphing
+
+In **Studio**, every layer includes a **Crop & frame** section in the Design
+inspector (with Focus and Zoom framing for camera, screen share, image and video
+layers, and full masking across shapes, text and channels). Masking and framing
+belong to each layer in that scene, leaving the underlying shared source
+untouched in other scenes. Choose a quick frame ratio (`16:9`, `4:5`, `9:16`,
+`1:1`), switch between **Rectangle** and **Oval** mask shapes, adjust **Focus**
+(nine-point anchor or exact X/Y%) and **Zoom** (100%–300%) on media sources, or
+trim **Top / Right / Bottom / Left** edge crops. Double-click any unlocked layer
+on the canvas (or select **Crop on canvas** in the inspector or context menu) to
+drag crop edges and pan directly; press **Enter** or **Esc** to finish.
+
+When fading between scenes that share a source (matched by `sourceId`, such as a
+camera appearing full-screen in one scene and masked to a portrait frame in the
+next), **Fade** smoothly morphs the shared source's position, mask, framing,
+corner shape and opacity without double-exposure or audio interruption, while
+scene-only layers and backgrounds blend cleanly around it. Interrupting a morph
+mid-transition smoothly redirects from the current on-screen position. **Cut**
+always remains an immediate switch. Toggle **Morph shared sources on Fade** (on
+by default) in **Settings → Data & defaults → Studio transitions**.
+
+Run `npm run test:studio:morph-crop` for the isolated Crop & frame and live
+Program morph regression.
+
+### Scene templates
+
+In **Studio**, **New scene** (or **+** in the Scenes sidebar) opens a
+categorized template gallery with a one-click **Blank scene** option. Filter by
+category (**Camera & Teaching**, **Split & Side-by-Side**,
+**Picture-in-Picture**, **Worship & Lyrics**, **Preaching Combos**, and
+**Service & Timers**) or search by keyword. Cards show a clean layout wireframe
+at rest and crossfade to a live-style production preview on hover (or toggle
+**Example** to preview all layouts filled). Selecting a template auto-binds your
+station's existing cameras, screen shares, image slideshows, and
+Scripture/Lyrics/Notes/Presentation/Timer channels (reusing shared sources so
+**Morph on Fade** works immediately between scenes), or creates editable
+placeholder frames for any unconnected slot. Creating a scene from a template
+only adds a draft in Preview and never changes Program or live audio.
+
+### Dynamic image slideshows
+
+In **Studio → New source → Media library → Image slideshow**, build a reusable
+live-rendered photo reel from your Media Library (multi-select existing images
+or upload/drop multiple photos at once, then reorder or edit anytime without
+rendering a video). Slideshows render smoothly in real time with **Apple Grow**
+Ken Burns motion that continues moving through overlapping crossfades, optional
+Netflix-style dark scrim vignettes, optional editable per-slide captions
+(**Tag / Eyebrow**, **Title**, **Subtitle** — leave blank for photo-only slides),
+and automatic **Blurred backdrop** framing so square or portrait church flyers
+never have text cropped. Combine a slideshow source standalone or with any Timer
+channel using the pre-service presets under **Service & Timers**, and control
+motion, pacing, scrim, shuffle, captions, and Play/Pause/Next/Jump live from
+the **Slideshow** panel in the Design Inspector. All slideshow images are
+tracked in Media Library usage and packaged automatically in `.lumen` exports.
+
 The floating channel dock stays available above workspace panels, including
 Notes and nested pickers. Choose Studio or another channel directly; Notes saves
 its private draft before switching and stays open if that save fails. Unfinished
@@ -540,13 +596,21 @@ Reopening after the start catches up the clock without an automatic Program take
 An entirely missed countdown or completion more than five seconds late does not
 replay Program actions. The timer reports what happened.
 
-### Floating Multiview
+### Floating and Docked Multiview
 
 An open Multiview stays visible when moving between channels, Studio, Media,
 Settings, Recordings, the Clip editor and Switcher. Its position and size remain
-unchanged; collapsing it stays respected during navigation. Reopening or
-reloading an operator page restores its saved layout. Audience outputs and the
-separate full-page Multiview do not show an extra floating window.
+unchanged; collapsing it stays respected during navigation. On channel workspaces
+(**Notes**, **Scripture**, **Presentation**, **Lyrics**, and **Timer**) on wide
+windows, drag the Multiview header to the left or right edge—or use its header
+placement buttons—to dock it beside the channel content. Docking is shared
+across all channels, preserves live feeds without reconnecting, adjusts to a
+stacked monitor rail when narrowed, and includes a draggable resize divider;
+drag the docked header away from the edge to return to floating. The open Notes
+editor and floating toolbar automatically stay clear of the docked panel.
+Reopening or reloading an operator page restores its saved layout. Audience
+outputs and the separate full-page Multiview do not show an extra floating
+window.
 
 ### Music queue
 

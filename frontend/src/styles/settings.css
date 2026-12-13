@@ -132,6 +132,16 @@
 .settings-action-row > div { min-width: 0; flex: 1; }
 .settings-action-row p { font-size: 12px; color: var(--text-muted); line-height: 1.7; margin: 5px 0 0; }
 .settings-action-row > .settings-button { flex: none; align-self: center; }
+.settings-toggle-row { align-items: center; }
+.settings-switch { display: inline-flex; align-items: center; gap: 10px; flex: none; padding: 6px 10px 6px 7px; border: 1px solid var(--border-glow); border-radius: 999px; background: var(--surface-2); color: var(--text-muted); font-size: 11px; font-weight: 500; transition: border-color 140ms, background-color 140ms, color 140ms; }
+.settings-switch:hover:not(:disabled) { border-color: color-mix(in srgb, var(--text-muted) 35%, transparent); color: var(--text-primary); }
+.settings-switch[aria-checked="true"] { border-color: color-mix(in srgb, var(--accent) 40%, var(--border-glow)); background: color-mix(in srgb, var(--accent) 10%, var(--surface-2)); color: var(--accent); }
+.settings-switch:disabled { opacity: .5; cursor: not-allowed; }
+.settings-switch-track { position: relative; display: inline-flex; align-items: center; width: 32px; height: 18px; border-radius: 999px; background: var(--surface-3); transition: background-color 140ms; }
+.settings-switch[aria-checked="true"] .settings-switch-track { background: var(--accent); }
+.settings-switch-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--text-primary); transform: translateX(3px); transition: transform 160ms ease, background-color 140ms; }
+.settings-switch[aria-checked="true"] .settings-switch-thumb { transform: translateX(17px); background: var(--accent-foreground, #111518); }
+.settings-switch-state { min-width: 18px; text-align: left; }
 /* The optional online section belongs to the same visual hierarchy. */
 .settings-app .settings-sharing .sharing-section { padding: 24px; margin: 0 0 20px; border: 1px solid var(--border-hair); border-radius: var(--settings-radius); background: var(--surface-1); }
 .settings-app .settings-sharing .sharing-section h2 { font-size: 14px; font-weight: 500; }

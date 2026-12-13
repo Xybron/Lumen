@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { computed, nextTick, ref, watch } from 'vue';
-import { Layers, Type, Square, Film, Plus, Eye, EyeOff, Lock, Unlock, Copy, CopyPlus, ClipboardPaste, Trash2, ArrowUp, ArrowDown, SlidersHorizontal, GripVertical, Camera, Monitor, Image, Presentation } from 'lucide-vue-next';
+import { Layers, Type, Square, Film, Plus, Eye, EyeOff, Lock, Unlock, Copy, CopyPlus, ClipboardPaste, Trash2, ArrowUp, ArrowDown, SlidersHorizontal, GripVertical, Camera, Monitor, Image, Images, Presentation } from 'lucide-vue-next';
 import { useStudioStore } from '@/stores/studio';
 import LayerContextMenu from './LayerContextMenu.vue';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -18,7 +18,7 @@ const selectedIndex = computed(() => layers.value.findIndex(layer => layer.id ==
 const addOpen = ref(false);
 const visualSources = computed(() => studio.state?.sources.filter(source => !['audio', 'microphone'].includes(source.kind)) ?? []);
 const selectedSceneName = computed(() => studio.selectedScene?.name ?? 'this scene');
-const sourceIcon = (source: StudioSource) => ({ camera: Camera, screen: Monitor, image: Image, video: Film, channel: Presentation })[source.kind as 'camera' | 'screen' | 'image' | 'video' | 'channel'] ?? Film;
+const sourceIcon = (source: StudioSource) => ({ camera: Camera, screen: Monitor, image: Image, slideshow: Images, video: Film, channel: Presentation })[source.kind as 'camera' | 'screen' | 'image' | 'slideshow' | 'video' | 'channel'] ?? Film;
 function placeSource(source: StudioSource) {
   addOpen.value = false;
   run(studio.addLayer({ kind: 'source', name: source.name, sourceId: source.id, x: 0, y: 0, width: 100, height: 100 }));

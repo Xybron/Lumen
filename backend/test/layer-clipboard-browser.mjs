@@ -210,6 +210,7 @@ try {
   await until(addSceneHold.started, 'save before Add scene is delayed');
   await copy.click();
   await page.getByRole('button', { name: 'New scene', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Blank scene', exact: true }).first().click();
   await paste.click(); addSceneHold.release();
   const addedScene = await until(async () => (await get()).scenes.find(scene => !scenesBeforeAdd.includes(scene.id) && scene.layers.length === 1), 'queued new scene receives paste');
   assert.equal(addedScene.layers[0].name, 'Queued new scene text');

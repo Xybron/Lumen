@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import '@/styles/studio-context-menu.css';
 import { ContextMenuRoot, ContextMenuTrigger, ContextMenuPortal, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuSub, ContextMenuSubTrigger, ContextMenuSubContent, ContextMenuLabel } from 'reka-ui';
-import { ChevronRight, SlidersHorizontal, Pencil, Copy, CopyPlus, ClipboardPaste, Eye, EyeOff, Lock, Unlock, Trash2, Layers, AlignHorizontalJustifyCenter, LayoutTemplate } from 'lucide-vue-next';
+import { ChevronRight, SlidersHorizontal, Pencil, Copy, CopyPlus, ClipboardPaste, Eye, EyeOff, Lock, Unlock, Trash2, Layers, AlignHorizontalJustifyCenter, LayoutTemplate, Crop } from 'lucide-vue-next';
 import { useStudioStore } from '@/stores/studio';
 import { useCachedOverlay } from '@/composables/useCachedOverlay';
 import { useOverlayLayer } from '@/composables/useOverlayLayer';
@@ -10,7 +10,7 @@ import { preserveSubmenuPointerFocus } from '@/lib/menu-pointer';
 import type { LayerAlignment, LayerArrangeAction, LayerPreset } from '@/lib/studio/layer-layout';
 
 const props = defineProps<{ layerId: string | null }>();
-const emit = defineEmits<{ inspect: []; rename: []; 'open-change': [open: boolean] }>();
+const emit = defineEmits<{ inspect: []; rename: []; crop: []; 'open-change': [open: boolean] }>();
 const studio = useStudioStore();
 const open = ref(false), arrangeOpen = ref(false), alignOpen = ref(false), presetOpen = ref(false);
 const active = useCachedOverlay(() => onOpen(false));
@@ -22,6 +22,7 @@ const layer = computed(() => studio.selectedScene?.layers.find(item => item.id =
 const index = computed(() => studio.selectedScene?.layers.findIndex(item => item.id === props.layerId) ?? -1);
 const atFront = computed(() => index.value === (studio.selectedScene?.layers.length ?? 0) - 1);
 const atBack = computed(() => index.value === 0);
+const canCrop = computed(() => !!layer.value && !layer.value.locked);
 const alignments: { value: LayerAlignment; label: string }[] = [
   { value: 'left', label: 'Align left' }, { value: 'center', label: 'Align center' }, { value: 'right', label: 'Align right' },
   { value: 'top', label: 'Align top' }, { value: 'middle', label: 'Align middle' }, { value: 'bottom', label: 'Align bottom' },
@@ -52,6 +53,7 @@ function arrange(action: LayerArrangeAction) { if (layer.value) run(studio.arran
       <ContextMenuContent v-if="layer" class="studio-layer-menu" data-studio-layer-menu @pointerleave.capture="preserveSubmenuPointerFocus" :collision-padding="8" :prioritize-position="true" sticky="always" @pointerup.capture="($event.button !== 0) && $event.preventDefault()" :loop="true" :style="{ zIndex }" :inert="covered || undefined" :aria-hidden="covered ? true : undefined" @close-auto-focus="covered && $event.preventDefault()" @keydown="menuKeydown">
         <ContextMenuLabel class="layer-menu-label">{{ layer.name }}</ContextMenuLabel>
         <ContextMenuItem class="layer-menu-item" @select="emit('inspect')"><SlidersHorizontal :size="13" />Edit properties</ContextMenuItem>
+        <ContextMenuItem v-if="canCrop" class="layer-menu-item" @select="emit('crop')"><Crop :size="13" />Crop &amp; frame</ContextMenuItem>
         <ContextMenuItem class="layer-menu-item" @select="emit('rename')"><Pencil :size="13" />Rename<kbd>F2</kbd></ContextMenuItem>
         <ContextMenuItem class="layer-menu-item" @select="run(studio.copyLayer(layer.id))"><Copy :size="13" />Copy layer<kbd>Ctrl/⌘ C</kbd></ContextMenuItem>
         <ContextMenuItem class="layer-menu-item" :disabled="!studio.canPasteLayer" @select="run(studio.pasteLayer())"><ClipboardPaste :size="13" />Paste layer<kbd>Ctrl/⌘ V</kbd></ContextMenuItem>
