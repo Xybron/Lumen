@@ -1,4 +1,6 @@
 const path = require('node:path');
+// Branded installer artwork: desktop/scripts/render-installer-art.mjs.
+const installerLayout = require('./assets/installer/layout.json');
 
 module.exports = {
   appId: 'app.lumen.studio',
@@ -41,6 +43,10 @@ module.exports = {
     shortcutName: 'Lumen',
     deleteAppDataOnUninstall: false,
     runAfterFinish: true,
+    include: 'assets/installer/installer.nsh',
+    installerSidebar: 'assets/installer/win/sidebar.bmp',
+    uninstallerSidebar: 'assets/installer/win/sidebar.bmp',
+    installerHeader: 'assets/installer/win/header.bmp',
   },
   mac: {
     icon: 'assets/icon.png',
@@ -63,6 +69,15 @@ module.exports = {
       NSSystemExtensionUsageDescription: 'Lumen sends its Program picture to apps that use a camera.',
     },
   },
-  dmg: { title: 'Lumen ${version}' },
+  dmg: {
+    title: 'Lumen ${version}',
+    // background@2x.png beside it is combined into a Retina background.
+    background: 'assets/installer/mac/background.png',
+    iconSize: installerLayout.dmg.iconSize,
+    contents: [
+      { ...installerLayout.dmg.app, type: 'file' },
+      { ...installerLayout.dmg.applications, type: 'link', path: '/Applications' },
+    ],
+  },
   publish: null,
 };

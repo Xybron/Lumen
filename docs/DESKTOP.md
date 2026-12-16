@@ -456,6 +456,23 @@ Bump `desktop/package.json`'s version for each distributed build so the
 installer name changes. `LUMEN_MSYS2_ROOT`, `LUMEN_MAKENSIS` and
 `WindowsTargetPlatformVersion` are honored if set.
 
+### Installer branding
+
+Both installers use the Refract artwork in `desktop/assets/installer`. The
+Windows wizard (`installer.nsh`) has a Lumen welcome and finish page, charcoal
+header and Segoe UI text, is DPI-aware, and swaps in sidebar/header bitmaps
+drawn for 100, 125, 150 or 200% display scaling. The Mac disk image shows a
+drag-to-Applications window whose icon positions come from `layout.json`.
+Finder draws icon labels black in Light mode and white in Dark mode, so the
+label pills use a mid-tone that reads with both. After changing the design,
+re-render on a Mac with Google Chrome and commit the output:
+
+```sh
+node desktop/scripts/render-installer-art.mjs --preview
+```
+
+`--preview` writes both Finder label colors to `desktop/.cache/installer-preview`.
+
 ### Build on a Mac
 
 Install Git, Node.js 22 for the Mac's architecture, and Apple's Xcode Command
