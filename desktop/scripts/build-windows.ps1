@@ -1,7 +1,7 @@
 # Rebuild the Windows installer on the operator's Windows build PC.
 # Run through build-windows.cmd from any terminal; see docs/DESKTOP.md.
 #   -NoPull   build the checkout as it is
-#   -Install  reinstall every project's dependencies even if no lockfile changed
+#   -Install  reinstall every project's dependencies even if their lockfiles match
 #   -Smoke    run the packaged smoke check (needs LUMEN_SMOKE_ACCOUNTS_FILE)
 param([switch]$NoPull, [switch]$Install, [switch]$Smoke)
 $ErrorActionPreference = 'Stop'
@@ -46,24 +46,47 @@ $projects = @(
   @{ Name = 'backend';  Lock = 'backend/package-lock.json';  Modules = 'backend/node_modules' },
   @{ Name = 'desktop';  Lock = 'desktop/package-lock.json';  Modules = 'desktop/node_modules' }
 )
-$changedLocks = @()
+# Each successful install records its lockfile's SHA-256 inside node_modules,
+# which npm ci recreates. Dependencies are reinstalled whenever the lockfile no
+# longer matches that record, so a git pull made outside this script, or a run
+# that stopped part-way, cannot leave a new dependency uninstalled.
+$installRecord = '.lumen-installed-lockfile.sha256'
+function Get-LockHash($project) { (Get-FileHash -Algorithm SHA256 -Path $project.Lock).Hash }
+function Get-InstallReason($project) {
+  if ($Install) { return 'requested' }
+  if (!(Test-Path $project.Modules)) { return 'not installed yet' }
+  $record = Join-Path $project.Modules $installRecord
+  if (Test-Path $record) {
+    if (([string](Get-Content -Raw -Path $record)).Trim() -eq (Get-LockHash $project)) { return $null }
+    return 'lockfile changed since the last install'
+  }
+  # Installed before this record existed: npm's own record of the install is
+  # trusted only if it is newer than the lockfile, and tracking starts here.
+  $npmRecord = Join-Path $project.Modules '.package-lock.json'
+  if ((Test-Path $npmRecord) -and (Get-Item -Force $npmRecord).LastWriteTimeUtc -ge (Get-Item -Force $project.Lock).LastWriteTimeUtc) {
+    Set-Content -Path $record -Value (Get-LockHash $project) -NoNewline
+    return $null
+  }
+  return 'lockfile may be newer than the install'
+}
+
 if (!$NoPull) {
   Step 'Updating from GitHub (prod)'
   $before = (& git rev-parse HEAD).Trim()
   Invoke-Checked git @('pull', '--ff-only', 'origin', 'prod')
   $after = (& git rev-parse HEAD).Trim()
   if ($before -ne $after) {
-    $changedLocks = @(& git diff --name-only $before $after -- ($projects | ForEach-Object { $_.Lock }))
     Write-Host "Updated $($before.Substring(0, 8)) -> $($after.Substring(0, 8))"
   } else { Write-Host 'Already up to date.' }
 }
 
 foreach ($project in $projects) {
-  $reason = if ($Install) { 'requested' } elseif (!(Test-Path $project.Modules)) { 'not installed yet' } elseif ($changedLocks -contains $project.Lock) { 'lockfile changed' } else { $null }
+  $reason = Get-InstallReason $project
   if (!$reason) { continue }
   Step "Installing $($project.Name) dependencies ($reason)"
   $prefix = if ($project.Name -eq 'root') { '.' } else { $project.Name }
   Invoke-Checked npm.cmd @('--prefix', $prefix, 'ci', '--no-audit', '--no-fund')
+  if (Test-Path $project.Modules) { Set-Content -Path (Join-Path $project.Modules $installRecord) -Value (Get-LockHash $project) -NoNewline }
 }
 
 $version = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version

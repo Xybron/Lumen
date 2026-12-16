@@ -443,9 +443,12 @@ desktop\scripts\build-windows.cmd
 
 It loads the Visual Studio 2022 build environment itself, so a Developer
 PowerShell is not required. It finds NSIS in its default folder, pulls `prod`
-with `--ff-only`, reinstalls only the projects whose lockfile changed (or whose
-`node_modules` is missing), runs `desktop:package`, and prints the installer
-path, size, SHA-256 and source commit. Options:
+with `--ff-only`, reinstalls the dependencies of any project whose lockfile no
+longer matches its last install (or whose `node_modules` is missing), runs
+`desktop:package`, and prints the installer path, size, SHA-256 and source
+commit. Each install records its lockfile's SHA-256 in that project's
+`node_modules`, so a manual `git pull` or an interrupted run still triggers the
+reinstall. Options:
 
 - `-Smoke` also runs the packaged smoke check; set `LUMEN_SMOKE_ACCOUNTS_FILE`
   first. Use it before distributing an installer.
