@@ -7,7 +7,8 @@ import type { WorshipLibrary } from './worship-library.js';
 import type { CueSelection, ListeningSession, ListeningResult, ListeningRecognition, WorshipWorkspace } from '../../shared/worship.js';
 
 interface PendingReference { reference:ParsedReference; at:number; sequence:number; revision:number; versionId:string }
-interface Lease extends ListeningSession { follower:ScriptureFollow; userId:string; lastSequence:number; candidateKey:string; hits:number; lastTakeAt:number; lastVoiceAt:number; pendingReference?:PendingReference }
+interface RecentChapter { book:number; chapter:number; at:number; versionId:string }
+interface Lease extends ListeningSession { follower:ScriptureFollow; userId:string; lastSequence:number; candidateKey:string; hits:number; lastTakeAt:number; lastVoiceAt:number; pendingReference?:PendingReference; recentChapter?:RecentChapter }
 function selectionKey(selection:CueSelection){
   return selection.kind==='scripture'?JSON.stringify([selection.kind,selection.versionId,selection.book,selection.chapter,selection.verse,selection.endVerse??selection.verse]):JSON.stringify([selection.kind,selection.songId,selection.sectionId]);
 }
@@ -40,6 +41,7 @@ export class ListeningSessions {
       // the operator turned following off. Keep the lease and publication mode.
       lease.follower=new ScriptureFollow(this.library);
       lease.pendingReference=undefined;
+      lease.recentChapter=undefined;
     }
     return this.public(lease);
   }
@@ -54,6 +56,45 @@ export class ListeningSessions {
     for(const [id,lease] of this.leases)if(lease.expiresAt<=now)this.leases.delete(id);
     return this.leases.size>0;
   }
+  private attachScriptureSuggestions(lease:Lease,workspace:WorshipWorkspace,text:string,result:ListeningResult,preserveContext:boolean):ListeningResult {
+    const trimmed=text.trim();
+    if(!trimmed||result.decision==='stale'||result.recognition?.status==='no-speech')return result;
+    const now=this.now();
+    const activeRecent=lease.recentChapter&&lease.recentChapter.versionId===workspace.versionId&&now-lease.recentChapter.at<=90000
+      ? {book:lease.recentChapter.book,chapter:lease.recentChapter.chapter}
+      : null;
+    const liveSel=workspace.live?.selection.kind==='scripture'&&workspace.live.selection.versionId===workspace.versionId
+      ? workspace.live.selection
+      : null;
+    const primarySel=result.candidate?.selection.kind==='scripture'&&result.candidate.selection.versionId===workspace.versionId
+      ? result.candidate.selection
+      : null;
+    try {
+      const suggestions=this.library.suggestScriptures(workspace.versionId,trimmed,{
+        primary:primarySel,
+        primaryKind:result.match==='reference'?'reference':'quote',
+        primaryScore:result.score,
+        live:liveSel,
+        recentChapter:activeRecent,
+        limit:3,
+      });
+      if(suggestions.length)result.suggestions=suggestions;
+      if(!preserveContext){
+        const anchor=primarySel
+          ??(suggestions[0]&&suggestions[0].score>=0.85&&suggestions[0].cue.selection.kind==='scripture'?suggestions[0].cue.selection:null);
+        if(anchor){
+          lease.recentChapter={book:anchor.book,chapter:anchor.chapter,at:now,versionId:workspace.versionId};
+        }else{
+          const refs=analyzeSpokenReferences(trimmed);
+          const lastCh=!refs.negated?refs.references.filter(r=>r.chapter!==undefined).at(-1):undefined;
+          if(lastCh?.chapter!==undefined){
+            lease.recentChapter={book:lastCh.book,chapter:lastCh.chapter,at:now,versionId:workspace.versionId};
+          }
+        }
+      }
+    } catch { /* Review-only suggestions must never interrupt core listening. */ }
+    return result;
+  }
   accept(channelId:string,id:string,userId:string,sequence:number,kind:'scripture'|'lyrics',text:string,elapsedMs:number,baseRevision:number,recognition?:ListeningRecognition,streamFinal=false,streamBoundary=streamFinal,streamEvidence?:FollowEvidence):ListeningResult {
     const lease=this.check(channelId,id,userId), workspace=this.library.workspace(channelId);
     if (sequence<=lease.lastSequence) throw new ProductionError(409,'Old listening window ignored.');
@@ -61,6 +102,7 @@ export class ListeningSessions {
     // A cloud interim revises the next turn; it must not consume the preceding
     // finalized chapter. Every new final consumes it, including rejected speech.
     const preserveContext=lease.provider==='assemblyai'&&!streamBoundary&&!streamFinal;
+    const finish=(res:ListeningResult)=>kind==='scripture'?this.attachScriptureSuggestions(lease,res.workspace,text,res,preserveContext):res;
     const previous=lease.pendingReference;if(!preserveContext)lease.pendingReference=undefined;
     // Final provider text can authorize matching without claiming calibrated ASR confidence.
     const speechClear=lease.provider==='assemblyai'?streamFinal:!recognition||recognition.status==='clear';
@@ -72,13 +114,13 @@ export class ListeningSessions {
       if(follow){
         result.followAction=follow.kind;result.reason=follow.reason;result.match=follow.kind==='command'?'command':'phrase';
         if(follow.unavailable){result.decision='unavailable';return result;}
-        if(!follow.selection)return result;
+        if(!follow.selection)return finish(result);
         result.candidate=this.library.cue(follow.selection);result.score=1;
-        if(lease.mode==='assisted'){result.decision='prepared';return result;}
-        if(workspace.live&&selectionKey(workspace.live.selection)===selectionKey(follow.selection)){result.decision='already-live';return result;}
+        if(lease.mode==='assisted'){result.decision='prepared';return finish(result);}
+        if(workspace.live&&selectionKey(workspace.live.selection)===selectionKey(follow.selection)){result.decision='already-live';return finish(result);}
         result.workspace=this.library.command(channelId,workspace.revision,{type:'take',selection:follow.selection});
         result.switched=true;result.decision='sent-live';lease.lastTakeAt=this.now();lease.pendingReference=undefined;
-        this.changed(result.workspace);return result;
+        this.changed(result.workspace);return finish(result);
       }
     }
     const voice=/\blumen[ ,]+(next|previous|back)(?:\s+(?:verse|section|slide))?\b/i.exec(text);
@@ -99,12 +141,12 @@ export class ListeningSessions {
       if(!evidence.references.length&&!evidence.invalid&&!evidence.negated&&contextReference){
         evidence=continueSpokenReference(contextReference,text)??evidence;
       }
-      if(evidence.invalid||evidence.negated){lease.candidateKey='';lease.hits=0;result.decision='review';result.reason=evidence.negated?'A negated or corrected citation was heard. Waiting for a clear reference; nothing changed live.':'The citation is incomplete or invalid. Waiting for clarification; nothing changed live.';return result;}
+      if(evidence.invalid||evidence.negated){lease.candidateKey='';lease.hits=0;result.decision='review';result.reason=evidence.negated?'A negated or corrected citation was heard. Waiting for a clear reference; nothing changed live.':'The citation is incomplete or invalid. Waiting for clarification; nothing changed live.';return finish(result);}
       const references=[...new Map(evidence.references.map(reference=>[JSON.stringify([reference.book,reference.chapter,reference.verse,reference.endVerse??reference.verse,reference.complete]),reference])).values()];
       const complete=references.filter(reference=>reference.complete),partials=references.filter(reference=>!reference.complete);
       const reference=complete[0]??partials[0];
       const conflicting=complete.length>1||complete.length===1&&partials.some(partial=>partial.verse!==undefined||partial.book!==reference.book||partial.chapter!==undefined&&partial.chapter!==reference.chapter)||complete.length===0&&partials.length>1;
-      if(conflicting){lease.candidateKey='';lease.hits=0;result.decision='conflict';result.reason='Different references heard. Listening for a clear citation; nothing changed live.';return result;}
+      if(conflicting){lease.candidateKey='';lease.hits=0;result.decision='conflict';result.reason='Different references heard. Listening for a clear citation; nothing changed live.';return finish(result);}
       if (reference?.complete) {
         try {
           result.candidate=this.library.cue({kind:'scripture',versionId:workspace.versionId,book:reference.book,chapter:reference.chapter!,verse:reference.verse!,...(reference.endVerse?{endVerse:reference.endVerse}:{})});
@@ -157,14 +199,14 @@ export class ListeningSessions {
       if (!workspace.setlist.length) result.reason='Add songs to this channel’s setlist to enable listening matches.';
       }
     }
-    if (!result.candidate) {lease.candidateKey='';lease.hits=0;if(!speechClear){result.decision='review';result.reason=`${(recognition?.reason??'Waiting for finalized speech.')} ${result.reason}`;}return result;}
+    if (!result.candidate) {lease.candidateKey='';lease.hits=0;if(!speechClear){result.decision='review';result.reason=`${(recognition?.reason??'Waiting for finalized speech.')} ${result.reason}`;}return finish(result);}
     if(!preserveContext)lease.pendingReference=undefined;
-    if(!speechClear){if(!preserveContext){lease.candidateKey='';lease.hits=0;}result.decision='review';result.reason=`${(recognition?.reason??'Waiting for finalized speech.')} Match prepared for review; nothing changed live.`;return result;}
+    if(!speechClear){if(!preserveContext){lease.candidateKey='';lease.hits=0;}result.decision='review';result.reason=`${(recognition?.reason??'Waiting for finalized speech.')} Match prepared for review; nothing changed live.`;return finish(result);}
     const key=selectionKey(result.candidate.selection);
-    if(lease.mode==='assisted'){result.decision='prepared';result.reason='Prepared for your review. Nothing changed on the public output.';return result;}
+    if(lease.mode==='assisted'){result.decision='prepared';result.reason='Prepared for your review. Nothing changed on the public output.';return finish(result);}
     if(result.quoteAmbiguous)eligible=false;
-    if(!eligible){lease.candidateKey='';lease.hits=0;if(result.decision!=='conflict')result.decision='review';if(kind==='lyrics')result.reason='Lyrics match is not distinct enough. Prepared for operator review.';return result;}
-    if(workspace.live&&!workspace.blanked&&selectionKey(workspace.live.selection)===key){lease.candidateKey='';lease.hits=0;result.decision='already-live';result.reason='This content is already live. Repeated audio will not publish it again.';return result;}
+    if(!eligible){lease.candidateKey='';lease.hits=0;if(result.decision!=='conflict')result.decision='review';if(kind==='lyrics')result.reason='Lyrics match is not distinct enough. Prepared for operator review.';return finish(result);}
+    if(workspace.live&&!workspace.blanked&&selectionKey(workspace.live.selection)===key){lease.candidateKey='';lease.hits=0;result.decision='already-live';result.reason='This content is already live. Repeated audio will not publish it again.';return finish(result);}
     // Lyrics retain their two-window confirmation. Scripture references and
     // strong exact quotations are complete evidence in one window: requiring
     // a second full copy loses citations spoken once across rolling boundaries.
@@ -175,6 +217,6 @@ export class ListeningSessions {
     }
     result.workspace=this.library.command(channelId,workspace.revision,{type:'take',selection:result.candidate.selection});
     result.switched=true;result.decision='sent-live';result.reason=kind==='lyrics'?'Confirmed lyrics sent live.':result.match==='reference'?'Clear, valid reference sent live.':'Distinctive exact quotation matched and sent live.';lease.lastTakeAt=this.now();this.changed(result.workspace);
-    return result;
+    return finish(result);
   }
 }

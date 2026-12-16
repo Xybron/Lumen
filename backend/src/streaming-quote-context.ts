@@ -42,7 +42,11 @@ export class StreamingQuoteContext {
         // side of unrelated commentary is not one continuous quotation.
         if(adjacent.some(fragment=>[...content(fragment.text)].filter(word=>verseWords.has(word)).length<2))continue;
         this.fragments=[];
-        return {...result,candidate,match:'phrase',score:quote.score,quoteAmbiguous:false,switched:false,decision:'review',reason:'Possible quotation across preceding finalized words. Review the passage before sending live.'};
+        const mergedSuggestions=[
+          {cue:candidate,kind:'quote' as const,label:'Split quote',score:quote.score,matchedSnippet:adjacent.map(f=>f.text).join(' ').slice(0,110)},
+          ...(result.suggestions??[]).filter(item=>JSON.stringify(item.cue.selection)!==JSON.stringify(candidate.selection)),
+        ].slice(0,3);
+        return {...result,candidate,suggestions:mergedSuggestions,match:'phrase',score:quote.score,quoteAmbiguous:false,switched:false,decision:'review',reason:'Possible quotation across preceding finalized words. Review the passage before sending live.'};
       }
       return result;
     }catch{this.fragments=[];return result;}

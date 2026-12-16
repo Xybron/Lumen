@@ -21,7 +21,12 @@ function normalizeSpokenNumbers(text: string) {
     }
     return [...groups,total].join(' ');
   });
-  return value.replace(/([123])(?=[a-z])/g, '$1 ').replace(/\b(chapter|verses?) number /g,'$1 ').replace(/\s+/g, ' ').trim();
+  return value
+    .replace(/([123])(?=[a-z])/g, '$1 ')
+    .replace(/\b(chapter|verses?) number /g, '$1 ')
+    .replace(/(?<=\d)[\s,]+(?:and\s+)?numbers(?=\s+verses?\s+\d)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 export function normalizeReference(text: string) { return normalizeSpokenNumbers(text).replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim(); }
 export interface ParsedReference { book: number; chapter?: number; verse?: number; endVerse?: number; complete: boolean }
@@ -36,7 +41,7 @@ function spokenTail(book: number, tail: string): (Omit<ParsedReference, 'book'> 
   if (!first) return null;
   let chapter = Number(first[1]), verse: number | undefined, endVerse: number | undefined;
   rest = rest.slice(first[0].length);
-  const separator = /^(?:\s*:\s*|[\s,]*(?:and\s+)?(?:verses?|v)\b[\s,]*|[\s,]+)/.exec(rest);
+  const separator = /^(?:\s*:\s*|[\s,]*(?:(?:and|look\s+at|go\s+to|turn\s+to|jump\s+to|open\s+to)\s+)?(?:verses?|v)\b[\s,]*|[\s,]+)/.exec(rest);
   let pending = false, invalid = false;
   if (separator) {
     const next = spokenNumber.exec(rest.slice(separator[0].length));
@@ -105,11 +110,16 @@ export function analyzeSpokenReferences(text: string): { references: ParsedRefer
     if (books.some(book=>candidate.start<book.end && candidate.end>book.start)) continue;
     books.push(candidate);
   }
+  // Everyday English two-letter words that collide with Bible abbreviations
+  // ("is one", "am two", "he three") require an explicit colon or "chapter"
+  // marker so ordinary speech never fires false partial references.
+  const commonWordAliases = new Set(['is', 'am', 'he']);
   const references:ParsedReference[]=[];
   let invalid = false, negated = false;
   for (let index=0;index<books.length;index++) {
     const current=books[index];
     const tail = value.slice(current.end,books[index+1]?.start ?? value.length);
+    if (commonWordAliases.has(current.alias) && !/^[\s,.:]*(?:chapter\b|\d+\s*:)/.test(tail)) continue;
     const parsed=spokenTail(current.book,tail);
     const numeric = /^[\s,.:;/]*(?:(?:chapter|verses?|v)\b[\s,]*)?[+\-–—]?(?:\d|zero\b)/.test(tail);
     // Only exact, immediately preceding correction markers count. Negation in
@@ -139,8 +149,9 @@ export function isSpokenChapterRequest(text:string,reference:ParsedReference):bo
     .replace(/^(?:now|okay|ok|alright|well) /,'')
     .replace(/^(?:(?:can|could|would) (?:you|we) (?:please )?|please )/,'')
     .replace(/^(?:lets|let us) (?:please )?/,'')
-    .replace(/^(?:(?:go|move|turn|jump|open) (?:(?:over|on) )?to |take (?:us|me) to |if (?:you|we) (?:go|turn) to |if (?:you|we) look at )/,'')
-    .replace(/^(?:the )?book of /,'');
+    .replace(/^(?:(?:go|move|turn|jump|open) (?:(?:over|on) )?to |take (?:us|me) to |if (?:you|we) (?:go|turn) to |if (?:you|we) look at |(?:project|put|show) )/,'')
+    .replace(/^(?:the )?book of /,'')
+    .replace(/ on(?: the)? screen$/,'');
   // A chapter request may end with a short audience acknowledgement or reading
   // cue. Keep the entire tail anchored: accepting arbitrary commentary here
   // would also turn future plans and explanations into live instructions.

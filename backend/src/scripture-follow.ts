@@ -17,7 +17,7 @@ function instruction(text:string) {
     .replace(/^(?:let s|let us|lets) (?:please )?/,'')
     .replace(/(?: (?:please|now|you know|go ahead|continue reading|read on)){1,2}$/,'');
 }
-const movement='(?:(?:go|move|turn|jump) (?:(?:back|over|on) )?to |take (?:us|me) to )';
+const movement='(?:(?:go|move|turn|jump) (?:(?:back|over|on) )?to |take (?:us|me) to |look at )';
 const relativeChapterDirection=new RegExp(`^(?:${movement})?(?:the )?(next|previous) chapter$`);
 const numberedDirection=new RegExp(`^(?:${movement}|give me |put up |no |sorry |rather |actually |i mean |make that )?(verse|chapter) (\\d+)(?: verse (\\d+))?$`);
 function passageDirection(value:string,base:ScriptureSelection):ScriptureSelection|null {

@@ -8,7 +8,7 @@ import { useConnectivityStore } from './connectivity';
 import { useIdentityStore } from './identity';
 import { usePresenceStore } from './presence';
 import { useSharedListeningStore } from './shared-listening';
-import type { BibleVersion, WorshipWorkspace, WorshipCommand, CueSelection, LiveCue, ListeningStatus, ListeningSession, ListeningResult, ScripturePin, ScriptureSelection } from '../../../shared/worship';
+import type { BibleVersion, WorshipWorkspace, WorshipCommand, CueSelection, LiveCue, ListeningStatus, ListeningSession, ListeningResult, ListeningSuggestion, ScripturePin, ScriptureSelection } from '../../../shared/worship';
 
 interface ListeningView { session:ListeningSession|null; starting:boolean; busy:boolean; level:number; peak:number; clipping:boolean; inputInfo:ListeningInputInfo|null; result:ListeningResult|null; error:string }
 interface ListeningControls { provider:'local'|'assemblyai'; providerSelected?:boolean; mode:'assisted'|'automatic'; commands:boolean; followReading:boolean }
@@ -40,14 +40,32 @@ export const useWorshipStore=defineStore('worship',()=>{
   // Retain the last Scripture independently of the live transcript. Turn IDs
   // distinguish a correction of that utterance from subsequent ordinary speech.
   const scriptureSuggestions=reactive<Record<string,ListeningResult|null>>({});
-  const suggestionTurns=new Map<string,number>(),latestTurns=new Map<string,number>(),dismissedTurns=new Map<string,number>();
+  const scriptureTopMatches=reactive<Record<string,{turn:number;transcript:string;items:ListeningSuggestion[];receivedAt:number}|null>>({});
+  const suggestionTurns=new Map<string,number>(),latestTurns=new Map<string,number>(),dismissedTurns=new Map<string,number>(),dismissedTopTurns=new Map<string,number>();
   function clearSuggestion(id:string){
     if(scriptureSuggestions[id]?.candidate===drafts[id])drafts[id]=null;
     scriptureSuggestions[id]=null;suggestionTurns.delete(id);
   }
+  function clearTopMatches(id:string){scriptureTopMatches[id]=null;}
   function dismissSuggestion(id:string){
     sharedDraftRevisions.set(id,(sharedDraftRevisions.get(id)??0)+1);
     dismissedTurns.set(id,latestTurns.get(id)??-1);clearSuggestion(id);
+  }
+  function dismissTopMatches(id:string){
+    dismissedTopTurns.set(id,latestTurns.get(id)??scriptureTopMatches[id]?.turn??-1);
+    clearTopMatches(id);
+  }
+  function recordTopMatches(id:string,result:ListeningResult|null,turn?:number){
+    if(!result||['stale','unavailable'].includes(result.decision)||result.recognition?.status==='no-speech')return;
+    const versionId=workspaces[id]?.versionId;
+    const valid=(result.suggestions??[]).filter(item=>item.cue.selection.kind==='scripture'&&(!versionId||item.cue.selection.versionId===versionId)).slice(0,3);
+    if(valid.length){
+      if(turn!==undefined&&turn<=(dismissedTopTurns.get(id)??-1))return;
+      scriptureTopMatches[id]={turn:turn??-1,transcript:result.transcript,items:valid,receivedAt:Date.now()};
+    }else if(turn!==undefined&&scriptureTopMatches[id]?.turn===turn){
+      // Same utterance revised in streaming without a scripture match: retract cleanly.
+      clearTopMatches(id);
+    }
   }
   // One request per target at a time. A new turn replaces pending work instead
   // of accumulating requests during a long service or starving on a debounce.
@@ -59,6 +77,7 @@ export const useWorshipStore=defineStore('worship',()=>{
     if(turn!==undefined)latestTurns.set(id,turn);
     sharedResults[id]=result;sharedErrors[id]='';
     if(result?.workspace&&result.workspace.revision>=(workspaces[id]?.revision??-1))workspaces[id]=result.workspace;
+    recordTopMatches(id,result,turn);
     const candidate=result?.candidate;
     const eligible=candidate?.selection.kind==='scripture'
       &&candidate.selection.versionId===workspaces[id]?.versionId
@@ -90,21 +109,21 @@ export const useWorshipStore=defineStore('worship',()=>{
     if(appliedSharedSession!==snapshot.session?.id){
       for(const request of sharedRequests.values())request.abort();
       sharedRequests.clear();sharedPending.clear();sharedFrames.clear();
-      for(const id of Object.keys(sharedResults)){clearSuggestion(id);sharedResults[id]=null;sharedErrors[id]='';}
-      latestTurns.clear();dismissedTurns.clear();
+      for(const id of Object.keys(sharedResults)){clearSuggestion(id);clearTopMatches(id);sharedResults[id]=null;sharedErrors[id]='';}
+      latestTurns.clear();dismissedTurns.clear();dismissedTopTurns.clear();
       appliedSharedSession=snapshot.session?.id;
     }
     const targets=new Map((snapshot.session?.linkedChannels??[]).filter(link=>link.kind!=='notes').map(link=>[link.channelId,link]));
-    for(const id of new Set([...sharedFrames.keys(),...Object.keys(sharedResults)])){
-      if(targets.has(id))continue;
+    for(const id of new Set([...sharedFrames.keys(),...Object.keys(sharedResults),...Object.keys(scriptureTopMatches)])){
+      if(targets.has(id)||listening[id]?.session)continue;
       sharedRequests.get(id)?.abort();sharedRequests.delete(id);sharedPending.delete(id);sharedFrames.delete(id);
       // Keep a manually prepared cue; remove only the previous listening cue.
-      clearSuggestion(id);latestTurns.delete(id);dismissedTurns.delete(id);
+      clearSuggestion(id);clearTopMatches(id);latestTurns.delete(id);dismissedTurns.delete(id);dismissedTopTurns.delete(id);
       sharedResults[id]=null;sharedErrors[id]='';
     }
     if(snapshot.session?.mode){const session=listening[snapshot.session.channelId]?.session;if(session?.id===snapshot.session.id)session.mode=snapshot.session.mode;}
     if(!snapshot.session||!snapshot.result)return;
-    const frame=JSON.stringify([snapshot.session.id,snapshot.turn,snapshot.final,snapshot.result.transcript,snapshot.result.candidate?.selection??null,snapshot.result.decision,snapshot.result.reason]);
+    const frame=JSON.stringify([snapshot.session.id,snapshot.turn,snapshot.final,snapshot.result.transcript,snapshot.result.candidate?.selection??null,snapshot.result.suggestions?.map(s=>[s.cue.selection,s.label,s.score])??null,snapshot.result.decision,snapshot.result.reason]);
     for(const [id] of targets){
       if(!identity.can(id,'author')||sharedFrames.get(id)===frame)continue;
       sharedFrames.set(id,frame);
@@ -130,10 +149,16 @@ export const useWorshipStore=defineStore('worship',()=>{
   subscribeWs(message=>{if(message.t==='library-updated')window.dispatchEvent(new Event('lumen:library-imported'));});
   subscribeWs(message=>{if(message.t==='data-cleared')window.dispatchEvent(new Event('lumen:data-cleared'));});
   watch(()=>Object.entries(workspaces).map(([id,state])=>[id,state.versionId] as const),versions=>{
-    for(const [id,version] of versions){const selection=scriptureSuggestions[id]?.candidate?.selection;if(selection?.kind==='scripture'&&selection.versionId!==version)dismissSuggestion(id);}
+    for(const [id,version] of versions){
+      const selection=scriptureSuggestions[id]?.candidate?.selection;
+      if(selection?.kind==='scripture'&&selection.versionId!==version)dismissSuggestion(id);
+      const top=scriptureTopMatches[id]?.items[0]?.cue.selection;
+      if(top?.kind==='scripture'&&top.versionId!==version)clearTopMatches(id);
+    }
   });
   window.addEventListener('lumen:data-cleared',()=>{
     for(const id of Object.keys(scriptureSuggestions))dismissSuggestion(id);
+    for(const id of Object.keys(scriptureTopMatches))clearTopMatches(id);
     for(const id of new Set([...Object.keys(drafts),...prepareVersion.keys()])) { prepareVersion.set(id,(prepareVersion.get(id)??0)+1); drafts[id]=null; preparing[id]=false; }
     for(const id of captures.keys())void stopListening(id,false);
     void refreshVersions().catch(()=>{});
@@ -224,6 +249,7 @@ export const useWorshipStore=defineStore('worship',()=>{
       capture?.abort.abort();socket?.close();cloudSockets.delete(id);cloudDraining.delete(id);exampleBusy[id]=false;captures.delete(id);
       producerReleases.get(id)?.();producerReleases.delete(id);
       if(listening[id]){if(session?.provider==='assemblyai')listening[id].result=null;listening[id].session=null;listening[id].starting=false;listening[id].busy=false;listening[id].level=0;listening[id].peak=0;listening[id].clipping=false;}
+      if(!shared.isLinked(id))clearTopMatches(id);
       // Cancelled CONNECTING sockets may never reach the bridge. End their
       // captured lease by ID without touching a replacement session.
       if(notifyServer&&session?.provider==='assemblyai')await fetch(`/api/listening/shared?session=${encodeURIComponent(session.id)}`,{method:'DELETE'}).catch(()=>{});
@@ -233,7 +259,7 @@ export const useWorshipStore=defineStore('worship',()=>{
   }
   async function command(id:string,command:WorshipCommand){
     if(saving[id])return;
-    if(command.type==='version')dismissSuggestion(id);
+    if(command.type==='version'){dismissSuggestion(id);clearTopMatches(id);}
     saving[id]=true;sharedDraftRevisions.set(id,(sharedDraftRevisions.get(id)??0)+1);
     // Stepping live lyrics also moves the operator's prepared section. Supersede
     // an older preview request, but preserve a new selection made while waiting.
@@ -280,6 +306,7 @@ export const useWorshipStore=defineStore('worship',()=>{
           current.result=result;current.error='';
           if(!workspaces[id]||result.workspace.revision>=workspaces[id].revision)workspaces[id]=result.workspace;
           if(shared.isLinked(id))acceptSharedResult(id,result);
+          else recordTopMatches(id,result);
         }).catch(error=>{
           if(abort.signal.aborted)return;
           // Continuing after a failed window silently loses speech and can
@@ -350,7 +377,10 @@ export const useWorshipStore=defineStore('worship',()=>{
           // Use the same draft ownership for socket and shared-event copies.
           // Turn identity distinguishes corrections from subsequent speech.
           if(shared.isLinked(id))acceptSharedResult(id,message.result,true,message.turn);
-          else if(message.result.workspace.revision>=(workspaces[id]?.revision??-1))workspaces[id]=message.result.workspace;
+          else{
+            if(message.result.workspace.revision>=(workspaces[id]?.revision??-1))workspaces[id]=message.result.workspace;
+            recordTopMatches(id,message.result,message.turn);
+          }
         }else if(message.type==='error')fail(message.message);
         else if(message.type==='example'){exampleBusy[id]=false;(examples[id]??=[]).unshift(message.example);examples[id]=examples[id].slice(0,20);}
         else if(message.type==='save-error'){exampleBusy[id]=false;toast.error(message.message);}
@@ -371,5 +401,5 @@ export const useWorshipStore=defineStore('worship',()=>{
   }
   async function deleteListeningExample(id:string,exampleId:string){await worshipRequest(`/listening/examples/${exampleId}`,{method:'DELETE'});examples[id]=(examples[id]??[]).filter(e=>e.id!==exampleId);}
   window.addEventListener('beforeunload',()=>{for(const capture of captures.values())capture.stop();});
-  return{scriptureSuggestions,dismissSuggestion,followShared,sharedResults,sharedErrors,examples,exampleBusy,refreshListeningExamples,saveListeningExample,reviewListeningExample,deleteListeningExample,scripturePins,pinsBusy,refreshPins,savePin,workspaces,drafts,versions,aiStatus,saving,preparing,listening,listeningControlsFor,load,ensureVersions,refreshBooks,refreshVersions,refreshAi,selectListeningModel,prepare,command,take,startListening,stopListening};
+  return{scriptureSuggestions,scriptureTopMatches,dismissSuggestion,dismissTopMatches,followShared,sharedResults,sharedErrors,examples,exampleBusy,refreshListeningExamples,saveListeningExample,reviewListeningExample,deleteListeningExample,scripturePins,pinsBusy,refreshPins,savePin,workspaces,drafts,versions,aiStatus,saving,preparing,listening,listeningControlsFor,load,ensureVersions,refreshBooks,refreshVersions,refreshAi,selectListeningModel,prepare,command,take,startListening,stopListening};
 });

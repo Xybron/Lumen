@@ -59,6 +59,14 @@ export interface ListeningRecognition {
   avgLogprob: number | null; noSpeechProbability: number | null;
   rejectedSegments: number; totalSegments: number;
 }
+export type ListeningSuggestionKind = 'reference' | 'quote' | 'cross-version' | 'paraphrase' | 'context';
+export interface ListeningSuggestion {
+  cue: LiveCue;
+  kind: ListeningSuggestionKind;
+  label: string;
+  score: number;
+  matchedSnippet?: string;
+}
 export interface ListeningResult {
   transcript: string; elapsedMs: number; candidate: LiveCue | null; match: 'reference' | 'phrase' | 'lyrics' | 'command' | 'none';
   score: number; switched: boolean; reason: string; workspace: WorshipWorkspace;
@@ -66,6 +74,7 @@ export interface ListeningResult {
   followAction?: 'reading' | 'command';
   quoteAmbiguous?: boolean;
   suggestedQuery?: string;
+  suggestions?: ListeningSuggestion[];
   recognition?: ListeningRecognition;
 }
 

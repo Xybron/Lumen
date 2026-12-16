@@ -5,10 +5,11 @@ import { BOOK_NAMES, ftsQuery, parseReference, searchWords } from './scripture-r
 import { resolveScriptureSearch } from './scripture-search.js';
 import { searchScriptureKeywords } from './scripture-keyword-search.js';
 import { matchScriptureQuote } from './scripture-quote-match.js';
+import { rankScriptureSuggestions, type SuggestionContext } from './scripture-suggestions.js';
 import { searchLyrics, invalidateLyricsSearch, ensureLyricsSearchIndex, updateLyricsSearchIndex } from './lyrics-search.js';
 import { decodeSong, SongSchema } from './worship-song.js';
 import { ProductionError } from './production-store.js';
-import type { BibleVersion, Verse, Song, CueSelection, LiveCue, WorshipWorkspace, WorshipCommand, ScriptureSelection, ScriptureSearchResult, LyricsSearchHit, ScripturePin } from '../../shared/worship.js';
+import type { BibleVersion, Verse, Song, CueSelection, LiveCue, ListeningSuggestion, WorshipWorkspace, WorshipCommand, ScriptureSelection, ScriptureSearchResult, LyricsSearchHit, ScripturePin } from '../../shared/worship.js';
 
 const key = z.string().regex(/^[\w-]{1,80}$/);
 const importedVerse = z.object({ book: z.number().int().min(1).max(66), chapter: z.number().int().min(1).max(150), verse: z.number().int().min(1).max(200), endVerse: z.number().int().min(1).max(200).optional(), text: z.string().trim().min(1).max(12000) }).superRefine((value, ctx) => {
@@ -157,6 +158,23 @@ export class WorshipLibrary {
     return { verses: rows.map(r => this.verse(r)), reference: ref, resolution, keywordMode, ignoredWords };
   }
   matchScriptureQuote(versionId: string, text: string) { this.requireVersion(versionId); return matchScriptureQuote(this.db, versionId, text); }
+  suggestScriptures(versionId: string, text: string, options?: SuggestionContext): ListeningSuggestion[] {
+    if (!this.db.prepare('SELECT 1 FROM bible_versions WHERE id=?').get(versionId)) return [];
+    const ranked = rankScriptureSuggestions(this.db, versionId, text, options);
+    const results: ListeningSuggestion[] = [];
+    for (const item of ranked) {
+      try {
+        results.push({
+          cue: this.cue(item.selection),
+          kind: item.kind,
+          label: item.label,
+          score: item.score,
+          ...(item.matchedSnippet ? { matchedSnippet: item.matchedSnippet } : {}),
+        });
+      } catch { /* Skip passages unavailable in this edition. */ }
+    }
+    return results;
+  }
   books(versionId: string) { return (this.db.prepare('SELECT book,MAX(chapter) AS chapters FROM verses WHERE versionId=? GROUP BY book ORDER BY book').all(versionId) as { book:number; chapters:number }[]).map(b => ({ ...b,name:BOOK_NAMES[b.book-1] })); }
   passage(selection: ScriptureSelection): Verse[] {
     this.requireVersion(selection.versionId);

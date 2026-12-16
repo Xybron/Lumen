@@ -26,6 +26,7 @@ import BibleLibraryDialog from '@/components/channel/BibleLibraryDialog.vue';
 import SongEditorDialog from '@/components/channel/SongEditorDialog.vue';
 import SongDiscoveryDialog from '@/components/channel/SongDiscoveryDialog.vue';
 import LocalListeningPanel from '@/components/channel/LocalListeningPanel.vue';
+import LiveScriptureMatches from '@/components/channel/LiveScriptureMatches.vue';
 import type { Channel } from '@/types';
 import type { Verse,Song,SongSection,CueSelection,WorshipCommand,ScriptureSelection,ScriptureSearchResult,ScriptureSearchChoice,LyricsSearchHit } from '../../../shared/worship';
 type LyricsSelection=Extract<CueSelection,{kind:'lyrics'}>;
@@ -64,6 +65,10 @@ const canOperate=computed(()=>!!state.value&&identity.can(props.channel.id,'auth
 const sending=computed(()=>!!store.saving[props.channel.id]);
 const preparing=computed(()=>!!store.preparing[props.channel.id]);
 const canSend=computed(()=>!!draft.value&&canOperate.value&&!sending.value&&!preparing.value);
+const listeningActive=computed(()=>scripture.value&&(!!store.listening[props.channel.id]?.session||sharedListening.isLinked(props.channel.id)));
+const liveTopMatchGroup=computed(()=>scripture.value?store.scriptureTopMatches[props.channel.id]??null:null);
+const liveMatchItems=computed(()=>liveTopMatchGroup.value?.items??[]);
+const liveTranscript=computed(()=>store.sharedResults[props.channel.id]?.transcript||store.listening[props.channel.id]?.result?.transcript||liveTopMatchGroup.value?.transcript||'');
 // Channels publish content only. Presence is informational, and comes from the
 // committed Studio composition rather than the currently selected draft scene.
 const onProgram=computed(()=>{
@@ -174,6 +179,10 @@ function sendVerse(v:Verse){
   // private preview or read an older draft here: its response may arrive late,
   // fail, or be superseded, and must never trigger another publication.
   run(action({type:'take',selection:verseSelection(v)}));
+}
+function sendScriptureSelection(selection:ScriptureSelection){
+  if(disposed||!canOperate.value||sending.value||state.value?.versionId!==selection.versionId)return;
+  run(action({type:'take',selection}));
 }
 function rememberSong(song:Song){
   const index=allSongs.value.findIndex(existing=>existing.id===song.id);
@@ -428,10 +437,42 @@ onBeforeUnmount(()=>{
         <template v-if="!scripture || scriptureTab==='search'">
         <div data-field-group class="w-search-box"><Search :size="19" /><input ref="searchInput" v-model="query" :aria-label="scripture?'Search scripture':'Search songs'" :placeholder="scripture?'jn3 16, jer20 11, or a few words…':'Part of a title or a few lyrics…'" role="combobox" aria-autocomplete="list" :aria-controls="searchResultsId" :aria-expanded="scripture?!!(query.trim()&&(verses.length||searchChoices.length)):!!songs.length" :aria-activedescendant="activeSearchId" autocomplete="off" spellcheck="false" @keydown="moveSearch" @keydown.enter.exact="firstResult" /><SkeletonIndicator v-if="searching" /><kbd v-else>⌘ K</kbd><button v-if="query" class="w-icon" aria-label="Clear search" @click="query='' "><X :size="14" /></button></div>
         <div class="w-results-meta" aria-live="polite"><span v-if="scripture" class="w-search-interpretation"><b v-if="searchLabel">{{searchLabel}}</b><span v-if="searchInfo?.resolution.match==='corrected'" class="w-match-note">Matched book name</span><span>{{query.trim()&&!searching&&!searchChoices.length?`${verses.length} ${verses.length===1?'verse':'verses'} · `:''}}{{state?.versionId}}</span></span><span v-else>{{searching?'Searching…':query.trim()?`${songs.length} ${songs.length===1?'song':'songs'} · Titles and lyrics`:`Song library · ${songs.length}`}}</span><button v-if="passage" class="w-text-button" data-channel-prepare @click="prepare(passage)">Prepare passage<ArrowRight :size="13" /></button><span v-if="!scripture" class="w-song-library-actions"><button class="w-text-button" :disabled="!canLibrary" @click="discoveryOpen=true"><Search :size="13" />Find online</button><button class="w-text-button" :disabled="!canLibrary" @click="editSong(null)"><Plus :size="13" />New song</button></span></div>
+        <LiveScriptureMatches
+          v-if="scripture && query.trim() && liveMatchItems.length"
+          compact
+          :active="listeningActive"
+          :transcript="liveTranscript"
+          :items="liveMatchItems"
+          :prepared="draft?.selection ?? null"
+          :live="state?.live?.selection ?? null"
+          :live-blanked="state?.blanked"
+          :can-operate="canOperate"
+          :sending="sending"
+          :version-id="state?.versionId"
+          @prepare="prepare"
+          @send="sendScriptureSelection"
+          @dismiss="store.dismissTopMatches(channel.id)"
+        />
         <p v-if="searchError" class="w-error" role="alert">{{searchError}}</p>
         <LoadingSkeleton v-if="searching" :label="scripture?'Searching passages':'Searching songs'" class="w-search-skeleton"><div v-for="n in 5" :key="n" class="w-result-skeleton" aria-hidden="true"><Skeleton :width="n%2 ? '40%' : '54%'" :height="12" /><Skeleton :height="10" /><Skeleton :width="n%2 ? '82%' : '68%'" :height="10" /></div></LoadingSkeleton>
         <div v-else :id="scripture?searchResultsId:undefined" class="w-results" :role="scripture?'listbox':undefined" :aria-label="scripture?'Scripture search results':undefined" :data-scripture-results="scripture?true:undefined" :data-channel-search-results="scripture?true:undefined" :class="{'w-lyrics-results':!scripture}">
-          <template v-if="scripture"><div v-if="!query.trim()" class="w-search-welcome"><EmptyStateArtwork subject="scripture" /><h3>A few keys. The right passage.</h3><p>Book names can be short. Spaces work instead of colons. Or search words you remember.</p><div><button v-for="example in [{query:'jn3 16',label:'jn3 16'},{query:'ps23',label:'ps23'},{query:'lord my shepherd',label:'lord my shepherd'}]" :key="example.query" @click="query=example.query"><span>{{example.label}}</span><ArrowRight :size="13" /></button></div><small>↑ ↓ to choose · Enter prepares · ⌘ / Ctrl + Enter sends live</small></div>
+          <template v-if="scripture">
+            <LiveScriptureMatches
+              v-if="!query.trim() && (listeningActive || liveMatchItems.length)"
+              :active="listeningActive"
+              :transcript="liveTranscript"
+              :items="liveMatchItems"
+              :prepared="draft?.selection ?? null"
+              :live="state?.live?.selection ?? null"
+              :live-blanked="state?.blanked"
+              :can-operate="canOperate"
+              :sending="sending"
+              :version-id="state?.versionId"
+              @prepare="prepare"
+              @send="sendScriptureSelection"
+              @dismiss="store.dismissTopMatches(channel.id)"
+            />
+            <div v-if="!query.trim() && !liveMatchItems.length" class="w-search-welcome"><EmptyStateArtwork subject="scripture" /><h3>A few keys. The right passage.</h3><p>Book names can be short. Spaces work instead of colons. Or search words you remember.</p><div><button v-for="example in [{query:'jn3 16',label:'jn3 16'},{query:'ps23',label:'ps23'},{query:'lord my shepherd',label:'lord my shepherd'}]" :key="example.query" @click="query=example.query"><span>{{example.label}}</span><ArrowRight :size="13" /></button></div><small>↑ ↓ to choose · Enter prepares · ⌘ / Ctrl + Enter sends live</small></div>
             <div v-if="searchChoices.length" class="w-search-choices"><button v-for="(choice,i) in searchChoices" :id="`${searchResultsId}-${i}`" :key="choice.reference.book" data-testid="scripture-book-choice" role="option" :aria-selected="searchActive===i" :data-search-active="searchActive===i" :class="{'keyboard-active':searchActive===i}" @click="chooseBook(choice)"><BookOpen :size="16" /><span>{{choice.label}}</span><ArrowRight :size="14" /></button><p>Choose the book you mean. Nothing goes live until you send it.</p></div>
             <div v-for="(v,i) in verses" :key="`${v.book}:${v.chapter}:${v.verse}`" class="w-scripture-result-row"><button :id="`${searchResultsId}-${i}`" :key="`${v.book}:${v.chapter}:${v.verse}`" class="w-verse-result" role="option" :aria-selected="searchActive===i" :data-search-active="searchActive===i" data-channel-prepare :class="{'keyboard-active':searchActive===i,selected:draft?.selection.kind==='scripture'&&draft.selection.book===v.book&&draft.selection.chapter===v.chapter&&draft.selection.verse===v.verse}" title="Click to prepare · Double-click to send live to this channel" aria-description="Single-click prepares this verse. Double-click sends this exact verse live to the Scripture channel without switching Studio scenes." @click="searchActive=i;prepareVerse(v,$event)" @dblclick.prevent.stop="sendVerse(v)"><span>{{v.bookName}} {{v.chapter}}:{{v.verse}}{{v.endVerse?'–'+v.endVerse:''}}<small>{{v.versionId}}</small></span><p>{{v.text}}</p><span class="w-result-action">Prepare<ArrowRight :size="13" /></span></button><button class="w-icon" :disabled="!canLibrary||store.pinsBusy" :aria-label="(matchingPin(verseSelection(v))?'Unpin ':'Pin ')+v.bookName+' '+v.chapter+':'+v.verse" :aria-pressed="!!matchingPin(verseSelection(v))" @click="toggleScripturePin(verseSelection(v))"><PinOff v-if="matchingPin(verseSelection(v))" :size="15" /><Pin v-else :size="15" /></button></div>
             <div v-if="query.trim()&&!!state&&!searching&&!verses.length&&!searchChoices.length&&!searchError" class="w-empty"><EmptyStateIcon subject="search" /><h3>{{searchInfo?.resolution.kind==='invalid'?'Check this reference':'No verses found'}}</h3><p>{{searchInfo?.resolution.kind==='invalid'?'Use a book, chapter and optional verse, such as jer20 11. Chapter and verse numbers must be valid.':['reference','ambiguous'].includes(searchInfo?.resolution.kind??'')?'This passage is not present in the selected edition. Check the chapter and verse, or choose another installed version.':'Try a short reference like jer20 11, or a few distinctive words. Only your selected, installed Bible is searched.'}}</p></div>
