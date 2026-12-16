@@ -9,13 +9,15 @@ import { shortId } from '@/lib/ids';
 import { reorderScenes } from '@/lib/studio/scene-order';
 import { animationFromPreset, cloneAnimation } from '@/lib/studio/animation';
 import { textPaddingForLayer, type TextPaddingInsets } from '@/lib/studio/text-padding';
-import { openDeviceCapture, type InputSelection } from '@/lib/studio/device-capture';
+import { avoidedCameraFormat, openDeviceCapture, type InputSelection } from '@/lib/studio/device-capture';
+import { InputHealthMonitor, type InputHealthSample, type InputHealthWarning } from '@/lib/studio/input-health';
+import { inputVideoPolicy } from '@/lib/studio/output-encoding';
 import { arrangeLayers, layerAlignment, layerPreset, nudgeLayerGeometry, reorderLayers, type LayerAlignment, type LayerArrangeAction, type LayerPreset } from '@/lib/studio/layer-layout';
 import { notesLayerPreset } from '@/lib/studio/notes-layout';
 import { frameAspectPresetPatch, patchLayerCrop, patchMediaFrame, type FrameAspectPreset } from '@/lib/studio/layer-crop';
 import { buildSceneFromTemplate, type SceneTemplate, type SlotBindings } from '@/lib/studio/scene-templates';
 import type { Channel } from '@/types';
-import type { ProductionState, StudioStatus, StudioRecording, StudioScene, SceneLayer, StudioSource, StudioCommand, LayerAnimation, LayerCrop, LayerMediaFrame, SlideshowConfig, ScriptureLayerDesign, ScriptureElement, ScriptureTextStyle, LyricsLayerDesign, LyricsElement, LayerElementTextStyle } from '../../../shared/production';
+import type { ProductionState, StudioStatus, StudioRecording, StudioScene, SceneLayer, StudioSource, StudioCommand, LayerAnimation, LayerCrop, LayerMediaFrame, LayerTracking, SlideshowConfig, ScriptureLayerDesign, ScriptureElement, ScriptureTextStyle, LyricsLayerDesign, LyricsElement, LayerElementTextStyle } from '../../../shared/production';
 
 export function newLayer(patch: Partial<SceneLayer> = {}): SceneLayer {
   return { id: shortId('layer'), name: 'Text', kind: 'text', visible: true, locked: false,
@@ -32,8 +34,22 @@ export const useStudioStore = defineStore('studio', () => {
   const selectedLayerId = ref<string | null>(null);
   const croppingLayerId = ref<string | null>(null);
   const connectedSources = ref<string[]>([]);
-  const captures = new Map<string, { stream: MediaStream; peer: StudioPeer | null }>();
+  const captures = new Map<string, { stream: MediaStream; peer: StudioPeer | null; preferredCodecFailed?: boolean }>();
   const signal = new StudioSignal();
+  // Frame-rate health of the cameras this window captures (see input-health.ts).
+  const inputHealth = shallowRef<Record<string, InputHealthSample>>({});
+  const inputWarnings = shallowRef<Record<string, InputHealthWarning>>({});
+  const inputMonitor = new InputHealthMonitor({
+    inputs: () => [...captures].map(([id, capture]) => ({ id, stream: capture.stream, peer: capture.peer,
+      avoided: avoidedCameraFormat(capture.stream.getVideoTracks()[0]) })),
+    cameraName: id => { const source = state.value?.sources.find(item => item.id === id); return source?.kind === 'camera' ? source.name : undefined; },
+    onUpdate: (samples, warnings) => {
+      inputHealth.value = samples;
+      // The source list re-renders only when a warning actually changes.
+      if (JSON.stringify(warnings) !== JSON.stringify(inputWarnings.value)) inputWarnings.value = warnings;
+    },
+    onNewWarning: (id, warning) => toast.warning(warning.label, { id: `input-health-${id}`, description: warning.message, duration: 20_000 }),
+  });
   const identity = useIdentityStore();
   // Socket permissions are captured at connection time. Refresh them when the
   // operator or their access changes, never merely because a workspace mounts.
@@ -85,10 +101,24 @@ export const useStudioStore = defineStore('studio', () => {
     }
     if (m.t === 'error' && m.error) toast.error(m.error);
     if (m.t === 'publish-ready' && m.sourceId && m.peerId && m.key) {
-      const capture = captures.get(m.sourceId);
+      const sourceId = m.sourceId, capture = captures.get(sourceId);
       if (capture) {
-        capture.peer?.close(); capture.peer = new StudioPeer(signal, m.peerId, m.key);
-        void capture.peer.offer(capture.stream, { maxFramerate: 30 }).catch(e => toast.error(`Input connection failed: ${e.message}`));
+        capture.peer?.close();
+        const peer = new StudioPeer(signal, m.peerId, m.key);
+        capture.peer = peer;
+        const video = capture.stream.getVideoTracks().find(track => track.readyState === 'live');
+        const camera = state.value?.sources.find(source => source.id === sourceId)?.kind === 'camera';
+        // Keep motion ahead of sharpness (clones made elsewhere may not carry the hint).
+        if (video && camera && !video.contentHint) { try { video.contentHint = 'motion'; } catch { /* Optional hint. */ } }
+        const policy = video && camera ? inputVideoPolicy(video.getSettings(), navigator.platform, capture.preferredCodecFailed) : null;
+        peer.onPreferredVideoStartupFailed = () => {
+          if (captures.get(sourceId) !== capture || capture.peer !== peer) return;
+          // The preferred (GPU) encoder produced no pictures: publish again on the default codec.
+          capture.preferredCodecFailed = true;
+          signal.send({ t: 'publish', sourceId });
+        };
+        void peer.offer(capture.stream, policy?.encoding ?? { maxFramerate: 30 }, policy?.codec, policy?.degradationPreference)
+          .catch(e => toast.error(`Input connection failed: ${e.message}`));
       }
     }
     if (m.t === 'signal' && m.key?.startsWith('in:')) void captures.get(m.key.slice(3))?.peer?.receive(m).catch(() => {});
@@ -392,6 +422,14 @@ export const useStudioStore = defineStore('studio', () => {
       else delete layer.mediaFrame;
     }, keys.length === 1 ? `layer:${sceneId}:${id}:mediaFrame:${keys[0]}` : undefined);
   }
+  /** Applies at once to the scene and to its live copies on Program and pinned outputs. */
+  function updateLayerTracking(id: string, patch: Partial<LayerTracking>, sceneId = selectedScene.value?.id) {
+    const layer = state.value?.scenes.find(scene => scene.id === sceneId)?.layers.find(item => item.id === id);
+    if (!sceneId || !layer || layer.locked) return Promise.resolve();
+    const next: LayerTracking = { enabled: layer.tracking?.enabled ?? false, ...layer.tracking, ...patch };
+    if (next.follow === 'normal') delete next.follow;
+    return command({ type: 'set-layer-tracking', sceneId, layerId: id, tracking: !next.enabled && !next.follow ? null : next });
+  }
   function applyLayerFramePreset(id: string, preset: FrameAspectPreset, sceneId = selectedScene.value?.id, preserveFit = false) {
     return edit(draft => {
       const layer = draft.scenes.find(scene => scene.id === sceneId)?.layers.find(item => item.id === id);
@@ -579,6 +617,7 @@ export const useStudioStore = defineStore('studio', () => {
     if (captures.get(id)?.stream === stream) return;
     disconnectSource(id);
     captures.set(id, { stream, peer: null }); connectedSources.value = [...captures.keys()];
+    inputMonitor.ensureRunning();
     for (const track of stream.getTracks()) track.onended = () => {
       // An event queued by the previous input must not release its replacement.
       if (captures.get(id)?.stream === stream) disconnectSource(id);
@@ -773,8 +812,8 @@ export const useStudioStore = defineStore('studio', () => {
   window.addEventListener('beforeunload', e => {
     if (captures.size) { e.preventDefault(); e.returnValue = ''; }
   });
-  return { state, status, statusLoaded, loading, loadError, statusError, ensureLoaded, saving, recordings, engineBusy, recordingBusy, selectedLayerId, croppingLayerId, selectedScene, selectedLayer, connectedSources, animationPresets, canPasteLayer, copiedLayerName,
-    load, edit, command, selectScene, reorderScene, addScene, addSceneFromTemplate, removeScene, updateScene, addLayer, updateLayer, updateLayerScripture, updateScriptureElement, updateLayerLyrics, updateLyricsElement, updateLayerMediaBackground, updateLayerTextEffect, updateLayerTextPadding, updateLayerCrop, updateLayerMediaFrame, applyLayerFramePreset, resetLayerCropAndFrame, removeLayer, moveLayer, copyLayer, pasteLayer, duplicateLayer, reorderLayer, arrangeLayer, alignLayer, presetLayer, nudgeLayer, addSource, removeSource, updateSource, updateSourceSlideshow, stepSlideshow,
+  return { state, status, statusLoaded, loading, loadError, statusError, ensureLoaded, saving, recordings, engineBusy, recordingBusy, selectedLayerId, croppingLayerId, selectedScene, selectedLayer, connectedSources, inputHealth, inputWarnings, animationPresets, canPasteLayer, copiedLayerName,
+    load, edit, command, selectScene, reorderScene, addScene, addSceneFromTemplate, removeScene, updateScene, addLayer, updateLayer, updateLayerScripture, updateScriptureElement, updateLayerLyrics, updateLyricsElement, updateLayerMediaBackground, updateLayerTextEffect, updateLayerTextPadding, updateLayerCrop, updateLayerMediaFrame, updateLayerTracking, applyLayerFramePreset, resetLayerCropAndFrame, removeLayer, moveLayer, copyLayer, pasteLayer, duplicateLayer, reorderLayer, arrangeLayer, alignLayer, presetLayer, nudgeLayer, addSource, removeSource, updateSource, updateSourceSlideshow, stepSlideshow,
     connectSource, disconnectSource, sourceStream, cameraStreams, inputSelection, saveSourceProperties, setMainAudio, setMorphOnFade, publishPresentationMusic, toggleEngine, refreshRecordings, startRecording: () => setRecording('start'), stopRecording: (id: string) => setRecording('stop', id), recoverRecording,
     saveAnimationPreset, renameAnimationPreset, deleteAnimationPreset, applyAnimationPreset };
 });

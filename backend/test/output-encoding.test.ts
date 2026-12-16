@@ -1,6 +1,6 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { outputVideoEncoding, outputVideoCodecPreference, OutputEncodingPolicy } from '../../frontend/src/lib/studio/output-encoding.js';
+import { inputVideoPolicy, outputVideoEncoding, outputVideoCodecPreference, OutputEncodingPolicy } from '../../frontend/src/lib/studio/output-encoding.js';
 import { StudioPeer } from '../../frontend/src/lib/studio/signal.js';
 import { MULTIVIEW_OUTPUT_ID } from '../../shared/multiview-layout.js';
 import { PROGRAM_MONITOR_OUTPUT_ID } from '../../shared/program-monitor.js';
@@ -412,3 +412,14 @@ for (const finish of ['close', 'deadline'] as const) {
     assert.equal(f.peer.videoEncodingDiagnostic.reason, finish === 'close' ? undefined : 'deadline');
   });
 }
+
+test('camera inputs keep motion first and prefer the GPU H.264 encoder only on Windows', () => {
+  assert.deepEqual(inputVideoPolicy({ width: 1920, height: 1080 }, 'Win32'),
+    { encoding: { maxFramerate: 30, maxBitrate: 10_000_000 }, codec: 'video/H264', degradationPreference: 'maintain-framerate' });
+  assert.equal(inputVideoPolicy({ width: 1280, height: 720 }, 'Win32').encoding.maxBitrate, 6_000_000);
+  assert.equal(inputVideoPolicy({ width: 640, height: 480 }, 'Win32').encoding.maxBitrate, 3_000_000);
+  // After a failed hardware start, and on Mac, the default codec keeps the browser's usual budget.
+  for (const policy of [inputVideoPolicy({ width: 1920, height: 1080 }, 'Win32', true), inputVideoPolicy({ width: 1920, height: 1080 }, 'MacIntel')]) {
+    assert.deepEqual(policy, { encoding: { maxFramerate: 30 }, codec: undefined, degradationPreference: 'maintain-framerate' });
+  }
+});

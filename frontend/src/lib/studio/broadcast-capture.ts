@@ -27,6 +27,32 @@ export function captureCanvasFrames(canvas: HTMLCanvasElement, frameRate: number
   return { stream: canvas.captureStream(frameRate), requestFrame: undefined };
 }
 
+export type StreamFrameRate = 15 | 20 | 30;
+/** Chooses the optional 720p stream's cadence from one-second Program samples.
+ * Stream frames are shed only after a sustained slowdown (two samples below
+ * 24 fps), never for one late second, and come back once Program is close to
+ * its target (three samples at 27 fps or more). A Program that settles at
+ * 27–28 fps therefore streams at its full rate again instead of staying at
+ * 15–20 fps for the rest of the service. */
+export class StreamCadence {
+  private slow = 0;
+  private healthy = 0;
+  next(current: StreamFrameRate, programFps: number): StreamFrameRate {
+    if (programFps < 24) {
+      this.healthy = 0;
+      if (++this.slow < 2 || current === 15) return current;
+      this.slow = 0;
+      return current === 30 ? 20 : 15;
+    }
+    this.slow = 0;
+    if (programFps < 27 || current === 30) { this.healthy = 0; return current; }
+    if (++this.healthy < 3) return current;
+    this.healthy = 0;
+    return current === 15 ? 20 : 30;
+  }
+  reset() { this.slow = this.healthy = 0; }
+}
+
 /** One small broadcast-only surface, painted by the compositor's existing tick. */
 export class BroadcastVideoSource {
   readonly stream: MediaStream;
@@ -36,9 +62,9 @@ export class BroadcastVideoSource {
   private closed = false;
   private requestFrame?: () => void;
   private nextFrameAt: number | null = null;
-  private cadence = 30;
-  get frameRate() { return this.cadence; }
-  setFrameRate(rate: 15 | 20 | 30) {
+  private cadence: StreamFrameRate = 30;
+  get frameRate(): StreamFrameRate { return this.cadence; }
+  setFrameRate(rate: StreamFrameRate) {
     if (rate === this.cadence) return;
     if (this.nextFrameAt !== null) this.nextFrameAt += 1000 / rate - 1000 / this.cadence;
     this.cadence = rate;

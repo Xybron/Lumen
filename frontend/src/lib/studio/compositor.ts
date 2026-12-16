@@ -4,7 +4,7 @@ import { drawPresentationGraphics } from '../presentation-graphics';
 import { clearPresentationTextLayouts, drawPresentationGradient, drawPresentationText, hasStructuredPresentation, type PresentationRenderContext } from '../presentation-slide';
 import { SourceBank, type MediaInput, type SceneSourceBank } from './sources';
 import { blendScenes, sceneSourceWeights, transitionProgress, weightedScene, type SceneWeight } from './transition';
-import { AnimationRunTracker, sampleAnimation } from './animation';
+import { AnimationRunTracker, animationTotalMs, sampleAnimation } from './animation';
 import { resolveLayerClip, resolveMediaDrawRect, traceMaskPath, type PixelRect } from './layer-crop';
 import { paintSlideshow } from './slideshow';
 import { captureActiveMorphSnapshot, captureSceneSnapshot, channelLayerStyleMatches, createProgramMorph, morphOnFadeEnabled, sampleMorphFrame, type CapturedMorphLayer, type ProgramMorph } from './morph';
@@ -17,8 +17,9 @@ import { drawPreparedText, measureStyledText, prepareTextLine, textFont, textMet
 import { resolveTextPadding, type TextPaddingInsets } from './text-padding';
 import { blendProgramPictures, programPictureSources, withProgramInsert, type ProgramPicture } from './program-picture';
 import { outputAudioEnabled, sourceAudioWeight } from './audio-routing';
-import { BroadcastVideoSource, captureCanvasFrames } from './broadcast-capture';
+import { BroadcastVideoSource, StreamCadence, captureCanvasFrames } from './broadcast-capture';
 import { ProgramFrameTiming } from './program-frame-timing';
+import { SpeakerTracking } from './speaker-tracking';
 import type { BroadcastProfile } from '../../../../shared/broadcast';
 import { PROGRAM_MONITOR_OUTPUT_ID, PROGRAM_MONITOR_WIDTH, PROGRAM_MONITOR_HEIGHT, PROGRAM_MONITOR_FRAME_RATE } from '../../../../shared/program-monitor.js';
 import { MULTIVIEW_OUTPUT_ID, MULTIVIEW_COLUMNS, MULTIVIEW_TILE_WIDTH, MULTIVIEW_TILE_HEIGHT,
@@ -40,14 +41,15 @@ function mediaElementSize(media: CanvasImageSource): { width: number; height: nu
   return width > 0 && height > 0 ? { width, height } : null;
 }
 
-function drawSourceMedia(ctx: CanvasRenderingContext2D, media: CanvasImageSource, layer: SceneLayer, w: number, h: number, drawOverride?: PixelRect) {
+function drawSourceMedia(ctx: CanvasRenderingContext2D, media: CanvasImageSource, layer: SceneLayer, bank: SceneSourceBank, w: number, h: number, drawOverride?: PixelRect) {
   if (drawOverride) {
     try { ctx.drawImage(media, drawOverride.x, drawOverride.y, drawOverride.w, drawOverride.h); } catch { /* media is not ready */ }
     return;
   }
   const size = mediaElementSize(media);
   if (!size) return;
-  const rect = resolveMediaDrawRect(layer, { x: 0, y: 0, w, h }, size.width, size.height);
+  const box = { x: 0, y: 0, w, h };
+  const rect = resolveMediaDrawRect(layer, box, size.width, size.height, bank.liveMediaFrame?.(layer, box, size.width, size.height));
   try { ctx.drawImage(media, rect.x, rect.y, rect.w, rect.h); } catch { /* media is not ready */ }
 }
 
@@ -332,7 +334,7 @@ function drawLayerContent(
       const frame = bank.slideshowFrame?.(input.source) ?? null;
       paintSlideshow(ctx, input.source, frame, url => bank.image(url), w, h, layer.mediaFrame);
     } else if (input?.element && !(input.element instanceof HTMLAudioElement)) {
-      drawSourceMedia(ctx, input.element, layer, w, h, drawOverride);
+      drawSourceMedia(ctx, input.element, layer, bank, w, h, drawOverride);
     }
   }
   ctx.restore();
@@ -467,7 +469,13 @@ interface Bus {
   masterTarget?: number;
   stream: MediaStream;
   requestFrame?: () => void;
+  /** Last repaint of a screen bus, for screens that have nothing moving. */
+  paintedAt?: number;
 }
+
+/** A pinned screen with nothing moving still repaints this often, so a new
+ * cue, a timer second or a late-loading image appears within this time. */
+const STILL_SCREEN_REPAINT_MS = 100;
 
 interface ProgramFade {
   startedAt: number;
@@ -485,6 +493,9 @@ interface HeldProgram {
 export class StudioCompositor {
   readonly audio = new AudioContext({ sampleRate: 48000 });
   readonly bank = new SourceBank(this.audio);
+  private readonly tracking = new SpeakerTracking();
+  private readonly liveFrame = (layer: SceneLayer, box: PixelRect, mediaWidth: number, mediaHeight: number) =>
+    this.tracking.mediaFrame(layer, box, mediaWidth, mediaHeight);
   private buses = new Map<string, Bus>();
   private timer: number;
   readonly timing = new ProgramFrameTiming();
@@ -501,13 +512,15 @@ export class StudioCompositor {
   private multiview: { canvas: HTMLCanvasElement; stream: MediaStream; paintedAt: number } | null = null;
   private programMonitor: { canvas: HTMLCanvasElement; stream: MediaStream; requestFrame?: () => void; paintedAt: number } | null = null;
   private broadcastVideo: BroadcastVideoSource | null = null;
-  private broadcastRecovery = 0;
+  private broadcastCadence = new StreamCadence();
   constructor(private state: ProductionState) {
     document.fonts.addEventListener('loadingdone', clearTextLayouts);
     this.animationRuns = new AnimationRunTracker(state);
     this.programCanvas.width = this.sceneCanvas.width = 1920;
     this.programCanvas.height = this.sceneCanvas.height = 1080;
     this.bank.sync(state.sources);
+    this.bank.liveMediaFrame = this.liveFrame;
+    this.tracking.sync(state);
     if (!this.bank.programCueReady(state.programCueGate) || !this.bank.programCuesReady(state.programCueGates)) {
       // A restarted renderer has only shown black until authoritative replay.
       // A superseding Take must not treat its saved-but-unready scene as live.
@@ -532,7 +545,7 @@ export class StudioCompositor {
       if (!held?.scene) return null;
       return captureSceneSnapshot(held.scene, held.animationStartedAt === undefined ? null : now - held.animationStartedAt);
     }
-    if (this.morph) return captureActiveMorphSnapshot(this.morph, now, id => this.mediaSizeFor(id));
+    if (this.morph) return captureActiveMorphSnapshot(this.morph, now, id => this.mediaSizeFor(id), this.liveFrame);
     if (this.fade) return null;
     const elapsed = this.animationRuns.program ? now - this.animationRuns.program.startedAt : null;
     return captureSceneSnapshot(this.state.program, elapsed);
@@ -572,10 +585,26 @@ export class StudioCompositor {
     }
     this.state = state;
     this.syncSources();
+    this.tracking.sync(state);
     this.previewPaintedAt = -Infinity;
     if (this.multiview) this.multiview.paintedAt = -Infinity;
     // The next Program tick paints the latest state. A burst of operator
     // edits should not insert extra full-resolution draws between ticks.
+  }
+  /** Screens follow Preview's motion rules, plus anything that moves between
+   * cues: an entrance animation, a clip playing inside a channel item, or a
+   * flip-style timer. Everything else on a pinned screen is still. */
+  private screenIsStill(scene: StudioScene | null, blanked: boolean | undefined, run: { startedAt: number } | null, now: number) {
+    if (blanked) return true;
+    if (run && now - run.startedAt <= animationTotalMs(scene) + STILL_SCREEN_REPAINT_MS) return false;
+    if (this.previewHasMotion(scene)) return false;
+    return !scene?.layers.some(layer => {
+      if (!layer.visible || layer.kind !== 'source' || !layer.sourceId) return false;
+      const input = this.bank.inputs.get(layer.sourceId);
+      if (!input) return false;
+      if (input.element instanceof HTMLVideoElement && !input.element.paused) return true;
+      return input.source.kind === 'channel' && this.bank.timer(input)?.snapshot.config.style === 'flip';
+    });
   }
   private previewHasMotion(scene: StudioScene | null) {
     return scene?.layers.some(layer => {
@@ -626,7 +655,7 @@ export class StudioCompositor {
   }
   private paintProgramMorph(now: number) {
     const morph = this.morph!;
-    const frame = sampleMorphFrame(morph, now, id => this.mediaSizeFor(id));
+    const frame = sampleMorphFrame(morph, now, id => this.mediaSizeFor(id), this.liveFrame);
     const ctx = this.programCanvas.getContext('2d', { alpha: false })!;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
@@ -817,7 +846,7 @@ export class StudioCompositor {
   }
   broadcastStream(profile: BroadcastProfile) {
     this.broadcastVideo?.close();
-    this.broadcastRecovery = 0;
+    this.broadcastCadence.reset();
     const video = new BroadcastVideoSource(this.programCanvas, this.bus('program').stream, profile);
     this.broadcastVideo = video;
     return { stream: video.stream, release: () => { video.close(); if (this.broadcastVideo === video) this.broadcastVideo = null; } };
@@ -916,6 +945,9 @@ export class StudioCompositor {
     // current picture. Resolve its media independently of visual painting.
     if (mainInput?.source.kind === 'channel') this.bank.channelItem(mainInput);
     this.syncLayerBackgrounds(now);
+    // Measure camera motion and move tracked frames before anything paints,
+    // so Program, Preview, screens and Multiview share one framing per tick.
+    this.tracking.tick(now, this.bank.inputs);
     // A newly routed cue arrives on the channel connection independently from
     // Studio state. Keep the last good Program frame until its authoritative
     // cue revision has arrived; never paint (or activate) a stale channel item.
@@ -957,10 +989,14 @@ export class StudioCompositor {
         }
       } else {
         const run = id === 'preview' ? null : this.animationRuns.output(id);
-        paintScene(bus.canvas, scene, this.bank, output?.blanked, run ? now - run.startedAt : null);
+        if (id !== 'preview' && now - (bus.paintedAt ?? -Infinity) < STILL_SCREEN_REPAINT_MS && this.screenIsStill(scene, output?.blanked, run, now)) {
+          // A pinned screen showing scripture, notes or a plain timer (or a
+          // blanked screen) needs no 30 fps repaint and video encode.
+          painted = false;
+        } else paintScene(bus.canvas, scene, this.bank, output?.blanked, run ? now - run.startedAt : null);
       }
       if (id === 'preview' && painted) this.previewPaintedAt = now;
-      bus.requestFrame?.();
+      if (painted) { bus.paintedAt = now; bus.requestFrame?.(); }
       const audioEnabled = outputAudioEnabled(id, output?.audioEnabled);
       if (!audioEnabled) {
         if (bus.masterTarget !== 0) {
@@ -1014,12 +1050,7 @@ export class StudioCompositor {
     // and projection keep their own 30 fps sources and never inherit this rate.
     const video = this.broadcastVideo;
     if (video?.settings.profile !== '720p') return;
-    this.broadcastRecovery = this.timing.fps >= 29 ? this.broadcastRecovery + 1 : 0;
-    if (this.timing.fps < 26) video.setFrameRate(video.frameRate === 30 ? 20 : 15);
-    else if (this.broadcastRecovery >= 4) {
-      video.setFrameRate(video.frameRate === 15 ? 20 : 30);
-      this.broadcastRecovery = 0;
-    }
+    video.setFrameRate(this.broadcastCadence.next(video.frameRate, this.timing.fps));
   }
   status() {
     const data = this.bank.status();
@@ -1040,11 +1071,11 @@ export class StudioCompositor {
     // the renderer has actually finished using the previous picture.
     const mediaSettledRevision = !this.fade && !this.morph && !this.heldProgram && this.cueWaitAt === null
       ? this.state.revision : null;
-    return { fps: this.timing.fps, ...data, mediaSettledRevision };
+    return { fps: this.timing.fps, ...data, tracking: this.tracking.status(), mediaSettledRevision };
   }
   private dispose(bus: Bus) {
     for (const route of bus.routes.values()) { try { route.input.disconnect(route.gain); } catch { /* removed input */ } route.gain.disconnect(); }
     bus.master.disconnect(); bus.analyser.disconnect(); bus.stream.getTracks().forEach(t => t.stop());
   }
-  close() { document.fonts.removeEventListener('loadingdone', clearTextLayouts); clearInterval(this.timer); this.broadcastVideo?.close(); this.broadcastVideo = null; this.releaseProgramMonitor(); this.releaseMultiview(); for (const bus of this.buses.values()) this.dispose(bus); this.bank.close(); void this.audio.close(); }
+  close() { document.fonts.removeEventListener('loadingdone', clearTextLayouts); clearInterval(this.timer); this.tracking.close(); this.broadcastVideo?.close(); this.broadcastVideo = null; this.releaseProgramMonitor(); this.releaseMultiview(); for (const bus of this.buses.values()) this.dispose(bus); this.bank.close(); void this.audio.close(); }
 }

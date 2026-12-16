@@ -13,7 +13,8 @@ import { api, type MediaLibraryFile } from '@/lib/api';
 import { shortId } from '@/lib/ids';
 import { mediaAccept, mediaAssetUrl, mediaDisplayName, mediaFileLabel, mediaExtensions, mediaFileSize, mediaFilesForKind, mediaFormatHint, mediaSourceName, MAX_MEDIA_BYTES, type MediaAssetKind } from '@/lib/studio/media-library';
 import { cloneSlideshowConfig, createDefaultSlideshowConfig } from '@/lib/studio/slideshow';
-import { inputCaptureError, openDeviceCapture, type InputSelection } from '@/lib/studio/device-capture';
+import { avoidedCameraFormat, inputCaptureError, openDeviceCapture, type InputSelection } from '@/lib/studio/device-capture';
+import { inputHealthWarning } from '@/lib/studio/input-health';
 import { CameraPreviewCapture } from '@/lib/studio/camera-preview';
 import { useContentStore } from '@/stores/content';
 import { useStudioStore } from '@/stores/studio';
@@ -77,7 +78,7 @@ const deviceSummary = computed(() => {
   return `${inputs.length} ${inputs.length === 1 ? 'device' : 'devices'}`;
 });
 const cameraElement = ref<HTMLVideoElement>(), cameraStream = shallowRef<MediaStream | null>(null);
-const cameraConnecting = ref(false), cameraLive = ref(false), cameraWanted = ref(false), cameraDimensions = ref('');
+const cameraConnecting = ref(false), cameraLive = ref(false), cameraWanted = ref(false), cameraDimensions = ref(''), cameraFormatWarning = ref('');
 const cameraCapture = new CameraPreviewCapture();
 let cameraRequest = 0;
 const uploading = ref(false), progress = ref(0), pendingFile = ref<File | null>(null), localPreview = ref(''), justUploaded = ref('');
@@ -129,20 +130,23 @@ const targetHint = computed(() => editing.value ? 'Changes apply wherever this s
 
 function stopCameraPreview(reset = true) {
   cameraRequest++; cameraCapture.stop(); cameraStream.value = null;
-  cameraConnecting.value = false; cameraLive.value = false; cameraDimensions.value = '';
+  cameraConnecting.value = false; cameraLive.value = false; cameraDimensions.value = ''; cameraFormatWarning.value = '';
   if (reset) cameraWanted.value = false;
 }
 function cameraPicture() {
   const video = cameraElement.value, stream = cameraStream.value;
   cameraLive.value = !!video && video.srcObject === stream && video.readyState >= 2 && video.videoWidth > 0 &&
     !!stream?.getVideoTracks().some(track => track.readyState === 'live' && !track.muted);
-  const actual = stream?.getVideoTracks()[0]?.getSettings();
+  const track = stream?.getVideoTracks()[0], actual = track?.getSettings();
   cameraDimensions.value = cameraLive.value && video ? `${video.videoWidth} × ${video.videoHeight}${actual?.frameRate ? ' · ' + Number(actual.frameRate.toFixed(3)) + ' fps' : ''}` : '';
+  // Explain a slideshow-like format here, before it reaches Program.
+  cameraFormatWarning.value = cameraLive.value && actual ? inputHealthWarning('This camera', { width: actual.width, height: actual.height,
+    formatFps: actual.frameRate, avoided: avoidedCameraFormat(track) })?.message ?? '' : '';
 }
 async function startCameraPreview() {
   if (!open.value || kind.value !== 'camera' || videoMissing.value || audioMissing.value) return;
   cameraWanted.value = true; cameraConnecting.value = true; cameraLive.value = false;
-  cameraStream.value = null; cameraDimensions.value = ''; deviceAccessError.value = '';
+  cameraStream.value = null; cameraDimensions.value = ''; cameraFormatWarning.value = ''; deviceAccessError.value = '';
   const request = ++cameraRequest, context = epoch;
   try {
     const stream = await cameraCapture.start(selectedInput(), studio.cameraStreams());
@@ -674,6 +678,7 @@ async function saveProperties() {
                   </div>
                 </div>
                 <div class="camera-preview-caption"><span>{{ cameraLive ? 'Live preview' : 'Local preview' }}</span><span>{{ cameraDimensions }}</span></div>
+                <p v-if="cameraFormatWarning" class="camera-format-warning" data-testid="camera-format-warning" role="status">{{ cameraFormatWarning }}</p>
               </aside>
               <div class="source-input-properties">
                 <div v-if="kind === 'camera'" class="camera-device-field">
@@ -727,7 +732,7 @@ async function saveProperties() {
 .source-playback-settings legend{font-size:11px;color:var(--text-muted);padding-right:8px}.source-playback-settings .studio-check{display:flex;gap:8px;align-items:center;font-size:11px;color:var(--text-muted)}
 .source-change-file{font-size:11px}.source-screen-settings{display:grid;gap:14px;min-width:0}.source-screen-settings video{width:100%;aspect-ratio:16/9;object-fit:contain;background:#08090a;border-radius:8px}.source-screen-settings p{font-size:11px;color:var(--text-muted);overflow-wrap:anywhere}.source-screen-settings .s-button{justify-self:start}
 @media(max-width:700px){.source-media-properties .source-detail{display:flex;flex-direction:column;gap:15px;padding:20px}.source-detail>.source-media-settings{grid-column:1/-1}.source-media-settings .source-playback-settings{margin-top:18px}.source-body.source-properties-body{display:flex}}
-.source-camera-workspace{padding:26px!important}.source-camera-workspace .source-input-intro{padding-bottom:20px}.source-input-intro>svg{color:var(--accent);flex-shrink:0}.source-camera-workspace .source-input-intro h3{font-size:16px}.source-camera-workspace .source-input-intro p{font-size:11px;margin-top:3px}.camera-setup-grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(245px,1fr);gap:26px;align-items:start;padding-top:24px}.camera-setup-grid .source-input-properties{padding-top:0;gap:19px}.camera-preview-panel{min-width:0}.camera-preview-heading{display:flex;align-items:center;gap:9px;font-size:11px;color:var(--text-muted);margin-bottom:10px}.camera-preview-heading>svg{margin-left:auto;color:var(--text-subtle)}.camera-live-badge{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--status-ready)}.camera-live-badge i{width:5px;height:5px;background:currentColor;border-radius:50%}.camera-preview-stage{position:relative;aspect-ratio:16/9;background:#0b0d0f;border:1px solid var(--border-hair);border-radius:9px;overflow:hidden}.camera-preview-stage video{width:100%;height:100%;object-fit:contain;display:block;opacity:0}.camera-preview-stage video.visible{opacity:1}.camera-preview-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:13px;color:var(--text-subtle);padding:14px;text-align:center}.camera-preview-empty>b{font-size:12px;font-weight:450;color:var(--text-muted)}.camera-preview-empty>p{font-size:10px;line-height:1.5}.camera-preview-empty .s-button{font-size:11px;margin-top:2px}.camera-preview-caption{display:flex;justify-content:space-between;gap:10px;font-size:10px;color:var(--text-subtle);padding-top:10px}.camera-device-field{min-width:0}.camera-device-label{display:flex;align-items:center;gap:7px;font-size:10px;color:var(--text-muted);margin-bottom:6px}.camera-device-label>label{flex:1}.camera-device-label>span{font-size:9px;white-space:nowrap;color:var(--text-subtle)}.camera-device-label .source-small-icon{margin-left:0;width:24px;height:24px}.camera-device-field>select{width:100%;min-width:0;background:var(--surface-2);border:1px solid var(--border-hair);border-radius:6px;height:34px;font-size:12px;padding:7px 9px;color:var(--text-primary)}.camera-audio-toggle{border-top:1px solid var(--border-hair);padding-top:18px}.source-connection-help{font-size:10px;color:var(--text-subtle);line-height:1.6}.source-connection-help summary{display:flex;align-items:center;gap:6px;cursor:pointer;list-style:none;width:fit-content}.source-connection-help summary::-webkit-details-marker{display:none}.source-connection-help summary:hover{color:var(--text-primary)}.source-connection-help[open] summary{color:var(--text-muted);margin-bottom:9px}.source-connection-help p+p{margin-top:7px}
+.source-camera-workspace{padding:26px!important}.source-camera-workspace .source-input-intro{padding-bottom:20px}.source-input-intro>svg{color:var(--accent);flex-shrink:0}.source-camera-workspace .source-input-intro h3{font-size:16px}.source-camera-workspace .source-input-intro p{font-size:11px;margin-top:3px}.camera-setup-grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(245px,1fr);gap:26px;align-items:start;padding-top:24px}.camera-setup-grid .source-input-properties{padding-top:0;gap:19px}.camera-preview-panel{min-width:0}.camera-preview-heading{display:flex;align-items:center;gap:9px;font-size:11px;color:var(--text-muted);margin-bottom:10px}.camera-preview-heading>svg{margin-left:auto;color:var(--text-subtle)}.camera-live-badge{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--status-ready)}.camera-live-badge i{width:5px;height:5px;background:currentColor;border-radius:50%}.camera-preview-stage{position:relative;aspect-ratio:16/9;background:#0b0d0f;border:1px solid var(--border-hair);border-radius:9px;overflow:hidden}.camera-preview-stage video{width:100%;height:100%;object-fit:contain;display:block;opacity:0}.camera-preview-stage video.visible{opacity:1}.camera-preview-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:13px;color:var(--text-subtle);padding:14px;text-align:center}.camera-preview-empty>b{font-size:12px;font-weight:450;color:var(--text-muted)}.camera-preview-empty>p{font-size:10px;line-height:1.5}.camera-preview-empty .s-button{font-size:11px;margin-top:2px}.camera-preview-caption{display:flex;justify-content:space-between;gap:10px;font-size:10px;color:var(--text-subtle);padding-top:10px}.camera-format-warning{font-size:10px;line-height:1.55;color:#d5a58b;padding-top:7px}.camera-device-field{min-width:0}.camera-device-label{display:flex;align-items:center;gap:7px;font-size:10px;color:var(--text-muted);margin-bottom:6px}.camera-device-label>label{flex:1}.camera-device-label>span{font-size:9px;white-space:nowrap;color:var(--text-subtle)}.camera-device-label .source-small-icon{margin-left:0;width:24px;height:24px}.camera-device-field>select{width:100%;min-width:0;background:var(--surface-2);border:1px solid var(--border-hair);border-radius:6px;height:34px;font-size:12px;padding:7px 9px;color:var(--text-primary)}.camera-audio-toggle{border-top:1px solid var(--border-hair);padding-top:18px}.source-connection-help{font-size:10px;color:var(--text-subtle);line-height:1.6}.source-connection-help summary{display:flex;align-items:center;gap:6px;cursor:pointer;list-style:none;width:fit-content}.source-connection-help summary::-webkit-details-marker{display:none}.source-connection-help summary:hover{color:var(--text-primary)}.source-connection-help[open] summary{color:var(--text-muted);margin-bottom:9px}.source-connection-help p+p{margin-top:7px}
 .source-single-setup .source-input-properties{max-width:430px}
 @media(max-width:1000px) and (min-width:701px){.camera-setup-grid{grid-template-columns:minmax(0,1fr);gap:20px}.camera-preview-panel{max-width:470px}.camera-setup-grid .source-input-properties{max-width:470px}.source-camera-workspace{padding:22px!important}}
 @media(max-width:700px){.source-camera-workspace{padding:20px!important}.camera-setup-grid{display:flex;flex-direction:column;gap:23px;padding-top:18px}.camera-preview-panel,.camera-setup-grid .source-input-properties{width:100%;max-width:none}.camera-preview-empty{gap:9px}.camera-preview-empty>b{font-size:11px}.camera-preview-empty>svg{width:24px;height:24px}.camera-device-label .source-small-icon{width:30px;height:30px}.source-camera-workspace .source-input-intro{padding-bottom:16px}.source-camera-workspace .source-input-intro p{font-size:10px}.source-input-workspace:not(.source-camera-workspace) .source-input-intro h3{font-size:16px}}

@@ -8,5 +8,8 @@ export const rendererHeartbeatSchema = z.object({
   sources: z.record(z.enum(['ready', 'missing', 'loading', 'error'])),
   sourceErrors: z.record(z.string().max(500)),
   backgroundErrors: z.record(z.string().max(500)).default({}),
+  tracking: z.record(z.object({
+    state: z.enum(['loading', 'searching', 'following', 'error']), error: z.string().max(300).optional(),
+  }).strict()).optional(),
   mediaSettledRevision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable().optional(),
 }).strict();

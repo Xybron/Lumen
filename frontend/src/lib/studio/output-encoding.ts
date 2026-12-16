@@ -21,6 +21,22 @@ export function outputVideoCodecPreference(outputId: string, compactProgram = fa
   return privateMonitors.has(outputId) || outputId === 'program' && compactProgram ? undefined : 'video/H264';
 }
 
+/** A camera travels from the window that captures it to the engine on the same
+ * computer (or the local network) and is compressed again for every screen and
+ * the stream. Keep motion ahead of sharpness and give the hop room for detail.
+ * On Windows, prefer H.264 so the GPU's video encoder can carry it; the bitrate
+ * ceiling applies only once that encoder is confirmed (StudioPeer), so a
+ * software fallback never inherits an HD budget. Mac publishers keep their
+ * default codec: the managed Mac Chromium has shown hardware AVC startup stalls. */
+export function inputVideoPolicy(settings: { width?: number; height?: number }, platform = typeof navigator === 'undefined' ? '' : navigator.platform,
+  previousStartupFailed = false) {
+  const pixels = (settings.width ?? 1920) * (settings.height ?? 1080);
+  const maxBitrate = pixels >= 1600 * 900 ? 10_000_000 : pixels >= 1024 * 576 ? 6_000_000 : 3_000_000;
+  const codec = /Win/i.test(platform) && !previousStartupFailed ? 'video/H264' : undefined;
+  const encoding: RTCRtpEncodingParameters = codec ? { maxFramerate: 30, maxBitrate } : { maxFramerate: 30 };
+  return { encoding, codec, degradationPreference: 'maintain-framerate' as const };
+}
+
 /** A failed startup belongs to this viewer, not every viewer of its output. */
 export class OutputEncodingPolicy {
   private defaultCodecWatchers = new Set<string>();

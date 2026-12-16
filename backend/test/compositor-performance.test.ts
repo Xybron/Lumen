@@ -148,3 +148,39 @@ test('background failures remain independent from working channel text and never
   assert.match(status.backgroundErrors[videoUrl], /video is missing/);
   bank.activeLayerBackgrounds = []; assert.deepEqual(bank.status().backgroundErrors, {});
 });
+
+test('pinned screens with nothing moving are treated as still, while motion of any kind keeps full rate', async t => {
+  const { StudioCompositor } = await renderer;
+  class Video { paused = false; }
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'HTMLVideoElement');
+  Object.defineProperty(globalThis, 'HTMLVideoElement', { configurable: true, value: Video });
+  t.after(() => { if (original) Object.defineProperty(globalThis, 'HTMLVideoElement', original); else Reflect.deleteProperty(globalThis, 'HTMLVideoElement'); });
+  const base = initialProduction().scenes[0], layer = base.layers[0];
+  const scene = (patch: Record<string, unknown>) => ({ ...base, layers: [{ ...layer, kind: 'source' as const, ...patch }] });
+  const clip = new Video();
+  let timerStyle = 'digital';
+  const compositor = Object.create(StudioCompositor.prototype);
+  compositor.bank = {
+    inputs: new Map<string, unknown>([
+      ['scripture', { source: { kind: 'channel', channelId: 'scripture' }, element: null }],
+      ['timer', { source: { kind: 'channel', channelId: 'timer' }, element: null }],
+      ['clip', { source: { kind: 'channel', channelId: 'clips' }, element: clip }],
+      ['camera', { source: { kind: 'camera' }, element: null }],
+    ]),
+    channelItem: () => ({ id: 'cue' }), slideshowNeedsMotion: () => false,
+    timer: (input: { source: { channelId: string } }) => input.source.channelId === 'timer' ? { snapshot: { config: { style: timerStyle } }, now: 0 } : undefined,
+  };
+  const still = (value: unknown, blanked = false, run: { startedAt: number } | null = null, now = 10_000) => compositor.screenIsStill(value, blanked, run, now);
+  assert.equal(still(scene({ sourceId: 'scripture' })), true, 'Scripture text on the preacher TV is still');
+  assert.equal(still(scene({ sourceId: 'timer' })), true, 'A plain timer only changes once a second');
+  timerStyle = 'flip';
+  assert.equal(still(scene({ sourceId: 'timer' })), false, 'A flip timer animates');
+  assert.equal(still(scene({ sourceId: 'clip' })), false, 'A playing clip moves');
+  clip.paused = true;
+  assert.equal(still(scene({ sourceId: 'clip' })), true, 'A paused clip is still');
+  assert.equal(still(scene({ sourceId: 'camera' })), false, 'Live cameras always move');
+  assert.equal(still(scene({ sourceId: 'camera' }), true), true, 'A blanked screen is still');
+  const animated = scene({ sourceId: 'scripture', animation: { enabled: true, delayMs: 200, durationMs: 600 } });
+  assert.equal(still(animated, false, { startedAt: 9_500 }), false, 'An entrance animation in progress moves');
+  assert.equal(still(animated, false, { startedAt: 9_000 }), true, 'Once the entrance has finished the screen is still');
+});

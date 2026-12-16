@@ -10,6 +10,7 @@
     "lint": "eslint . --ext .ts,.vue"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "1.4.0",
     "@powersync/web": "2.5.0",
     "@supabase/supabase-js": "2.118.0",
     "@tailwindcss/vite": "^4.2.4",

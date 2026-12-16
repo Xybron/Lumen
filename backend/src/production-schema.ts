@@ -19,6 +19,9 @@ export const LayerCropSchema = z.object({
 export const LayerMediaFrameSchema = z.object({
   x: unit, y: unit, zoom: z.number().finite().min(1).max(3),
 }).strict();
+export const LayerTrackingSchema = z.object({
+  enabled: z.boolean(), follow: z.enum(['gentle', 'normal', 'quick']).optional(),
+}).strict();
 export const LayerMediaBackgroundSchema = z.object({
   kind: z.enum(['image', 'video']), url: stationMediaUrl,
   fit: z.enum(['cover', 'contain', 'fill']), dim: unit, loop: z.boolean(),
@@ -106,6 +109,7 @@ export const LayerSchema = z.object({
   radius: z.number().finite().min(0).max(200),
   crop: LayerCropSchema.nullable().optional(),
   mediaFrame: LayerMediaFrameSchema.nullable().optional(),
+  tracking: LayerTrackingSchema.nullable().optional(),
   channelStyle: z.enum(['slide', 'overlay']).optional(),
   timerUseChannelStyle: z.boolean().optional(),
   mediaBackground: LayerMediaBackgroundSchema.nullable().optional(),
@@ -225,6 +229,7 @@ export const CommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('remove-source'), sourceId: id }).strict(),
   z.object({ type: z.literal('set-main-audio'), sourceId: id.nullable() }).strict(),
   z.object({ type: z.literal('set-transition-settings'), morphOnFade: z.boolean() }).strict(),
+  z.object({ type: z.literal('set-layer-tracking'), sceneId: id, layerId: id, tracking: LayerTrackingSchema.nullable() }).strict(),
   z.object({ type: z.literal('save-animation-preset'), name, animation: LayerAnimationSchema }).strict(),
   z.object({ type: z.literal('rename-animation-preset'), presetId: id, name }).strict(),
   z.object({ type: z.literal('delete-animation-preset'), presetId: id }).strict(),

@@ -1,3 +1,5 @@
+import { SMOOTH_CAMERA_FPS, type CameraFormat } from './input-health';
+
 export interface InputSelection {
   videoDeviceId?: string;
   audioDeviceId?: string;
@@ -41,6 +43,38 @@ export function inputCaptureError(cause: unknown): string {
   return 'Device access failed. Check the input connection, driver and browser permissions, then reconnect.';
 }
 
+// Formats Auto declined because they could not run smoothly, keyed by the
+// track (and its clones) now using a smoother format.
+const avoidedFormats = new WeakMap<MediaStreamTrack, CameraFormat>();
+export function avoidedCameraFormat(track: MediaStreamTrack | undefined): CameraFormat | undefined {
+  return track ? avoidedFormats.get(track) : undefined;
+}
+/** Clones made for previews or a separate owned handle keep the explanation. */
+export function carryCameraFormatNote(from: MediaStreamTrack, to: MediaStreamTrack) {
+  const avoided = avoidedFormats.get(from);
+  if (avoided) avoidedFormats.set(to, avoided);
+}
+
+/** Auto asks for 1080p30 as a preference. A device on a slow link (USB 2,
+ * a hub) can then deliver 1080p at about 5 fps, which looks like a slideshow.
+ * Prefer a smooth format the device offers; if there is none, keep the first
+ * format unchanged. Explicit frame rates are never altered. */
+async function preferSmoothAutoFormat(track: MediaStreamTrack, selection: InputSelection) {
+  if (selection.frameRate !== undefined || typeof track.applyConstraints !== 'function') return;
+  const first = track.getSettings();
+  if (!first.frameRate || first.frameRate >= SMOOTH_CAMERA_FPS) return;
+  // The track already belongs to the selected device; only its format changes.
+  const { width, height } = cameraVideoConstraints(selection);
+  try { await track.applyConstraints({ width, height, frameRate: { ideal: 30, min: SMOOTH_CAMERA_FPS } }); }
+  catch { return; /* No smooth format: the original format remains in use and is reported. */ }
+  const next = track.getSettings();
+  if (!next.frameRate || next.frameRate < SMOOTH_CAMERA_FPS) return;
+  // Only a smaller picture needs explaining; the same size at a higher rate is simply better.
+  if (first.width && first.height && (!next.width || !next.height || next.width * next.height < first.width * first.height)) {
+    avoidedFormats.set(track, { width: first.width, height: first.height, frameRate: first.frameRate });
+  }
+}
+
 export async function openDeviceCapture(kind: 'camera' | 'microphone', selection: InputSelection = {}): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('Device access requires localhost or HTTPS and a browser with camera support.');
   let stream: MediaStream;
@@ -53,6 +87,12 @@ export async function openDeviceCapture(kind: 'camera' | 'microphone', selection
     throw new Error(kind === 'camera' && !videoLive
       ? 'The input returned no live video track. Check the camera, HDMI cable and capture card.'
       : 'The input returned no live audio track. Select an available audio device or add the camera without audio.');
+  }
+  const video = kind === 'camera' ? stream.getVideoTracks().find(track => track.readyState === 'live') : undefined;
+  if (video) {
+    // Cameras carry people moving; encoders keep frame rate ahead of sharpness.
+    try { video.contentHint = 'motion'; } catch { /* Optional hint. */ }
+    await preferSmoothAutoFormat(video, selection);
   }
   return stream;
 }

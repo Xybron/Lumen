@@ -1,7 +1,8 @@
 import type { Content, Item, ProjectionState } from '@/types';
 import { subscribeWs, subscribeTopics } from '@/lib/ws';
 import { startWs } from '@/lib/ws';
-import type { ProductionState, SceneLayer, StudioSource } from '../../../../shared/production';
+import type { LayerMediaFrame, ProductionState, SceneLayer, StudioSource } from '../../../../shared/production';
+import type { PixelRect } from './layer-crop';
 import { acceptChannelProjection, programCueReady, programCuesReady } from './program-cue-gate';
 import { MediaPlayback, playbackError } from './media-playback';
 import { liveInputStatus } from './device-capture';
@@ -48,6 +49,8 @@ export interface SceneSourceBank {
   channelPresentationContext?(input: MediaInput): PresentationRenderContext;
   layerBackground?(layer: SceneLayer): HTMLImageElement | HTMLVideoElement | undefined;
   slideshowFrame?(source: StudioSource, now?: number): SlideshowFrameState | null;
+  /** Live media focus for a tracked layer this frame, or null for its saved framing. */
+  liveMediaFrame?(layer: SceneLayer, box: PixelRect, mediaWidth: number, mediaHeight: number): LayerMediaFrame | null;
 }
 
 interface MultiviewVideo { url: string; element: HTMLVideoElement; paused: boolean }
@@ -59,6 +62,8 @@ const playlistPrayerLabels = new WeakMap<Item[], ReturnType<typeof computePrayer
 
 export class SourceBank {
   readonly inputs = new Map<string, MediaInput>();
+  /** Supplied by the renderer that owns speaker tracking. */
+  liveMediaFrame?: SceneSourceBank['liveMediaFrame'];
   private slideshows = new Map<string, SlideshowPlayer>();
   private heldLevels = new Map<string, number>();
   private content: Content | null = null;
@@ -434,6 +439,7 @@ export class SourceBank {
       channelPresentationContext: input => this.channelPresentationContext(input),
       layerBackground: layer => this.multiviewLayerBackground(layer),
       slideshowFrame: (source, now) => this.slideshowFrame(source, now),
+      liveMediaFrame: (layer, box, mediaWidth, mediaHeight) => this.liveMediaFrame?.(layer, box, mediaWidth, mediaHeight) ?? null,
     };
     return this.multiviewBank;
   }

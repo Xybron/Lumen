@@ -1,11 +1,18 @@
 import type { ProductionState, StudioCommand, StudioRecording, StudioStatus } from '../../../../shared/production';
 import type { BroadcastIncident } from '../../../../shared/broadcast';
 
+type VideoEncodingDiagnostic = { state?: string; reason?: string; retryReason?: string };
 export interface RendererDiagnostics {
-  timing?: { fps: number; pauses: number; longestPauseMs: number; lastPauseAt: number | null };
+  timing?: { fps: number; pauses: number; longestPauseMs: number; lastPauseAt: number | null;
+    longestDrawMs?: number; slowDraws?: number; lastSlowDrawAt?: number | null };
+  renderedOutputs?: string[];
+  broadcast?: { id: string | null; queuedBytes: number; capture: Record<string, unknown> | null };
+  recording?: Record<string, unknown>;
+  closedPeers?: Array<{ key: string; closedAt: number; state: string; videoEncoding?: VideoEncodingDiagnostic }>;
   peers: Array<{ key: string; state: string; stats: Array<{
-    type: string; kind?: string; framesPerSecond?: number; freezeCount?: number;
-  }> }>;
+    type: string; kind?: string; framesPerSecond?: number; freezeCount?: number; [field: string]: unknown;
+  }>; codecs?: Array<{ id?: string; mimeType?: string }>; videoMaxBitrate?: number; videoDegradationPreference?: string;
+    videoEncoding?: VideoEncodingDiagnostic }>;
 }
 export async function studioRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api/studio${path}`, { credentials: 'include', ...init,

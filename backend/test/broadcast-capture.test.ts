@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BroadcastVideoSource, ProgramBroadcastCapture, broadcastCaptureSettings, broadcastRecorderOptions, type BroadcastCaptureRecorder } from '../../frontend/src/lib/studio/broadcast-capture.js';
+import { BroadcastVideoSource, ProgramBroadcastCapture, StreamCadence, broadcastCaptureSettings, broadcastRecorderOptions, type BroadcastCaptureRecorder, type StreamFrameRate } from '../../frontend/src/lib/studio/broadcast-capture.js';
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 5));
 function fixture(overrides: Partial<ConstructorParameters<typeof ProgramBroadcastCapture>[0]> = {}) {
@@ -159,4 +159,21 @@ test('source creation or synchronous failure reporting cannot escape into the pr
   const f = fixture({ onFailure() { throw new Error('Failed reporting is isolated.'); } });
   assert.doesNotThrow(() => f.capture.start('failure', () => { throw new Error('No capture surface.'); }, '720p'));
   await tick(); assert.equal(f.capture.activeId, null);
+});
+
+test('the 720p stream sheds frames only for a sustained slowdown and returns to 30 fps once Program recovers', () => {
+  const cadence = new StreamCadence();
+  let rate: StreamFrameRate = 30;
+  const feed = (...fps: number[]) => fps.map(value => (rate = cadence.next(rate, value)));
+  assert.deepEqual(feed(22, 30, 22), [30, 30, 30], 'Single late seconds keep the full rate');
+  assert.deepEqual(feed(22), [20]);
+  assert.deepEqual(feed(18, 18), [20, 15]);
+  assert.deepEqual(feed(18, 18), [15, 15], 'Never below 15 fps');
+  // A Program that settles at 27-28 fps no longer pins the stream at 15-20 fps.
+  assert.deepEqual(feed(27, 28, 27), [15, 15, 20]);
+  assert.deepEqual(feed(28, 27, 28), [20, 20, 30]);
+  assert.deepEqual(feed(25, 26, 25, 26), [30, 30, 30, 30], 'Between thresholds the rate holds');
+  cadence.reset();
+  rate = 20;
+  assert.deepEqual(feed(30, 23, 30, 30, 30), [20, 20, 20, 20, 30], 'A slow second interrupts recovery');
 });

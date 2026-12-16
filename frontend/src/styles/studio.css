@@ -401,6 +401,9 @@
 .studio-app .audio-main-warning > span { flex: 1; min-width: 120px; }
 .studio-app .audio-main-warning > button:not(.s-icon) { color: var(--text-secondary); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
 .studio-app .legacy-main-warning { margin: 0; padding: 8px 13px; border-bottom: 1px solid var(--s-line); }
+/* A camera that cannot deliver smooth motion explains the fix under its row. */
+.studio-app .source-name small.source-health-label { color: #d5a58b; }
+.studio-app .source-health-warning { flex-basis: 100%; margin: 0 0 0 39px; }
 .studio-app .legacy-main-warning b { font-weight: 500; }
 .studio-app .panel-empty { color: var(--s-muted); font-size: 11px; }
 

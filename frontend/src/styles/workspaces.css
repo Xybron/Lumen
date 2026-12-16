@@ -121,6 +121,9 @@
 .w-range input{width:64px}
 .w-range button{margin-left:auto;min-height:28px;padding:5px 8px;font-size:10px}
 .w-ownership{font-size:10px;line-height:1.6;color:#e2c58d}
+.w-take-control{margin-left:8px;padding:2px 8px;border:1px solid #e2c58d66;border-radius:5px;color:#e2c58d;font-weight:600}
+.w-take-control:hover{background:#e2c58d1a}
+.w-take-control:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 
 /* The listener is a utility, not a second hero card. */
 .w-listener.panel-soft{padding:12px;flex-shrink:0;display:flex;flex-direction:column;gap:10px;background:var(--surface-2,#202226);border:1px solid var(--border-hair);border-radius:8px;box-shadow:none;backdrop-filter:none}

@@ -113,10 +113,14 @@ export function resolveMediaDrawRect(
   box: PixelRect,
   mediaWidth: number,
   mediaHeight: number,
+  /** Live focus that replaces the saved one this frame (speaker tracking). */
+  liveFrame?: LayerMediaFrame | null,
 ): PixelRect {
   const mw = mediaWidth > 0 ? mediaWidth : 1920;
   const mh = mediaHeight > 0 ? mediaHeight : 1080;
-  const frame = normalizeMediaFrame(layer.mediaFrame);
+  // A live frame is already clamped; it is not rounded like a saved one, so
+  // slow tracking pans move by sub-pixel steps instead of visible jumps.
+  const frame = liveFrame ?? normalizeMediaFrame(layer.mediaFrame);
   const baseScale = layer.fit === 'cover' ? Math.max(box.w / mw, box.h / mh) : Math.min(box.w / mw, box.h / mh);
   const scale = baseScale * frame.zoom;
   const w = mw * scale;

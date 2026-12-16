@@ -16,6 +16,7 @@ import { usePresenceStore } from '@/stores/presence';
 import { useContentStore } from '@/stores/content';
 import { useStudioStore } from '@/stores/studio';
 import { openProjection } from '@/lib/tauri';
+import { useConfirmation } from '@/composables/useConfirmation';
 import { worshipRequest } from '@/lib/worship/api';
 import { lyricsViews, lyricsViewGeneration } from '@/lib/worship/lyrics-view-cache';
 import { scriptureViews, scriptureViewGeneration } from '@/lib/worship/scripture-view-cache';
@@ -62,6 +63,13 @@ const workspace=ref<HTMLElement|null>(null);
 const songCues=ref<HTMLElement|null>(null);
 const scripture=computed(()=>props.channel.kind==='scripture'),state=computed(()=>store.workspaces[props.channel.id]),draft=computed(()=>store.drafts[props.channel.id]);
 const canOperate=computed(()=>!!state.value&&identity.can(props.channel.id,'author')&&presence.isMine(props.channel.id));
+const { confirmAction }=useConfirmation();
+// Scripture has no channel menu, so the lock notice carries its own Take control.
+async function takeControl(){
+  const id=props.channel.id,controller=presence.controllerOf(id),holder=presence.userName(controller);
+  if(!identity.can(id,'author'))return;
+  if(await confirmAction({title:'Take control?',description:`You will control “${props.channel.name}” instead of ${holder??'the team member who held it last'}.`,confirmLabel:'Take control'})&&presence.controllerOf(id)===controller)presence.takeover(id);
+}
 const sending=computed(()=>!!store.saving[props.channel.id]);
 const preparing=computed(()=>!!store.preparing[props.channel.id]);
 const canSend=computed(()=>!!draft.value&&canOperate.value&&!sending.value&&!preparing.value);
@@ -501,7 +509,7 @@ onBeforeUnmount(()=>{
         <p v-if="state?.live&&!state?.blanked" class="w-channel-live-status" :class="{'is-onair':onProgram}" data-testid="channel-live-status" :title="onProgram?'This channel is used by the committed Program scene. Updates appear there immediately.':'This channel is ready. Add it to a scene in Studio to include it in Program.'"><span v-if="onProgram" class="w-live-dot" />{{onProgram?'On Program':'Ready to present'}}</p>
         <div class="w-step-controls"><button class="w-button" :disabled="!canOperate||!state?.live||store.saving[channel.id]" @click="action({type:'step',direction:-1})"><ChevronLeft :size="16" />Previous</button><button class="w-button" :disabled="!canOperate||!state?.live||store.saving[channel.id]" @click="action({type:'step',direction:1})">Next<ChevronRight :size="16" /></button></div>
         <p class="w-channel-design-note">Style and arrange this channel’s text in Studio.</p></section>
-        <p v-if="state&&!canOperate" class="w-ownership">{{presence.controlledByOther(channel.id)?'Another team member controls this channel. Use Take in the channel menu to request control.':'Read-only access. You can search and prepare; an author controls the output.'}}</p>
+        <p v-if="state&&!canOperate" class="w-ownership"><template v-if="presence.controlledByOther(channel.id)">{{presence.userName(presence.controllerOf(channel.id))??'Another team member'}} controls this channel.<button v-if="identity.can(channel.id,'author')" type="button" class="w-take-control" @click="takeControl">Take control</button></template><template v-else>Read-only access. You can search and prepare; an author controls the output.</template></p>
       </aside>
     </div>
     <SongDiscoveryDialog v-if="!scripture" v-model:open="discoveryOpen" :initial-query="query" :can-setlist="canOperate" :imported="importedSong" /><BibleLibraryDialog v-model:open="libraryOpen" /><SongEditorDialog :draft-key="channel.id" v-model:open="songOpen" :song="editingSong" :initial-sections="legacySections" @saved="savedSong" />

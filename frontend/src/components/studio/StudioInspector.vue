@@ -16,9 +16,11 @@ import ChannelTextDesignPanel from './ChannelTextDesignPanel.vue';
 import StudioTypographyPanel from './StudioTypographyPanel.vue';
 import StudioTextPadding from './StudioTextPadding.vue';
 import LayerCropPanel from './LayerCropPanel.vue';
+import LayerTrackingPanel from './LayerTrackingPanel.vue';
 import LayerSlideshowPanel from './LayerSlideshowPanel.vue';
 import BackgroundPresetPicker from '@/components/appearance/BackgroundPresetPicker.vue';
 import { isCroppableSourceKind } from '@/lib/studio/layer-crop';
+import { TRACKABLE_SOURCE_KINDS } from '@/lib/studio/speaker-tracking/framing';
 import type { Background } from '@/types';
 import type { LayerAnimation, SceneLayer, StudioScene, StudioSource } from '../../../../shared/production';
 const studio = useStudioStore();
@@ -42,6 +44,10 @@ const mediaSourceLayer = computed(() => {
   if (layer.value?.kind !== 'source') return false;
   const source = studio.state?.sources.find(s => s.id === layer.value?.sourceId);
   return isCroppableSourceKind(source?.kind);
+});
+const trackableLayer = computed(() => {
+  const source = layer.value?.kind === 'source' ? studio.state?.sources.find(s => s.id === layer.value?.sourceId) : undefined;
+  return !!source && TRACKABLE_SOURCE_KINDS.includes(source.kind);
 });
 const slideshowSource = computed<StudioSource | null>(() => {
   if (layer.value?.kind !== 'source') return null;
@@ -195,6 +201,7 @@ function previewAnimation() {
           </details>
           <LayerSlideshowPanel v-if="slideshowSource" :key="scene.id+layer.id+slideshowSource.id" :source="slideshowSource" :disabled="layer.locked || !!studio.saving" @edit-source="emit('edit-source', $event)" />
           <LayerCropPanel :key="scene.id+layer.id" :layer="layer" :scene-id="scene.id" :supports-media-framing="mediaSourceLayer" :default-open="mediaSourceLayer && !slideshowSource" />
+          <LayerTrackingPanel v-if="trackableLayer" :key="scene.id+layer.id+'tracking'" :layer="layer" :scene-id="scene.id" />
           <ChannelTextDesignPanel v-if="scriptureLayer || lyricsLayer" :key="scene.id+layer.id+(lyricsLayer ? 'lyrics' : 'scripture')" :layer="layer" :scene-id="scene.id" :kind="lyricsLayer ? 'lyrics' : 'scripture'" />
           <LayerFillPopover v-if="mediaBackgroundLayer" :key="scene.id+layer.id" :layer="layer" :scene-id="scene.id" :label="notesLayer ? 'Notes' : scriptureLayer ? 'Scripture' : lyricsLayer ? 'Lyrics' : 'Layer'" />
           <StudioTypographyPanel v-if="textLayer && !scriptureLayer && !lyricsLayer" :key="scene.id+layer.id" :layer="layer" :scene-id="scene.id" />

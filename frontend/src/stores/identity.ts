@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { api, type AuthMe } from '@/lib/api';
+import { reconnectWs } from '@/lib/ws';
 import type { Perm } from '@/lib/perm';
 import { PERM_MIN, ROLE_RANK } from '@/lib/perm';
 import type { RoleGrant, User } from '@/types';
@@ -21,6 +22,9 @@ export const useIdentityStore = defineStore('identity', () => {
   const me = ref<User | null>(cachedUser());
   const grants = ref<RoleGrant[]>([]);
   const ready = ref(false);
+  // The station authenticates the live connection when it opens, so a change of
+  // account (including signing in from the sign-in screen) needs a fresh socket.
+  watch(() => me.value?.id ?? null, (id, previous) => { if (id !== previous) reconnectWs(); });
 
   function persist(user: User | null) {
     try {

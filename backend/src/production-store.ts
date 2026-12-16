@@ -116,7 +116,9 @@ export class ProductionStore {
   }
   command(revision: number, command: StudioCommand, authorize: () => void = () => {}) {
     const caller = authorize;
-    authorize = () => { if (command.type !== 'set-transition-settings') this.assertProduction(); caller(); };
+    // Settings that never start a picture of their own stay editable while
+    // production is unavailable, like any inspector change.
+    authorize = () => { if (command.type !== 'set-transition-settings' && command.type !== 'set-layer-tracking') this.assertProduction(); caller(); };
     return this.mutate(revision, async draft => {
       authorize();
       if (command.type === 'take') {
@@ -151,6 +153,21 @@ export class ProductionStore {
         draft.mainAudioSourceId = source?.id ?? null;
       } else if (command.type === 'set-transition-settings') {
         draft.morphOnFade = command.morphOnFade;
+      } else if (command.type === 'set-layer-tracking') {
+        const layer = draft.scenes.find(scene => scene.id === command.sceneId)?.layers.find(item => item.id === command.layerId);
+        if (!layer) throw new ProductionError(404, 'The selected layer is no longer available.');
+        if (layer.locked) throw new ProductionError(409, 'Unlock this layer before changing speaker tracking.');
+        // Following the speaker moves the camera's framing rather than the
+        // design, like steering a robotic camera: it changes at once wherever
+        // this scene is live, without taking the scene again.
+        const live = [draft.program, ...draft.outputs.map(output => output.scene)]
+          .filter(scene => scene?.id === command.sceneId)
+          .map(scene => scene?.layers.find(item => item.id === layer.id && item.kind === layer.kind && item.sourceId === layer.sourceId));
+        for (const target of [layer, ...live]) {
+          if (!target) continue;
+          if (command.tracking) target.tracking = { ...command.tracking };
+          else delete target.tracking;
+        }
       } else if (command.type === 'clear-program') {
         if (!draft.program && !draft.channelInsert) return false;
         draft.program = null;

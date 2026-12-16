@@ -161,6 +161,13 @@ export function attachWebSocket(canProduce: () => boolean = () => true) {
     return { t: 'presence', online, owners };
   }
 
+  function isOnline(userId: string): boolean {
+    for (const client of wss.clients) {
+      if (client.readyState === WebSocket.OPEN && meta.get(client)?.user?.id === userId) return true;
+    }
+    return false;
+  }
+
   function broadcastPresence() {
     const payload = JSON.stringify(presencePayload());
     for (const client of wss.clients) {
@@ -240,14 +247,16 @@ export function attachWebSocket(canProduce: () => boolean = () => true) {
         return;
       }
 
-      // Soft ownership. claim only succeeds if the channel is free or self-held;
+      // Soft ownership. claim succeeds if the channel is free, self-held, or
+      // held by someone who is no longer connected (a persisted owner from an
+      // earlier session or account must not lock the station forever);
       // takeover always wins. The relay uses the socket's AUTHED user (not any
       // client-supplied id) as the controller.
       if (t === 'claim' || t === 'takeover') {
         if (m.user && typeof msg.channel === 'string' && canAuthor(m,msg.channel)) {
           const ch = msg.channel;
           const cur = owners[ch];
-          if (t === 'takeover' || !cur || cur === m.user.id) {
+          if (t === 'takeover' || !cur || cur === m.user.id || !isOnline(cur)) {
             owners[ch] = m.user.id;
             try {
               saveOwner(ch, m.user.id);

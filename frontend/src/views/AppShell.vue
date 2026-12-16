@@ -128,6 +128,9 @@ function claimFocused() {
 // Claim soft ownership of whatever channel the operator is focused on. Switching
 // focus moves the claim; another operator can take it over.
 watch(() => engines.focusedChannelId, claimFocused, { immediate: true });
+// A claim sent while the relay is disconnected is dropped, so claim again each
+// time the connection comes up (the relay also frees channels whose owner is offline).
+watch(() => connection.value, status => { if (status === 'online') claimFocused(); });
 
 // Re-assert the claim when the socket reconnects (e.g. after a station restart),
 // since server-side ownership may have been lost.

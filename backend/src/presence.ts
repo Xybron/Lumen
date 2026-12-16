@@ -6,7 +6,11 @@ import { getDb } from './db.js';
 // from here on boot).
 
 export function loadOwners(): Record<string, string> {
-  const rows = getDb().prepare('SELECT channel_id, user_id FROM channel_ownership').all() as Array<{
+  // Rows whose user no longer exists (an account from an earlier install or
+  // sign-in) can never be released by their holder, so they don't count.
+  const rows = getDb()
+    .prepare('SELECT o.channel_id, o.user_id FROM channel_ownership o JOIN users u ON u.id = o.user_id')
+    .all() as Array<{
     channel_id: string;
     user_id: string;
   }>;

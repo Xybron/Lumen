@@ -1,4 +1,4 @@
-import type { ProductionState, SceneLayer, StudioScene, StudioSource } from '../../../../shared/production';
+import type { LayerMediaFrame, ProductionState, SceneLayer, StudioScene, StudioSource } from '../../../../shared/production';
 import { sampleAnimation } from './animation';
 import { layerPixelBox, resolveLayerClip, resolveMediaDrawRect, type PixelRect, type ResolvedClip } from './layer-crop';
 import type { ProgramPicture } from './program-picture';
@@ -80,6 +80,8 @@ export interface MorphFrame {
 }
 
 export type MediaSizeResolver = (sourceId: string) => { width: number; height: number } | null;
+/** Live media focus for a layer this frame (speaker tracking), or null for its saved framing. */
+export type LiveFrameResolver = (layer: SceneLayer, box: PixelRect, mediaWidth: number, mediaHeight: number) => LayerMediaFrame | null;
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const lerpRect = (a: PixelRect, b: PixelRect, t: number): PixelRect => ({
@@ -168,8 +170,8 @@ export function captureSceneSnapshot(scene: StudioScene | null, elapsedMs: numbe
 }
 
 /** Captures an in-flight morph at `now` so interrupting with another Fade glides smoothly from current positions. */
-export function captureActiveMorphSnapshot(morph: ProgramMorph, now: number, resolveMediaSize: MediaSizeResolver): MorphSnapshot {
-  const frame = sampleMorphFrame(morph, now, resolveMediaSize);
+export function captureActiveMorphSnapshot(morph: ProgramMorph, now: number, resolveMediaSize: MediaSizeResolver, liveFrame?: LiveFrameResolver): MorphSnapshot {
+  const frame = sampleMorphFrame(morph, now, resolveMediaSize, liveFrame);
   const layers: CapturedMorphLayer[] = [];
   for (const item of frame.items) {
     if (item.kind === 'outgoing') {
@@ -272,7 +274,7 @@ export function createProgramMorph(
 }
 
 /** Evaluates all background blends and z-ordered layers for the current frame of an active morph. */
-export function sampleMorphFrame(morph: ProgramMorph, now: number, resolveMediaSize: MediaSizeResolver): MorphFrame {
+export function sampleMorphFrame(morph: ProgramMorph, now: number, resolveMediaSize: MediaSizeResolver, liveFrame?: LiveFrameResolver): MorphFrame {
   const progress = transitionProgress(morph.startedAt, morph.durationMs, now);
   const eased = easeInOutCubic(progress);
   const backgrounds: Array<SceneBackgroundAppearance & { alpha: number }> = [
@@ -303,8 +305,10 @@ export function sampleMorphFrame(morph: ProgramMorph, now: number, resolveMediaS
     let draw: PixelRect | undefined;
     const size = pair.to.sourceId ? resolveMediaSize(pair.to.sourceId) : null;
     if (size) {
-      const fromDraw = pair.from.drawOverride ?? resolveMediaDrawRect(pair.from.layer, pair.from.box, size.width, size.height);
-      const toDraw = resolveMediaDrawRect(pair.to, toBox, size.width, size.height);
+      const fromDraw = pair.from.drawOverride ?? resolveMediaDrawRect(pair.from.layer, pair.from.box, size.width, size.height,
+        liveFrame?.(pair.from.layer, pair.from.box, size.width, size.height));
+      // A tracked destination lands exactly where tracking will hold it after the morph.
+      const toDraw = resolveMediaDrawRect(pair.to, toBox, size.width, size.height, liveFrame?.(pair.to, toBox, size.width, size.height));
       draw = lerpRect(fromDraw, toDraw, eased);
     }
     items.push({

@@ -1,4 +1,4 @@
-import { cameraVideoConstraints, inputCaptureError, openDeviceCapture, type InputSelection } from './device-capture';
+import { cameraVideoConstraints, carryCameraFormatNote, inputCaptureError, openDeviceCapture, type InputSelection } from './device-capture';
 
 const stop = (stream: MediaStream | null) => stream?.getTracks().forEach(track => track.stop());
 const liveTrack = (tracks: MediaStreamTrack[], id?: string) => tracks.find(track =>
@@ -18,7 +18,9 @@ export class CameraPreviewCapture {
       if (!selection.videoDeviceId && (stream !== previous || previousSelection.videoDeviceId)) return false;
       return !!liveTrack(stream.getVideoTracks(), selection.videoDeviceId);
     });
-    const video = reusable && liveTrack(reusable.getVideoTracks(), selection.videoDeviceId)?.clone();
+    const original = reusable ? liveTrack(reusable.getVideoTracks(), selection.videoDeviceId) : undefined;
+    const video = original?.clone();
+    if (original && video) carryCameraFormatNote(original, video);
     const audio = selection.includeAudio && reusable && (selection.audioDeviceId || (reusable === previous && !previousSelection.audioDeviceId))
       ? liveTrack(reusable.getAudioTracks(), selection.audioDeviceId)?.clone() : undefined;
     // Clone before releasing our previous handle to keep the same camera open.
@@ -53,6 +55,12 @@ export class CameraPreviewCapture {
   }
 
   /** A separate owned handle can outlive setup after Add succeeds. */
-  copy(): MediaStream | null { return this.stream ? new MediaStream(this.stream.getTracks().map(track => track.clone())) : null; }
+  copy(): MediaStream | null {
+    return this.stream ? new MediaStream(this.stream.getTracks().map(track => {
+      const clone = track.clone();
+      carryCameraFormatNote(track, clone);
+      return clone;
+    })) : null;
+  }
   stop() { this.generation++; stop(this.stream); this.stream = null; }
 }

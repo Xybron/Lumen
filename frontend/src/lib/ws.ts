@@ -199,6 +199,24 @@ export function startWs() {
   });
 }
 
+/** Replace the connection after sign-in, sign-out or an account switch. The
+ * relay identifies a socket from the cookie on its upgrade request only, so a
+ * socket opened at the sign-in screen stays anonymous (and its claims and
+ * takeovers are ignored) until it reconnects. */
+export function reconnectWs() {
+  if (!started) return;
+  const old = socket;
+  clearTimers();
+  if (reconnectTimer != null) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+  socket = null;
+  if (old) {
+    rejectBarriers(old);
+    try { old.close(); } catch { /* already closing */ }
+  }
+  reconnectAttempt = 0;
+  open();
+}
+
 export function sendWs(msg: BroadcastMsg) {
   if (!socket || socket.readyState !== WebSocket.OPEN) return;
   try {

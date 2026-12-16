@@ -4,7 +4,7 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, desktopCapturer, shell, sessi
 const fs = require('node:fs/promises');
 const syncFs = require('node:fs');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { isLocalUrl, isExternalUrl, isPreviewUrl, canGrantPermission, childEnvironment, runtimePaths, availablePort } = require('./runtime.cjs');
 const { registerVirtualDevices } = require('./virtual-devices.cjs');
 const { preventDisplaySleepWhileLive } = require('./power.cjs');
@@ -55,13 +55,23 @@ function log(value) {
   if (smokeDirectory) process.stdout.write(text);
 }
 
+// On Windows child.kill() terminates only the station's Node process, so its
+// exit handlers never run and its Chrome renderer, speech server and FFmpeg
+// children keep running. Take the whole tree when a forced stop is needed.
+function killBackend(child) {
+  if (process.platform === 'win32' && child.pid) {
+    try { spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 5000 }); return; } catch { /* fall back */ }
+  }
+  child.kill();
+}
+
 async function stopBackend() {
   if (!backend || backend.exitCode !== null || backend.signalCode !== null) return;
   const child = backend;
   await new Promise(resolve => {
-    const timeout = setTimeout(() => { child.kill(); resolve(); }, 22000);
+    const timeout = setTimeout(() => { killBackend(child); resolve(); }, 22000);
     child.once('exit', () => { clearTimeout(timeout); resolve(); });
-    if (child.connected) child.send({ type: 'shutdown' }); else child.kill();
+    if (child.connected) child.send({ type: 'shutdown' }); else killBackend(child);
   });
 }
 
@@ -85,6 +95,10 @@ async function quit() {
       }
     }
     quitting = true;
+    // The station can take a few seconds to save and stop. Leave nothing on
+    // screen that looks usable meanwhile: controls would reach a station that
+    // is shutting down and fail.
+    for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.hide();
     screenPicker?.close();
     virtualDevices?.close();
     displayOutputs?.close();

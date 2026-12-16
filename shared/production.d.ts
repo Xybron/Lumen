@@ -103,6 +103,17 @@ export interface LayerMediaFrame {
   y: number;
   zoom: number;
 }
+export type SpeakerFollowSpeed = 'gentle' | 'normal' | 'quick';
+export interface LayerTracking {
+  // Keeps the detected speaker centred in this layer by moving its media
+  // focus. The live position belongs to the renderer and is never saved.
+  enabled: boolean;
+  follow?: SpeakerFollowSpeed; // omitted = 'normal'
+}
+export interface SpeakerTrackingStatus {
+  state: 'loading' | 'searching' | 'following' | 'error';
+  error?: string;
+}
 export interface LayerMediaBackground {
   kind: 'image' | 'video';
   url: string;
@@ -205,6 +216,7 @@ export interface SceneLayer {
   radius: number;
   crop?: LayerCrop | null;
   mediaFrame?: LayerMediaFrame | null;
+  tracking?: LayerTracking | null;
   // Channel content can inherit a transparent, geometry-aware Studio overlay
   // rather than the channel's full slide background. Existing layers use slide.
   channelStyle?: 'slide' | 'overlay';
@@ -298,6 +310,8 @@ export interface StudioStatus {
   sourceErrors: Record<string, string>;
   /** Active layer media failures, separate from the channel's text readiness. */
   backgroundErrors?: Record<string, string>;
+  /** Speaker tracking per source, present while a tracked layer uses it. */
+  tracking?: Record<string, SpeakerTrackingStatus>;
   recording: StudioRecording | null;
   broadcast?: { id: string; state: 'starting' | 'live' | 'stopping' | 'stopped' | 'error' };
 }
@@ -312,6 +326,9 @@ export type StudioCommand =
   | { type: 'remove-source'; sourceId: string }
   | { type: 'set-main-audio'; sourceId: string | null }
   | { type: 'set-transition-settings'; morphOnFade: boolean }
+  // Speaker tracking operates the camera, so it also applies at once to this
+  // scene's live copies on Program and pinned outputs. null turns it off.
+  | { type: 'set-layer-tracking'; sceneId: string; layerId: string; tracking: LayerTracking | null }
   | { type: 'save-animation-preset'; name: string; animation: LayerAnimation }
   | { type: 'rename-animation-preset'; presetId: string; name: string }
   | { type: 'delete-animation-preset'; presetId: string };
@@ -328,7 +345,7 @@ export type StudioSignalMessage = {
   candidate?: RTCIceCandidateInit;
   state?: ProductionState;
   status?: StudioStatus;
-  heartbeat?: Pick<StudioStatus, 'fps' | 'levels' | 'sources' | 'sourceErrors' | 'backgroundErrors'> & { mediaSettledRevision?: number | null };
+  heartbeat?: Pick<StudioStatus, 'fps' | 'levels' | 'sources' | 'sourceErrors' | 'backgroundErrors' | 'tracking'> & { mediaSettledRevision?: number | null };
   recording?: StudioRecording;
   // Renderer-only broadcast commands. Streaming consumes the same final
   // Program stream but has an encoder lifetime independent of recording.

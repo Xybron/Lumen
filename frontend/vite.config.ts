@@ -14,7 +14,10 @@ export default defineConfig({
   cacheDir: process.env.LUMEN_DEV_VITE_CACHE_DIR ?? 'node_modules/.vite',
   plugins: [vue(), tailwindcss()],
   // PowerSync ships module workers and WASM. Prebundling breaks their URLs.
-  optimizeDeps: { exclude: ['@powersync/web'] },
+  // MediaPipe is imported only by the speaker-tracking worker, which the
+  // dependency scan never reaches. Found late, it forces a full reload that
+  // drops the Studio engine's signaling, so prebundle it at startup.
+  optimizeDeps: { exclude: ['@powersync/web'], include: ['@mediapipe/tasks-vision'] },
   worker: { format: 'es' },
   resolve: {
     alias: {

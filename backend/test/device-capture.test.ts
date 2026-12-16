@@ -1,6 +1,6 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { inputCaptureError, liveInputStatus, openDeviceCapture } from '../../frontend/src/lib/studio/device-capture.js';
+import { avoidedCameraFormat, carryCameraFormatNote, inputCaptureError, liveInputStatus, openDeviceCapture } from '../../frontend/src/lib/studio/device-capture.js';
 
 function devices(t: TestContext, capture: (constraints: MediaStreamConstraints) => Promise<MediaStream>) {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
@@ -89,4 +89,62 @@ test('camera readiness requires a live unmuted video track and decoded pixels, i
   assert.equal(liveInputStatus('microphone', feed), 'ready');
   assert.equal(liveInputStatus('screen', stream(audio), picture), 'missing');
   assert.equal(liveInputStatus('camera', null, picture), 'missing');
+});
+
+type Format = { width: number; height: number; frameRate: number };
+/** A capture device whose first negotiated format is slow; a smoother one exists only if `smooth` is given. */
+function formatTrack(first: Format, smooth?: Format) {
+  let current = first;
+  return { kind: 'video', readyState: 'live', muted: false, stops: 0, contentHint: '', applied: [] as MediaTrackConstraints[],
+    stop() { this.stops++; this.readyState = 'ended'; },
+    getSettings: () => ({ ...current }),
+    async applyConstraints(constraints: MediaTrackConstraints) {
+      this.applied.push(constraints);
+      if (!smooth) throw { name: 'OverconstrainedError', constraint: 'frameRate' };
+      current = smooth;
+    } };
+}
+
+test('Auto replaces a slideshow format (1080p at 5 fps over a slow USB link) with a smooth one and explains why', async t => {
+  const video = formatTrack({ width: 1920, height: 1080, frameRate: 5 }, { width: 640, height: 480, frameRate: 30 });
+  const feed = stream(video as any), calls: MediaStreamConstraints[] = [];
+  devices(t, async constraints => { calls.push(constraints); return feed; });
+  assert.equal(await openDeviceCapture('camera', { videoDeviceId: 'rodecaster' }), feed);
+  assert.equal(calls.length, 1, 'The device is opened once');
+  assert.equal((calls[0].video as any).frameRate.min, undefined, 'The first request still lets fixed-mode cards negotiate');
+  assert.deepEqual(video.applied, [{ width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, min: 20 } }]);
+  assert.deepEqual(avoidedCameraFormat(video as unknown as MediaStreamTrack), { width: 1920, height: 1080, frameRate: 5 });
+  assert.equal(video.contentHint, 'motion');
+  assert.equal(video.stops, 0);
+  const clone = {} as MediaStreamTrack;
+  carryCameraFormatNote(video as unknown as MediaStreamTrack, clone);
+  assert.deepEqual(avoidedCameraFormat(clone), { width: 1920, height: 1080, frameRate: 5 }, 'Preview copies keep the explanation');
+});
+
+test('Auto keeps the only available format, and explicit or already smooth formats are never changed', async t => {
+  const onlySlow = formatTrack({ width: 1920, height: 1080, frameRate: 5 });
+  devices(t, async () => stream(onlySlow as any));
+  await openDeviceCapture('camera', { videoDeviceId: 'slow' });
+  assert.equal(onlySlow.applied.length, 1);
+  assert.deepEqual(onlySlow.getSettings(), { width: 1920, height: 1080, frameRate: 5 });
+  assert.equal(avoidedCameraFormat(onlySlow as unknown as MediaStreamTrack), undefined);
+  assert.equal(onlySlow.stops, 0, 'A failed upgrade keeps the working capture');
+
+  const explicit = formatTrack({ width: 1920, height: 1080, frameRate: 5 }, { width: 640, height: 480, frameRate: 30 });
+  devices(t, async () => stream(explicit as any));
+  await openDeviceCapture('camera', { videoDeviceId: 'chosen', frameRate: 5 });
+  assert.equal(explicit.applied.length, 0, 'A chosen frame rate is respected');
+
+  const smooth = formatTrack({ width: 1920, height: 1080, frameRate: 25 }, { width: 640, height: 480, frameRate: 30 });
+  devices(t, async () => stream(smooth as any));
+  await openDeviceCapture('camera', { videoDeviceId: 'pal' });
+  assert.equal(smooth.applied.length, 0, '25 fps is already smooth');
+});
+
+test('a higher frame rate at the same size needs no reduced-quality note', async t => {
+  const video = formatTrack({ width: 1280, height: 720, frameRate: 10 }, { width: 1280, height: 720, frameRate: 30 });
+  devices(t, async () => stream(video as any));
+  await openDeviceCapture('camera', { videoDeviceId: 'card' });
+  assert.equal(video.getSettings().frameRate, 30);
+  assert.equal(avoidedCameraFormat(video as unknown as MediaStreamTrack), undefined);
 });

@@ -23,6 +23,7 @@ import { createExternalOutput } from './output-external.js';
 import { rendererFailureMessage, RendererStartupError, resolveRendererOrigin, waitForStationEngine, type RendererAttempt, type RendererOriginOptions } from './renderer-startup.js';
 import { createRendererDiagnosticsSampler, retainCurrentRendererDiagnostics } from './renderer-diagnostics.js';
 import { rendererHeartbeatSchema } from './renderer-heartbeat-schema.js';
+import { closeRendererBrowser, rendererBrowserPid } from './renderer-browser.js';
 import { RendererHealthDiagnostics } from './renderer-health.js';
 import type { ProductionState, StudioStatus } from '../../shared/production.js';
 import type { BroadcastSnapshot } from '../../shared/broadcast.js';
@@ -59,6 +60,13 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
     next();
   };
   let browser: Browser | null = null;
+  let browserPid: number | null = null;
+  // Bounded: a frozen renderer is killed rather than awaited forever.
+  async function closeBrowser() {
+    const current = browser, pid = browserPid;
+    browser = null; browserPid = null;
+    if (current) await closeRendererBrowser(current, pid);
+  }
   let rendererPage: Page | null = null;
   let rendererPageGeneration = 0;
   const sampleRendererDiagnostics = createRendererDiagnosticsSampler((page: Page) => page.evaluate(async () => {
@@ -204,7 +212,7 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
       rendererHealth.begin();
       status = { ...status, state: 'starting', error: undefined }; publishStatus();
       await clips.pauseForLive();
-      stopping = true; await browser?.close().catch(() => {}); browser = null; stopping = false;
+      stopping = true; await closeBrowser(); stopping = false;
       rendererPage = null;
       startup = { startedAt: new Date().toISOString(), phase: 'selecting', attempts: [] };
       rendererHealth.transition('stage', startup.phase);
@@ -223,6 +231,7 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
             // video decoding and canvas retain their existing acceleration.
             `--disable-features=WebRtcHideLocalIpsWithMdns${process.platform === 'darwin' ? ',webrtc-hw-encoding' : ''}`],
         });
+        browserPid = await rendererBrowserPid(browser);
         browser.on('disconnected', () => {
           if (!stopping) {
             status = { ...status, state: 'error', error: 'The renderer stopped. Restart the engine; saved recording chunks are retained.', fps: 0, levels: {} };
@@ -271,7 +280,7 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
         startup = { ...startup, phase: 'failed', attempts: e instanceof RendererStartupError ? e.attempts : startup.attempts, error: e instanceof Error ? e.stack ?? e.message : String(e) };
         rendererHealth.transition('startup-failed', startup.phase, message);
         console.error('[studio] Renderer startup failed:', startup);
-        stopping = true; await browser?.close().catch(() => {}); browser = null; stopping = false;
+        stopping = true; await closeBrowser(); stopping = false;
         rendererPage = null;
         status = { ...status, state: 'error', error: message, fps: 0, levels: {} }; publishStatus();
         throw new ProductionError(503, message);
@@ -409,11 +418,15 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
     if (broadcasting() || broadcastChanging) throw new ProductionError(409, 'Stop streaming before stopping the engine.');
     if (launchTask) throw new ProductionError(409, 'Engine is still starting.');
     rendererHealth.transition('stop-requested', 'stopping');
-    stopping = true; await browser?.close(); browser = null;
-    store.releaseMediaTransitions();
-    status = { state: 'offline', fps: 0, levels: {}, sources: {}, sourceErrors: {}, recording: null };
-    rendererHealth.transition('stopped', 'offline');
-    stopping = false; publishStatus(); res.json(snapshot());
+    stopping = true;
+    try { await closeBrowser(); }
+    finally {
+      store.releaseMediaTransitions();
+      status = { state: 'offline', fps: 0, levels: {}, sources: {}, sourceErrors: {}, recording: null };
+      rendererHealth.transition('stopped', 'offline');
+      stopping = false; publishStatus();
+    }
+    res.json(snapshot());
   }));
 
   function receiveHeartbeat(input: unknown) {
@@ -493,7 +506,7 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
     try { await outputDelivery.close(); await broadcast?.close(); await clips.close(); }
     finally {
       try { await recordings.interruptActive('Station shut down during recording.'); }
-      finally { try { await browser?.close(); } finally { hub.close(); } }
+      finally { try { await closeBrowser(); } finally { hub.close(); } }
     }
   } };
 }
