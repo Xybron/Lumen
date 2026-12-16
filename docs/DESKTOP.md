@@ -432,6 +432,30 @@ church laptop, then follow the first-run and import steps above. The native
 Windows build and smoke check must be run on Windows; a successful Mac build
 does not verify the Windows executable.
 
+### Rebuild on the same Windows PC
+
+After the one-time setup above, rebuild from any terminal (PowerShell, cmd or
+Hyper) in the repository folder:
+
+```powershell
+desktop\scripts\build-windows.cmd
+```
+
+It loads the Visual Studio 2022 build environment itself, so a Developer
+PowerShell is not required. It finds NSIS in its default folder, pulls `prod`
+with `--ff-only`, reinstalls only the projects whose lockfile changed (or whose
+`node_modules` is missing), runs `desktop:package`, and prints the installer
+path, size, SHA-256 and source commit. Options:
+
+- `-Smoke` also runs the packaged smoke check; set `LUMEN_SMOKE_ACCOUNTS_FILE`
+  first. Use it before distributing an installer.
+- `-Install` reinstalls every project's dependencies.
+- `-NoPull` builds the checkout as it is.
+
+Bump `desktop/package.json`'s version for each distributed build so the
+installer name changes. `LUMEN_MSYS2_ROOT`, `LUMEN_MAKENSIS` and
+`WindowsTargetPlatformVersion` are honored if set.
+
 ### Build on a Mac
 
 Install Git, Node.js 22 for the Mac's architecture, and Apple's Xcode Command
