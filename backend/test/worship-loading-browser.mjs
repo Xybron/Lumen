@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-worship-loading-'));
 const artifacts = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-worship-loading-report-'));
@@ -35,6 +36,7 @@ try {
     channels: ['presentation', 'lyrics', 'scripture'].map(kind => ({ id: kind, name: kind[0].toUpperCase() + kind.slice(1), kind, playlistId: `p_${kind}`, defaultMode: 'manual' })),
     playlists: ['presentation', 'lyrics', 'scripture'].map(kind => ({ id: `p_${kind}`, name: kind, items: [] })),
   };
+  await withStationNotes(request, base, fixture);
   assert.equal((await request.put(`${base}/api/content`, { data: fixture })).status(), 200);
   assert.equal((await request.post(`${base}/api/worship/versions/import`, { data: {
     version: { id: 'OFFLINE', name: 'Offline fixture', attribution: 'Synthetic test verse' },

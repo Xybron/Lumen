@@ -3,6 +3,7 @@ import {computed} from 'vue';
 import {Mic,RefreshCw,LoaderCircle} from 'lucide-vue-next';
 import {useSharedListeningStore} from '@/stores/shared-listening';
 import {useListeningInput} from '@/composables/useListeningInput';
+import { Notice } from '@/components/ui/notice';
 const shared=useSharedListeningStore();
 const {devices,refreshing,refreshDevices,deviceId,syncCaptureInfo}=useListeningInput();
 const current=computed(()=>shared.inputInfo?.deviceId??'');
@@ -22,7 +23,7 @@ async function change(event:Event){
     </select>
     <p v-else>{{shared.session?.inputLabel||'Shared audio'}} · Change on the station that started listening.</p>
     <p v-if="shared.canChangeInput" role="status"><LoaderCircle v-if="shared.inputBusy" :size="13" class="spin" />{{shared.inputBusy?'Switching input…':'Applies to all linked channels. Settings stay the same.'}}</p>
-    <p v-if="shared.inputError" class="input-error" role="alert">{{shared.inputError}}</p>
+    <Notice v-if="shared.inputError" class="input-error" :message="shared.inputError" />
   </section>
 </template>
 <style scoped>

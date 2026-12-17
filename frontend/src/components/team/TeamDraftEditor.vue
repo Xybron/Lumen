@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { Plus, Trash2, ArrowUp, ArrowDown, Type, Layers, Code2 } from 'lucide-vue-next';
 import { isBackgroundGradient } from '../../../../shared/backgrounds.js';
+import { Notice } from '@/components/ui/notice';
 
 type DraftObject = Record<string, unknown>;
 const props = defineProps<{ kind: string; document: DraftObject; readonly?: boolean }>();
@@ -91,7 +92,7 @@ function previewStyle(entry: DraftObject) {
       <div class="team-section-label"><span>{{ isScene ? 'Design properties' : 'Content properties' }}</span><button type="button" class="team-icon-button" title="Advanced draft JSON" aria-label="Advanced draft JSON" :aria-expanded="advanced" @click="openAdvanced"><Code2 :size="15" /></button></div>
       <template v-if="advanced">
         <label class="team-field">Draft JSON<textarea v-model="json" class="team-json" :readonly="readonly" spellcheck="false" rows="20" /></label>
-        <p v-if="jsonError" class="team-error" role="alert">{{ jsonError }}</p>
+        <Notice v-if="jsonError" class="team-error" :message="jsonError" />
         <button v-if="!readonly" type="button" class="team-button" @click="applyJson">Apply to draft</button>
         <p class="team-subtle">This changes only the editor. Save the draft to share it with your team.</p>
       </template>

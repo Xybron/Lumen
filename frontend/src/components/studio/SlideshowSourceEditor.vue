@@ -36,6 +36,7 @@ import {
   mediaFormatHint,
 } from '@/lib/studio/media-library';
 import type { SlideshowConfig, SlideshowSlide, StudioSource } from '../../../../shared/production';
+import { Notice } from '@/components/ui/notice';
 
 const props = defineProps<{
   config: SlideshowConfig;
@@ -377,10 +378,7 @@ defineExpose({ addSlidesFromUrls });
         <progress :value="uploadProgress" max="100" />
       </div>
 
-      <p v-if="libraryError" class="ss-lib-error" role="alert">
-        {{ libraryError }}
-        <button type="button" @click="emit('refresh-files')">Try again</button>
-      </p>
+      <Notice v-if="libraryError" class="ss-lib-error" :message="libraryError"><template #actions><button type="button" @click="emit('refresh-files')">Try again</button></template></Notice>
 
       <LoadingSkeleton v-if="listing && !files.length" class="ss-grid-loading" label="Loading images">
         <div v-for="n in 6" :key="n" class="ss-skeleton-card" aria-hidden="true">

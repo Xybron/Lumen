@@ -267,6 +267,7 @@
 .w-song-select p{font-size:10px;color:var(--text-muted);margin-top:4px}
 .w-song-select .w-song-match{font-size:11px;line-height:1.6;color:var(--text-primary);opacity:.85;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .w-song-match b{font-weight:500;color:var(--accent);margin-right:7px;font-size:10px}
+.w-song-match mark{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--text-primary);border-radius:3px;padding:0 1px}
 .w-song-icon{display:grid;place-items:center;width:32px;height:32px;border:1px solid var(--border-hair);border-radius:6px;color:var(--text-muted);flex-shrink:0}
 .w-song-result.selected .w-song-icon,.w-icon.pinned{color:var(--accent)}
 .w-song-panel{display:flex;flex-direction:column;gap:14px;overflow:hidden}

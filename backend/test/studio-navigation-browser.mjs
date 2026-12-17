@@ -9,6 +9,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 import ffmpeg from 'ffmpeg-static';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -87,12 +88,12 @@ try {
   await page.getByRole('heading', { name: 'Production Studio', exact: true }).waitFor();
   request = context.request;
   const kinds = ['presentation', 'scripture', 'lyrics'];
-  const content = await request.put(`${base}/api/content`, { data: {
+  const content = await request.put(`${base}/api/content`, { data: await withStationNotes(request, base, {
     version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 }, music: { mode: 'off' },
     channels: kinds.map(kind => ({ id: kind, name: kind, kind, playlistId: `p_${kind}`, defaultMode: 'manual' })),
     playlists: kinds.map(kind => ({ id: `p_${kind}`, name: kind, items: kind === 'presentation'
       ? [{ id: 'slide', type: 'text', title: 'Navigation test', body: 'Keep this presentation live', background: { kind: 'color', color: '#2244cc' } }] : [] })),
-  } }); assert.equal(content.status(), 200, await content.text());
+  }) }); assert.equal(content.status(), 200, await content.text());
   const get = async () => (await request.get(`${base}/api/studio`)).json();
   const state = await get();
   state.sources = [{ id: 'camera', name: 'Generated camera', kind: 'camera', loop: false, audio: { volume: 0, muted: true, mode: 'follow', delayMs: 0 } }];

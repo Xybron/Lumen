@@ -7,6 +7,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 import sharp from 'sharp';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -48,6 +49,7 @@ try {
   const getStudio = async () => (await request.get(`${base}/api/studio`)).json();
   const catalogue = async () => (await (await request.get(`${base}/api/media-library`)).json()).assets;
   const findAsset = async id => (await catalogue()).find(asset => asset.id === id);
+  await withStationNotes(request, base, content);
   await saveContent(content);
   let studio = await getStudio();
   studio.sources.push({ id: 'media_source', name: 'Source artwork', kind: 'image', url: images.source.path, loop: true, audio: { volume: 1, muted: true, mode: 'always', delayMs: 0 } });

@@ -3,7 +3,7 @@ import { createLyricsLayoutCache } from './lyrics-design';
 import type { Item } from '../../types';
 import { channelText, layoutChannelOverlay, type ChannelOverlayLayout } from './channel-overlay';
 import { measureStyledText, textMetricsKey, type TextOptions } from './text-style';
-import { layoutPresentationText } from '../presentation-slide';
+import { layoutPresentationText, PRESENTATION_FRAME, type PresentationFrame } from '../presentation-slide';
 
 type Measure = (text: string, fontSize: number, fontWeight: number, style?: TextOptions) => number;
 
@@ -29,9 +29,9 @@ export function createChannelPosterLayoutCache(measure: Measure, variantLimit = 
 
 let context: CanvasRenderingContext2D | null = null;
 function measurementContext() { return context ??= document.createElement('canvas').getContext('2d'); }
-export function notesPosterSlideLayout(item: Item) {
+export function notesPosterSlideLayout(item: Item, frame: Readonly<PresentationFrame> = PRESENTATION_FRAME) {
   const ctx = measurementContext();
-  return ctx ? layoutPresentationText(ctx, item) : [];
+  return ctx ? layoutPresentationText(ctx, item, {}, frame) : [];
 }
 export const channelPosterLayout = createChannelPosterLayoutCache((text, size, weight, style = {}) => {
   // Detached measurement only. A shared context avoids allocating a canvas

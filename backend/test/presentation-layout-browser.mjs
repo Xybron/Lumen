@@ -8,6 +8,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-presentation-layout-data-'));
@@ -66,8 +67,10 @@ try {
       background: { kind: 'image', src: 'media/backgrounds/prayer-layout.png', fit: 'contain', overlayOpacity: 0 },
     })) }, { id: 'notices-deck', name: 'Sunday announcements', items: [{ id: 'welcome', type: 'text', title: 'Welcome', body: 'Sunday service', durationMs: 30000 }] }],
     sources: [{ id: 'graphics-source', kind: 'channel', ref: 'graphics' }], destinations: [], routes: [], program: { programSourceId: null, previewSourceId: null } };
+  await withStationNotes(request, base, fixture);
   const seeded = await request.put(`${base}/api/content`, { data: fixture }); assert.equal(seeded.status(), 200, await seeded.text());
-  await page.goto(base); await page.getByRole('heading', { name: 'Prayer marathon graphics', exact: true }).waitFor({ state: 'attached' });
+  // A fresh launch opens Studio; a link with a hash keeps the channel workspace.
+  await page.goto(`${base}/#channels`); await page.getByRole('heading', { name: 'Prayer marathon graphics', exact: true }).waitFor({ state: 'attached' });
   assert.equal(await page.getByRole('button', { name: 'Manual', exact: true }).getAttribute('aria-pressed'), 'true', 'Presentation starts in Manual');
   const collapse = page.getByRole('button', { name: 'Collapse toolbar', exact: true });
   if (await collapse.isVisible()) await collapse.click();
@@ -127,7 +130,8 @@ try {
   await measure(1280);
   assert.deepEqual(failures, [], 'Music media picker and list view preserve layout');
   await page.getByRole('button', {name:'New slide',exact:true}).click();
-  for (const kind of ['Prayer','Media','PDF','PowerPoint','Notes']) assert.equal(await page.locator('.content-chooser').getByRole('button',{name:new RegExp(kind)}).count(),1,kind+' content choice');
+  for (const kind of ['Prayer','Media','PDF','PowerPoint']) assert.equal(await page.locator('.content-chooser').getByRole('button',{name:new RegExp(`^${kind}`)}).count(),1,kind+' content choice');
+  assert.equal(await page.locator('.content-chooser').getByRole('button',{name:/^Notes/}).count(),0,'Notes are created in the Notes channel');
   await page.getByRole('button', {name:'New slide',exact:true}).click();
   await page.getByRole('button', {name:'New group',exact:true}).click();
   let groupDialog=page.getByRole('dialog');

@@ -10,10 +10,12 @@ import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { skipNotesMigration } from './station-notes.mjs';
 import sharp from 'sharp';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-settings-browser-station-'));
+await skipNotesMigration(directory);
 const artifacts = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-settings-browser-report-'));
 const port = await new Promise((resolve, reject) => {
   const probe = net.createServer(); probe.once('error', reject);

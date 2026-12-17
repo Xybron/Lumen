@@ -8,6 +8,7 @@ import net from 'node:net';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 import ffmpeg from 'ffmpeg-static';
 import sharp from 'sharp';
 
@@ -45,8 +46,8 @@ try {
       await json(await request.post(base + '/api/media/backgrounds', { multipart: { file: { name: 'image.png', mimeType: 'image/png', buffer: image } } }));
       const items = Array.from({ length: 30 }, (_, i) => ({ id: `point_${i}`, type: 'notes', title: `Point ${i + 1}`, body: 'Faith comes by hearing. Keep learning, keep growing.', durationMs: 120000,
         background: { kind: 'video', src: media.path, loop: true, muted: true, overlayOpacity: .35 }, notesLayout: 'key-points' }));
-      await json(await request.put(base + '/api/content', { data: { version: 2, updatedAt: new Date().toISOString(), settings: {}, music: { mode: 'off' },
-        channels: [{ id: 'presentation', name: 'Presentation', kind: 'presentation', playlistId: 'deck', defaultMode: 'manual' }], playlists: [{ id: 'deck', name: 'Memory fixture', items }] } }));
+      await json(await request.put(base + '/api/content', { data: await withStationNotes(request, base, { version: 2, updatedAt: new Date().toISOString(), settings: {}, music: { mode: 'off' },
+        channels: [{ id: 'presentation', name: 'Presentation', kind: 'presentation', playlistId: 'deck', defaultMode: 'manual' }], playlists: [{ id: 'deck', name: 'Memory fixture', items }] }) }));
     }
     if (variant.dist) await context.route(base + '/**', async route => {
       const pathname = new URL(route.request().url()).pathname;

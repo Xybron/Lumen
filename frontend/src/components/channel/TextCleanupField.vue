@@ -9,6 +9,7 @@ import { useAccessStore } from '@/stores/access';
 import { useOverlayLayer } from '@/composables/useOverlayLayer';
 import { worshipRequest } from '@/lib/worship/api';
 import type { CleanupAction, CleanupResult } from '../../../../shared/authoring';
+import { Notice } from '@/components/ui/notice';
 
 const props = defineProps<{ kind: 'notes' | 'lyrics'; label: string; target: HTMLTextAreaElement | null; active: boolean; scopeKey: string; channelId?: string; disabled?: boolean }>();
 const connectivity = useConnectivityStore();
@@ -109,7 +110,7 @@ async function clipboard(action: 'copy' | 'cut' | 'paste') {
       </ContextMenuContent></ContextMenuPortal>
     </ContextMenuRoot>
     <div v-if="pending" class="cleanup-review" role="status"><div><b>Your draft changed while Lumen was preparing a suggestion.</b><p>Review the suggestion before replacing your current text.</p></div><pre>{{ pending.result }}</pre><div class="cleanup-review-actions"><button class="w-button" @click="pending = null">Keep my draft</button><button class="w-button" @click="apply(text, pending.result)"><Check :size="13" />Use suggestion</button></div></div>
-    <p v-if="error" class="cleanup-feedback is-error" role="alert">{{ error }}</p><p v-else-if="notice" class="cleanup-feedback" role="status">{{ notice }}</p>
+    <Notice v-if="error" class="cleanup-feedback is-error" :message="error" /><p v-else-if="notice" class="cleanup-feedback" role="status">{{ notice }}</p>
   </div>
 </template>
 

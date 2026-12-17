@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { ChevronDown, Globe2 } from 'lucide-vue-next';
 import { timerWallTime, timerWallTimeToInstant } from '../../../../shared/timers.js';
 import type { TimerSchedule } from '../../../../shared/timers';
+import { Notice } from '@/components/ui/notice';
 
 const props = defineProps<{ modelValue: TimerSchedule; countdown: boolean; canStudio: boolean; error?: string }>();
 const emit = defineEmits<{ 'update:modelValue': [value: TimerSchedule]; change: []; invalid: [value: boolean] }>();
@@ -42,7 +43,7 @@ const delaySeconds = computed({ get: () => Math.floor(props.modelValue.delayMs %
         </div>
         <div class="timer-schedule-zone-line"><Globe2 :size="13" /><span>{{ zone }}</span><button type="button" class="timer-zone-change" :aria-expanded="editingZone" @click="editingZone = !editingZone">{{ editingZone ? 'Done' : 'Change' }}</button></div>
         <label v-if="editingZone" class="timer-field">Time zone<select :value="modelValue.timeZone" aria-label="Schedule time zone" @change="update({ timeZone: ($event.target as HTMLSelectElement).value })"><option v-for="item in zones" :key="item" :value="item">{{ item.replaceAll('_', ' ') }}</option></select></label>
-        <p v-if="invalid" class="timer-error-text timer-help" role="alert">Choose a valid, unambiguous time in {{ zone }}. This time is missing or occurs twice during a clock change.</p>
+        <Notice v-if="invalid" class="timer-error-text timer-help" :message="`Choose a valid, unambiguous time in ${zone}. This time is missing or occurs twice during a clock change.`" />
         <p v-else-if="error" class="timer-error-text timer-help" role="status">{{ error }}</p>
         <slot v-else name="summary" />
       </template>

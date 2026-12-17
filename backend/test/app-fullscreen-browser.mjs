@@ -73,6 +73,8 @@ try {
 
   await page.getByRole('button', { name: 'Add channel' }).click();
   await page.getByRole('menuitem', { name: 'Presentation' }).click();
+  const creating = page.getByRole('dialog', { name: 'New presentation', exact: true }); await creating.waitFor();
+  await creating.getByRole('button', { name: 'Create presentation', exact: true }).click();
   await until(() => new URL(page.url()).pathname === '/', 'channel opens in the same tab');
   assert.equal(await page.evaluate(() => document.fullscreenElement === document.documentElement), true, 'Fullscreen survives Studio to channel navigation');
   await page.getByRole('button', { name: 'Exit fullscreen', exact: true }).waitFor();

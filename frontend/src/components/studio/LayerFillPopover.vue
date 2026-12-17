@@ -13,6 +13,7 @@ import MediaImagePicker from '@/components/media/MediaImagePicker.vue';
 import { mediaAssetReference } from '@/lib/media-library';
 import type { MediaLibraryAsset } from '../../../../shared/media-library';
 import type { SceneLayer } from '../../../../shared/production';
+import { Notice } from '@/components/ui/notice';
 
 const props=withDefaults(defineProps<{layer:SceneLayer;sceneId:string;label?:string}>(),{label:'Layer'});
 const imagePickerOpen=ref(false),imagePickerTarget=ref('');
@@ -20,6 +21,7 @@ const studio=useStudioStore(),open=ref(false),choosing=ref(false),files=ref<Medi
 type Kind='none'|'color'|'gradient'|'image'|'video';
 const savedKind=()=>props.layer.mediaBackground?.kind??(props.layer.backgroundGradient?'gradient':null)??(props.layer.background.length===9&&props.layer.background.endsWith('00')?'none':'color');
 const previewing=ref(false);
+const fillSummary=computed(()=>({none:'None',color:'Solid',gradient:'Gradient',image:'Image',video:'Video'} as const)[savedKind()]);
 const kind=ref<Kind>(savedKind()),fileInput=ref<HTMLInputElement>();
 const media=computed(()=>props.layer.mediaBackground),locked=computed(()=>props.layer.locked);
 const runtimeError=computed(()=>studio.status.state==='running'&&media.value?studio.status.backgroundErrors?.[media.value.url]??'':'');
@@ -39,13 +41,31 @@ watch(open,value=>{if(value){kind.value=savedKind();error.value='';choosing.valu
 onBeforeUnmount(invalidate);
 async function loadFiles(){listController?.abort();const request=new AbortController();listController=request;loading.value=true;try{const result=await api.listMedia('backgrounds',request.signal);if(!request.signal.aborted)files.value=result;}catch{if(!request.signal.aborted)error.value='Could not load backgrounds. Try opening this panel again.';}finally{if(listController===request)loading.value=false;}}
 async function patch(value:Partial<SceneLayer>,target=identity.value){if(locked.value||target!==identity.value)return;try{await studio.updateLayer(props.layer.id,value,props.sceneId);}catch{error.value='Could not save this background. Please try again.';}}
+// A solid colour keeps a deliberate partial alpha (Notes layers, the default
+// nameplate and many templates use one) but never leaves a transparent fill invisible.
+function solid(color:string,previous:string){return color.slice(0,7)+(previous.length===9&&!previous.endsWith('00')?previous.slice(7):'');}
+// Fill changes read the queued draft, so a pending None or Solid change is respected.
+// A key merges a burst from one control into the in-flight and latest saves.
+function editFill(change:(layer:SceneLayer)=>void,key?:string,target=identity.value){
+  if(target!==identity.value||locked.value)return;
+  const sceneId=props.sceneId,layerId=props.layer.id;
+  void studio.edit(draft=>{
+    const layer=draft.scenes.find(scene=>scene.id===sceneId)?.layers.find(item=>item.id===layerId);
+    if(layer&&!layer.locked)change(layer);
+  },key?`layer:${sceneId}:${layerId}:${key}`:undefined).catch(()=>{error.value='Could not save this background. Please try again.';});
+}
 function changeType(next:Kind){
   cancel();kind.value=next;error.value='';choosing.value=next==='image'||next==='video';
   if(next==='none'||next==='color'||next==='gradient'){
     choosing.value=false;
-    void patch({mediaBackground:null,background:next==='none'?'#00000000':props.layer.background.slice(0,7),
-      backgroundGradient:next==='gradient'?(props.layer.backgroundGradient??'linear-gradient(110deg, #171a24 0%, #48325f 100%)'):null});
+    editFill(layer=>{
+      layer.mediaBackground=null;layer.background=next==='none'?'#00000000':solid(layer.background,layer.background);
+      layer.backgroundGradient=next==='gradient'?(layer.backgroundGradient??'linear-gradient(110deg, #171a24 0%, #48325f 100%)'):null;
+    });
   }
+}
+function changeColor(value:string,target=identity.value){
+  editFill(layer=>{layer.background=solid(value,layer.background);layer.mediaBackground=null;layer.backgroundGradient=null;},'fill-color',target);
 }
 const gradient = computed(()=>readGradient(props.layer.backgroundGradient));
 function readGradient(value?:string|null){const colors=value?.match(/#[a-f0-9]{6}/gi);return {start:colors?.[0]??'#171a24',end:colors?.at(-1)??'#48325f',angle:Number(value?.match(/(-?[\d.]+)deg/)?.[1]??110)};}
@@ -113,8 +133,8 @@ async function upload(event:Event){
 }
 </script>
 <template>
-  <section class="lyrics-background-section">
-    <header><b>Fill</b><small>Independent of text</small></header>
+  <details class="inspector-group lyrics-background-section" open>
+    <summary><ChevronDown :size="12" /><span>Fill</span><small>{{ fillSummary }}</small></summary>
     <Popover v-model:open="open">
       <PopoverTrigger as-child><button class="lyrics-background-trigger" :aria-label="`Edit ${label.toLowerCase()} background`" :title="filename" :disabled="locked"><span class="lyrics-background-swatch" :class="{'is-transparent':savedKind()==='none'}" :style="{backgroundColor:layer.background,backgroundImage:layer.backgroundGradient||undefined}"><img v-if="poster" :src="poster" alt="" /><Film v-else-if="media?.kind==='video'" :size="16" /></span><span><b :title="filename">{{filename}}</b><small>{{media?`${media.kind==='video'?'Video':'Image'} · ${media.fit==='cover'?'Crop':media.fit==='fill'?'Stretch':'Fit'}`:savedKind()==='none'?'No fill':'Fill'}}<template v-if="savedKind()!=='none'"> · {{Math.round((layer.fillOpacity??1)*100)}}%</template></small></span><ChevronDown :size="14" /></button></PopoverTrigger>
       <PopoverContent side="left" align="start" sticky="always" :side-offset="12" :collision-padding="12" class="lyrics-background-popover" :aria-label="`${label} background settings`" @keydown.space.stop>
@@ -124,7 +144,7 @@ async function upload(event:Event){
           <div v-if="kind==='none'" class="empty-fill is-transparent"><Layers :size="26" /><b>No fill</b><p>The layers beneath show through.</p></div>
           <template v-else-if="kind==='color'||kind==='gradient'">
             <template v-if="kind==='gradient'"><div class="gradient-preview" :style="{backgroundImage:layer.backgroundGradient||undefined}" /><div class="gradient-controls"><button v-for="stop in (['start','end'] as const)" :key="stop" :aria-pressed="gradientStop===stop" :aria-label="`${stop} gradient color`" @click="gradientStop=stop"><i :style="{background:gradient[stop]}" />{{stop==='start'?'0%':'100%'}}</button><label>Angle<StudioPropertyInput aria-label="Gradient angle" type="number" min="-360" max="360" :identity="identity" :pending="!!studio.saving" :value="gradient.angle" @commit="(value,target)=>changeGradient('angle',Number(value),target)" /></label></div></template>
-            <StudioColorPicker v-if="kind==='color'" :value="layer.background" :identity="identity" :pending="!!studio.saving" @commit="(value,target)=>patch({background:value,mediaBackground:null,backgroundGradient:null},target)" />
+            <StudioColorPicker v-if="kind==='color'" :value="layer.background" :identity="identity" :pending="!!studio.saving" @commit="changeColor" />
             <StudioColorPicker v-else :key="gradientStop" :value="gradient[gradientStop]" :identity="identity" :pending="!!studio.saving" @commit="(value,target)=>changeGradient(gradientStop,value,target)" />
           </template>
           <template v-else>
@@ -137,17 +157,17 @@ async function upload(event:Event){
           <label v-if="kind!=='none'" class="fill-opacity">Fill opacity<StudioPropertyInput aria-label="Fill opacity" type="number" min="0" max="100" :value="Math.round((layer.fillOpacity??1)*100)" :identity="identity" :pending="!!studio.saving" @commit="(value,target)=>patch({fillOpacity:Number(value)/100},target)" /><span>%</span></label>
         </fieldset>
         <div v-if="busy" class="lyrics-background-progress" role="status"><span>{{phase||'Loading fill…'}} <template v-if="phase.startsWith('Uploading')">{{progress}}%</template></span><button class="s-button" @click="cancel">Cancel</button></div>
-        <p v-if="error||runtimeError" class="lyrics-background-error" role="alert">{{error||runtimeError}}</p>
+        <Notice v-if="error||runtimeError" class="lyrics-background-error" :message="error||runtimeError" />
       </PopoverContent>
     </Popover>
     <MediaImagePicker v-model:open="imagePickerOpen" :accepted-kinds="[mediaKind]" :selected-path="media?.url" @select="chooseLibraryImage" />
-    <p v-if="runtimeError&&!open" class="lyrics-background-error" role="alert">{{runtimeError}}</p>
-  </section>
+    <Notice v-if="runtimeError&&!open" class="lyrics-background-error" :message="runtimeError" />
+  </details>
 </template>
 <style scoped>
 .lyrics-background-skeletons>div{min-width:0;display:flex;flex-direction:column;gap:6px;padding:5px;border:1px solid var(--border-hair);border-radius:6px}.lyrics-background-skeleton-image{aspect-ratio:16/9}
 
-.lyrics-background-section{min-width:0;max-width:100%;border-top:1px solid var(--border-hair);padding:15px 0}.lyrics-background-section>header,.lyrics-background-popover>header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;font-size:12px}.lyrics-background-section>header small{font-size:10px;color:var(--text-subtle)}
+.lyrics-background-section{min-width:0}.lyrics-background-section>.lyrics-background-trigger{margin-bottom:14px}.lyrics-background-popover>header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;font-size:12px}
 .lyrics-background-trigger{width:100%;max-width:100%;min-width:0;overflow:hidden;display:flex;align-items:center;gap:10px;border:1px solid var(--border-hair);border-radius:7px;padding:9px;background:var(--surface-2);text-align:left;color:var(--text-primary)}.lyrics-background-trigger>span:nth-child(2){flex:1 1 0%;min-width:0}.lyrics-background-trigger b{display:block;font-size:11px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lyrics-background-trigger small{display:block;font-size:10px;color:var(--text-subtle);margin-top:3px}.lyrics-background-swatch{width:34px;height:34px;border-radius:4px;overflow:hidden;display:grid;place-items:center;flex-shrink:0}.lyrics-background-swatch img{width:100%;height:100%;object-fit:cover}.is-transparent{background-image:conic-gradient(#ffffff14 25%,transparent 0 50%,#ffffff14 0 75%,transparent 0);background-size:12px 12px}
 :global([data-slot="popover-content"].lyrics-background-popover.panel){width:310px;max-width:calc(100vw - 24px);max-height:min(720px,var(--reka-popover-content-available-height,calc(100dvh - 24px)));overscroll-behavior:contain;overflow-y:auto;background:var(--overlay-surface);border:1px solid var(--border-glow);border-radius:var(--radius-menu);padding:16px;box-shadow:var(--shadow-menu);gap:0;color:var(--text-primary)}.lyrics-background-fields{border:0;padding:0;margin:0;min-width:0}.lyrics-background-types{display:flex;gap:3px;background:var(--surface-0,#111215);border-radius:6px;padding:3px;margin-bottom:14px}.lyrics-background-types button{flex:1;min-width:0;padding:7px 3px;font-size:11px;border-radius:4px;color:var(--text-muted)}.lyrics-background-types button[aria-pressed=true]{color:var(--text-primary);background:var(--surface-3)}.lyrics-background-preview{aspect-ratio:16/9;border-radius:6px;background:var(--surface-2);display:grid;place-items:center;position:relative;overflow:hidden;color:var(--text-subtle)}.lyrics-background-preview img{width:100%;height:100%;object-fit:cover}.lyrics-background-preview>span{position:absolute;bottom:7px;left:7px;border-radius:4px;padding:3px 6px;background:#000a;color:#fff;font-size:10px}.lyrics-background-file{min-width:0;max-width:100%;display:flex;align-items:center;gap:8px;margin:10px 0}.lyrics-background-file b{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:500}.lyrics-background-actions{display:flex;gap:6px;margin:12px 0}.lyrics-background-actions .s-button{flex:1;justify-content:center;font-size:11px}.lyrics-background-file-input{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}.lyrics-background-grid{min-width:0;max-width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;max-height:150px;overflow:auto;margin:12px 0}.lyrics-background-grid button{min-width:0;border:1px solid var(--border-hair);border-radius:6px;padding:5px;text-align:left}.lyrics-background-grid button[aria-pressed=true]{border-color:var(--accent)}.lyrics-background-grid img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:3px}.lyrics-background-grid span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;margin-top:5px}.lyrics-background-property{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11px;margin:16px 0;color:var(--text-muted)}.lyrics-background-property select{width:110px;padding:7px;background:var(--surface-2);color:var(--text-primary);border-radius:5px}.lyrics-background-note{display:flex;align-items:center;gap:7px;color:var(--text-subtle);font-size:11px;line-height:1.6;margin:12px 0}.lyrics-background-error{font-size:11px;line-height:1.5;color:var(--warning,#e8b59b);margin-top:12px}.lyrics-background-progress{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;margin-top:12px}.lyrics-background-fields:disabled{opacity:.5}
 .lyrics-background-fields :deep(input[type="range"]){appearance:none;height:4px;border-radius:4px;background:#ffffff24;padding:0;accent-color:var(--accent);cursor:pointer}.lyrics-background-fields :deep(input[type="range"]::-webkit-slider-thumb){appearance:none;width:12px;height:12px;background:var(--accent);border:0;border-radius:50%}.lyrics-background-fields :deep(input[type="range"]::-moz-range-thumb){width:12px;height:12px;background:var(--accent);border:0;border-radius:50%}.lyrics-background-popover .studio-check input{accent-color:var(--accent)}

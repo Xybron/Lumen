@@ -11,6 +11,7 @@ import { useWorshipStore } from '@/stores/worship';
 import { useRoute } from 'vue-router';
 import { channelGroup, channelGroupInfo, type ChannelGroup } from '@/lib/channel-groups';
 import { useChannelOperations } from '@/composables/useChannelOperations';
+import { openNewChannel } from '@/composables/useNewChannel';
 import ChannelActionsMenu from './ChannelActionsMenu.vue';
 import { useTimers } from '@/lib/timer-client';
 import { dockTimerStatus } from '@/lib/dock-timer';
@@ -43,7 +44,7 @@ function describe(id:string) { const engine=engines.engineFor(id);return presenc
     <DropdownMenu v-model:open="menuOpen"><DropdownMenuTrigger as-child><button class="channel-group-arrow" :aria-label="`Choose ${info.label} channel`" :title="`${info.label} channels`"><ChevronDown :size="13" /></button></DropdownMenuTrigger><DropdownMenuContent align="start" side="top" :side-offset="8" class="channel-picker-menu">
       <div class="channel-picker-heading">{{info.label}}<span>{{channels.length}}</span></div>
       <div class="channel-picker-list"><DropdownMenuItem v-for="channel in channels" :key="channel.id" :aria-label="`Switch to ${channel.name}`" @select="ops.focus(channel.id)"><component :is="icon" :size="14" /><span class="channel-picker-name">{{channel.name}}<small v-if="describe(channel.id)">{{describe(channel.id)}}</small></span><Check v-if="current.id===channel.id" :size="14" class="text-accent" /></DropdownMenuItem></div>
-      <DropdownMenuSeparator /><DropdownMenuItem :disabled="!identity.can('*','author') || ops.busy.value" @select="ops.create(kind)"><Plus :size="14" />New {{info.single}}</DropdownMenuItem>
+      <DropdownMenuSeparator /><DropdownMenuItem :disabled="!identity.can('*','author') || ops.busy.value" @select="openNewChannel(kind)"><Plus :size="14" />New {{info.single}}</DropdownMenuItem>
       <DropdownMenuItem v-if="!workspace" @select="ops.focus(current.id,{manage:true})"><Settings2 :size="14" />Manage {{info.label.toLowerCase()}}</DropdownMenuItem>
       <template v-if="!workspace"><DropdownMenuSeparator /><DropdownMenuItem class="text-red-300" :disabled="!canDelete" @select="ops.remove(all.map(c=>c.id),kind)"><Trash2 :size="14" />Delete all {{info.label.toLowerCase()}} ({{all.length}})</DropdownMenuItem></template>
     </DropdownMenuContent></DropdownMenu>

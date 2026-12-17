@@ -8,6 +8,7 @@ import { worshipRequest, WorshipRequestError } from '@/lib/worship/api';
 import { MAX_BIBLE_FILE_BYTES, reviewBibleFile, type BibleImportReview } from '@/lib/worship/bible-import';
 import type { BibleVersion } from '../../../../shared/worship';
 import '@/styles/bible-library.css';
+import { Notice } from '@/components/ui/notice';
 
 const open = defineModel<boolean>('open');
 const store = useWorshipStore(), identity = useIdentityStore();
@@ -92,7 +93,7 @@ onBeforeUnmount(() => { fileEpoch++; loadEpoch++; });
       <div ref="body" class="dialog-body bible-library-body" :aria-busy="busy || checking">
         <template v-if="view === 'library'">
           <div v-if="imported" class="bible-notice bible-notice-success" role="status"><CheckCircle2 :size="18" /><div><strong>{{ imported.id }} is ready offline</strong><p>{{ imported.verseCount.toLocaleString() }} {{ imported.verseCount === 1 ? 'verse' : 'verses' }} imported. Choose {{ imported.id }} in Scripture’s Translation menu when you’re ready to use it.</p></div></div>
-          <div v-if="libraryError" class="bible-notice" role="alert"><Info :size="17" /><p>{{ libraryError }}</p><button type="button" class="dialog-action" :disabled="loading" @click="refresh">Retry</button></div>
+          <Notice v-if="libraryError" class="bible-notice" :message="libraryError"><template #actions><button type="button" :disabled="loading" @click="refresh">Retry</button></template></Notice>
           <section class="bible-installed" aria-label="Installed translations">
             <div class="bible-section-heading"><h3 ref="viewHeading" tabindex="-1">On this station <span>{{ installed.length }}</span></h3><button type="button" class="bible-icon-button" aria-label="Refresh translations" title="Refresh translations" :disabled="loading" @click="refresh"><LoaderCircle v-if="loading" class="bible-spin" :size="14" /><RefreshCw v-else :size="14" /></button></div>
             <p class="bible-section-copy">KJV is included with Lumen. Imported translations are stored here too.</p>
@@ -112,7 +113,7 @@ onBeforeUnmount(() => { fileEpoch++; loadEpoch++; });
           <div class="bible-file" :class="{ 'bible-file-empty': !file, 'is-dragging': dragging }" @dragover.prevent="dragging = !busy && canManage" @dragleave.prevent="dragging = false" @drop.prevent="drop">
             <FileJson :size="file ? 21 : 27" aria-hidden="true" /><div><strong>{{ file ? file.name : 'Choose a Bible file' }}</strong><p>{{ file ? `${fileSize} · ${checking ? 'Checking file…' : review ? 'Ready to review' : 'Needs attention'}` : 'Drop a JSON file here · Up to 20 MB' }}</p></div><button type="button" class="dialog-action" :class="{ 'dialog-action-primary': !file }" :disabled="busy || checking || !canManage" @click="fileInput?.click()">{{ file ? 'Change file' : 'Choose file' }}</button>
           </div>
-          <div v-if="error" class="bible-notice bible-notice-error" role="alert"><Info :size="17" /><p>{{ error }}</p></div>
+          <Notice v-if="error" class="bible-notice bible-notice-error" :message="error" />
           <section v-if="review" class="bible-review" aria-label="Translation file review"><div class="bible-review-heading"><span>{{ review.input.version.id }}</span><h4>{{ review.input.version.name }}</h4></div><div class="bible-review-counts"><div><strong>{{ review.verseCount.toLocaleString() }}</strong><span>{{ review.verseCount === 1 ? 'verse' : 'verses' }}</span></div><div><strong>{{ review.bookCount }}</strong><span>{{ review.bookCount === 1 ? 'book' : 'books' }}</span></div></div><p>Only the verses in this file will be available.</p><details class="bible-credit"><summary>Publisher / source credit</summary><p>{{ review.input.version.attribution }}</p></details></section>
           <div v-if="existing && review" class="bible-replacement"><div><Info :size="17" /><h4>{{ existing.id }} is already installed</h4></div><p>Importing this file will replace all {{ existing.verseCount.toLocaleString() }} existing verses with {{ review.verseCount.toLocaleString() }} {{ review.verseCount === 1 ? 'verse' : 'verses' }} from this file.</p><p v-if="review.verseCount < existing.verseCount" class="bible-fewer-verses">This file has fewer verses. Verses missing from it will no longer be available in this translation.</p><label class="bible-check"><input v-model="replace" type="checkbox" :disabled="busy" />Replace the installed {{ existing.id }} with this file.</label></div>
           <label v-if="review" class="bible-check bible-permission"><input v-model="confirmed" type="checkbox" :disabled="busy" /><span>I have permission to use and display this text.</span></label>

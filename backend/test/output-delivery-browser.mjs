@@ -126,10 +126,10 @@ try {
   await until(async () => (await get()).outputs.find(item => item.id === 'screen_main').name === 'Room screen', 'rename commits');
   await nameInput.fill(mainOutput.name); await nameInput.press('Enter');
   await until(async () => (await get()).outputs.find(item => item.id === 'screen_main').name === mainOutput.name, 'rename restored');
-  await dialog.getByLabel(mainOutput.name + ' route', { exact: true }).selectOption('blue');
+  await dialog.getByRole('group', { name: mainOutput.name + ' route', exact: true }).getByRole('radio', { name: /^Blue test scene/ }).check();
   await until(async () => (await get()).outputs.find(item => item.id === 'screen_main').scene?.id === 'blue', 'pinned route saved');
   await dialog.getByRole('button', { name: 'Refresh ' + mainOutput.name + ' from draft', exact: true }).click();
-  await dialog.getByLabel(mainOutput.name + ' route', { exact: true }).selectOption('');
+  await dialog.getByRole('group', { name: mainOutput.name + ' route', exact: true }).getByRole('radio', { name: /^Follow Program/ }).check();
   await until(async () => (await get()).outputs.find(item => item.id === 'screen_main').mode === 'program', 'follow Program restored');
   const firstAudioLabel = (mainOutput.audioEnabled ? 'Mute ' : 'Enable ') + mainOutput.name + ' audio';
   const secondAudioLabel = (mainOutput.audioEnabled ? 'Enable ' : 'Mute ') + mainOutput.name + ' audio';

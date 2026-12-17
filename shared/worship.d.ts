@@ -23,7 +23,9 @@ export interface SongSection { id: string; label: string; text: string }
 export interface Song { id: string; revision: number; title: string; author: string; copyright: string; sections: SongSection[]; showSectionLabels?: boolean; updatedAt: string }
 export interface LyricsSearchHit {
   song: Song;
-  match: { kind: 'title' | 'lyrics'; sectionId: string | null; excerpt: string; corrected: boolean };
+  /** highlights are [start, end) offsets of matched words within excerpt.
+   * partial marks a close match where a typed word was not found. */
+  match: { kind: 'title' | 'lyrics'; sectionId: string | null; excerpt: string; corrected: boolean; partial?: boolean; highlights?: [number, number][] };
 }
 export interface LiveCue { selection: CueSelection; title: string; text: string; reference: string; attribution: string; takenAt: string }
 export interface WorshipTheme { background: string; color: string; size: 'sm' | 'md' | 'lg' | 'xl' | '2xl'; align: 'left' | 'center' | 'right' }

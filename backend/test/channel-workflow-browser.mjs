@@ -10,6 +10,7 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-channel-workflow-'));
@@ -129,6 +130,7 @@ try {
   const fixture = { version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 }, music: { mode: 'off' },
     channels: ['scripture', 'lyrics'].map(kind => ({ id: kind, name: kind === 'scripture' ? 'Scripture' : 'Lyrics', kind, playlistId: `p_${kind}`, defaultMode: 'manual' })),
     playlists: ['scripture', 'lyrics'].map(kind => ({ id: `p_${kind}`, name: kind, items: [] })) };
+  await withStationNotes(request, base, fixture);
   const seeded = await request.put(`${base}/api/content`, { data: fixture }); assert.equal(seeded.status(), 200, await seeded.text());
   const get = async () => (await request.get(`${base}/api/studio`)).json();
   const worship = async id => (await request.get(`${base}/api/worship/channels/${id}`)).json();
@@ -265,7 +267,7 @@ try {
   assert.deepEqual((await get()).program, beforeDesign.program);
   await page.getByRole('button', { name: 'Lower third', exact: true }).click();
   await until(async () => (await get()).scenes.find(s => s.id === 'camera_scripture').layers.find(l => l.id === 'scripture_text').y === 78, 'lower third draft');
-  await page.getByRole('button', { name: 'Full view', exact: true }).click();
+  await page.getByRole('button', { name: 'Full screen', exact: true }).click();
   await until(async () => (await get()).scenes.find(s => s.id === 'camera_scripture').layers.find(l => l.id === 'scripture_text').height === 100, 'full text frame draft');
   assert.deepEqual((await get()).program, beforeDesign.program);
   await page.screenshot({ path: path.join(dir, 'studio-text-inspector.png'), fullPage: true });

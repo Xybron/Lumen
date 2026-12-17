@@ -203,7 +203,7 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   app.use('/api', dataTransfer.router);
   app.use('/api', sharedListening.router);
   app.use('/api', worship.router);
-  app.use('/api', createAuthoringRouter(new AuthoringAssist({remote:authoringRemote, assertAI: () => access.assertFeature('ai-writing')})));
+  app.use('/api', createAuthoringRouter(new AuthoringAssist({remote:authoringRemote, assertAI: () => access.assertFeature('ai-writing'), spell: query => worship.library.spellSongQuery(query)})));
   app.use('/api', notes.router);
   app.use('/api', presentationDocuments.router);
   app.use('/api', createMediaDeleteRouter(production.media));

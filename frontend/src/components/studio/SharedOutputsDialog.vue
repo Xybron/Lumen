@@ -9,6 +9,8 @@ import { useOutputsStore } from '@/stores/outputs';
 import { useStudioStore } from '@/stores/studio';
 import { shortId } from '@/lib/ids';
 import StudioOutputsPanel from './StudioOutputsPanel.vue';
+import { MonitorUp } from 'lucide-vue-next';
+import { Notice } from '@/components/ui/notice';
 
 const route = useRoute(), identity = useIdentityStore(), outputs = useOutputsStore(), studio = useStudioStore();
 const { confirmAction } = useConfirmation();
@@ -62,17 +64,17 @@ function refresh(id: string) {
 
 <template>
   <Dialog :open="outputs.open && canOperate" @update:open="value => { if (!value) outputs.close(); }">
-    <DialogContent class="shared-outputs-dialog">
-      <DialogHeader><DialogTitle>Outputs</DialogTitle><DialogDescription>Choose where your audience watches.</DialogDescription></DialogHeader>
+    <DialogContent class="shared-outputs-dialog" layout="structured">
+      <DialogHeader class="dialog-heading"><span class="dialog-heading-icon" aria-hidden="true"><MonitorUp /></span><div class="dialog-heading-copy"><DialogTitle>Outputs</DialogTitle><DialogDescription>Choose where your audience watches and what each screen shows.</DialogDescription></div></DialogHeader>
       <StudioOutputsPanel v-if="studio.state" ref="panel" :outputs="studio.state.outputs" :scenes="studio.state.scenes" :pending="!!studio.saving" :can-operate="canOperate" :program-name="studio.state.program?.name"
         @add="addOutput" @rename="renameOutput" @route="(id, sceneId) => run(() => studio.command({ type: 'route', outputId: id, sceneId }))"
         @blank="(id, blanked) => run(() => studio.command({ type: 'blank', outputId: id, blanked }))" @audio="audio" @refresh="refresh" @remove="removeOutput" />
-      <p v-else class="outputs-loading" role="status">{{ studio.loading ? 'Loading outputs…' : 'Outputs are unavailable. Reconnect to the station and try again.' }}</p>
+      <div v-else class="dialog-body"><p v-if="studio.loading" class="outputs-loading" role="status">Loading outputs…</p><Notice v-else tone="warning" message="Outputs are unavailable. Reconnect to the station and try again." /></div>
     </DialogContent>
   </Dialog>
 </template>
 
 <style scoped>
-:global(.workspace-dialog-panel.shared-outputs-dialog){width:min(780px,calc(100vw - 24px));max-width:calc(100vw - 24px);background:var(--surface-1);border-color:var(--border-hair);gap:20px}
-.outputs-loading{padding:28px 0;color:var(--text-muted);font-size:12px}
+:global(.workspace-dialog-panel.shared-outputs-dialog){width:min(820px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:min(860px,calc(100dvh - 32px));background:var(--surface-1);border-color:var(--border-hair)}
+.outputs-loading{padding:8px 0;color:var(--text-muted);font-size:12px}
 </style>

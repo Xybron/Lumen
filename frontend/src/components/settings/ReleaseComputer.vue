@@ -6,6 +6,7 @@ import { useAccessStore } from '@/stores/access';
 import { useIdentityStore } from '@/stores/identity';
 import { useConfirmation } from '@/composables/useConfirmation';
 import { navigateWorkspace } from '@/composables/useWorkspaceDock';
+import { Notice } from '@/components/ui/notice';
 const access = useAccessStore(), identity = useIdentityStore(), { confirmAction } = useConfirmation();
 const busy = ref(false), error = ref('');
 const pending = computed(() => access.status?.releasePending);
@@ -32,7 +33,7 @@ async function release() {
     <p class="settings-muted">Signing out alone keeps this computer activated. Releasing it frees your license and signs out all local sessions. Your content stays here; export a station backup if you want to take it with you.</p>
     <div v-if="pending" class="release-computer-pending" role="status"><strong>Waiting for release confirmation</strong><p>Reconnect to the internet and finish the release. Production is paused while Lumen confirms which computer owns the license.</p></div>
     <p v-if="access.status?.releaseBlockedReason" class="settings-muted">{{ access.status.releaseBlockedReason }}</p>
-    <p v-if="error" class="release-computer-error" role="alert">{{ error }}</p>
+    <Notice v-if="error" class="release-computer-error" :message="error" />
     <button class="settings-button" :disabled="busy || !!access.status?.releaseBlockedReason || (!access.status?.canRelease && !pending)" @click="release"><LoaderCircle v-if="busy" :size="15" class="release-computer-spin"/><LogOut v-else :size="15"/>{{ busy ? 'Confirming release…' : pending ? 'Finish release' : 'Sign out & release this computer' }}</button>
     <p class="settings-muted release-computer-help">Can’t access the previous computer? Contact Lumen to reset its activation.</p>
   </section>

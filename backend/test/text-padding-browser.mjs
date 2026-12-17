@@ -8,6 +8,7 @@ import net from 'node:net';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 import ffmpeg from 'ffmpeg-static';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -46,6 +47,7 @@ try {
   const content = { version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 }, music: { mode: 'off' },
     channels: ['lyrics', 'scripture', 'presentation'].map(kind => ({ id: kind, name: kind, kind, playlistId: `p_${kind}`, defaultMode: 'manual' })),
     playlists: ['lyrics', 'scripture', 'presentation'].map(kind => ({ id: `p_${kind}`, name: kind, items: [] })) };
+  await withStationNotes(request, base, content);
   const seeded = await request.put(`${base}/api/content`, { data: content }); assert.equal(seeded.status(), 200, await seeded.text());
   const song = await request.post(`${base}/api/worship/songs`, { data: { id: 'padding_song', title: 'Padding fixture', sections: [{ id: 'verse', label: 'Verse', text: 'PADDING TEST' }] } });
   assert.equal(song.status(), 201, await song.text());

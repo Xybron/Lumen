@@ -10,6 +10,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-listening-input-'));
@@ -95,11 +96,11 @@ try {
   const request = context.request;
   const login = await request.post(`${base}/api/auth/login`, { data: { username: 'admin', password: 'admin' } }); assert.equal(login.status(), 200, await login.text());
   const channels = [{ id: 'scripture', name: 'Scripture', kind: 'scripture' }, { id: 'lyrics', name: 'Lyrics', kind: 'lyrics' }];
-  const saved = await request.put(`${base}/api/content`, { data: {
+  const saved = await request.put(`${base}/api/content`, { data: await withStationNotes(request, base, {
     version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 }, music: { mode: 'off' },
     channels: channels.map(channel => ({ ...channel, playlistId: `p_${channel.id}`, defaultMode: 'manual' })),
     playlists: channels.map(channel => ({ id: `p_${channel.id}`, name: channel.name, items: [] })),
-  } }); assert.equal(saved.status(), 200, await saved.text());
+  }) }); assert.equal(saved.status(), 200, await saved.text());
   const production = async () => (await request.get(`${base}/api/studio`)).json();
   const workspace = async id => (await request.get(`${base}/api/worship/channels/${id}`)).json();
   const studio = await production();

@@ -173,9 +173,13 @@ try {
   await inspector.getByRole('button', { name: 'Italic Lyrics text', exact: true }).click();
   await inspector.getByRole('button', { name: 'Underline Lyrics text', exact: true }).click();
   await edit('Letter spacing', 3); await edit('Line height', 1.6);
-  await field('Text case').selectOption('uppercase');
+  const choose = (group, option) => inspector.getByRole('group', { name: lyricsSelected ? names[group] ?? group : group, exact: true }).getByRole('button', { name: option, exact: true }).click();
+  await choose('Text case', 'Uppercase');
   await inspector.locator('.composition-settings > summary').click();
-  await field('Vertical text alignment').selectOption('bottom');
+  await choose('Lyrics composition', 'Title above');
+  await until(async () => (await getLayer()).lyrics?.layout === 'header', 'Title above layout saves');
+  await choose('Lyrics composition', 'Stacked'); await edit('Lyrics element gap', 18);
+  await choose('Vertical text alignment', 'Align text bottom');
   await inspector.getByRole('button', { name: 'Align lyric lines left', exact: true }).click();
   await inspector.getByRole('button', { name: 'Lyrics text color', exact: true }).click();
   await page.getByLabel('Hex color', { exact: true }).fill('#7dd3fc'); await page.getByLabel('Hex color', { exact: true }).press('Tab');
@@ -189,6 +193,7 @@ try {
     const text = item.lyrics?.body;
     return text?.fontFamily === 'courier' && text.fontSize === 80 && text.fontWeight === 700 && text.italic && text.underline
       && text.letterSpacing === 3 && text.lineHeight === 1.6 && text.textTransform === 'uppercase' && item.verticalAlign === 'bottom' && text.align === 'left'
+      && item.lyrics.layout === 'stack' && item.lyrics.gap === 18
       && text.color === '#7dd3fc' && item.textStroke?.width === 2 && item.textStroke.color === '#18283a'
       && item.textShadow?.blur === 8 && item.textShadow.offsetX === 3 && item.textShadow.offsetY === 5;
   }, 'all typography settings persist');

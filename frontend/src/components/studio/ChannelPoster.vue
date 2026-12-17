@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { channelText } from '@/lib/studio/channel-overlay';
 import { channelPosterLayout, notesPosterSlideLayout, scripturePosterLayout, lyricsPosterLayout } from '@/lib/studio/channel-poster-layout';
 import { textCss } from '@/lib/studio/text-style';
+import { presentationFrame } from '@/lib/presentation-slide';
 import type { Item } from '@/types';
 import type { SceneLayer } from '../../../../shared/production';
 
@@ -14,13 +15,15 @@ const designed = computed(() => {
   return render?.(props.item, props.layer, props.layer.width * 19.2, props.layer.height * 10.8) ?? null;
 });
 const notesSlide = computed(() => !props.overlay && props.item.type === 'notes');
-const notesBlocks = computed(() => notesSlide.value ? notesPosterSlideLayout(props.item) : []);
+// A slide reflows to the layer's shape exactly as Program draws it (compositor);
+// an overlay is laid out in the layer's own pixels.
+const frame = computed(() => props.overlay ? { width: props.layer.width * 19.2, height: props.layer.height * 10.8 }
+  : presentationFrame(props.layer.width * 19.2, props.layer.height * 10.8));
+const notesBlocks = computed(() => notesSlide.value ? notesPosterSlideLayout(props.item, frame.value) : []);
 // Measuring is event-driven, at design resolution. No resize loop, playback
 // engine, media stream, or animation frame is needed for a sidebar thumbnail.
 const layout = computed(() => {
-  const item = props.item, layer = props.layer;
-  const width = props.overlay ? layer.width * 19.2 : 1920;
-  const height = props.overlay ? layer.height * 10.8 : 1080;
+  const item = props.item, layer = props.layer, { width, height } = frame.value;
   return channelPosterLayout(item, width, height,
     props.overlay ? layer.fontSize : ({ sm: 42, md: 54, lg: 68, xl: 82, '2xl': 100 })[item.typography?.size ?? 'lg'],
     props.overlay ? layer.fontWeight : item.typography?.weight ?? 500, props.overlay ? layer : {});
@@ -32,9 +35,10 @@ const image = computed(() => {
   if (props.overlay && !visual.value || !bg || !['image', 'video'].includes(bg.kind)) return;
   return props.posterForMedia?.(bg.src, bg.kind as 'image' | 'video');
 });
-const width = computed(() => props.overlay ? props.layer.width * 19.2 : 1920);
-const height = computed(() => props.overlay ? props.layer.height * 10.8 : 1080);
-const scale = computed(() => props.overlay ? 1 : props.layer.width / 100);
+const width = computed(() => frame.value.width);
+const height = computed(() => frame.value.height);
+// Frame pixels to scene pixels: 1 for an overlay, the reflow scale for a slide.
+const scale = computed(() => props.overlay ? 1 : props.layer.width * 19.2 / frame.value.width);
 const align = computed(() => props.overlay ? props.layer.align : props.item.typography?.align ?? 'center');
 const backgroundStyle = computed(() => props.overlay ? {} : {
   background: background.value?.kind === 'gradient' ? background.value.gradient : background.value?.color ?? '#121820',
@@ -53,8 +57,8 @@ const textClip = computed(() => {
     <div v-if="!overlay && background?.overlayOpacity" class="poster-shade" :style="{ opacity: background.overlayOpacity }" />
     <div v-if="notesSlide" class="poster-channel-text-region">
       <div v-for="(block, i) in notesBlocks" :key="i" class="poster-channel-text" :style="{
-        left: (block.x - (block.align === 'center' ? block.width / 2 : block.align === 'right' ? block.width : 0)) / 19.2 + '%',
-        width: block.width / 19.2 + '%', top: block.y / 10.8 + '%',
+        left: (block.x - (block.align === 'center' ? block.width / 2 : block.align === 'right' ? block.width : 0)) / width * 100 + '%',
+        width: block.width / width * 100 + '%', top: block.y / height * 100 + '%',
         fontSize: block.fontSize * scale / 19.2 + 'cqw', lineHeight: block.lineHeight / block.fontSize,
         letterSpacing: block.tracking * scale / 19.2 + 'cqw', fontWeight: block.weight, color: block.color, textAlign: block.align,
       }">{{ block.lines.join('\n') }}</div>
@@ -82,7 +86,9 @@ const textClip = computed(() => {
 .poster-channel { position: absolute; inset: 0; overflow: hidden; }
 .poster-channel img,.poster-shade { position: absolute; inset: 0; width: 100%; height: 100%; }
 .poster-shade { background: #000; }
-.poster-channel-text { position: absolute; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Lines arrive already wrapped by the same layout Program uses. Re-wrapping
+   them here would add a line whenever small-size text renders a hair wider. */
+.poster-channel-text { position: absolute; white-space: pre; }
 .poster-channel-text-region { position: absolute; inset: 0; }
 .poster-video-name { position: absolute; inset: 0; display: grid; place-items: center; padding: 5%; text-align: center; font-size: 2.4cqw; color: #a5b2b9; background: #12191c; }
 </style>

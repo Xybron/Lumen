@@ -8,6 +8,7 @@ import { dataTransferApi, TRANSFER_FILE_LIMIT } from '@/lib/data-transfer-api';
 import { useContentStore } from '@/stores/content';
 import { useIdentityStore } from '@/stores/identity';
 import type { ClearPreview, ClearResult, TransferCatalog, TransferCounts, TransferItem, TransferPreview, TransferResult, TransferSelection } from '../../../../shared/data-transfer';
+import { Notice } from '@/components/ui/notice';
 
 type Category = 'bibles' | 'songs' | 'presentations' | 'notes' | 'media' | 'scenes' | 'recordings' | 'setlists' | 'clips';
 type Mode = 'export' | 'import' | 'clear';
@@ -221,7 +222,7 @@ onBeforeUnmount(() => { disposed = true; operation++; controller?.abort(); if (!
           <dl class="transfer-review-counts"><div v-for="row in reviewRows" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.count.toLocaleString() }}</dd></div><div v-if="clearReview.counts.settings"><dt>Display settings</dt><dd>Reset to defaults</dd></div></dl>
           <p class="transfer-backup-notice"><FileArchive :size="15" />Lumen will save a backup of the selected data before clearing it.</p>
           <div v-if="clearReview.warnings.length" class="transfer-review-notes"><h4>Dependencies and changes</h4><ul class="transfer-notes"><li v-for="(note, index) in clearReview.warnings" :key="index">{{ note }}</li></ul></div>
-          <div v-if="clearReview.blockers.length" class="transfer-clear-blockers" role="alert" data-testid="transfer-clear-blockers"><b>Some selected data cannot be cleared yet.</b><ul class="transfer-notes"><li v-for="(blocker, index) in clearReview.blockers" :key="index">{{ blocker }}</li></ul><p>Go back and adjust your selection, then review it again.</p></div>
+          <Notice v-if="clearReview.blockers.length" class="transfer-clear-blockers" data-testid="transfer-clear-blockers" title="Some selected data cannot be cleared yet."><ul class="transfer-notes"><li v-for="(blocker, index) in clearReview.blockers" :key="index">{{ blocker }}</li></ul><p>Go back and adjust your selection, then review it again.</p></Notice>
           <label v-else class="transfer-clear-confirm"><span>Type <b>CLEAR</b> to confirm this selection.</span><input v-model="clearText" data-testid="transfer-clear-confirmation" aria-label="Type CLEAR to confirm" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="CLEAR" :disabled="!!busy" /></label>
         </section>
         <template v-else>
@@ -266,7 +267,7 @@ onBeforeUnmount(() => { disposed = true; operation++; controller?.abort(); if (!
         </template>
         <div class="transfer-messages">
           <p v-if="busy" class="transfer-progress" role="status" aria-live="polite"><SkeletonIndicator />{{ progress }}</p>
-          <p v-if="error" class="transfer-error" role="alert" data-testid="transfer-error">{{ error }}<button v-if="mode !== 'import' && !catalog && !busy" type="button" @click="loadCatalog">Try again</button></p>
+          <Notice v-if="error" class="transfer-error" data-testid="transfer-error" :message="error"><template #actions><button v-if="mode !== 'import' && !catalog && !busy" type="button" @click="loadCatalog">Try again</button></template></Notice>
           <p v-if="success" class="transfer-success" role="status"><CheckCircle2 :size="16" />{{ success }}</p>
           <p class="transfer-scope">Accounts, device connections and live output settings stay on this station.</p>
         </div>

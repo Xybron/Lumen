@@ -2,7 +2,8 @@
 import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { Skeleton, LoadingSkeleton, SkeletonIndicator } from '@/components/ui/skeleton';
-import { Film, Image as ImageIcon, Music2, RotateCw, TriangleAlert } from 'lucide-vue-next';
+import { Film, Image as ImageIcon, Music2, RotateCw } from 'lucide-vue-next';
+import { Notice } from '@/components/ui/notice';
 
 type AssetMetadata = { width?: number; height?: number; duration?: number };
 const props = withDefaults(defineProps<{
@@ -123,12 +124,7 @@ function failed(event: Event) {
         </LoadingSkeleton>
       </template>
 
-      <div v-else-if="failure" class="preview-message" role="alert">
-        <TriangleAlert :size="25" :stroke-width="1.4" aria-hidden="true" />
-        <strong>Preview unavailable</strong>
-        <p>{{ failure }}</p>
-        <button type="button" class="preview-retry" @click="reset"><RotateCw :size="13" aria-hidden="true" /> Try again</button>
-      </div>
+      <Notice v-else-if="failure" class="preview-message" layout="panel" tone="warning" title="Preview unavailable" :message="failure"><template #actions><button type="button" @click="reset"><RotateCw :size="12" aria-hidden="true" />Try again</button></template></Notice>
 
       <div v-else class="preview-message preview-empty">
         <EmptyStateIcon :subject="kind === 'audio' ? 'audio' : 'media'" />

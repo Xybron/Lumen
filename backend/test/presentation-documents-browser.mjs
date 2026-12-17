@@ -8,6 +8,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-documents-browser-'));
@@ -25,6 +26,7 @@ try {
   const context = await browser.newContext({ viewport: { width: 1512, height: 982 } }), request = context.request;
   assert.equal((await request.post(`${base}/api/auth/login`, { data: { username: 'admin', password: 'admin' } })).status(), 200);
   const fixture = { version: 2, updatedAt: new Date().toISOString(), settings: {}, music: { mode: 'off' }, channels: [{ id: 'documents', name: 'Document presentation', kind: 'presentation', playlistId: 'deck', defaultMode: 'manual' }], playlists: [{ id: 'deck', name: 'Document presentation', items: [] }] };
+  await withStationNotes(request, base, fixture);
   assert.equal((await request.put(`${base}/api/content`, { data: fixture })).status(), 200);
   const content = async () => (await (await request.get(`${base}/api/content`)).json()).playlists[0];
   const untouchedProgram = await (await request.get(`${base}/api/studio`)).json();
@@ -32,7 +34,8 @@ try {
   await pdfPage.setContent('<style>@page{size:1280px 720px;margin:0}body{margin:0}section{height:720px;box-sizing:border-box;padding:80px;color:white;background:#8b2a68;font:48px Arial;break-after:page}section:last-child{background:#214c66;break-after:auto}</style><section>Prayer focus<br><h1>We gather together</h1></section><section><h1>Closing reflection</h1>We move forward with purpose.</section>');
   const pdf = await pdfPage.pdf({ preferCSSPageSize: true, printBackground: true }); await pdfPage.close();
   page = await context.newPage(); page.on('pageerror', error => errors.push(error.message)); page.setDefaultTimeout(15000);
-  await page.goto(base); await page.getByRole('main', { name: 'Slide editor' }).waitFor();
+  // A fresh launch opens Studio; a link with a hash keeps the channel workspace.
+  await page.goto(`${base}/#channels`); await page.getByRole('main', { name: 'Slide editor' }).waitFor();
   const openImport = async label => { await page.getByRole('button', { name: 'New slide', exact: true }).first().click(); await page.locator('.content-chooser').getByRole('button', { name: new RegExp(`^${label}`) }).click(); await page.getByRole('heading', { name: `Import ${label}`, exact: true }).waitFor(); };
   await openImport('PowerPoint');
   await page.getByLabel('Choose PowerPoint document').setInputFiles(path.join(root, 'backend/test/fixtures/presentation-static.pptx'));

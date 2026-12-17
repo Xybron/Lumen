@@ -21,6 +21,15 @@ export function layerAlignment(layer: LayerGeometry, alignment: LayerAlignment):
   }
 }
 
+/** The placement a layer sits at exactly, so the inspector can mark it as chosen. */
+export function matchingLayerPreset(layer: LayerGeometry, presets: readonly LayerPreset[],
+  geometry: (preset: LayerPreset) => Partial<LayerGeometry>): LayerPreset | null {
+  return presets.find(preset => {
+    const target = geometry(preset);
+    return (['x', 'y', 'width', 'height'] as const).every(key => target[key] === undefined || Math.abs(target[key]! - layer[key]) < .01);
+  }) ?? null;
+}
+
 export function layerPreset(layer: LayerGeometry, preset: LayerPreset): LayerGeometry {
   if (preset === 'full') return { x: 0, y: 0, width: 100, height: 100 };
   if (preset === 'lower-third') return { x: 5, y: 78, width: 90, height: 16 };

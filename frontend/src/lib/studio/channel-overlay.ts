@@ -65,8 +65,7 @@ export function layoutChannelOverlay(item: Item, width: number, height: number, 
   };
   const lineHeight = style.lineHeight ?? 1.24;
   const maxSize = Math.max(1, Math.min(requestedSize, contentHeight / lineHeight));
-  let result: OverlayTextBlock[] = [];
-  for (let size = maxSize; ; size = Math.max(1, size - 1)) {
+  const build = (size: number) => {
     const blocks: OverlayTextBlock[] = [];
     const add = (text: string, fontSize: number, fontWeight: number, opacity: number) => {
       if (text) blocks.push({ lines: wrap(text, fontSize, fontWeight), fontSize, fontWeight, top: 0, lineHeight: fontSize * lineHeight, opacity });
@@ -77,13 +76,24 @@ export function layoutChannelOverlay(item: Item, width: number, height: number, 
     add(credit, Math.max(1, size * .4), 400, .68);
     const gap = Math.min(12, size * .22);
     const totalHeight = blocks.reduce((sum, block) => sum + block.lines.length * block.lineHeight, 0) + Math.max(0, blocks.length - 1) * gap;
-    result = blocks;
-    if (totalHeight <= contentHeight || size <= 1) {
-      const remaining = Math.max(0, contentHeight - totalHeight);
-      let top = insets.top + (style.verticalAlign === 'top' ? 0 : style.verticalAlign === 'bottom' ? remaining : remaining / 2);
-      for (const block of blocks) { block.top = top; top += block.lines.length * block.lineHeight + gap; }
-      break;
+    return { blocks, gap, totalHeight };
+  };
+  // The largest of maxSize, maxSize − 1, … (never below 1) that fits. Text
+  // only grows taller with size, so a binary search finds the same size in a
+  // few layouts instead of one per pixel, which keeps live resizing smooth.
+  let fitted = build(maxSize);
+  if (fitted.totalHeight > contentHeight && maxSize > 1) {
+    const lastStep = Math.ceil(maxSize - 1), sizeAt = (step: number) => Math.max(1, maxSize - step);
+    let low = 1, high = lastStep;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (build(sizeAt(middle)).totalHeight <= contentHeight) high = middle; else low = middle + 1;
     }
+    fitted = build(sizeAt(low));
   }
-  return { padding: insets.left, insets, contentWidth, contentHeight, blocks: result };
+  const { blocks, gap, totalHeight } = fitted;
+  const remaining = Math.max(0, contentHeight - totalHeight);
+  let top = insets.top + (style.verticalAlign === 'top' ? 0 : style.verticalAlign === 'bottom' ? remaining : remaining / 2);
+  for (const block of blocks) { block.top = top; top += block.lines.length * block.lineHeight + gap; }
+  return { padding: insets.left, insets, contentWidth, contentHeight, blocks };
 }

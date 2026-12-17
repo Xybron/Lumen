@@ -8,6 +8,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 import ffmpeg from 'ffmpeg-static';
 import sharp from 'sharp';
 
@@ -70,6 +71,7 @@ try {
   saved.channels = [{ id: 'video_channel', name: 'Video presentation', kind: 'presentation', playlistId: 'video_playlist', defaultMode: 'manual' }];
   saved.playlists = [{ id: 'video_playlist', name: 'Video presentation', items: [{ id: 'video_slide', type: 'video', title: 'Welcome video', durationMs: 2000, background: { kind: 'video', src: video.libraryPath, fit: 'contain', muted: true } }] }];
   saved.music = { ...saved.music, current: audio.libraryPath, queue: [audio.libraryPath] };
+  await withStationNotes(request, base, saved);
   await json(await request.put(`${base}/api/content`, { data: saved }));
   // Rehydrate the client after replacing the fixture's channels directly.
   // Refreshing Media alone does not reload the already-mounted channel store.

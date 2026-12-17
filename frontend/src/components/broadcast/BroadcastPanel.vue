@@ -10,6 +10,7 @@ import { useIdentityStore } from '@/stores/identity';
 import type { BroadcastDestinationId, BroadcastProfile, BroadcastSinkState } from '../../../../shared/broadcast';
 import { PROGRAM_MONITOR_OUTPUT_ID } from '../../../../shared/program-monitor.js';
 import '@/styles/broadcast.css';
+import { Notice } from '@/components/ui/notice';
 
 const broadcast = useBroadcastStore(), identity = useIdentityStore();
 const phase = ref<'main' | 'start' | 'stop'>('main');
@@ -233,9 +234,9 @@ function shortcuts(event: KeyboardEvent) { if (event.key === 'Enter' && (event.c
             <p v-if="configFor('instagram')?.enabled" class="broadcast-caption">End the live video in Instagram first, then end the stream here.</p>
           </section>
         </template>
-        <p v-if="broadcast.snapshot?.session?.error" class="broadcast-error" role="alert"><CircleAlert :size="14" /><span>{{ broadcast.snapshot.session.error }}</span></p>
-        <p v-if="broadcast.offlineBlocked" class="broadcast-error" role="status">Offline · Online destinations need internet. Turn them off to use local Watch. Local recording remains available.</p>
-        <p v-if="broadcast.error" class="broadcast-error" role="alert"><CircleAlert :size="14" /><span>{{ broadcast.error }}</span><button v-if="!config" type="button" class="broadcast-text-button" @click="broadcast.refresh()">Retry</button></p>
+        <Notice v-if="broadcast.snapshot?.session?.error" class="broadcast-error" :message="broadcast.snapshot.session.error" />
+        <Notice v-if="broadcast.offlineBlocked" class="broadcast-error" tone="warning" title="Offline" message="Online destinations need internet. Turn them off to use local Watch. Local recording remains available." />
+        <Notice v-if="broadcast.error" class="broadcast-error" :message="broadcast.error"><template #actions><button v-if="!config" type="button" @click="broadcast.refresh()">Retry</button></template></Notice>
       </div>
       <footer v-if="config" class="broadcast-panel-footer">
         <div class="broadcast-footer-status" role="status">

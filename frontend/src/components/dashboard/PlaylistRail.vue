@@ -2,6 +2,7 @@
 import ChannelRail from '@/components/channel/ChannelRail.vue';
 import ChannelActionsMenu from '@/components/channel/ChannelActionsMenu.vue';
 import { useChannelOperations } from '@/composables/useChannelOperations';
+import { openNewChannel } from '@/composables/useNewChannel';
 import { useConfirmation } from '@/composables/useConfirmation';
 import { computed, nextTick, ref, useTemplateRef } from 'vue';
 import { Plus, Trash2, Pencil, Settings as SettingsIcon, ListVideo, NotebookPen } from 'lucide-vue-next';
@@ -196,7 +197,7 @@ const emit = defineEmits<{ (e: 'open-settings'): void }>();
         <input v-model="newName" autofocus :disabled="busy" :aria-label="notesMode ? 'Notes channel name' : 'Presentation name'" class="w-full rounded-lg bg-white/[0.06] border border-hairglow px-3 py-2 text-xs text-white placeholder:text-white/35 outline-none focus:border-accent/60 transition-colors" :placeholder="notesMode ? 'e.g. Sunday notes…' : 'Presentation name…'" @keydown.escape.prevent="adding = false" />
         <div class="flex gap-2"><Button type="button" variant="ghost" size="sm" :disabled="busy" @click="adding = false">Cancel</Button><Button type="submit" variant="accent" size="sm" class="flex-1" :disabled="busy || !newName.trim()">Create</Button></div>
       </form>
-      <Button v-else variant="default" size="md" class="w-full justify-start !text-xs" :disabled="!canCreate" @click="adding = true">
+      <Button v-else variant="default" size="md" class="w-full justify-start !text-xs" :disabled="!canCreate" @click="notesMode ? adding = true : openNewChannel('presentation')">
         <Plus :size="14" />
         {{ notesMode ? 'New notes channel' : 'New presentation' }}
       </Button>

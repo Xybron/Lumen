@@ -4,6 +4,7 @@ import { ArrowUpRight, Check, Clock3, LoaderCircle, Sparkles } from 'lucide-vue-
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { useAccessStore } from '@/stores/access';
 import type { UpgradeRequest, UpgradeRequestResult } from '../../../../shared/distribution';
+import { Notice } from '@/components/ui/notice';
 const access = useAccessStore();
 const open = ref(false), loading = ref(false), loaded = ref(false), submitting = ref(false), error = ref('');
 const request = ref<UpgradeRequest | null>(null);
@@ -75,7 +76,7 @@ onMounted(() => void load());
         </template>
         <p v-if="loading" role="status" class="upgrade-note"><LoaderCircle :size="14" class="animate-spin"/>Checking your request…</p>
         <p v-else-if="!pending" class="upgrade-note">No payment is taken here. Your workspace stays on Free until the upgrade is approved and activated.</p>
-        <p v-if="error" role="alert" class="upgrade-error">{{ error }}</p>
+        <Notice v-if="error" class="upgrade-error" :message="error" />
         <div class="upgrade-actions">
           <button v-if="pending" ref="doneButton" type="button" class="settings-button upgrade-success-done" @click="open=false">Done<Check :size="15" /></button>
           <button v-else type="button" class="settings-button" :disabled="submitting" @click="open=false">Not now</button>

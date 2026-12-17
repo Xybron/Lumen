@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { seedStationContent } from './station-notes.mjs';
 import { NotesStore } from '../dist/notes-store.js';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
@@ -17,12 +18,6 @@ let server,browser,page,logs='';const errors=[],checks=[],outputActions=[];
 async function until(fn,label,timeout=15000){const end=Date.now()+timeout;let last;while(Date.now()<end){try{if(await fn())return;}catch(error){last=error;}await new Promise(resolve=>setTimeout(resolve,70));}throw new Error(`Timed out: ${label} ${last?.message||''}`);}
 function withNotes(fn){const notes=new NotesStore(path.join(directory,'notes.db'));try{return fn(notes);}finally{notes.close();}}
 try{
-  server=spawn(process.execPath,['backend/dist/server.js'],{cwd:root,env:{...environment,PORT:String(port),HOST:'127.0.0.1',LUMEN_DATA_DIR:directory,LUMEN_RENDERER_URL:base},stdio:['ignore','pipe','pipe']});
-  server.stdout.on('data',bytes=>logs+=bytes);server.stderr.on('data',bytes=>logs+=bytes);
-  await until(async()=>(await fetch(`${base}/api/studio`)).ok,'isolated station');
-  browser=await chromium.launch({executablePath:process.env.LUMEN_CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
-  const context=await browser.newContext({viewport:{width:1512,height:982}});context.setDefaultTimeout(12000);
-  const request=context.request;assert.equal((await request.post(`${base}/api/auth/login`,{data:{username:'admin',password:'admin'}})).status(),200);
   const fixture={version:2,updatedAt:new Date().toISOString(),settings:{transitionMs:0},music:{mode:'off'},
     channels:[{id:'notes',name:'Notes',kind:'notes',playlistId:'notes-deck',defaultMode:'manual'},
       {id:'guest',name:'Guest notes',kind:'notes',playlistId:'guest-deck',defaultMode:'manual'},
@@ -34,7 +29,13 @@ try{
       {id:'presentation-deck',name:'Presentation',items:[{id:'slide',type:'text',title:'Welcome',body:'Published welcome.',durationMs:120000}]},
       {id:'scripture-deck',name:'Scripture',items:[]},{id:'lyrics-deck',name:'Lyrics',items:[]}],
     sources:[],destinations:[],routes:[],program:{programSourceId:null,previewSourceId:null}};
-  const seeded=await request.put(`${base}/api/content`,{data:fixture});assert.equal(seeded.status(),200,await seeded.text());
+  await seedStationContent(directory,fixture);
+  server=spawn(process.execPath,['backend/dist/server.js'],{cwd:root,env:{...environment,PORT:String(port),HOST:'127.0.0.1',LUMEN_DATA_DIR:directory,LUMEN_RENDERER_URL:base},stdio:['ignore','pipe','pipe']});
+  server.stdout.on('data',bytes=>logs+=bytes);server.stderr.on('data',bytes=>logs+=bytes);
+  await until(async()=>(await fetch(`${base}/api/studio`)).ok,'isolated station');
+  browser=await chromium.launch({executablePath:process.env.LUMEN_CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+  const context=await browser.newContext({viewport:{width:1512,height:982}});context.setDefaultTimeout(12000);
+  const request=context.request;assert.equal((await request.post(`${base}/api/auth/login`,{data:{username:'admin',password:'admin'}})).status(),200);
   const content=async()=>(await request.get(`${base}/api/content`)).json(),initialContent=await content();
   const production=async()=>(await request.get(`${base}/api/studio`)).json(),initialProgram=(await production()).program;
   const message=Array.from({length:70},(_,index)=>`Private point ${String(index+1).padStart(2,'0')}: keep these words ready for the next part of the message.`).join('\n');

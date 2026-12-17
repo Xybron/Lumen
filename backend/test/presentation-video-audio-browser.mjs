@@ -7,6 +7,7 @@ import net from 'node:net';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 import ffmpeg from 'ffmpeg-static';
 import WebSocket from 'ws';
 
@@ -53,6 +54,7 @@ try {
     channels: [{ id: 'conference', name: 'Conference', kind: 'presentation', playlistId: 'p_conference', defaultMode: 'manual' }],
     playlists: [{ id: 'p_conference', name: 'Conference', items: [slide] }] };
   const putContent = async content => { const r = await request.put(`${base}/api/content`, { data: content }); assert.equal(r.status(), 200, await r.text()); return r.json(); };
+  await withStationNotes(request, base, body);
   let content = await putContent(body);
   const state = await (await request.get(`${base}/api/studio`)).json();
   state.sources = [{ id: 'conference_source', name: 'Conference', kind: 'channel', channelId: 'conference', loop: false,

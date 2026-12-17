@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
+import { observePosterWidth, POSTER_SCALE, POSTER_WIDTH } from '@/lib/studio/poster-scale';
 import { sampleAnimation } from '@/lib/studio/animation';
 import { ensureScenePosterMedia, scenePosterMedia } from '@/lib/studio/scene-poster-media';
 import { textCss } from '@/lib/studio/text-style';
@@ -15,6 +16,17 @@ const props = withDefaults(defineProps<{ scene: StudioScene; sources?: StudioSou
   channels?: Record<string, { item?: Item; textChannel: boolean; notesChannel?: boolean }>; posterForMedia?: (path: string | undefined, kind: 'image' | 'video') => string | undefined;
   sourceStills?: Readonly<Record<string, string>>;
   previewMedia?: boolean; streamForSource?: (id: string) => MediaStream | null }>(), { animationTime: null, animationLayerId: null, previewMedia: false });
+// Lay out at design size and scale the whole scene, so text wraps exactly as
+// Program draws it (see poster-scale.ts). cqw units resolve to design pixels.
+const root = ref<HTMLElement>(), scale = ref(0);
+let unobserve: (() => void) | undefined;
+onMounted(() => {
+  const element = root.value!;
+  scale.value = element.clientWidth / POSTER_WIDTH;
+  unobserve = observePosterWidth(element, width => { scale.value = width / POSTER_WIDTH; });
+});
+onBeforeUnmount(() => unobserve?.());
+provide(POSTER_SCALE, scale);
 // The immediate poster watcher evaluates layers (and timerId) during setup.
 const content = useContentStore();
 const layers = computed(() => props.scene.layers.filter(layer => {
@@ -58,7 +70,8 @@ function styleFor(layer: SceneLayer) {
 }
 </script>
 <template>
-  <div class="scene-poster" :style="{ backgroundColor: scene.background, backgroundImage: scene.backgroundGradient || undefined }" aria-hidden="true">
+  <div ref="root" class="scene-poster" :style="{ backgroundColor: scene.background, backgroundImage: scene.backgroundGradient || undefined }" aria-hidden="true">
+   <div class="scene-poster-stage" :style="{ transform: `scale(${scale})` }">
     <div v-for="layer in layers" :key="layer.id" class="poster-layer" :data-layer-id="layer.id" :style="styleFor(layer)">
       <div class="layer-fill" :style="{ background: layer.background, backgroundImage: layer.backgroundGradient || undefined, opacity: layer.fillOpacity ?? 1 }">
       <img v-if="layer.mediaBackground && backgroundPoster(layer)" class="layer-media-background" :src="backgroundPoster(layer)" :style="{ objectFit: layer.mediaBackground.fit, objectPosition: `${(layer.mediaBackground.position?.x ?? .5) * 100}% ${(layer.mediaBackground.position?.y ?? .5) * 100}%`, filter: `brightness(${1 - layer.mediaBackground.dim})` }" loading="lazy" decoding="async" draggable="false" alt="" />
@@ -76,10 +89,12 @@ function styleFor(layer: SceneLayer) {
       <video v-else-if="previewMedia && stream(layer.sourceId)" :srcObject="stream(layer.sourceId)" :style="layerMediaCss(layer)" muted autoplay playsinline />
       <div v-else-if="layer.kind === 'source'" class="source-placeholder" :class="{ 'channel-overlay-placeholder': sourceFor(layer.sourceId)?.kind === 'channel' && layer.channelStyle === 'overlay' }"><span>{{ sourceFor(layer.sourceId)?.name ?? 'Source' }}<small v-if="previewMedia">{{ sourceFor(layer.sourceId)?.kind === 'channel' && layer.channelStyle === 'overlay' ? 'Channel overlay · content updates from its channel' : 'Source placeholder · live output is unchanged' }}</small></span></div>
     </div>
+   </div>
   </div>
 </template>
 <style scoped>
-.scene-poster { position: absolute; inset: 0; container-type: inline-size; overflow: hidden; }
+.scene-poster { position: absolute; inset: 0; overflow: hidden; }
+.scene-poster-stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; container-type: inline-size; }
 .poster-layer { position: absolute; display: flex; align-items: center; overflow: hidden; line-height: 1.24; }
 .poster-layer > span { position: relative; z-index: 1; white-space: pre-wrap; padding: 0 .4cqw; width: 100%; }
 .poster-text-area { position: absolute; display: flex; z-index: 1; min-width: 0; min-height: 0; }

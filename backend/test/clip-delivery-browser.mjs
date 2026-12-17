@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 import ffmpeg from 'ffmpeg-static';
 import sharp from 'sharp';
 
@@ -189,6 +190,7 @@ try {
   const content = await json(await admin.request.get(`${base}/api/content`));
   content.playlists = [{ id: 'pl_delivery_a', name: 'Presentation A', items: [] }, { id: 'pl_delivery_b', name: 'Presentation B', items: [] }];
   content.channels = [{ id: 'chnl_delivery_a', name: 'Presentation A', kind: 'presentation', playlistId: 'pl_delivery_a', defaultMode: 'manual' }, { id: 'chnl_delivery_b', name: 'Presentation B', kind: 'presentation', playlistId: 'pl_delivery_b', defaultMode: 'manual' }];
+  await withStationNotes(admin.request, base, content);
   await json(await admin.request.put(`${base}/api/content`, { data: content }));
   const studio = await production(); studio.sources.push({ id: 'delivery_main', name: 'Persistent Main audio', kind: 'audio', url: 'media/music/persistent-main.wav', loop: true, audio: { muted: true, volume: .65, mode: 'follow', delayMs: 35 } }); studio.masterVolume = .75; studio.masterMuted = false;
   await json(await admin.request.put(`${base}/api/studio`, { data: studio }));

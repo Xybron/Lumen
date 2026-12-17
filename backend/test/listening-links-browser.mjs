@@ -8,9 +8,11 @@ import net from 'node:net';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright-core';
+import {skipNotesMigration} from './station-notes.mjs';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const dir=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-listening-links-'));
+await skipNotesMigration(dir);
 const port=await new Promise(resolve=>{const probe=net.createServer();probe.listen(0,'127.0.0.1',()=>{const port=probe.address().port;probe.close(()=>resolve(port));});});
 const base=`http://127.0.0.1:${port}`;
 const environment=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^(LUMEN_|VPS_|MEDIA_ENGINE_|SUPABASE_|POWERSYNC_|VITE_|NODE_OPTIONS$|NODE_PATH$|ELECTRON_RUN_AS_NODE$)/i.test(key)));

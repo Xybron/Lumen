@@ -20,6 +20,7 @@ import { useContentStore } from '@/stores/content';
 import { useStudioStore } from '@/stores/studio';
 import type { SlideshowConfig, StudioSource } from '../../../../shared/production';
 import type { MediaLibraryAsset } from '../../../../shared/media-library';
+import { Notice } from '@/components/ui/notice';
 
 const open = defineModel<boolean>('open', { required: true });
 const props = defineProps<{ sourceId?: string | null }>();
@@ -610,7 +611,7 @@ async function saveProperties() {
                 </div>
                 <input ref="uploadInput" class="source-file-input" type="file" :accept="mediaAccept[mediaKind]" aria-label="Upload media" data-testid="source-media-upload" tabindex="-1" :disabled="adding" @change="fileChanged" />
               </div>
-              <p v-if="libraryError" class="source-library-error" role="alert">{{ libraryError }}<button type="button" @click="loadFiles">Try again</button></p>
+              <Notice v-if="libraryError" class="source-library-error" :message="libraryError"><template #actions><button type="button" @click="loadFiles">Try again</button></template></Notice>
               <LoadingSkeleton v-if="listing && !files.length" class="source-grid-loading" label="Loading media library"><div v-for="n in 6" :key="n" class="source-card-skeleton" aria-hidden="true"><Skeleton class="source-card-image-skeleton" height="auto" :radius="6" /><Skeleton :width="n%2 ? '78%' : '62%'" :height="10" /><Skeleton width="42%" :height="8" /></div></LoadingSkeleton>
               <div v-else-if="matchingFiles.length" class="source-media-grid" :class="{ 'audio-grid': mediaKind === 'audio' }" data-testid="source-media-grid" role="group" aria-label="Media library" @keydown="galleryKeys">
                 <button v-for="file in matchingFiles" :key="file.path" type="button" class="source-asset" :class="{ selected: url === file.path }" :aria-label="'Select ' + mediaFileLabel(file)" :aria-pressed="url === file.path" :disabled="adding" :title="mediaFileLabel(file)" @click="choose(file)">
@@ -644,7 +645,7 @@ async function saveProperties() {
               </div>
               <div v-if="uploading" class="source-upload-progress" role="status" aria-live="polite"><div><span>{{ progress >= 100 ? 'Saving to library…' : 'Uploading… ' + progress + '%' }}</span><button type="button" @click="stopUpload" aria-label="Cancel upload"><X :size="13" /></button></div><progress :value="progress" max="100" aria-label="Upload progress" /><small>Your preview is ready. Add once the file is saved.</small></div>
               <p v-if="preparingVideo" class="source-preparation-note" role="status">Video saved. Preparing Windows playback in the background. You can {{ editing ? 'save changes' : 'add it' }} now.</p>
-              <p v-if="preparationError" class="source-form-error" role="alert">{{ preparationError }}</p>
+              <Notice v-if="preparationError" class="source-form-error" :message="preparationError" />
               <label class="studio-field source-name-field">Name<input v-model="name" placeholder="Name this source" maxlength="100" required :disabled="adding" @input="nameEdited = true" /></label>
               <fieldset v-if="['video', 'audio'].includes(kind)" class="source-playback-settings" :disabled="adding">
                 <legend>Playback</legend>
@@ -700,7 +701,7 @@ async function saveProperties() {
                 <label v-if="kind === 'camera'" class="studio-check camera-audio-toggle"><input v-model="withAudio" type="checkbox" :disabled="adding" /><Mic :size="14" />Include audio</label>
                 <label v-if="kind === 'microphone' || (kind === 'camera' && withAudio)" class="studio-field">Audio device<select v-model="audioDevice" aria-label="Audio device" :disabled="adding || accessingDevices"><option value="">Default audio input</option><option v-if="audioDevice && !audioInputs.some(device => device.deviceId === audioDevice)" :value="audioDevice" disabled>{{ audioMissing ? 'Audio device disconnected' : 'Saved audio input' }}</option><option v-for="(device, i) in audioInputs" :key="device.deviceId" :value="device.deviceId">{{ device.label || 'Audio input ' + (i + 1) }}</option></select></label>
                 <div v-if="kind === 'microphone'" class="source-device-actions"><button type="button" class="s-button" :disabled="adding || accessingDevices" @click="enableDevices"><SkeletonIndicator v-if="accessingDevices" />{{ accessingDevices ? 'Requesting access…' : 'Enable device access' }}</button><button type="button" class="source-small-icon" aria-label="Refresh devices" title="Refresh devices" :disabled="adding || accessingDevices || refreshingDevices" @click="refreshDevices"><SkeletonIndicator v-if="refreshingDevices" /><RefreshCw v-else :size="13" /></button></div>
-                <p v-if="videoMissing || audioMissing || deviceAccessError || deviceError" class="source-form-error" role="alert">{{ videoMissing || audioMissing ? 'Device disconnected. Reconnect it or choose another.' : deviceAccessError || deviceError }}</p>
+                <Notice v-if="videoMissing || audioMissing || deviceAccessError || deviceError" class="source-form-error" :message="videoMissing || audioMissing ? 'Device disconnected. Reconnect it or choose another.' : deviceAccessError || deviceError" />
                 <details class="source-connection-help">
                   <summary><CircleHelp :size="13" />{{ kind === 'channel' ? 'About channel sources' : 'Connection help' }}</summary>
                   <div v-if="kind === 'camera'"><p>Camera HDMI → capture card → USB.</p><p>Auto prefers 1080p at 30 fps. The preview shows the delivered format; available resolution and frame-rate combinations depend on the device.</p><p>Allow camera access in browser and system settings. Install the card’s driver if it is missing.</p><p>Unexpected background on Mac? In the menu bar’s Video menu, turn off Background for your browser.</p><p>For HDMI audio, choose the card’s audio input. Keep this tab open during your production.</p></div>
@@ -712,7 +713,7 @@ async function saveProperties() {
           </section>
         </div>
         <footer class="source-footer">
-          <p v-if="error" class="source-form-error" role="alert">{{ error }}</p>
+          <Notice v-if="error" class="source-form-error" :message="error" />
           <p class="source-target-note"><span />{{ targetHint }}</p>
           <div class="dialog-actions"><button type="button" class="s-button" :disabled="adding" @click="open = false">Cancel</button><button type="submit" class="s-button primary" :disabled="!canAdd"><SkeletonIndicator v-if="adding" />{{ editing ? (adding ? 'Saving…' : 'Save changes') : (adding ? 'Adding source…' : 'Add to Studio') }}</button></div>
         </footer>

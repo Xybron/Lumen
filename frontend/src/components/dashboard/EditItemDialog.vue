@@ -17,6 +17,7 @@ import { computePrayerLabels } from '@/lib/prayers';
 import BackgroundLayer from '@/components/live/BackgroundLayer.vue';
 import MediaImagePicker from '@/components/media/MediaImagePicker.vue';
 import BackgroundPresetPicker from '@/components/appearance/BackgroundPresetPicker.vue';
+import { Notice } from '@/components/ui/notice';
 import { mediaAssetReference } from '@/lib/media-library';
 import { useIdentityStore } from '@/stores/identity';
 import { useWorkspaceNavigationGuard, workspaceNavigating } from '@/composables/useWorkspaceDock';
@@ -42,7 +43,8 @@ const LAYOUTS: { value: NonNullable<Item['layout']>; label: string; description:
 ];
 const ALIGNMENTS = [{ value: 'left', label: 'Align left', icon: AlignLeft }, { value: 'center', label: 'Align center', icon: AlignCenter }, { value: 'right', label: 'Align right', icon: AlignRight }] as const;
 
-const props = defineProps<{ open: boolean; item: Item | null; playlistId?: string }>();
+/** `creating`: the item is an unsaved draft that is only added on save. */
+const props = defineProps<{ open: boolean; item: Item | null; playlistId?: string; creating?: boolean }>();
 const emit = defineEmits<{
   (e: 'update:open', v: boolean): void;
   (e: 'save', item: Item): void;
@@ -50,13 +52,14 @@ const emit = defineEmits<{
 
 const draft = ref<Item | null>(null);
 const drafts = useWorkspaceDraftCache<Item>('slides');
-const draftCacheKey = computed(() => JSON.stringify([props.playlistId ?? '', props.item?.id]));
+const draftCacheKey = computed(() => JSON.stringify([props.playlistId ?? '', props.item?.id, props.creating ? 'new' : 'saved']));
 const content = useContentStore();
 const playlist = computed(() => content.playlists.find(p => p.id === props.playlistId));
 const groups = computed(() => playlist.value ? groupOptions(playlist.value) : []);
-const prayerLabel = computed(() => draft.value && playlist.value ? computePrayerLabels(playlist.value.items)[draft.value.id]?.display : undefined);
+// A new slide is numbered as it will be once added at the end.
+const prayerLabel = computed(() => draft.value && playlist.value ? computePrayerLabels(props.creating ? [...playlist.value.items, draft.value] : playlist.value.items)[draft.value.id]?.display : undefined);
 const contentType = computed(() => ['image','video'].includes(draft.value?.type ?? '') ? 'image' : draft.value?.type === 'prayer-sub' ? 'prayer' : draft.value?.type);
-const types = computed(() => { const values: {value:ItemType;label:string}[] = [{value:'prayer',label:'Prayer'},{value:'image',label:'Media'},{value:'notes',label:'Notes'}]; if (draft.value && !['prayer','prayer-sub','image','video','notes'].includes(draft.value.type)) values.push({value:draft.value.type,label:'Existing '+draft.value.type}); return values; });
+const types = computed(() => { const values: {value:ItemType;label:string}[] = [{value:'prayer',label:'Prayer'},{value:'text',label:'Text'},{value:'image',label:'Media'},{value:'notes',label:'Notes'}]; if (draft.value && !['prayer','prayer-sub','text','image','video','notes'].includes(draft.value.type)) values.push({value:draft.value.type,label:'Existing '+draft.value.type}); return values; });
 const identity = useIdentityStore();
 const imagePickerOpen = ref(false);
 const backgrounds = ref<MediaLibraryFile[]>([]);
@@ -107,7 +110,8 @@ watch(
 useWorkspaceNavigationGuard(() => {
   if (!props.open) return true;
   if (uploading.value || readingDuration.value) return false;
-  if (draft.value) drafts.save(draftCacheKey.value, draft.value);
+  // A new slide gets a fresh id each time, so its draft could never be reopened.
+  if (draft.value && !props.creating) drafts.save(draftCacheKey.value, draft.value);
   return true;
 });
 function setOpen(value: boolean) {
@@ -243,11 +247,18 @@ async function setNaturalDuration(path: string): Promise<number | null> {
   }
 }
 
+const mediaMissing = computed(() => (draft.value?.type === 'image' || draft.value?.type === 'video') &&
+  (draft.value.background?.kind !== draft.value.type || !draft.value.background.src));
+const showMediaRequired = ref(false);
+watch(mediaMissing, missing => { if (!missing) showMediaRequired.value = false; });
+watch(() => props.open, open => { if (open) showMediaRequired.value = false; });
+const saveLabel = computed(() => uploading.value ? 'Uploading…' : readingDuration.value ? 'Reading video…' : props.creating ? 'Add slide' : 'Save');
+const footerNote = computed(() => props.creating ? 'Nothing is added until you choose Add slide' : 'Changes stay in this editor until saved');
 function save() {
   if (uploading.value || readingDuration.value) return;
-  if ((draft.value?.type === 'image' || draft.value?.type === 'video') &&
-      (draft.value.background?.kind !== draft.value.type || !draft.value.background.src)) {
-    toast.error(`Choose ${draft.value.type === 'video' ? 'a video' : 'an image'} before saving this slide.`);
+  if (mediaMissing.value) {
+    showMediaRequired.value = true;
+    document.querySelector<HTMLElement>('.slide-editor-dialog .media-required')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     return;
   }
   if (draft.value) emit('save', draft.value);
@@ -263,8 +274,8 @@ function save() {
       <DialogHeader class="slide-edit-header">
         <div class="editor-heading-icon"><Layers3 :size="20" /></div>
         <div>
-          <DialogTitle class="editor-title">Edit slide</DialogTitle>
-          <DialogDescription class="editor-description">Shape your content. See it as your audience will.</DialogDescription>
+          <DialogTitle class="editor-title">{{ creating ? 'New slide' : 'Edit slide' }}</DialogTitle>
+          <DialogDescription class="editor-description">{{ creating ? 'Design it and check the preview before it joins the presentation.' : 'Shape your content. See it as your audience will.' }}</DialogDescription>
         </div>
       </DialogHeader>
 
@@ -274,7 +285,7 @@ function save() {
             <div class="section-heading"><FileText :size="15" /><h3 id="slide-content-heading">Content</h3><span class="section-hint">What’s on screen</span></div>
             <div class="type-switch" role="group" aria-label="Slide type">
               <button v-for="t in types" :key="t.value" type="button" :aria-pressed="contentType === t.value" @click="contentType !== t.value && changeType(t.value)">
-                <Sparkles v-if="t.value === 'prayer'" :size="15" /><Images v-else-if="t.value === 'image'" :size="15" /><FileText v-else :size="15" />{{ t.label }}
+                <Sparkles v-if="t.value === 'prayer'" :size="15" /><Type v-else-if="t.value === 'text'" :size="15" /><Images v-else-if="t.value === 'image'" :size="15" /><FileText v-else :size="15" />{{ t.label }}
               </button>
             </div>
             <div v-if="draft.document" class="document-source"><FileText :size="16" /><span><strong>{{ draft.document.type === 'pdf' ? 'PDF' : 'PowerPoint' }}</strong> · {{ draft.document.sourceName }}<small>Slide {{ draft.document.page }} of {{ draft.document.totalPages }}</small></span></div>
@@ -329,7 +340,8 @@ function save() {
             <div v-if="mediaChoices.length" class="media-grid" role="group" aria-label="Recent media">
               <button v-for="b in mediaChoices" :key="b.path" type="button" :aria-label="`Use ${mediaFileLabel(b)}`" :title="mediaFileLabel(b)" :aria-pressed="draft.background?.src === b.path" @click="pickBackground(b.path)"><img v-if="b.thumbnail || mediaExtensions.image.test(b.name)" :src="mediaUrl(b.thumbnail || b.path)" alt="" loading="lazy" /><Film v-else :size="20" /><span v-if="draft.background?.src === b.path" class="asset-check"><Check :size="11" /></span></button>
             </div>
-            <p v-if="isMediaSlide && !draft.background?.src" class="field-help media-empty">Choose or upload {{ draft.type === 'video' ? 'a video' : 'an image' }} to finish this slide.</p>
+            <Notice v-if="showMediaRequired" class="media-required" tone="warning" :message="`Choose or upload ${draft.type === 'video' ? 'a video' : 'an image'} to ${creating ? 'add' : 'save'} this slide.`" />
+            <p v-else-if="isMediaSlide && !draft.background?.src" class="field-help media-empty">Choose or upload {{ draft.type === 'video' ? 'a video' : 'an image' }} to finish this slide.</p>
 
             <div v-if="draft.background && ['image', 'video'].includes(draft.background.kind)" class="editor-field fit-field">
               <span class="field-label">Fit<span class="field-optional">How media fills the screen</span></span>
@@ -356,13 +368,13 @@ function save() {
           <div class="preview-heading"><span><Monitor :size="15" />Audience preview</span><span class="preview-live"><i />Live update</span></div>
           <div class="preview-canvas"><PreviewSurface :item="draft" :prayer-label="prayerLabel" /></div>
           <div class="preview-meta"><span class="preview-slide-title">{{ draft.title || 'Untitled slide' }}</span><span class="preview-format">16:9<span>·</span>{{ previewLayout }}</span></div>
-          <div class="preview-note"><Layers3 :size="15" /><p>Your audience sees this design.<br /><span>Save, then send to Program when you’re ready.</span></p></div>
+          <div class="preview-note"><Layers3 :size="15" /><p>Your audience sees this design.<br /><span>{{ creating ? 'Add it, then send it to Program when you’re ready.' : 'Save, then send to Program when you’re ready.' }}</span></p></div>
         </aside>
       </div>
 
       <footer class="slide-edit-footer" data-slot="dialog-footer">
-        <span class="footer-note"><span />Changes stay in this editor until saved</span>
-        <div class="footer-actions"><Button variant="ghost" @click="setOpen(false)">Cancel</Button><Button class="editor-save" :disabled="uploading || readingDuration" @click="save">{{ uploading ? 'Uploading…' : readingDuration ? 'Reading video…' : 'Save' }}</Button></div>
+        <span class="footer-note"><span />{{ footerNote }}</span>
+        <div class="footer-actions"><Button variant="ghost" @click="setOpen(false)">Cancel</Button><Button class="editor-save" :disabled="uploading || readingDuration" @click="save"><Plus v-if="creating && !uploading && !readingDuration" :size="15" />{{ saveLabel }}</Button></div>
       </footer>
     </DialogContent>
   </Dialog>

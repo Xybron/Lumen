@@ -8,6 +8,7 @@ import { useConfirmation } from '@/composables/useConfirmation';
 import { useWorkspaceNavigationGuard } from '@/composables/useWorkspaceDock';
 import { loadStationWorkspace, type StationWorkspace } from '@/lib/team/workspace';
 import '@/styles/team.css';
+import { Notice } from '@/components/ui/notice';
 
 const team = useTeamStore(), { confirmAction } = useConfirmation();
 const profile = ref(''), savedProfile = ref(''), error = ref(''), notice = ref(''), busy = ref(false);
@@ -94,7 +95,7 @@ async function copy() {
       <p v-else class="sharing-message">Ask a workspace owner to change shared preparation access.</p>
       <details class="sharing-section"><summary>Connection details</summary><dl><dt>Shared workspace ID</dt><dd>{{ team.teamId || 'No workspace selected' }}</dd><dt>Station workspace ID</dt><dd>{{ station?.id || 'Unavailable' }}</dd><dt>Sync status</dt><dd>{{ team.syncState }}</dd></dl></details>
     </template>
-    <p v-if="team.initError || error" class="sharing-error" role="alert">{{ error || team.initError }}</p><p v-if="notice" class="sharing-status" role="status">{{ notice }}</p>
+    <Notice v-if="team.initError || error" class="sharing-error" :message="error || team.initError" /><p v-if="notice" class="sharing-status" role="status">{{ notice }}</p>
   </div>
 </template>
 

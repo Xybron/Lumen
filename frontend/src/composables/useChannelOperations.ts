@@ -11,6 +11,7 @@ import { useSharedListeningStore } from '@/stores/shared-listening';
 import { useConfirmation } from './useConfirmation';
 import { navigateWorkspace } from './useWorkspaceDock';
 import { channelGroup, channelGroupInfo, type ChannelGroup } from '@/lib/channel-groups';
+import type { Item } from '@/types';
 
 export const channelOperationBusy = ref(false);
 // Manage lands on the channel's controls while retaining any suspended editor.
@@ -44,6 +45,20 @@ export function useChannelOperations() {
       });
     } catch (error) { toast.error((error as Error).message); }
     finally { channelOperationBusy.value = false; }
+  }
+  /** Creates a channel, and optionally its first slide, without leaving the
+   * current view, so a dialog can still show a failure; open it with focus().
+   * Throws when the channel was not saved. */
+  async function add(kind: ChannelGroup, name: string, firstItem?: Partial<Item>) {
+    if (!identity.can('*', 'author')) throw new Error('Your role can view channels but not create them.');
+    if (channelOperationBusy.value) throw new Error('Another channel change is still finishing. Try again in a moment.');
+    channelOperationBusy.value = true;
+    try {
+      const created = await content.addChannel(name.trim() || `Untitled ${channelGroupInfo(kind).single}`, kind);
+      if (firstItem && !await content.addItem(created.playlistId, firstItem))
+        toast.warning('The presentation was created, but its first slide could not be saved.');
+      return created;
+    } finally { channelOperationBusy.value = false; }
   }
   async function duplicate(id: string) {
     if (['scripture','notes'].includes(content.channels.find(channel => channel.id === id)?.kind ?? '') || channelOperationBusy.value || !canEdit(id) || !identity.can('*', 'author')) return;
@@ -116,5 +131,5 @@ export function useChannelOperations() {
     } catch (error) { toast.error((error as Error).message); }
     finally { channelOperationBusy.value = false; }
   }
-  return { focus, create, duplicate, remove, canEdit, busy: channelOperationBusy };
+  return { focus, create, add, duplicate, remove, canEdit, busy: channelOperationBusy };
 }

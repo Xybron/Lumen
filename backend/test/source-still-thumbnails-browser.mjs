@@ -8,6 +8,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-source-stills-'));
@@ -117,8 +118,8 @@ try {
   const context = await browser.newContext({ viewport: { width: 1500, height: 1000 } });
   const api = context.request;
   await json(await api.post(base + '/api/auth/login', { data: { username: 'admin', password: 'admin' } }));
-  await json(await api.put(base + '/api/content', { data: { version: 2, updatedAt: new Date().toISOString(),
-    settings: {}, music: { mode: 'off' }, channels: [], playlists: [] } }));
+  await json(await api.put(base + '/api/content', { data: await withStationNotes(api, base, { version: 2, updatedAt: new Date().toISOString(),
+    settings: {}, music: { mode: 'off' }, channels: [], playlists: [] }) }));
   const get = async () => json(await api.get(base + '/api/studio'));
   const command = async command => { const state = await get(); return json(await api.post(base + '/api/studio/command', { data: { revision: state.revision, command } })); };
   const state = await get();

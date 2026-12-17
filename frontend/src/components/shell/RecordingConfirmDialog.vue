@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import { Circle, FolderOpen, LoaderCircle, Monitor, Volume2, VolumeX, X } from 'lucide-vue-next';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { Notice } from '@/components/ui/notice';
 const props=defineProps<{open:boolean;busy:boolean;programName:string;muted:boolean;blocked:string}>();
 const emit=defineEmits<{'update:open':[open:boolean];confirm:[]}>();
 const cancel=ref<HTMLButtonElement|null>(null);
@@ -23,7 +24,7 @@ function keys(event:KeyboardEvent){
           <div><VolumeX v-if="muted" :size="16"/><Volume2 v-else :size="16"/><span>{{muted?'Output audio is muted':'Program audio mix'}}</span></div>
         </div>
         <p class="record-confirm-destination"><FolderOpen :size="15"/><span>Saved in <strong>Recordings</strong>, ready to review and edit.</span></p>
-        <p v-if="blocked" class="record-confirm-error" role="alert">{{blocked}}</p>
+        <Notice v-if="blocked" class="record-confirm-error" :message="blocked" />
         <div class="record-confirm-actions">
           <button ref="cancel" type="button" class="record-confirm-button" :disabled="busy" @click="close">Cancel</button>
           <button type="button" class="record-confirm-button record-confirm-start" :disabled="busy||!!blocked" @click="emit('confirm')"><LoaderCircle v-if="busy" :size="15" class="animate-spin"/><Circle v-else :size="14"/>{{busy?'Starting…':'Start recording'}}</button>

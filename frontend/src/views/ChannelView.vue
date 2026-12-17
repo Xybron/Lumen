@@ -39,7 +39,7 @@ const creatingNote = ref(false);
 
 const editing = ref<Item | null>(null);
 const editDestination = ref<{ channelId: string; playlistId: string } | null>(null);
-const editOpen = ref(false);
+const editOpen = ref(false), creatingSlide = ref(false);
 const notesOpen = ref(false), notesRefreshKey = ref(0);
 watch(notesOpen, open => { if (!open) notesRefreshKey.value++; });
 const editingChannel = computed(() => content.channels.find(c => c.id === editDestination.value?.channelId) ?? null);
@@ -82,12 +82,25 @@ function openEdit(item: Item, channelId = channel.value?.id) {
   if (!playlist?.items.some(slide => slide.id === item.id)) return;
   editing.value = item.type === 'notes' ? notesRoot(playlist.items, item) : item;
   editDestination.value = { channelId: destination.id, playlistId: destination.playlistId };
+  creatingSlide.value = false;
   if (item.type === 'notes') notesOpen.value = true; else editOpen.value = true;
+}
+/** A new slide opens as a draft and is only added when the operator saves it. */
+function openCreate(draft: Item, channelId = channel.value?.id) {
+  const destination = content.channels.find(c => c.id === channelId);
+  if (!destination || !identity.can(destination.id, 'author') || presence.controlledByOther(destination.id)) return;
+  editing.value = draft;
+  editDestination.value = { channelId: destination.id, playlistId: destination.playlistId };
+  creatingSlide.value = true;
+  editOpen.value = true;
 }
 async function saveEdit(item: Item) {
   const destination = editDestination.value;
   if (!destination || !identity.can(destination.channelId, 'author') || presence.controlledByOther(destination.channelId)) return;
-  await content.updateItem(destination.playlistId, item.id, item);
+  if (!creatingSlide.value) { await content.updateItem(destination.playlistId, item.id, item); return; }
+  const added = await content.addItem(destination.playlistId, item);
+  // Keep the operator's work if the save failed: reopen the same draft.
+  if (!added) openCreate(item, destination.channelId);
 }
 async function newNotesCreation() {
   const destination=notesDestination.value;
@@ -138,7 +151,7 @@ onMounted(async () => {
     <div class="presentation-center flex flex-col gap-2 sm:gap-3 min-h-0 min-w-0">
       <MobileTransportStrip v-if="!notesMode" />
       <NotesLibrary v-if="notesMode && channel" :channel="channel" :items="[]" :sources="notesSources" :can-edit="notesSources.length > 0" :can-create="!!notesDestination" :creating="creatingNote" :refresh-key="notesRefreshKey" @create="newNotesCreation" @edit="openEdit" />
-      <ChannelEditor v-else :channel="channel" :notes-refresh-key="notesRefreshKey" @edit="openEdit" @open-shortcuts="shortcutsOpen = true" />
+      <ChannelEditor v-else :channel="channel" :notes-refresh-key="notesRefreshKey" @edit="openEdit" @create="openCreate" @open-shortcuts="shortcutsOpen = true" />
     </div>
 
     <div v-if="!notesMode && mdUp" ref="upcomingDesktop" class="min-h-0 min-w-0 flex flex-col" />
@@ -159,7 +172,7 @@ onMounted(async () => {
     <Teleport v-if="!notesMode && playlistTarget" :to="playlistTarget"><PlaylistRail @open-settings="settingsOpen = true; closeSheets()" /></Teleport>
     <Teleport v-if="!notesMode && upcomingTarget" :to="upcomingTarget"><UpNextRail /></Teleport>
 
-    <EditItemDialog v-model:open="editOpen" :item="editing" :playlist-id="editDestination?.playlistId" @save="saveEdit" />
+    <EditItemDialog v-model:open="editOpen" :item="editing" :playlist-id="editDestination?.playlistId" :creating="creatingSlide" @save="saveEdit" />
     <NotesWorkspaceDialog v-model:open="notesOpen" :channel="editingChannel" :item="editing" :series="editingSeries" :commit="commitNotes" />
     <SettingsDialog v-model:open="settingsOpen" />
     <ShortcutsDialog v-model:open="shortcutsOpen" />

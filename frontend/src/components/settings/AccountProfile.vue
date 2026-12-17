@@ -9,6 +9,7 @@ import { useAccessStore } from '@/stores/access';
 import { useIdentityStore } from '@/stores/identity';
 import { useConfirmation } from '@/composables/useConfirmation';
 import { useWorkspaceNavigationGuard } from '@/composables/useWorkspaceDock';
+import { Notice } from '@/components/ui/notice';
 
 const access = useAccessStore();
 const identity = useIdentityStore(), { confirmAction } = useConfirmation();
@@ -86,7 +87,7 @@ onBeforeUnmount(() => { alive = false; generation++; clearPasswords(); window.re
         <label class="settings-field">Username<input :value="identity.me?.username ?? ''" aria-label="Account username" autocomplete="username" aria-describedby="settings-profile-help" readonly /></label>
       </div>
       <p id="settings-profile-help" class="settings-muted account-profile-help">Your display name is saved on this computer. Your sign-in email stays the same.</p>
-      <div v-if="profileError" id="settings-profile-error" class="settings-message settings-message-error" role="alert"><p>{{ profileError }}</p></div>
+      <Notice v-if="profileError" id="settings-profile-error" class="settings-message settings-message-error" :message="profileError" />
       <div class="settings-form-footer">
         <p class="settings-muted">{{ profileDirty ? 'You have unsaved changes.' : 'Your personal account on this station.' }}</p>
         <div class="settings-actions">
@@ -103,7 +104,7 @@ onBeforeUnmount(() => { alive = false; generation++; clearPasswords(); window.re
         <label class="settings-field">New password<input v-model="newPassword" type="password" autocomplete="new-password" aria-label="New account password" aria-describedby="settings-password-guidance" minlength="8" maxlength="1024" required :disabled="!identity.me || busy" /><small id="settings-password-guidance" class="settings-muted">At least 8 characters</small></label>
         <label class="settings-field">Confirm new password<input v-model="repeatPassword" type="password" autocomplete="new-password" aria-label="Confirm new account password" :aria-describedby="passwordError ? 'settings-password-error' : undefined" minlength="8" maxlength="1024" required :disabled="!identity.me || busy" /></label>
       </div>
-      <div v-if="passwordError" id="settings-password-error" class="settings-message settings-message-error" role="alert"><p>{{ passwordError }}</p></div>
+      <Notice v-if="passwordError" id="settings-password-error" class="settings-message settings-message-error" :message="passwordError" />
       <div class="settings-form-footer">
         <p class="settings-muted">Changing your password signs out your other sessions.</p>
         <div class="settings-actions"><button class="settings-button" type="submit" :disabled="!identity.me || busy || !passwordDirty"><SkeletonIndicator v-if="passwordBusy" />{{ passwordBusy ? 'Updating…' : 'Change password' }}</button></div>

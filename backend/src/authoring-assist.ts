@@ -11,6 +11,7 @@ import { ProductionError } from './production-store.js';
 import { WebSongDiscovery } from './web-song-discovery.js';
 import { pastedLyricURL, type readLyricPage } from './lyric-web-page.js';
 import type { CleanupAction, CleanupResult, OnlineSong, OnlineSongPreview } from '../../shared/authoring.js';
+import { CatalogueMatcher, baseTitle, catalogueQuery, catalogueWords, recordingTitle, similarity } from './catalogue-match.js';
 
 const normalize = (s: string) => s.normalize('NFKC').toLocaleLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const heading = /^(?:\[([^\]]{1,80})\]|((?:verse|chorus|pre[- ]?chorus|bridge|refrain|intro|outro|interlude|tag)(?:\s+\d+)?):?)$/i;
@@ -46,23 +47,33 @@ export async function textAIKey(environment: NodeJS.ProcessEnv = process.env, fi
   for (const file of files) { try { const key = parseEnv(await fs.readFile(file, 'utf8')).OPENAI_API_KEY?.trim(); if (key) return key; } catch { /* Never log credentials. */ } }
   return '';
 }
-interface Dependencies { assertAI?: () => void; remote?:CloudAuthoring; fetch?: typeof fetch; key?: () => Promise<string>; openAIKey?: () => Promise<string>; model?: string; page?: typeof readLyricPage }
+/** spell: the query in the station library's own spelling, or null. */
+interface Dependencies { assertAI?: () => void; remote?:CloudAuthoring; fetch?: typeof fetch; key?: () => Promise<string>; openAIKey?: () => Promise<string>; model?: string; page?: typeof readLyricPage; spell?: (query: string) => string | null }
+interface Hint { title: string; artist: string }
+const ONLINE_RESULTS = 5;
+const HINT_PROMPT = 'Identify up to three likely real song titles from this partial title or remembered lyric fragment. The query may contain typos, phonetic spellings, missing apostrophes, words run together, and Twi, Akan, Ga or Ewe words typed with plain letters (e for ɛ, o for ɔ). The last word may still be incomplete. Prioritize worship and gospel songs, including Ghanaian and Nigerian gospel, when ambiguous. Give each title in its usual published spelling. Do not supply lyrics or invent songs. Leave artist empty for hymns or an incomplete title unless the query explicitly names an artist. Return {"songs":[{"title":"title","artist":"artist or empty"}]}, or an empty songs array if uncertain.';
+function compareRanks(left: number[], right: number[]) {
+  for (let index = 0; index < Math.max(left.length, right.length); index++) { const difference = (left[index] ?? 0) - (right[index] ?? 0); if (difference) return difference; }
+  return 0;
+}
 export class AuthoringAssist {
   private fetcher: typeof fetch;
   private key: () => Promise<string>;
   private openAIKey: () => Promise<string>;
   private model?: string;
   private remote?:CloudAuthoring;
+  private spell?: (query: string) => string | null;
   private assertAI: () => void;
   private queries = new Map<string, { until: number; value: OnlineSong[] }>();
   private tracks = new Map<number, { until: number; value: TrackRecord }>();
+  private lookups = new Map<string, { until: number; value: TrackRecord[] }>();
   private previews = new Map<number | string, { until: number; value: OnlineSongPreview }>();
   private web: WebSongDiscovery;
   constructor(options: Dependencies = {}) {
     this.assertAI = options.assertAI ?? (() => {});
     this.fetcher = options.fetch ?? fetch; this.key = options.key ?? assemblyKey;
     this.openAIKey = options.openAIKey ?? (options.key ? async () => '' : textAIKey);
-    this.remote = options.remote;
+    this.remote = options.remote; this.spell = options.spell;
     this.model = options.model ?? process.env.LUMEN_TEXT_MODEL;
     this.web = new WebSongDiscovery({ key: this.openAIKey, json: this.json.bind(this), complete: this.complete.bind(this), page: options.page });
   }
@@ -127,56 +138,121 @@ export class AuthoringAssist {
     this.tracks.set(track.id, { until: Date.now() + 10 * 60_000, value: track });
   }
   private async lookup(params: URLSearchParams, signal?: AbortSignal): Promise<TrackRecord[]> {
-    const raw = await this.json(`https://lrclib.net/api/search?${params}`, { headers: { 'User-Agent': 'Lumen/1.0 (song discovery)' } }, signal);
+    const url = `https://lrclib.net/api/search?${params}`, cached = this.lookups.get(url);
+    if (cached && cached.until > Date.now()) return cached.value;
+    const raw = await this.json(url, { headers: { 'User-Agent': 'Lumen/1.0 (song discovery)' } }, signal);
     if (!Array.isArray(raw)) throw new ProductionError(502, 'Song search returned an invalid response.');
-    return raw.slice(0, 30).flatMap(value => { const p = Track.safeParse(value); return p.success && !p.data.instrumental && originalLyrics(p.data) ? [p.data] : []; });
+    const value = raw.slice(0, 30).flatMap(value => { const p = Track.safeParse(value); return p.success && !p.data.instrumental && originalLyrics(p.data) ? [p.data] : []; });
+    if (this.lookups.size >= 200) this.lookups.delete(this.lookups.keys().next().value!);
+    this.lookups.set(url, { until: Date.now() + 5 * 60_000, value });
+    return value;
   }
+  /** Likely real titles for a misspelled title or remembered lyric. Never
+   * rejects, so it can run beside catalogue lookups. */
+  private async hints(query: string, signal?: AbortSignal): Promise<{ songs: Hint[]; error?: unknown }> {
+    try {
+      const raw = await this.complete(HINT_PROMPT, { query }, 400, signal);
+      const parsed = z.object({ songs: z.array(z.object({ title: z.string().trim().min(1).max(160), artist: z.string().max(160) })).max(3) }).safeParse(raw);
+      return { songs: parsed.success ? parsed.data.songs : [] };
+    } catch (error) { return { songs: [], error }; }
+  }
+  /** Catalogue search that forgives typos, sound-alike spellings, an unfinished
+   * last word and remembered lyrics. Lookups run in parallel waves and stop as
+   * soon as a title clearly matches; every result is checked against the words. */
   async search(query: string, signal?: AbortSignal): Promise<OnlineSong[]> {
     const key = normalize(query), cached = this.queries.get(key);
     if (cached && cached.until > Date.now()) return cached.value;
-    const words = key.split(' ');
-    const matchesWords = (input: string[], value: string) => {
-      const tokens = normalize(value).split(' ');
-      return input.every((word, index) => tokens.some(token => index === input.length - 1 ? token.startsWith(word) : token === word));
+    const text = catalogueQuery(query), words = catalogueWords(text);
+    if (!words.length) return [];
+    const separated = text.match(/^(.+?)\s+(?:[-–—]|by)\s+(.+)$/i);
+    // A named artist is a constraint, not a word that must be in the lyrics:
+    // "Number One - Dunsin" or "Dunsin Oyekan - Number One".
+    const sides = separated ? [[separated[1], separated[2]], [separated[2], separated[1]]].map(([title, artist]) => ({ title: title.trim(), artist: artist.trim(), titleWords: catalogueWords(title), artistWords: catalogueWords(artist) })) : [];
+    let spelled: string | null = null;
+    try { const value = this.spell?.(text); if (value && normalize(value) !== normalize(text)) spelled = value; } catch { /* Library spelling help is optional. */ }
+    const matcher = new CatalogueMatcher(), failures: unknown[] = [], requests = new Map<string, Promise<TrackRecord[]>>();
+    const request = (params: Record<string, string>) => {
+      const search = new URLSearchParams(params), id = search.toString();
+      if (!requests.has(id)) requests.set(id, this.lookup(search, signal).catch(error => { failures.push(error); return []; }));
+      return requests.get(id)!;
     };
-    const separated = query.match(/^(.+?)\s+(?:[-–—]|by)\s+(.+)$/i);
-    const parts = separated ? [separated[1].trim(), separated[2].trim()] as const : null;
-    const orientations = parts ? [parts, [parts[1], parts[0]] as const] : [];
-    const scopedMatches = (track: TrackRecord) => orientations.some(([title, artist]) => matchesWords(normalize(title).split(' '), track.trackName) && matchesWords(normalize(artist).split(' '), track.artistName));
-    const titleMatches = (track: TrackRecord) => matchesWords(words, track.trackName);
-    const metadataMatches = (track: TrackRecord) => parts ? scopedMatches(track) : matchesWords(words, `${track.trackName} ${track.artistName}`);
-    // A named artist is a constraint, not a word that must be in the lyrics.
-    // Query those fields separately; this also works without text AI configured.
-    let records: TrackRecord[] = [];
-    for (const [title, artist] of orientations) {
-      records = (await this.lookup(new URLSearchParams({ track_name: title, artist_name: artist }), signal)).filter(scopedMatches);
-      if (records.length) break;
-    }
-    // Prefer titles while completing a partial name. A broad catalogue query
-    // can otherwise fill all 20 slots with unrelated tracks from one artist.
-    if (!records.length) records = (await this.lookup(new URLSearchParams({ track_name: query }), signal)).filter(track => parts ? scopedMatches(track) || titleMatches(track) : titleMatches(track));
-    if (!records.length) records = (await this.lookup(new URLSearchParams({ q: query }), signal)).filter(track => metadataMatches(track) || (!parts && words.length >= 3 && normalize(originalLyrics(track)).includes(key)));
-    // The catalogue searches metadata. Identify likely titles for a remembered
-    // lyric, then verify the words against retrieved lyrics before showing it.
-    if (!(parts && records.some(scopedMatches)) && (records.length < 3 || !records.some(track => normalize(track.trackName).startsWith(key))) && (await this.openAIKey() || await this.key())) {
-      try {
-      const raw = await this.complete('Identify up to three likely real song titles from this partial title or remembered lyric fragment. The last word may still be incomplete. Prioritize worship songs when ambiguous. Do not supply lyrics or invent songs. Leave artist empty for hymns or an incomplete title unless the query explicitly names an artist. Return {"songs":[{"title":"title","artist":"artist or empty"}]}, or an empty songs array if uncertain.', { query }, 400, signal);
-      const hints = z.object({ songs: z.array(z.object({ title: z.string().trim().min(1).max(160), artist: z.string().max(160) })).max(3) }).safeParse(raw);
-      if (hints.success) {
-        const results = await Promise.all(hints.data.songs.map(hint => this.lookup(new URLSearchParams({ track_name: hint.title, ...(hint.artist ? { artist_name: hint.artist } : {}) }), signal)));
-        records.push(...results.flat().filter(track => {
-          const content = new Set(normalize(`${track.trackName} ${originalLyrics(track)}`).split(' '));
-          return metadataMatches(track) || (!parts && words.length >= 3 && words.filter(word => content.has(word)).length / words.length >= .8);
-        }));
+    const stop = () => { if (signal?.aborted) throw signal.reason; };
+    const candidates = new Map<number, { track: TrackRecord; rank: number[] }>();
+    let order = 0;
+    const rank = (track: TrackRecord, position: number, hint?: Hint): number[] | null => {
+      const suffixed = baseTitle(track.trackName) === track.trackName.trim() ? 0 : 1;
+      const artistHint = hint?.artist && similarity(hint.artist, track.artistName) >= 0.6 ? 0 : 1;
+      const titleClass = (title: ReturnType<CatalogueMatcher['match']>, base: ReturnType<CatalogueMatcher['match']>) => title.exact || base.exact ? 0 : title.leading || base.leading ? 1 : 2;
+      for (const [index, side] of sides.entries()) {
+        // The word typed last may be unfinished: the artist, or the title when typed second.
+        const title = matcher.match(side.titleWords, track.trackName, index === 1), artist = matcher.match(side.artistWords, track.artistName, index === 0);
+        if (title.found < side.titleWords.length || artist.found < side.artistWords.length) continue;
+        return [titleClass(title, matcher.match(side.titleWords, baseTitle(track.trackName), index === 1)), -Math.round((title.quality + artist.quality) * 50), suffixed, artist.exact ? 0 : 1, position];
       }
-      } catch (error) { if (signal?.aborted || !records.length) throw error; }
+      // The whole query as a title: "Stand By Me" is not Stand by an artist Me.
+      const title = matcher.match(words, track.trackName);
+      if (title.found === words.length) return [titleClass(title, matcher.match(words, baseTitle(track.trackName))), -Math.round(title.quality * 100), suffixed, artistHint, position];
+      if (sides.length) return null;
+      // Title and artist typed together: "number one dunsin".
+      const metadata = matcher.match(words, `${track.trackName} ${track.artistName}`);
+      if (metadata.found === words.length) return [3, -Math.round(metadata.quality * 100), suffixed, artistHint, position];
+      // A remembered line: a title suggested for it is kept only when its lyrics
+      // hold the words; otherwise the exact line must appear.
+      if (words.length >= 3) {
+        const lyrics = originalLyrics(track);
+        if (hint ? matcher.coverage(words, `${track.trackName}\n${lyrics}`) >= 0.75 : ` ${normalize(lyrics)} `.includes(` ${normalize(text)} `)) return [4, 0, suffixed, artistHint, position];
+      }
+      // A badly misspelled or run-together title that was recognised: "waymaker".
+      const resemblance = hint ? similarity(text, hint.title) : 0;
+      if (hint && resemblance >= 0.6 && similarity(baseTitle(track.trackName), baseTitle(hint.title)) >= 0.8) return [2, -Math.round(resemblance * 100), suffixed, artistHint, position];
+      return null;
+    };
+    const consider = (tracks: TrackRecord[], hint?: Hint) => {
+      for (const track of tracks) {
+        const value = rank(track, order++, hint), existing = candidates.get(track.id);
+        if (value && (!existing || compareRanks(value, existing.rank) < 0)) candidates.set(track.id, { track, rank: value });
+      }
+    };
+    const settled = () => { const ranks = [...candidates.values()].map(candidate => candidate.rank); return ranks.some(value => value[0] <= 1) || ranks.length >= 3; };
+    // 1. The title as typed, in the library's spelling, and with a named artist.
+    const first = [request({ track_name: text })];
+    if (spelled) first.push(request({ track_name: spelled }));
+    for (const side of sides) first.push(request({ track_name: side.title, artist_name: side.artist }));
+    for (const tracks of await Promise.all(first)) consider(tracks);
+    stop();
+    let hinted: { songs: Hint[]; error?: unknown } | undefined;
+    if (!settled()) {
+      // 2. Every catalogue field, and the title without an unfinished last word.
+      // With no title match at all, ask for likely titles at the same time.
+      const ai = Boolean(await this.openAIKey() || await this.key());
+      const early = ai && !candidates.size ? this.hints(text, signal) : undefined;
+      const second = [request({ q: text })];
+      if (spelled) second.push(request({ q: spelled }));
+      const shorter = text.replace(/\s*\S+\s*$/, '');
+      if (words.length >= 2 && Array.from(words[words.length - 1].forms[0]).length <= 3 && catalogueWords(shorter).some(word => Array.from(word.forms[0]).length >= 3)) second.push(request({ track_name: shorter }));
+      for (const tracks of await Promise.all(second)) consider(tracks);
+      hinted = early && await early;
+      stop();
+      if (!hinted && ai && !settled()) { hinted = await this.hints(text, signal); stop(); }
+      // 3. Suggested titles, verified against the typed words before showing.
+      if (hinted?.songs.length) {
+        const songs = hinted.songs, found = await Promise.all(songs.map(hint => request({ track_name: hint.title })));
+        stop();
+        found.forEach((tracks, index) => consider(tracks, songs[index]));
+      }
     }
-    const seen = new Set<string>();
-    const score = (track: TrackRecord) => parts && scopedMatches(track) ? Math.max(...orientations.map(([title, artist]) => (normalize(track.trackName) === normalize(title) ? 100 : 50) + (normalize(track.artistName) === normalize(artist) ? 20 : 10))) : normalize(track.trackName) === key ? 100 : normalize(track.trackName).startsWith(key) ? 50 : words.filter(w => normalize(track.trackName).split(' ').includes(w)).length;
-    const result = records.sort((a, b) => score(b) - score(a)).filter(track => {
-      const identity = normalize(track.trackName.replace(/\s*[([](?:live|remaster|acoustic|radio|feat\.).*$/i, '')) + '|' + normalize(track.artistName);
-      if (seen.has(identity)) return false; seen.add(identity); return true;
-    }).slice(0, 3);
+    const seen = new Set<string>(), result: TrackRecord[] = [];
+    for (const { track } of [...candidates.values()].sort((left, right) => compareRanks(left.rank, right.rank))) {
+      const identity = `${normalize(recordingTitle(track.trackName))}|${normalize(track.artistName)}`;
+      if (seen.has(identity)) continue;
+      seen.add(identity); result.push(track);
+      if (result.length >= ONLINE_RESULTS) break;
+    }
+    if (!result.length) {
+      // An outage is reported as one, not as "no songs found".
+      if (failures.length && failures.length >= requests.size) throw failures[0];
+      if (hinted?.error) throw hinted.error;
+    }
     for (const track of result) this.remember(track);
     const value = result.map(summary);
     if (this.queries.size >= 120) this.queries.delete(this.queries.keys().next().value!);

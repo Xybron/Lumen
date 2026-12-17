@@ -8,6 +8,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-focused-navigation-'));
@@ -44,6 +45,7 @@ try {
       { id: 'scriptures', name: 'Scripture', items: [] }],
     sources: [{ id: 'prayer_source', kind: 'channel', ref: 'prayer' }, { id: 'scripture_source', kind: 'channel', ref: 'scripture' }],
     destinations: [], routes: [], program: { programSourceId: 'prayer_source', previewSourceId: null } };
+  await withStationNotes(request, base, fixture);
   const seeded = await request.put(`${base}/api/content`, { data: fixture });
   assert.equal(seeded.status(), 200, await seeded.text());
   const original = await get('studio');
@@ -135,13 +137,14 @@ try {
   await until(async () => /^\d{2}:\d{2}:\d{2}$/.test(await footer.getByTestId('recording-elapsed').innerText()) && await footer.getByTestId('recording-elapsed').innerText() !== '00:00:00', 'recording elapsed clock ticks');
   const summary = page.getByTestId('outputs-summary');
   await summary.waitFor();
-  assert.equal(await summary.locator('button,input,select').count(), 0, 'Studio output destinations are read-only');
+  assert.equal(await summary.locator('input,select').count(), 0, 'Studio output destinations are read-only');
+  assert.deepEqual(await summary.locator('button').allInnerTexts(), ['Configure in Outputs'], 'The summary only links to Outputs');
   assert.equal(await page.getByRole('button', { name: 'Add screen', exact: true }).count(), 0, 'Configuration is absent from the lower workspace');
   await openOutputs();
   await outputs().getByRole('button', { name: 'Add screen', exact: true }).waitFor();
   const firstOutput = presented.outputs[0];
   await outputs().getByRole('button', {name:`Set up ${firstOutput.name} display`,exact:true}).click();
-  await outputs().getByLabel(`${firstOutput.name} route`, { exact: true }).selectOption(original.scenes[0].id);
+  await outputs().getByRole('group', { name: `${firstOutput.name} route`, exact: true }).getByRole('radio', { name: new RegExp(`^${original.scenes[0].name}`) }).check();
   await until(async () => (await get('studio')).outputs.find(item => item.id === firstOutput.id)?.mode === 'scene', 'shared panel pins output');
   await closeOutputs();
   await summary.getByText(original.scenes[0].name, { exact: false }).waitFor();

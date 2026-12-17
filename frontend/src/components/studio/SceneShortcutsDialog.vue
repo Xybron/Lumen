@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useStudioStore } from '@/stores/studio';
 import { useSceneShortcutPreferences } from '@/composables/useSceneShortcuts';
 import { sceneShortcutLabel, sceneShortcutProblem, type SceneShortcut } from '@/lib/studio/scene-shortcuts';
+import { Notice } from '@/components/ui/notice';
 
 const open = defineModel<boolean>('open', { default: false });
 const studio = useStudioStore(), preferences = useSceneShortcutPreferences();
@@ -66,7 +67,7 @@ function clearAll() { save([]); recording.value = null; }
         </div>
         <div v-if="!scenes.length" class="scene-shortcuts-empty"><EmptyStateIcon subject="studio" /><p>Create a Studio scene first, then assign its shortcut here.</p></div>
       </div>
-      <p v-if="error" class="scene-shortcuts-error" role="alert">{{ error }}</p>
+      <Notice v-if="error" class="scene-shortcuts-error" :message="error" />
       <div class="scene-shortcuts-hint"><kbd>{{ mac ? '⌘ ⇧ 1' : 'Ctrl + Shift + 1' }}</kbd><span>Start with 1, 2, 7, 8 or 9. Add {{ mac ? '⌥' : 'Alt' }} for more combinations. Browser and system shortcuts are reserved. Escape cancels recording.</span></div>
       <p class="scene-shortcuts-footnote">Saved in this browser. Requires Studio access and a running engine. Paused while typing, using menus or dialogs, and rehearsing animations.</p>
       <div class="dialog-actions"><button class="s-button" :disabled="!visibleBindings.length" @click="clearAll">Clear all</button><button class="s-button primary" @click="open = false">Done</button></div>

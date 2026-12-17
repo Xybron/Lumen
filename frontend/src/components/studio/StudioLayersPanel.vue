@@ -172,7 +172,7 @@ function rowKey(event: KeyboardEvent, id: string) {
 .scene-source-option > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scene-source-option > svg:first-child, .scene-source-create > svg { color: var(--s-accent); flex-shrink: 0; }
 .scene-source-option > svg:last-child { color: var(--text-muted); flex-shrink: 0; }
-.scene-source-empty { padding: 13px 4px; color: var(--text-muted); font-size: 11px; }
+.scene-source-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 13px 4px; color: var(--text-muted); font-size: 11px; text-align: center; }
 .scene-source-create { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; padding: 12px; border: 1px dashed #ddfb7366; border-radius: 8px; text-align: left; color: var(--text-primary); }
 .scene-source-create span { margin-left: auto; font-size: 10px; color: var(--text-muted); }
 @media (pointer: coarse) { .layer-lock-action:not(.is-locked), .layer-grip { opacity: .6; }.layer-row .layer-row-action { width: 30px; height: 30px; } }

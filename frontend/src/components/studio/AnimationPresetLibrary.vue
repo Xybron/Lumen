@@ -6,6 +6,7 @@ import { useStudioStore } from '@/stores/studio';
 import { useConfirmation } from '@/composables/useConfirmation';
 import { animationFromPreset, cloneAnimation, sampleAnimation } from '@/lib/studio/animation';
 import type { LayerAnimation } from '../../../../shared/production';
+import { Notice } from '@/components/ui/notice';
 
 const props = withDefaults(defineProps<{ mode?: 'save' | 'library'; animation?: LayerAnimation; applyDisabled?: boolean; returnLabel?: string }>(), { mode: 'library', returnLabel: 'Close preset library' });
 const emit = defineEmits<{ close: []; saved: []; apply: [animation: LayerAnimation]; busy: [value: boolean] }>();
@@ -88,7 +89,7 @@ async function remove() {
       <p class="animation-preset-hint">Keep this animation’s timing, easing, and keyframes for any layer or scene. Your current layer stays unchanged.</p>
       <form @submit.prevent="save">
         <label class="studio-field">Preset name<input v-model="name" aria-label="Preset name" maxlength="100" placeholder="e.g. Gentle lower third" autocomplete="off" :disabled="busy" autofocus /></label>
-        <p v-if="error" class="studio-error" role="alert">{{ error }}</p>
+        <Notice v-if="error" class="studio-error" :message="error" />
         <div class="animation-preset-form-actions"><button type="button" class="s-button" aria-label="Cancel save preset" :disabled="busy" @click="emit('close')">Cancel</button><button class="s-button primary" :disabled="busy || !name.trim() || !animation" aria-label="Save preset"><Save :size="13" />{{ busy ? 'Saving…' : 'Save preset' }}</button></div>
       </form>
     </div>
@@ -108,7 +109,7 @@ async function remove() {
           <form v-if="renaming" class="animation-preset-rename" @submit.prevent="rename"><label class="studio-field">New preset name<input v-model="newName" aria-label="New preset name" maxlength="100" :disabled="busy" /></label><div><button type="button" class="s-button" aria-label="Cancel rename preset" :disabled="busy" @click="renaming = false">Cancel</button><button class="s-button primary" aria-label="Save preset name" :disabled="busy || !newName.trim()">{{ busy ? 'Saving…' : 'Save name' }}</button></div></form>
           <div v-else class="animation-preset-detail-actions"><button class="s-button primary" aria-label="Apply preset" :disabled="busy || applyDisabled" @click="apply">Apply preset</button><button class="s-button animation-preset-icon" aria-label="Rename preset" title="Rename preset" :disabled="busy" @click="startRename"><Pencil :size="13" /></button><button class="s-button animation-preset-icon" aria-label="Delete preset" title="Delete preset" :disabled="busy" @click="remove"><Trash2 :size="13" /></button></div>
           <p v-if="applyDisabled" class="animation-preset-hint">Unlock the selected layer to apply a preset.</p>
-          <p v-if="error" class="studio-error" role="alert">{{ error }}</p>
+          <Notice v-if="error" class="studio-error" :message="error" />
         </div>
       </div>
       <div v-else class="animation-preset-empty-state"><EmptyStateIcon subject="presets" /><h3>No saved presets yet</h3><p>Save an animation from the editor or inspector, then reuse it on any layer.</p></div>
@@ -148,7 +149,7 @@ async function remove() {
 .animation-preset-content .animation-preset-rename { padding-top: 12px; border-top: 1px solid #ffffff12; }
 .animation-preset-content .animation-preset-rename > div { display: flex; gap: 7px; justify-content: flex-end; }
 .animation-preset-content .animation-preset-detail > .animation-preset-hint { margin: 10px 0 0; }
-.animation-preset-content .animation-preset-empty { font-size: 11px; color: #f4f4f56a; padding: 10px; }
+.animation-preset-content .animation-preset-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 11px; color: #f4f4f56a; padding: 10px; text-align: center; }
 .animation-preset-content .animation-preset-empty-state { display: grid; justify-items: center; text-align: center; padding: 40px 18px; color: #f4f4f55c; }
 .animation-preset-content .animation-preset-empty-state svg { color: #ddfb738a; }
 .animation-preset-content .animation-preset-empty-state h3 { margin: 15px 0 7px; font-size: 13px; font-weight: 500; color: #f4f4f5bd; }

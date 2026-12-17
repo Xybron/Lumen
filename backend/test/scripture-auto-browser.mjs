@@ -9,6 +9,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-scripture-auto-'));
@@ -82,9 +83,9 @@ const server=http.createServer(async(req,res)=>{
     window.__scriptureAutoMedia = { active: () => captures.filter(capture => capture.track.readyState === 'live').length, calls: () => captures.map(capture => capture.constraints) };
   });
   const login = await request.post(`${base}/api/auth/login`, { data: { username: 'admin', password: 'admin' } }); assert.equal(login.status(), 200, await login.text());
-  const manifest = await request.put(`${base}/api/content`, { data: { version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 }, music: { mode: 'off' },
+  const manifest = await request.put(`${base}/api/content`, { data: await withStationNotes(request, base, { version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 }, music: { mode: 'off' },
     channels: [{ id: 'scripture', name: 'Scripture', kind: 'scripture', playlistId: 'scripture_list', defaultMode: 'manual' }],
-    playlists: [{ id: 'scripture_list', name: 'Scripture', items: [] }] } }); assert.equal(manifest.status(), 200, await manifest.text());
+    playlists: [{ id: 'scripture_list', name: 'Scripture', items: [] }] }) }); assert.equal(manifest.status(), 200, await manifest.text());
   const imported = await request.post(`${base}/api/worship/versions/import`, { data: { version: { id: 'TEST', name: 'Disposable auto-flow fixture', language: 'en', attribution: 'Synthetic test text, not an edition of Scripture.' }, verses } });
   assert.equal(imported.status(), 200, await imported.text());
   const workspace = async () => (await request.get(`${base}/api/worship/channels/scripture`)).json();

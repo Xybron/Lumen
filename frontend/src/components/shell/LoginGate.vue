@@ -5,6 +5,7 @@ import { ref } from 'vue';
 import { ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-vue-next';
 import { useAccessStore } from '@/stores/access';
 import { useIdentityStore } from '@/stores/identity';
+import { Notice } from '@/components/ui/notice';
 
 const identity = useIdentityStore(), access = useAccessStore();
 
@@ -65,7 +66,7 @@ async function submit() {
         <button type="button" :aria-label="revealPassword ? 'Hide password' : 'Show password'" :aria-pressed="revealPassword" :disabled="busy" @click="revealPassword = !revealPassword"><EyeOff v-if="revealPassword" :size="15" /><Eye v-else :size="15" /></button>
         </div>
       </div>
-      <p v-if="error" id="login-error" class="login-error" role="alert">{{ error }}</p>
+      <Notice v-if="error" id="login-error" class="login-error" :message="error" />
       <button
         type="submit"
         :disabled="busy || !username.trim() || !password"

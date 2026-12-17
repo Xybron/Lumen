@@ -24,6 +24,7 @@ import { morphOnFadeEnabled } from '@/lib/studio/morph';
 import type { BibleVersion, ListeningStatus } from '../../../shared/worship';
 import type { WorkspaceSettingsSnapshot } from '../../../shared/workspace-settings';
 import '@/styles/settings.css';
+import { Notice } from '@/components/ui/notice';
 
 type Section = 'overview' | 'license' | 'offline' | 'data' | 'account';
 const route = useRoute(), router = useRouter(), identity = useIdentityStore(), content = useContentStore(), studio = useStudioStore(), connectivity = useConnectivityStore();
@@ -180,7 +181,7 @@ onBeforeUnmount(() => { disposed = true; generation++; readController?.abort(); 
             </div>
             <div class="settings-form-footer"><p v-if="!canManage" class="settings-muted">A station administrator can update these details.</p><p v-else class="settings-form-state" :data-dirty="dirty"><span class="settings-state-dot" />{{ dirty ? 'Unsaved changes' : 'Available offline' }}</p><div v-if="canManage" class="settings-actions"><button type="button" class="settings-button settings-button-quiet" :disabled="!dirty || saving || logoBusy" @click="restoreDraft">Cancel</button><button type="submit" class="settings-button settings-button-primary" :disabled="!dirty || !valid || saving || logoBusy"><SkeletonIndicator v-if="saving" /><Check v-else :size="14" />{{ saving ? 'Saving…' : 'Save changes' }}</button></div></div>
           </form>
-          <div v-if="error" id="settings-workspace-error" class="settings-message settings-message-error" role="alert"><p>{{ error }}</p><button type="button" class="settings-button" :disabled="loading || saving" @click="reloadWorkspace"><RefreshCw :size="14" />{{ conflict ? 'Reload latest settings' : 'Try again' }}</button></div>
+          <Notice v-if="error" id="settings-workspace-error" class="settings-message settings-message-error" :message="error"><template #actions><button type="button" :disabled="loading || saving" @click="reloadWorkspace"><RefreshCw :size="12" />{{ conflict ? 'Reload latest settings' : 'Try again' }}</button></template></Notice>
           <div class="settings-section settings-section-links"><div class="settings-section-heading"><div><h2>Your workspace</h2><p>One church workspace. One station account.</p></div></div><div class="settings-link-list"><button type="button" class="settings-link-row" @click="selectSection('license')"><span class="settings-row-icon"><KeyRound :size="18" /></span><span><strong>Account &amp; billing</strong><small>Your workspace plan and Pro access.</small></span><ChevronRight :size="16" /></button><button type="button" class="settings-link-row" @click="selectSection('offline')"><span class="settings-row-icon"><WifiOff :size="18" /></span><span><strong>Offline readiness</strong><small>Check what’s ready without an internet connection.</small></span><ChevronRight :size="16" /></button></div></div>
         </section>
 

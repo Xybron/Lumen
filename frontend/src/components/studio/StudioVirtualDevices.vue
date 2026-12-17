@@ -2,6 +2,7 @@
 import { ref, onMounted, onBeforeUnmount } from 'vue';
 import { Camera, Mic } from 'lucide-vue-next';
 import type { VirtualDeviceStatus, VirtualDevices } from '@/lib/studio/virtual-devices';
+import { Notice } from '@/components/ui/notice';
 
 defineProps<{ canOperate: boolean }>();
 const desktop = window.lumenVirtualDevices;
@@ -47,7 +48,7 @@ onBeforeUnmount(() => { disposed = true; clearInterval(timer); });
       <p v-if="state.activation === 'restart-required'">Restart this Mac to finish enabling Lumen Camera.</p>
       <p v-if="state.running && !state.receivingAudio">Waiting for Main audio. Check the Program engine and Main mix.</p>
     </template>
-    <p v-if="error || state?.error" class="device-error" role="alert">{{ error || state?.error }}</p>
+    <Notice v-if="error || state?.error" class="device-error" :message="error || state?.error" />
     <p v-if="notice" role="status">{{ notice }}</p>
   </div>
 </template>

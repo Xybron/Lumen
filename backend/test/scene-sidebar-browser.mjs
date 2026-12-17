@@ -8,6 +8,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 import sharp from 'sharp';
 import WebSocket from 'ws';
 
@@ -63,6 +64,7 @@ try {
       { id: 'slides_list', name: 'Slides', items: [{ id: 'sidebar_slide', type: 'image', title: 'Welcome image', durationMs: 30000, background: { kind: 'image', src: 'media/backgrounds/sidebar-green.jpg' } }] },
     ],
   };
+  await withStationNotes(api, base, content);
   await json(await api.put(base + '/api/content', { data: content }));
   await json(await api.post(base + '/api/worship/versions/import', { data: {
     version: { id: 'SIDEBAR', name: 'Sidebar fixture', language: 'en', attribution: 'Original test text' },

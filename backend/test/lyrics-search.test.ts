@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { WorshipLibrary } from '../src/worship-library.js';
-import { ensureLyricsSearchIndex, invalidateLyricsSearch, searchLyrics, updateLyricsSearchIndex } from '../src/lyrics-search.js';
+import { ensureLyricsSearchIndex, invalidateLyricsSearch, searchLyrics, suggestSongQuery, updateLyricsSearchIndex } from '../src/lyrics-search.js';
 
 function library(filename = ':memory:') {
   const library = new WorshipLibrary(filename);
@@ -32,7 +32,7 @@ test('song search finds partial title words in either order and ranks title abov
     for (const query of ['amaz gra', 'gra ama', 'AMAZING GRACE', 'amazing—grace!!']) {
       const result = searchLyrics(db.db, query);
       assert.equal(result[0].song.id, 'grace', query);
-      assert.deepEqual(result[0].match, { kind: 'title', sectionId: null, excerpt: 'Amazing Grace', corrected: false });
+      assert.deepEqual(result[0].match, { kind: 'title', sectionId: null, excerpt: 'Amazing Grace', corrected: false, highlights: [[0, 7], [8, 13]] });
       assert.equal(result[1].song.id, 'mercy', 'a title match precedes a lyric phrase in another song');
     }
     assert.equal(searchLyrics(db.db, 'never lo')[0].song.id, 'love');
@@ -53,7 +53,12 @@ test('remembered lyric words find the actual section, including unordered prefix
     }
     assert.equal(searchLyrics(db.db, 'never let go')[0].match.sectionId, 'verse');
     assert.equal(searchLyrics(db.db, 'nati sing wonder')[0].match.sectionId, 'chorus');
-    assert.equal(searchLyrics(db.db, 'saved blind').length, 0, 'words scattered over separate verses are not a useful prepared section');
+    // Words remembered from two verses still identify the song, after any
+    // song that has them together, and prepare the section holding most of them.
+    const spread = searchLyrics(db.db, 'saved blind');
+    assert.deepEqual(spread.map(hit => hit.song.id), ['grace']);
+    assert.equal(spread[0].match.kind, 'lyrics');
+    assert.ok(['verse-one', 'verse-two'].includes(spread[0].match.sectionId!));
   } finally { db.close(); }
 });
 
@@ -84,7 +89,10 @@ test('search never drops query words, negations or rewrites an already valid pre
   try {
     assert.deepEqual(searchLyrics(db.db, 'amzing NEVERMATCH'), []);
     assert.deepEqual(searchLyrics(db.db, 'blind not see'), []);
-    assert.deepEqual(searchLyrics(db.db, 'wonderfull love'), [], 'valid love must not silently become live');
+    // "love" is a valid word, so it is never corrected to "live". The song with
+    // love in its title and "wonderful" in a verse is a fair spread match.
+    const loving = searchLyrics(db.db, 'wonderfull love');
+    assert.deepEqual(loving.map(hit => hit.song.id), ['love'], 'valid love must not silently become live');
     for (const query of ['', ' ', '*', '" OR *', '()', 'a', 'x', '" NEAR(sing,5) NOT *']) {
       assert.deepEqual(searchLyrics(db.db, query), [], query);
     }
@@ -181,7 +189,7 @@ test('external commits refresh vocabulary while cue changes do not rebuild the c
     assert.equal(searchLyrics(observed, 'amzing graec')[0].song.id, 'grace');
     observed.prepare('INSERT INTO unrelated VALUES(?)').run('cue changed');
     assert.equal(searchLyrics(observed, 'amzing graec')[0].song.id, 'grace');
-    assert.equal(statements.filter(statement => /SELECT term AS value,doc AS documents FROM songs_vocab/.test(statement)).length, 1);
+    assert.equal(statements.filter(statement => /SELECT id,title,author,sections FROM songs ORDER BY rowid/.test(statement)).length, 1);
   } finally { observed.close(); }
 });
 
@@ -247,9 +255,9 @@ test('cross-section decoys cannot hide a useful song beyond the candidate cap', 
     ] });
     db.saveSong({ id: 'useful', title: 'Z Useful Song', sections: [{ id: 'bridge', label: 'Bridge', text: 'Radiant love carries us in victorious praise.' }] });
     const hits = searchLyrics(db.db, 'radiant victorious');
-    assert.equal(hits.length, 1);
     assert.equal(hits[0].song.id, 'useful');
     assert.equal(hits[0].match.sectionId, 'bridge');
+    assert.ok(hits.slice(1).every(hit => hit.song.id.startsWith('decoy-')), 'songs with the words in different sections follow');
     assert.equal(searchLyrics(db.db, 'radaint victoriuos')[0].song.id, 'useful');
   } finally { db.close(); }
 });

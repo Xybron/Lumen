@@ -6,7 +6,7 @@ import { resolveScriptureSearch } from './scripture-search.js';
 import { searchScriptureKeywords } from './scripture-keyword-search.js';
 import { matchScriptureQuote } from './scripture-quote-match.js';
 import { rankScriptureSuggestions, type SuggestionContext } from './scripture-suggestions.js';
-import { searchLyrics, invalidateLyricsSearch, ensureLyricsSearchIndex, updateLyricsSearchIndex } from './lyrics-search.js';
+import { searchLyrics, suggestSongQuery, invalidateLyricsSearch, ensureLyricsSearchIndex, updateLyricsSearchIndex } from './lyrics-search.js';
 import { decodeSong, SongSchema } from './worship-song.js';
 import { ProductionError } from './production-store.js';
 import type { BibleVersion, Verse, Song, CueSelection, LiveCue, ListeningSuggestion, WorshipWorkspace, WorshipCommand, ScriptureSelection, ScriptureSearchResult, LyricsSearchHit, ScripturePin } from '../../shared/worship.js';
@@ -194,6 +194,8 @@ export class WorshipLibrary {
     if(query.trim())return searchLyrics(this.db,query);
     return this.songs().map(song=>({song,match:{kind:'title',sectionId:null,excerpt:'',corrected:false}}));
   }
+  /** The query in this library's own spelling, to help catalogue searches. */
+  spellSongQuery(query: string) { return suggestSongQuery(this.db, query); }
   song(id: string) { const row = this.db.prepare('SELECT * FROM songs WHERE id=?').get(id); if (!row) throw new ProductionError(404,'Song not found.'); return decodeSong(row); }
   saveSong(raw: unknown) {
     const input = SongSchema.parse(raw), id = input.id ?? `song_${randomUUID()}`;

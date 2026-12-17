@@ -9,6 +9,7 @@ import { splitSongLyrics } from '@/lib/worship/song-paste';
 import { useWorkspaceNavigationGuard } from '@/composables/useWorkspaceDock';
 import type { OnlineSong, OnlineSongPreview } from '../../../../shared/authoring';
 import type { Song } from '../../../../shared/worship';
+import { Notice } from '@/components/ui/notice';
 
 const props = defineProps<{ initialQuery: string; canSetlist: boolean; imported: (song: Song, add: boolean) => Promise<void> }>();
 const connectivity = useConnectivityStore();
@@ -56,8 +57,8 @@ function queueSearch() {
     // Keep a selected preview stable when the second source arrives.
     const current = selectedSong.value;
     const combined = catalogue.length ? [catalogue[0], ...web, ...catalogue.slice(1)] : web;
-    matches.value = [...new Map(combined.map(song => [song.id, song])).values()].slice(0, 3);
-    if (current && !matches.value.some(song => song.id === current.id)) matches.value = [current, ...matches.value].slice(0, 3);
+    matches.value = [...new Map(combined.map(song => [song.id, song])).values()].slice(0, 5);
+    if (current && !matches.value.some(song => song.id === current.id)) matches.value = [current, ...matches.value].slice(0, 5);
     completed.value = value;
     if (selected.value === null && matches.value[0]) void choose(matches.value[0]);
   }
@@ -69,7 +70,7 @@ function queueSearch() {
       catalogue = result; showMatches();
     } catch (cause) { if (sequence === searchSequence) error.value = cause instanceof Error ? cause.message : 'Search failed. Please try again.'; }
     finally { if (sequence === searchSequence) searching.value = false; }
-  }, 350);
+  }, 300);
   // Give typing a longer pause before a web search; catalogue suggestions stay fast.
   webTimer = setTimeout(async () => {
     webAbort = new AbortController();
@@ -144,7 +145,7 @@ async function importSong() {
           <div id="online-song-results" role="listbox" aria-label="Online song matches" :aria-busy="busy">
             <button v-for="(song, index) in matches" :id="`online-song-${song.id}`" :key="song.id" class="discovery-result" role="option" :aria-selected="selected === song.id" :disabled="saving || connectivity.internetUnavailable" @click="choose(song)"><span class="discovery-number">{{ String(index + 1).padStart(2, '0') }}</span><span><b>{{ song.title }}</b><small>{{ song.artist }}</small><small class="discovery-album">{{ song.sourceName || 'LRCLIB' }}</small></span><Check v-if="selected === song.id" :size="15" /></button>
           </div>
-          <p v-if="webError || (error && !matches.length)" class="discovery-error" role="alert">{{ webError || error }} <button class="w-text-button" @click="queueSearch">Try again</button></p>
+          <Notice v-if="webError || (error && !matches.length)" class="discovery-error" :message="webError || error"><template #actions><button type="button" @click="queueSearch">Try again</button></template></Notice>
           <div v-else-if="method === 'link' && !matches.length" class="discovery-empty"><EmptyStateIcon subject="lyrics" /><b>{{ loading ? 'Reading the lyrics page…' : 'Already found the song?' }}</b><p>Paste its page link, then fetch a cleaned preview.</p></div>
           <div v-else-if="!busy && !matches.length" class="discovery-empty"><EmptyStateIcon :subject="completed ? 'search' : 'lyrics'" /><b>{{ completed ? 'Couldn’t find matching lyrics' : 'Start with a few words' }}</b><p>{{ completed ? 'Try another spelling, the artist, or a line from the song.' : 'Suggestions appear as you type.' }}</p></div>
           <div v-else-if="busy && !matches.length" class="discovery-skeleton" aria-hidden="true"><div v-for="n in 3" :key="n"><span /><span /></div></div>
@@ -154,7 +155,7 @@ async function importSong() {
           <template v-if="preview"><div class="discovery-preview-heading"><div><h3>{{ preview.title }}</h3><p>{{ preview.artist }}</p></div><div class="discovery-tabs" role="group" aria-label="Lyrics preview format"><button :aria-pressed="!original" @click="original = false">Cleaned</button><button :aria-pressed="original" @click="original = true">Original</button></div></div><div class="discovery-clean-summary"><Sparkles :size="13" />{{ original ? 'As provided by the source' : `${sections.length} ${sections.length === 1 ? 'section' : 'sections'} · ${preview.removed ? `${preview.removed} repeated ${preview.removed === 1 ? 'line' : 'lines'} removed` : 'Ready to import'}` }}</div><pre class="discovery-lyrics">{{ original ? preview.original : preview.cleaned }}</pre></template>
           <div v-else class="discovery-preview-empty"><LoaderCircle v-if="loading" :size="22" class="cleanup-spinner" /><EmptyStateIcon v-else subject="lyrics" /><p>{{ loading ? 'Preparing lyrics…' : 'Your lyrics preview appears here' }}</p></div>
           <a v-if="selectedSong && !connectivity.internetUnavailable" class="discovery-source" :href="selectedSong.source" target="_blank" rel="noopener noreferrer">Open source · {{ selectedSong.sourceName || 'LRCLIB' }}<ArrowUpRight :size="13" /></a>
-          <p v-if="previewError || importProblem" class="discovery-error" role="alert">{{ previewError || importProblem }}</p>
+          <Notice v-if="previewError || importProblem" class="discovery-error" :message="previewError || importProblem" />
         </section>
       </div>
       <footer class="discovery-footer"><label><input v-model="addToSetlist" type="checkbox" :disabled="saving || !canSetlist" />Also add to service setlist</label><button type="button" class="w-button primary" :disabled="!preview || loading || saving || missingTitle || !!importProblem" @click="importSong"><LoaderCircle v-if="saving" :size="15" class="cleanup-spinner" /><ArrowDownToLine v-else :size="15" />{{ saving ? 'Importing…' : 'Import cleaned lyrics' }}</button></footer>

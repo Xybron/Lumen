@@ -7,6 +7,7 @@ import { audioExport, defaultExportOptions, EXPORT_FORMATS, exportDimensions } f
 import { formatClipTime } from '@/lib/clip-timeline';
 import { chooseClipDestination, clipDeliveryFilename, destinationLabel, supportsClipSavePicker, type ClipDestination } from '@/lib/clip-delivery';
 import type { ClipExportOptions, ClipFormat } from '../../../../shared/clips';
+import { Notice } from '@/components/ui/notice';
 
 const props = defineProps<{ open: boolean; name: string; format: ClipFormat; duration: number; waitMessage?: string | null; disabled: boolean; error?: string }>();
 const emit = defineEmits<{ 'update:open': [open: boolean]; export: [options: ClipExportOptions, destination: ClipDestination] }>();
@@ -40,7 +41,7 @@ function useBrowserDownloads() { destination.value = { kind: 'download', name: c
         <div class="nle-export-destination"><div><span>Save to</span><strong data-testid="export-destination">{{ destination ? destinationLabel(destination) : pickerSupported ? 'Choose a location on this device' : 'Browser download' }}</strong><small>{{ destination?.kind === 'file' ? 'The completed file goes directly to your chosen location.' : destination?.kind !== 'download' && pickerSupported ? 'A system save dialog lets you choose the folder and filename.' : 'Your browser chooses the folder or asks where to save. Lumen cannot verify browser downloads.' }}</small></div><button v-if="pickerSupported" class="clip-button" type="button" :disabled="disabled || picking" aria-label="Choose export save location" @click="chooseLocation"><SkeletonIndicator v-if="picking" /><FolderOpen v-else :size="14" />{{ destination ? 'Change' : 'Choose' }}</button></div>
         <dl class="nle-export-details"><div><dt>{{ audioOnly ? 'Audio' : 'Frame size' }}</dt><dd>{{ audioOnly ? choice.description : exportDimensions(format, options) }}</dd></div><div v-if="!audioOnly"><dt>Frame rate</dt><dd>30 fps</dd></div><div><dt>Includes</dt><dd>{{ audioOnly ? 'Mixed timeline audio and fades' : 'Picture, transitions and mixed audio' }}</dd></div></dl>
         <p class="nle-export-safety"><ShieldCheck :size="15" /><span>{{ waitMessage || 'Your original recording is preserved.' }} Temporary render files are removed after a confirmed save, or expire after 24 hours if not saved.</span></p>
-        <p v-if="destinationError || error" class="nle-export-error" role="alert">{{ destinationError || error }}</p>
+        <Notice v-if="destinationError || error" class="nle-export-error" :message="destinationError || error" />
         <button v-if="destinationError && pickerSupported" class="clip-button" type="button" :disabled="disabled || picking" @click="useBrowserDownloads"><Download :size="14" />Use browser Downloads instead</button>
         <footer><button class="clip-button" type="button" :disabled="disabled || picking" @click="emit('update:open', false)">Keep editing</button><button class="clip-button clip-button-primary" type="submit" :disabled="disabled || picking"><SkeletonIndicator v-if="disabled || picking" /><Download v-else :size="14" />{{ waitMessage ? 'Queue export' : 'Start export' }}</button></footer>
       </form>

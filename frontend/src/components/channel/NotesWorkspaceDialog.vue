@@ -37,6 +37,7 @@ import { textareaDropPosition,textareaDropTarget } from '@/lib/textarea-drop';
 import { shortId } from '@/lib/ids';
 import type { Channel,Item } from '@/types';
 import type { NotesDocument,NotesDraft,NotesSegment } from '../../../../shared/notes';
+import { Notice } from '@/components/ui/notice';
 
 const props=defineProps<{open:boolean;channel:Channel|null;item:Item|null;series:Item[];commit:(items:Item[])=>Promise<boolean>}>();
 const {confirmAction}=useConfirmation();
@@ -556,7 +557,7 @@ onBeforeUnmount(()=>{endPhraseDrag();clearTimeout(autosaveTimer);++generation;++
         </div>
       </DialogHeader>
       <div v-if="loading" class="notes-loading" role="status"><LoaderCircle :size="22" class="notes-spin" />Opening your notes…</div>
-      <div v-if="error" class="notes-error-banner" role="alert">{{error}}<button v-if="dirty&&!saving" @click="saveDraft">Retry draft save</button></div>
+      <Notice v-if="error" class="notes-error-banner" :message="error"><template #actions><button v-if="dirty&&!saving" type="button" @click="saveDraft">Retry draft save</button></template></Notice>
 
       <div v-if="privateDocument" ref="workspaceElement" class="notes-workspace" :inert="restoringView" :class="{'is-restoring':restoringView}" @scroll.capture="refreshDropMarker">
         <aside class="notes-transcript-pane" aria-label="Private transcript">
@@ -592,7 +593,7 @@ onBeforeUnmount(()=>{endPhraseDrag();clearTimeout(autosaveTimer);++generation;++
                 </template>
                 <button class="nl-quiet" @click="audioSettings=false"><ChevronLeft :size="14" />Back</button>
               </template>
-              <p v-if="producer.error||inputError" class="notes-inline-error" role="alert">{{producer.error||inputError}}</p>
+              <Notice v-if="producer.error||inputError" class="notes-inline-error" :message="producer.error||inputError" />
               <div v-if="!shared.session&&!producer.active&&!modelReady" class="nl-availability"><p class="nl-hint" role="status">{{listeningReason}}</p><button class="nl-quiet" :disabled="checkingStatus" @click="refreshListeningStatus">Check again</button></div>
               <footer v-if="!audioSettings" class="nl-footer"><button class="nl-quiet" aria-label="Listening settings" @click="audioSettings=true"><Settings2 :size="14" />Settings</button><span><Cloud v-if="method==='assemblyai'" :size="14" /><Cpu v-else :size="14" />{{method==='assemblyai'?'Cloud':'Local'}}</span></footer>
             </PopoverContent>

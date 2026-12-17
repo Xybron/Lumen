@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { Plus, BookOpen, Music2, Presentation, NotebookPen, Timer, GripVertical } from 'lucide-vue-next';
 import { VueDraggable } from 'vue-draggable-plus';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,7 @@ import { useEnginesStore } from '@/stores/engines';
 import { useIdentityStore } from '@/stores/identity';
 import { channelGroup, channelGroupInfo, type ChannelGroup } from '@/lib/channel-groups';
 import { useChannelOperations } from '@/composables/useChannelOperations';
+import { openNewChannel } from '@/composables/useNewChannel';
 import ChannelActionsMenu from './ChannelActionsMenu.vue';
 const props = defineProps<{ kind: ChannelGroup; statusFor?: (id: string) => string; embedded?: boolean }>();
 const content = useContentStore(), engines = useEnginesStore(), identity = useIdentityStore(), ops = useChannelOperations();
@@ -27,8 +28,6 @@ const ordered = computed({ get: () => [...channels.value], set: order => {
   });
 } });
 const menus = new Map<string, { open: () => void }>();
-const adding = ref(false), name = ref('');
-async function create() { if (name.value.trim()) { await ops.create(props.kind, name.value); name.value = ''; adding.value = false; } }
 function status(id: string) {
   if (props.statusFor) return props.statusFor(id);
   if (props.kind === 'scripture') return 'Scripture channel';
@@ -49,7 +48,7 @@ function status(id: string) {
       </div>
       <div v-if="!channels.length" class="channel-empty"><p>Create your first {{info.single}}.</p></div>
     </VueDraggable>
-    <footer class="channel-rail-footer"><form v-if="adding" class="grid gap-2" @submit.prevent="create"><input v-model="name" aria-label="New channel name" :placeholder="`${info.label} name…`" maxlength="100" autofocus :disabled="ops.busy.value" /><div class="flex gap-2"><Button variant="ghost" size="sm" type="button" @click="adding=false">Cancel</Button><Button variant="accent" size="sm" type="submit" :disabled="!name.trim() || ops.busy.value">Create</Button></div></form><Button v-else variant="default" size="md" class="w-full justify-start !text-xs" :disabled="!identity.can('*','author') || ops.busy.value" @click="adding=true"><Plus :size="14" />New {{info.single}}</Button></footer>
+    <footer class="channel-rail-footer"><Button variant="default" size="md" class="w-full justify-start !text-xs" :disabled="!identity.can('*','author') || ops.busy.value" @click="openNewChannel(kind)"><Plus :size="14" />New {{info.single}}</Button></footer>
   </aside>
 </template>
 <style scoped>

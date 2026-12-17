@@ -17,11 +17,28 @@ export interface PresentationTextBlock {
 }
 const fontFamily = 'Inter, system-ui, -apple-system, sans-serif';
 const titleSizes = { sm: 36, md: 52, lg: 60, xl: 72, '2xl': 96 };
-let layouts = new WeakMap<Item, { key: string; blocks: PresentationTextBlock[] }>();
+/** The design frame a slide is laid out in. Full-screen slides use 1920×1080. */
+export interface PresentationFrame { width: number; height: number }
+export const PRESENTATION_FRAME: Readonly<PresentationFrame> = Object.freeze({ width: 1920, height: 1080 });
+const FRAME_STEP = 32;
+/** A slide placed in a box that is not 16:9 is laid out again in a frame of the
+ * box's shape at design scale, instead of being stretched: a side panel wraps
+ * narrower and a strip lays out wide. Sizes snap to 32 px so resizing or a
+ * morph re-lays text only every few frames (at most about 3% squeeze). */
+export function presentationFrame(boxWidth: number, boxHeight: number): Readonly<PresentationFrame> {
+  if (!(boxWidth > 0 && boxHeight > 0)) return PRESENTATION_FRAME;
+  const scale = Math.min(1920 / boxWidth, 1080 / boxHeight);
+  const snap = (value: number, limit: number) => Math.min(limit, Math.max(FRAME_STEP, Math.round(value * scale / FRAME_STEP) * FRAME_STEP));
+  const width = snap(boxWidth, 1920), height = snap(boxHeight, 1080);
+  return width === 1920 && height === 1080 ? PRESENTATION_FRAME : { width, height };
+}
+let layouts = new WeakMap<Item, Map<string, { key: string; blocks: PresentationTextBlock[] }>>();
 // Rasterising static text once also keeps the canvas antialiasing/compositing
-// identical in the DOM preview and the opaque Program canvas. Four 1080p
-// surfaces bound this cache to about 32 MiB; video backgrounds remain live.
-const surfaces = new Map<Item, { blocks: PresentationTextBlock[]; canvas: HTMLCanvasElement }>();
+// identical in the DOM preview and the opaque Program canvas. Six frame-sized
+// surfaces (at most 1080p) bound this cache to about 48 MiB; video backgrounds remain live.
+const surfaces = new Map<string, { blocks: PresentationTextBlock[]; canvas: HTMLCanvasElement }>();
+const surfaceIds = new WeakMap<Item, number>();
+let nextSurfaceId = 0;
 const gradientColors = new Map<string, number[]>();
 let colorProbe: CanvasRenderingContext2D | null = null;
 function colorChannels(color: string) {
@@ -129,11 +146,15 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number): strin
   return lines;
 }
 
-/** Canonical 1920×1080 geometry shared by the operator preview and Program. */
-export function layoutPresentationText(ctx: CanvasRenderingContext2D, item: Item, context: PresentationRenderContext = {}): PresentationTextBlock[] {
+/** Geometry shared by the operator preview and Program, in a 1920×1080 frame
+ * or the reflow frame of a non-16:9 layer (see presentationFrame). */
+export function layoutPresentationText(ctx: CanvasRenderingContext2D, item: Item, context: PresentationRenderContext = {}, frame: Readonly<PresentationFrame> = PRESENTATION_FRAME): PresentationTextBlock[] {
   const key = JSON.stringify([item.type, item.layout, item.title, item.body, item.reference, item.typography, item.color, context.prayerLabel]);
-  const cached = layouts.get(item);
+  const frameKey = `${frame.width}x${frame.height}`;
+  let variants = layouts.get(item);
+  const cached = variants?.get(frameKey);
   if (cached?.key === key) return cached.blocks;
+  const widthScale = frame.width / 1920, textHeight = 840 * frame.height / 1080;
   const prayer = item.type === 'prayer' || item.type === 'prayer-sub';
   const layout = item.layout ?? (item.type === 'notes' ? 'key-points' : 'general');
   const notes = layout === 'key-points', quote = layout === 'quote', statement = layout === 'statement';
@@ -151,46 +172,54 @@ export function layoutPresentationText(ctx: CanvasRenderingContext2D, item: Item
   ];
   function measure(scale: number) {
     return definitions.map(d => {
+      const width = d.width * widthScale;
       font(ctx, d.size * scale, d.weight, d.tracking * scale);
-      let lines = wrap(ctx, d.text, d.width);
+      let lines = wrap(ctx, d.text, width);
       // Balance a multi-line prayer title without changing its chosen size.
       if (d.role === 'title' && lines.length > 1 && !d.text.includes('\n')) {
-        let low = d.width / 2, high = d.width;
+        let low = width / 2, high = width;
         for (let i = 0; i < 10; i++) {
           const middle = (low + high) / 2;
           if (wrap(ctx, d.text, middle).length <= lines.length) high = middle; else low = middle;
         }
         lines = wrap(ctx, d.text, high);
       }
-      return { role: d.role, lines, width: d.width, x: align === 'left' ? (1920 - d.width) / 2 : align === 'right' ? (1920 + d.width) / 2 : 960,
+      return { role: d.role, lines, width, x: align === 'left' ? (frame.width - width) / 2 : align === 'right' ? (frame.width + width) / 2 : frame.width / 2,
         y: 0, fontSize: d.size * scale, lineHeight: d.line * scale, weight: d.weight, color: d.color, tracking: d.tracking * scale, align } satisfies PresentationTextBlock;
     });
   }
   const height = (blocks: PresentationTextBlock[], scale: number) => blocks.reduce((sum, block) => sum + block.lines.length * block.lineHeight, 0) + Math.max(0, blocks.length - 1) * 24 * scale;
   let scale = 1, blocks = measure(scale);
-  if (height(blocks, scale) > 840) {
+  if (height(blocks, scale) > textHeight) {
     let low = .05, high = 1;
     for (let i = 0; i < 14; i++) {
       const middle = (low + high) / 2;
-      if (height(measure(middle), middle) <= 840) low = middle; else high = middle;
+      if (height(measure(middle), middle) <= textHeight) low = middle; else high = middle;
     }
     scale = low; blocks = measure(scale);
   }
-  let y = (1080 - height(blocks, scale)) / 2;
+  let y = (frame.height - height(blocks, scale)) / 2;
   for (const block of blocks) { block.y = y; y += block.lines.length * block.lineHeight + 24 * scale; }
-  layouts.set(item, { key, blocks });
+  if (!variants) { variants = new Map(); layouts.set(item, variants); }
+  // Keep a few frames per slide: Program, a side panel and a morph in flight.
+  if (!variants.has(frameKey) && variants.size >= 4) variants.delete(variants.keys().next().value!);
+  variants.set(frameKey, { key, blocks });
   return blocks;
 }
 
 export function clearPresentationTextLayouts() { layouts = new WeakMap(); surfaces.clear(); }
 
 /** Text only, so the same layout works over live video without recapturing DOM. */
-export function drawPresentationText(ctx: CanvasRenderingContext2D, item: Item, context: PresentationRenderContext = {}, width = 1920, height = 1080) {
+export function drawPresentationText(ctx: CanvasRenderingContext2D, item: Item, context: PresentationRenderContext = {}, width = 1920, height = 1080,
+  frame: Readonly<PresentationFrame> = PRESENTATION_FRAME) {
   ctx.save();
-  const blocks = layoutPresentationText(ctx, item, context);
-  let surface = surfaces.get(item);
+  const blocks = layoutPresentationText(ctx, item, context, frame);
+  let id = surfaceIds.get(item);
+  if (id === undefined) { id = ++nextSurfaceId; surfaceIds.set(item, id); }
+  const surfaceKey = `${id}:${frame.width}x${frame.height}`;
+  let surface = surfaces.get(surfaceKey);
   if (!surface || surface.blocks !== blocks) {
-    const canvas = document.createElement('canvas'); canvas.width = 1920; canvas.height = 1080;
+    const canvas = document.createElement('canvas'); canvas.width = frame.width; canvas.height = frame.height;
     const target = canvas.getContext('2d')!;
     target.textBaseline = 'middle';
     for (const block of blocks) {
@@ -203,8 +232,8 @@ export function drawPresentationText(ctx: CanvasRenderingContext2D, item: Item, 
     }
     surface = { blocks, canvas };
   }
-  surfaces.delete(item); surfaces.set(item, surface);
-  while (surfaces.size > 4) surfaces.delete(surfaces.keys().next().value!);
+  surfaces.delete(surfaceKey); surfaces.set(surfaceKey, surface);
+  while (surfaces.size > 6) surfaces.delete(surfaces.keys().next().value!);
   ctx.drawImage(surface.canvas, 0, 0, width, height);
   ctx.restore();
 }

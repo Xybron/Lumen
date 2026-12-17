@@ -3,7 +3,7 @@ import NotesLibrary from './NotesLibrary.vue';
 import EmptyStateArtwork from '@/components/empty-state/EmptyStateArtwork.vue';
 import { computed, ref, watch } from 'vue';
 import { VueDraggable } from 'vue-draggable-plus';
-import { Plus, Upload, KeyboardIcon, LayoutList, LayoutGrid, FolderPlus, Folder, ChevronDown, ChevronRight, MoreHorizontal, Play, FileText, Image, Presentation, HandHeart, NotebookPen, SlidersHorizontal } from 'lucide-vue-next';
+import { Plus, Type, Upload, KeyboardIcon, LayoutList, LayoutGrid, FolderPlus, Folder, ChevronDown, ChevronRight, MoreHorizontal, Play, FileText, Image, Presentation, HandHeart, NotebookPen, SlidersHorizontal } from 'lucide-vue-next';
 import { useDropZone } from '@vueuse/core';
 import { toast } from 'vue-sonner';
 import SlideCard from '@/components/dashboard/SlideCard.vue';
@@ -12,6 +12,8 @@ import PresentationDocumentImportDialog from './PresentationDocumentImportDialog
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { pendingDocumentImport } from '@/composables/useNewChannel';
 import { useContentStore } from '@/stores/content';
 import { usePlaybackStore } from '@/stores/playback';
 import { useIdentityStore } from '@/stores/identity';
@@ -24,7 +26,7 @@ import { MAX_MEDIA_BYTES, mediaExtensions } from '@/lib/studio/media-library';
 import type { Channel, Item, PresentationGroup } from '@/types';
 
 const props = defineProps<{ channel: Channel | null; notesRefreshKey?: number }>();
-const emit = defineEmits<{ (e: 'edit', item: Item): void; (e: 'open-shortcuts'): void }>();
+const emit = defineEmits<{ (e: 'edit', item: Item): void; (e: 'create', draft: Item): void; (e: 'open-shortcuts'): void }>();
 const content = useContentStore(), playback = usePlaybackStore(), identity = useIdentityStore(), presence = usePresenceStore();
 const canEdit = computed(() => !!props.channel && identity.can(props.channel.id, 'author') && !playback.readOnly);
 const notesView = ref<'library'|'slides'>('library');
@@ -74,14 +76,31 @@ async function newContent() {
   try { await addSlide('notes'); } finally { creatingNote.value = false; }
 }
 const slideCount = computed(() => playback.items.filter(item => item.type !== 'section').length);
-const choices = [{kind:'prayer',label:'Prayer',detail:'Prayer points & scripture',icon:HandHeart},{kind:'media',label:'Media',detail:'Images & videos',icon:Image},{kind:'pdf',label:'PDF',detail:'Document pages',icon:FileText},{kind:'powerpoint',label:'PowerPoint',detail:'Static slides',icon:Presentation},{kind:'notes',label:'Notes',detail:'Write, listen & present',icon:NotebookPen}] as const;
+const choices = [{kind:'text',label:'Text',detail:'Welcomes, titles & announcements',icon:Type},{kind:'prayer',label:'Prayer',detail:'Prayer points & scripture',icon:HandHeart},{kind:'media',label:'Media',detail:'An image or a video',icon:Image},{kind:'pdf',label:'PDF',detail:'Each page becomes a slide',icon:FileText},{kind:'powerpoint',label:'PowerPoint',detail:'Import static slides',icon:Presentation},{kind:'notes',label:'Notes',detail:'Write, listen & present',icon:NotebookPen}] as const;
+const slideChoices = choices.filter(choice => choice.kind !== 'notes');
 async function addSlide(kind: typeof choices[number]['kind']) {
   if (!editorPlaylistId.value || !props.channel || !canEdit.value || (notesMode.value && kind !== 'notes')) return;
   chooserOpen.value = false;
   if (kind === 'pdf' || kind === 'powerpoint') { importKind.value = kind; importDestination.value = {playlistId:editorPlaylistId.value,channelId:props.channel.id,groupId:selectedGroup.value || undefined}; importOpen.value = true; return; }
-  const item = await content.addItem(editorPlaylistId.value, { type: kind === 'media' ? 'image' : kind, groupId: options.value.some(option => option.id === selectedGroup.value) ? selectedGroup.value : undefined, title: kind === 'notes' ? 'Untitled notes' : '', body:'', layout: kind === 'notes' ? 'key-points' : 'general', background: kind === 'notes' ? {kind:'gradient',gradient:'linear-gradient(135deg, #182b45 0%, #0b111e 100%)',overlayOpacity:0} : {kind:'color',color:'#831843',overlayOpacity:0}, ...(kind === 'notes' ? {typography:{size:'lg',align:'left',weight:500}} : {}) });
+  const groupId = options.value.some(option => option.id === selectedGroup.value) ? selectedGroup.value : undefined;
+  if (kind !== 'notes') {
+    // Prayer and media slides open as an unsaved draft with a live preview;
+    // nothing is added to the presentation until the operator chooses Add slide.
+    emit('create', { id: shortId('itm'), type: kind === 'media' ? 'image' : kind, groupId, title: '', body: '', reference: '', layout: 'general',
+      durationMs: content.content.settings.defaultDurationMs, typography: { size: 'lg', align: 'center', weight: 500 },
+      background: kind === 'media' ? undefined : kind === 'text' ? { kind: 'gradient', gradient: 'linear-gradient(135deg, #182b45 0%, #0b111e 100%)', overlayOpacity: 0 } : { kind: 'color', color: '#831843', overlayOpacity: 0 } });
+    return;
+  }
+  const item = await content.addItem(editorPlaylistId.value, { type: 'notes', groupId, title: 'Untitled notes', body:'', layout: 'key-points', background: {kind:'gradient',gradient:'linear-gradient(135deg, #182b45 0%, #0b111e 100%)',overlayOpacity:0}, typography:{size:'lg',align:'left',weight:500} });
   if (item) emit('edit', item);
 }
+// A presentation created from New presentation › PDF or PowerPoint continues
+// straight into its import once this editor shows it.
+watch([() => props.channel?.id, pendingDocumentImport], ([channelId, pending]) => {
+  if (!pending || pending.channelId !== channelId || !canEdit.value) return;
+  pendingDocumentImport.value = null;
+  void addSlide(pending.kind);
+}, { immediate: true });
 async function imported(result: {sourceName:string;sourceType:'pdf'|'powerpoint';totalPages:number;pages:Array<{page:number;title:string;path:string}>}) {
   const destination = importDestination.value;
   if (!destination || !identity.can(destination.channelId,'author') || presence.controlledByOther(destination.channelId)) return;
@@ -181,18 +200,38 @@ async function handleDrop(files: File[] | null) {
             </TooltipTrigger>
             <TooltipContent side="bottom" :side-offset="8">Keyboard shortcuts</TooltipContent>
           </Tooltip>
-          <Tooltip>
+          <Tooltip v-if="notesMode">
             <TooltipTrigger as-child>
-              <button type="button" class="presentation-tool-button presentation-add-button" :aria-label="notesMode ? 'New note' : 'New slide'" :disabled="!canEdit || creatingNote" :aria-expanded="notesMode ? undefined : chooserOpen" @click="newContent"><Plus :size="16" :stroke-width="1.75" /></button>
+              <button type="button" class="presentation-tool-button presentation-add-button" aria-label="New note" :disabled="!canEdit || creatingNote" @click="newContent"><Plus :size="16" :stroke-width="1.75" /></button>
             </TooltipTrigger>
-            <TooltipContent side="bottom" :side-offset="8">{{ notesMode ? 'New note' : 'New slide' }}</TooltipContent>
+            <TooltipContent side="bottom" :side-offset="8">New note</TooltipContent>
           </Tooltip>
+          <Popover v-else v-model:open="chooserOpen">
+            <!-- The menu anchors outside the tooltip: both position from the
+                 nearest anchor, so a shared trigger would leave it unplaced. -->
+            <PopoverAnchor as-child>
+              <span class="presentation-add-anchor">
+                <Tooltip>
+                  <TooltipTrigger as-child>
+                    <PopoverTrigger as-child>
+                      <button type="button" class="presentation-tool-button presentation-add-button" aria-label="New slide" :disabled="!canEdit"><Plus :size="16" :stroke-width="1.75" /></button>
+                    </PopoverTrigger>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" :side-offset="8">New slide</TooltipContent>
+                </Tooltip>
+              </span>
+            </PopoverAnchor>
+            <PopoverContent align="end" :side-offset="8" class="content-chooser" aria-label="Choose content type">
+              <div class="content-chooser-heading"><b>New slide</b><span>Preview it before it’s added</span></div>
+              <button v-for="choice in slideChoices" :key="choice.kind" type="button" @click="addSlide(choice.kind)"><span class="content-chooser-icon"><component :is="choice.icon" :size="17" aria-hidden="true" /></span><span class="content-chooser-copy"><b>{{ choice.label }}</b><small>{{ choice.detail }}</small></span></button>
+              <p class="content-chooser-tip"><Upload :size="12" aria-hidden="true" />Drop images or videos on the slide list to add several at once.</p>
+            </PopoverContent>
+          </Popover>
         </div>
       </TooltipProvider>
     </header>
-    <div v-if="chooserOpen && !notesMode" class="content-chooser" aria-label="Choose content type"><button v-for="choice in choices.filter(choice => choice.kind !== 'notes')" :key="choice.kind" @click="addSlide(choice.kind)"><component :is="choice.icon" :size="18"/><b>{{choice.label}}</b><small>{{choice.detail}}</small></button></div>
     <div class="outline-toolbar"><label class="min-w-0">Add to <select v-model="selectedGroup" aria-label="Destination group"><option value="">{{ notesMode ? 'Notes' : 'Presentation' }}</option><option v-for="option in options" :key="option.id" :value="option.id">{{option.label}}</option></select></label><button :disabled="!canEdit" @click="editGroup()"><FolderPlus :size="13"/>New group</button><button v-if="!notesMode" :disabled="!canEdit || uploading" @click="mediaInput?.click()" title="Import images or videos"><Upload :size="13"/><span>Media</span></button></div>
-    <div v-if="!editorPlaylist || !outline.length" class="presentation-empty"><div><EmptyStateArtwork :subject="notesMode ? 'notes' : 'presentation'" class="mb-4" /><b>{{editorPlaylist ? notesMode ? 'Capture the next thought' : 'Build your presentation' : 'Choose a channel'}}</b><p class="text-xs text-white/50 mt-2">{{ notesMode ? 'Write a point, collect a transcript, and shape it into slides.' : 'Add prayer points, media or documents. Organize them into groups.' }}</p><Button v-if="editorPlaylist" class="mt-5" variant="accent" :disabled="!canEdit || creatingNote" @click="newContent"><Plus :size="14"/>{{ notesMode ? 'New note' : 'New slide' }}</Button></div></div>
+    <div v-if="!editorPlaylist || !outline.length" class="presentation-empty"><div><EmptyStateArtwork :subject="notesMode ? 'notes' : 'presentation'" class="mb-4" /><b>{{editorPlaylist ? notesMode ? 'Capture the next thought' : 'Build your presentation' : 'Choose a channel'}}</b><p class="text-xs text-white/50 mt-2">{{ notesMode ? 'Write a point, collect a transcript, and shape it into slides.' : 'Choose how to start. You’ll see each slide before it’s added.' }}</p><Button v-if="editorPlaylist && notesMode" class="mt-5" variant="accent" :disabled="!canEdit || creatingNote" @click="newContent"><Plus :size="14"/>New note</Button><div v-else-if="editorPlaylist" class="presentation-start" role="group" aria-label="Start with"><button v-for="choice in slideChoices" :key="choice.kind" type="button" :disabled="!canEdit" @click="addSlide(choice.kind)"><span class="content-chooser-icon"><component :is="choice.icon" :size="17" aria-hidden="true" /></span><span class="content-chooser-copy"><b>{{ choice.label }}</b><small>{{ choice.detail }}</small></span></button></div></div></div>
     <VueDraggable v-else :model-value="visibleRows" handle=".drag-handle" :animation="180" :disabled="!canEdit" ghost-class="opacity-30" class="presentation-slide-list" :class="slideView==='grid'?'slide-grid':'slide-list'" @end="onSorted">
       <div v-for="row in visibleRows" :key="row.key" :class="row.group?'group-row':'slide-outline-row'" :style="{'--depth':Math.min(row.depth,4)}">
         <template v-if="row.group"><button class="group-toggle" :aria-label="`${collapsed.has(row.group.id)?'Expand':'Collapse'} ${row.group.name}`" :aria-expanded="!collapsed.has(row.group.id)" @click="toggleGroup(row.group.id)"><ChevronRight v-if="collapsed.has(row.group.id)" :size="14"/><ChevronDown v-else :size="14"/><Folder :size="14"/><b>{{row.group.name}}</b><small>{{groupCount(row.group.id)}}</small></button><button class="group-action" :disabled="playback.readOnly || !groupCount(row.group.id)" :aria-label="`Show first slide in ${row.group.name}`" @click="jumpGroup(row.group.id)"><Play :size="12"/></button><button class="group-action" :disabled="!canEdit" :aria-label="`Edit group ${row.group.name}`" @click="editGroup(row.group)"><MoreHorizontal :size="15"/></button></template>
@@ -213,7 +252,12 @@ async function handleDrop(files: File[] | null) {
 .presentation-editor-actions{display:flex;flex:0 0 auto;align-items:center;gap:6px;margin-left:auto}.presentation-view-options{display:flex;gap:3px;padding:3px;border:1px solid #ffffff0b;border-radius:8px;background:#101214}.presentation-tool-button{display:grid;place-items:center;flex:0 0 auto;width:34px;height:34px;padding:0;border:1px solid #ffffff12;border-radius:7px;color:#9aa4b1;background:#ffffff03;cursor:pointer;transition:background .15s,border-color .15s,color .15s}.presentation-tool-button svg{width:16px;height:16px;stroke-width:1.75;flex-shrink:0}.presentation-tool-button:hover{color:#e4ecf4;border-color:#ffffff28;background:#ffffff08}.presentation-tool-button:focus-visible{outline:2px solid #ddfb73;outline-offset:3px}.presentation-tool-button:disabled{opacity:.35;pointer-events:none}.presentation-view-button{width:28px;height:28px;border-color:transparent;background:transparent;border-radius:5px}.presentation-view-button[aria-pressed=true]{color:var(--text-primary);background:var(--surface-3);border-color:var(--border-glow);box-shadow:0 1px 3px #0003}.presentation-tool-divider{height:20px;width:1px;margin-inline:2px;background:#ffffff12}.presentation-add-button{color:var(--text-primary);background:var(--surface-3);border-color:var(--border-glow)}.presentation-add-button:hover,.presentation-add-button[aria-expanded=true]{color:var(--text-primary);background:var(--bg-hover);border-color:var(--border-glow)}
 .presentation-slide-list{flex:1;min-height:0;overflow-y:auto;padding:12px 12px 100px;scroll-padding-block:12px 100px}.slide-list{display:flex;flex-direction:column;gap:6px}.slide-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));align-content:start;gap:10px}.slide-outline-row{min-width:0;margin-left:calc(var(--depth)*12px)}.slide-grid .slide-outline-row{margin-left:0}.group-row{grid-column:1/-1;display:flex;align-items:center;gap:4px;min-height:38px;padding-left:calc(var(--depth)*12px);border-bottom:1px solid var(--border-hair);flex-shrink:0}.group-toggle{display:flex;align-items:center;gap:8px;flex:1;min-width:0;text-align:left;color:#d5d8dc;font-size:12px}.group-toggle b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.group-toggle small{color:#ffffff66;font-size:10px}.group-action{padding:7px;color:#ffffff80}.group-action:hover{color:white}.group-action:disabled{opacity:.35}
 .outline-toolbar{display:flex;align-items:center;gap:12px;padding:8px 14px;border-bottom:1px solid var(--border-hair);font-size:10px;color:#ffffff80;flex-shrink:0}.outline-toolbar label{display:flex;align-items:center;gap:6px;flex:1}.outline-toolbar select{background:transparent;max-width:190px;min-width:0;color:#d4d8df;outline:none}.outline-toolbar option{background:#202124}.outline-toolbar button{display:flex;align-items:center;gap:5px;white-space:nowrap}.outline-toolbar button:disabled{opacity:.3}
-.content-chooser{padding:12px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;border-bottom:1px solid var(--border-hair);flex-shrink:0}.content-chooser button{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:12px 8px;border:1px solid var(--border-hair);border-radius:9px;text-align:left;color:#dbe4ec;font-size:11px;background:#ffffff03}.content-chooser button:hover{border-color:#ddfb7380;background:#ddfb730a}.content-chooser svg{color:var(--accent)}.content-chooser small{color:#ffffff65;font-size:9px}
-.presentation-editor-footer{min-height:30px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px;padding:7px 12px;border-top:1px solid var(--border-hair);color:var(--text-muted);font-size:9px;flex-shrink:0}.presentation-empty{flex:1;min-height:200px;overflow-y:auto;display:flex;align-items:center;justify-content:center;padding:30px 20px 110px;text-align:center}.drop-active{outline:2px solid var(--accent);outline-offset:-3px;background:#ddfb7308}.group-field{display:grid;gap:7px;font-size:12px;color:#ffffff99}.group-field input,.group-field select{background:#202124;border:1px solid var(--border-hair);border-radius:8px;padding:9px;color:white;outline:none}
-@media(max-width:1100px){.content-chooser{grid-template-columns:repeat(3,minmax(0,1fr))}.outline-toolbar{gap:8px;padding-inline:10px}.outline-toolbar select{max-width:140px}}@media(max-width:450px){.presentation-editor-heading{padding:12px;gap:9px}.presentation-editor-actions{gap:4px}.presentation-tool-button{width:32px;height:32px}.presentation-view-button{width:26px;height:26px}.presentation-tool-divider{margin-inline:1px}.slide-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.content-chooser{grid-template-columns:repeat(2,minmax(0,1fr))}.presentation-slide-list{padding:8px 8px 110px}.outline-toolbar select{max-width:115px}}@media(prefers-reduced-motion:reduce){.presentation-tool-button{transition:none}}
+.presentation-add-anchor{display:inline-flex}:global([data-slot=popover-content].content-chooser.panel){width:300px;gap:2px;padding:8px;background:var(--overlay-surface);border:1px solid var(--border-glow);border-radius:var(--radius-menu,12px);box-shadow:var(--shadow-menu)}
+.content-chooser-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:4px 6px 8px;font-size:12px}.content-chooser-heading span{font-size:10px;color:var(--text-subtle)}
+.content-chooser>button{display:flex;align-items:center;gap:11px;width:100%;padding:8px 6px;border-radius:9px;text-align:left;color:var(--text-primary);transition:background-color .12s}.content-chooser>button:hover,.content-chooser>button:focus-visible{background:#ffffff0a;outline:none}
+.content-chooser-icon{display:grid;place-items:center;flex:0 0 34px;height:34px;border-radius:9px;background:var(--accent-soft);color:var(--accent)}.content-chooser-copy{min-width:0}.content-chooser-copy b{display:block;font-size:12px;font-weight:550}.content-chooser-copy small{display:block;margin-top:2px;font-size:10px;color:var(--text-muted)}
+.content-chooser-tip{display:flex;align-items:center;gap:7px;margin:6px 0 0;padding:9px 6px 2px;border-top:1px solid var(--border-hair);font-size:10px;line-height:1.5;color:var(--text-subtle)}
+@media(pointer:coarse){.content-chooser>button{min-height:52px}}
+.presentation-editor-footer{min-height:30px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px;padding:7px 12px;border-top:1px solid var(--border-hair);color:var(--text-muted);font-size:9px;flex-shrink:0}.presentation-empty{flex:1;min-height:200px;overflow-y:auto;display:flex;align-items:center;justify-content:center;padding:30px 20px 110px;text-align:center}.presentation-start{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:min(440px,100%);margin:22px auto 0}.presentation-start>button{display:flex;align-items:center;gap:11px;min-width:0;padding:11px;border:1px solid var(--border-hair);border-radius:11px;background:#ffffff04;text-align:left;color:var(--text-primary);transition:border-color .14s,background-color .14s}.presentation-start>button:hover:not(:disabled){border-color:var(--selection-border);background:var(--selection-fill)}.presentation-start>button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.presentation-start>button:disabled{opacity:.45;cursor:not-allowed}.drop-active{outline:2px solid var(--accent);outline-offset:-3px;background:#ddfb7308}.group-field{display:grid;gap:7px;font-size:12px;color:#ffffff99}.group-field input,.group-field select{background:#202124;border:1px solid var(--border-hair);border-radius:8px;padding:9px;color:white;outline:none}
+@media(max-width:1100px){.outline-toolbar{gap:8px;padding-inline:10px}.outline-toolbar select{max-width:140px}}@media(max-width:450px){.presentation-editor-heading{padding:12px;gap:9px}.presentation-editor-actions{gap:4px}.presentation-tool-button{width:32px;height:32px}.presentation-view-button{width:26px;height:26px}.presentation-tool-divider{margin-inline:1px}.slide-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.presentation-slide-list{padding:8px 8px 110px}.outline-toolbar select{max-width:115px}}@media(prefers-reduced-motion:reduce){.presentation-tool-button{transition:none}}
 </style>

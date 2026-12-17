@@ -9,9 +9,11 @@ import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { skipNotesMigration } from './station-notes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-dialog-responsive-data-'));
+await skipNotesMigration(directory);
 const artifacts = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-dialog-responsive-report-'));
 const baseline = process.env.LUMEN_RESPONSIVE_BASELINE === '1';
 const port = await new Promise((resolve, reject) => { const probe = net.createServer(); probe.once('error', reject); probe.listen(0, '127.0.0.1', () => { const value = probe.address().port; probe.close(() => resolve(value)); }); });

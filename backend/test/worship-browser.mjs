@@ -7,6 +7,7 @@ import net from 'node:net';
 import {spawn,execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright-core';
+import {withStationNotes} from './station-notes.mjs';
 import ffmpeg from 'ffmpeg-static';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const dir=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-worship-smoke-'));
@@ -22,6 +23,7 @@ try{
   const context=await browser.newContext({viewport:{width:1512,height:982},permissions:['microphone']});const request=context.request;
   assert.equal((await request.post(`${base}/api/auth/login`,{data:{username:'admin',password:'admin'}})).status(),200);
   const content={version:2,updatedAt:new Date().toISOString(),settings:{transitionMs:0},music:{mode:'off'},channels:[{id:'scripture',name:'Scripture',kind:'scripture',playlistId:'p_s',defaultMode:'manual'},{id:'lyrics',name:'Worship',kind:'lyrics',playlistId:'p_l',defaultMode:'manual'},{id:'slides',name:'Presentation',kind:'presentation',playlistId:'p_p',defaultMode:'manual'}],playlists:[{id:'p_s',name:'Scripture archive',items:[]},{id:'p_l',name:'Lyrics archive',items:[]},{id:'p_p',name:'Announcements',items:[{id:'welcome',type:'text',title:'Welcome to Lumen',durationMs:30000},{id:'notes',type:'text',title:'Service notes',durationMs:30000}]}]};
+  await withStationNotes(request,base,content);
   const save=await request.put(`${base}/api/content`,{data:content});assert.equal(save.status(),200,await save.text());
   const workspace=async id=>(await request.get(`${base}/api/worship/channels/${id}`)).json();
   const command=async(id,command)=>{const state=await workspace(id);const response=await request.post(`${base}/api/worship/channels/${id}/command`,{data:{revision:state.revision,command}});assert.equal(response.status(),200,await response.text());return response.json();};

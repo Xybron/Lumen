@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { useConfirmation } from '@/composables/useConfirmation';
 import { mobileRequest } from '@/lib/mobile/controller';
 import type { MobileManagement, MobilePairing, MobilePermissions } from '../../../../shared/mobile-controller';
+import { Notice } from '@/components/ui/notice';
 defineProps<{ hideTrigger?: boolean }>();
 const route = useRoute();
 const access = useAccessStore();
@@ -155,7 +156,7 @@ function editAccess() { pairing.value = null; copied.value = ''; manualOpen.valu
         <h3>Connected devices <span>{{ management.devices.length }}</span></h3>
         <div v-for="device in management.devices" :key="device.id" class="remote-paired-device"><Smartphone :size="17" /><span><b>{{ device.name }}</b><small>{{ management.lease?.deviceId === device.id ? 'Controlling' : 'Viewing' }} · until {{ expiry(device.expiresAt) }}</small></span><button type="button" :disabled="busy" :aria-label="`Disconnect ${device.name}`" @click="revoke(device.id, device.name)"><X :size="16" /></button></div>
       </section>
-      <p v-if="error" class="remote-error" role="alert">{{ error }}</p>
+      <Notice v-if="error" class="remote-error" :message="error" />
       <footer class="remote-pair-footer"><button type="button" class="remote-help-toggle" :aria-expanded="helpOpen" :aria-controls="helpId" @click="helpOpen = !helpOpen"><CircleHelp :size="14" />Connection help</button><span><ShieldCheck :size="13" />Your desktop stays in control</span></footer>
       <section v-if="helpOpen" :id="helpId" class="remote-connection-help"><h3>Connecting for the first time?</h3><p v-if="!networkReady">Secure local-network access must be configured on this station before a phone or tablet can connect. Until then, use the local controller on this computer.</p><p>Join the same network as this computer. Your device may need to trust this station’s certificate before opening its secure link. Once connected, add Lumen Remote to your Home Screen for easy access.</p><p>You can disconnect a paired device here at any time. This does not change your scenes, stream or Main audio.</p></section>
     </DialogContent>

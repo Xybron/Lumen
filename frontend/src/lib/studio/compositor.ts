@@ -1,7 +1,7 @@
 import type { ProductionState, SceneLayer, StudioScene, StudioSource } from '../../../../shared/production';
 import type { Item } from '@/types';
 import { drawPresentationGraphics } from '../presentation-graphics';
-import { clearPresentationTextLayouts, drawPresentationGradient, drawPresentationText, hasStructuredPresentation, type PresentationRenderContext } from '../presentation-slide';
+import { clearPresentationTextLayouts, drawPresentationGradient, drawPresentationText, hasStructuredPresentation, presentationFrame, PRESENTATION_FRAME, type PresentationFrame, type PresentationRenderContext } from '../presentation-slide';
 import { SourceBank, type MediaInput, type SceneSourceBank } from './sources';
 import { blendScenes, sceneSourceWeights, transitionProgress, weightedScene, type SceneWeight } from './transition';
 import { AnimationRunTracker, animationTotalMs, sampleAnimation } from './animation';
@@ -132,7 +132,8 @@ function fittedSlideText(ctx: CanvasRenderingContext2D, item: Item, w: number, h
   return layout;
 }
 
-export function drawPresentationItem(ctx: CanvasRenderingContext2D, item: Item, bank: SceneSourceBank, video: HTMLVideoElement | null, w: number, h: number, context: PresentationRenderContext = {}) {
+export function drawPresentationItem(ctx: CanvasRenderingContext2D, item: Item, bank: SceneSourceBank, video: HTMLVideoElement | null, w: number, h: number,
+  context: PresentationRenderContext = {}, frame: Readonly<PresentationFrame> = PRESENTATION_FRAME) {
   const bg = item.background;
   const structured = hasStructuredPresentation(item);
   ctx.fillStyle = bg?.color ?? (structured ? '#0a0a0c' : '#121820'); ctx.fillRect(0, 0, w, h);
@@ -147,7 +148,7 @@ export function drawPresentationItem(ctx: CanvasRenderingContext2D, item: Item, 
   const overlay = bg?.overlayOpacity ?? (structured ? .35 : 0);
   if (overlay) { ctx.fillStyle = `rgba(0,0,0,${overlay})`; ctx.fillRect(0, 0, w, h); }
   if (['image', 'video'].includes(item.type)) return;
-  if (structured) { drawPresentationText(ctx, item, context, w, h); return; }
+  if (structured) { drawPresentationText(ctx, item, context, w, h, frame); return; }
   const layout = fittedSlideText(ctx, item, w, h);
   ctx.save(); ctx.translate(w * 0.07, h * 0.14);
   drawText(ctx, layout.body, w * 0.86, h * 0.66); ctx.restore();
@@ -327,7 +328,13 @@ function drawLayerContent(
   else if (layer.kind === 'source' && layer.sourceId) {
     if (channel) {
       if (item && styledText) drawChannelOverlay(ctx, item, layer, bank, input, w, h);
-      else if (item) { ctx.save(); ctx.scale(w / 1920, h / 1080); drawPresentationItem(ctx, item, bank, input.element instanceof HTMLVideoElement ? input.element : null, 1920, 1080, bank.channelPresentationContext?.(input)); ctx.restore(); }
+      else if (item) {
+        // A slide in a box that is not 16:9 reflows to the box's shape rather than stretching.
+        const frame = presentationFrame(w, h);
+        ctx.save(); ctx.scale(w / frame.width, h / frame.height);
+        drawPresentationItem(ctx, item, bank, input.element instanceof HTMLVideoElement ? input.element : null, frame.width, frame.height, bank.channelPresentationContext?.(input), frame);
+        ctx.restore();
+      }
       const graphics = item ? bank.channelGraphics?.(input) : undefined;
       if (graphics) drawPresentationGraphics(ctx, graphics, w, h);
     } else if (input?.source.kind === 'slideshow') {

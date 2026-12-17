@@ -8,6 +8,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-dock-interaction-'));
@@ -59,12 +60,12 @@ try {
   context.setDefaultTimeout(15000);
   const request = context.request;
   await json(await request.post(`${base}/api/auth/login`, { data: { username: 'admin', password: 'admin' } }));
-  const content = await json(await request.put(`${base}/api/content`, { data: {
+  const content = await json(await request.put(`${base}/api/content`, { data: await withStationNotes(request, base, {
     version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 }, music: { mode: 'off' },
     channels: [{ id: 'dock_channel', name: 'Sunday slides', kind: 'presentation', playlistId: 'dock_playlist', defaultMode: 'manual' }],
     playlists: [{ id: 'dock_playlist', name: 'Sunday slides', items: [{ id: 'dock_slide', type: 'text', title: 'Welcome', body: 'Welcome' }] }],
     sources: [], destinations: [], routes: [], program: { programSourceId: null, previewSourceId: null },
-  } }));
+  }) }));
   const studio = await json(await request.get(`${base}/api/studio`));
   page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
   await page.goto(base);

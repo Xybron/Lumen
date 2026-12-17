@@ -9,6 +9,7 @@ import net from 'node:net';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 import ffmpeg from 'ffmpeg-static';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -126,12 +127,12 @@ try {
     assert.equal(response.status(), 200, await response.text()); return response.json();
   };
   const kinds = ['presentation', 'scripture', 'lyrics'];
-  const seeded = await request.put(`${base}/api/content`, { data: { version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 }, music: { mode: 'off' },
+  const seeded = await request.put(`${base}/api/content`, { data: await withStationNotes(request, base, { version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 }, music: { mode: 'off' },
     channels: kinds.map(kind => ({ id: kind, name: kind[0].toUpperCase() + kind.slice(1), kind, playlistId: `playlist_${kind}`, defaultMode: 'manual' })),
     playlists: kinds.map(kind => ({ id: `playlist_${kind}`, name: kind, items: kind === 'presentation' ? [
       { id: 'announcement_one', type: 'text', title: 'First announcement', body: 'Welcome to the service', durationMs: 60000, background: { kind: 'color', color: '#142522' } },
       { id: 'announcement_two', type: 'text', title: 'Second announcement', body: 'The next gathering', durationMs: 60000, background: { kind: 'color', color: '#23283a' } },
-    ] : [] })) } });
+    ] : [] })) }) });
   assert.equal(seeded.status(), 200, await seeded.text());
   await save(state => {
     state.sources = [{ id: 'main', name: 'Service mixer', kind: 'audio', url: 'media/music/main.wav', loop: true,

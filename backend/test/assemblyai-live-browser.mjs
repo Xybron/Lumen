@@ -7,6 +7,7 @@ import os from 'node:os';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright-core';
+import {withStationNotes} from './station-notes.mjs';
 import WebSocket from 'ws';
 if(process.env.LUMEN_RUN_ASSEMBLYAI_SMOKE!=='1')throw new Error('Set LUMEN_RUN_ASSEMBLYAI_SMOKE=1 to authorize the reviewed-clip cloud smoke test.');
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..'),temporary=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-assembly-live-'));
@@ -32,7 +33,7 @@ try{
     }});
   },{audio});
   assert.equal((await request.post(`${base}/api/auth/login`,{data:{username:'admin',password:'admin'}})).status(),200);
-  assert.equal((await request.put(`${base}/api/content`,{data:{version:2,updatedAt:new Date().toISOString(),settings:{transitionMs:0},music:{mode:'off'},channels:[{id:'scripture',name:'Scripture',kind:'scripture',playlistId:'p',defaultMode:'manual'}],playlists:[{id:'p',name:'Scripture',items:[]}]}})).status(),200);
+  assert.equal((await request.put(`${base}/api/content`,{data:await withStationNotes(request,base,{version:2,updatedAt:new Date().toISOString(),settings:{transitionMs:0},music:{mode:'off'},channels:[{id:'scripture',name:'Scripture',kind:'scripture',playlistId:'p',defaultMode:'manual'}],playlists:[{id:'p',name:'Scripture',items:[]}]})})).status(),200);
   const status=await(await request.get(`${base}/api/worship/listening/status`)).json();assert.ok(status.assemblyai.available);assert.ok(!JSON.stringify(status).includes('API_KEY'));
   const anonymous=await browser.newContext();assert.equal((await anonymous.request.post(`${base}/api/worship/channels/scripture/listening`,{data:{provider:'assemblyai',mode:'assisted'}})).status(),401);await anonymous.close();
   assert.equal((await request.post(`${base}/api/worship/channels/scripture/listening`,{data:{provider:'assemblyai',mode:'automatic'}})).status(),422);

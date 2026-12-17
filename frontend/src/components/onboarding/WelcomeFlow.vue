@@ -8,6 +8,7 @@ import { useIdentityStore } from '@/stores/identity';
 import { useRouter } from 'vue-router';
 import { useWelcomeMotion } from '@/composables/useWelcomeMotion';
 import '@/styles/onboarding.css';
+import { Notice } from '@/components/ui/notice';
 
 const access = useAccessStore(), identity = useIdentityStore(), router = useRouter();
 type AccountMode = 'signup' | 'signin' | 'verify' | 'recover' | 'reset' | 'recovered';
@@ -115,7 +116,7 @@ async function enter() { await run(async () => { await access.action('enter'); a
             <template v-if="step==='loading'">
               <div class="welcome-loading-symbol" aria-hidden="true"><LoaderCircle v-if="!access.error" class="welcome-loading-ring welcome-spin" :size="72" :stroke-width="1"/><FacetMark /></div>
               <div role="status"><h1>Getting your station ready.</h1><p>Checking activation and available updates.</p></div>
-              <p v-if="access.error" class="welcome-error" role="alert">{{ access.error }}</p>
+              <Notice v-if="access.error" class="welcome-error" :message="access.error" />
               <button v-if="access.error" type="button" class="welcome-primary" @click="access.load">Try again <ArrowRight :size="17" aria-hidden="true"/></button>
             </template>
             <template v-else-if="step==='account' && mode==='verify'">
@@ -173,7 +174,7 @@ async function enter() { await run(async () => { await access.action('enter'); a
             <template v-else-if="step==='update'">
               <span class="welcome-feature-icon"><Download :size="28" aria-hidden="true"/></span><p class="welcome-eyebrow">Update required</p><h1>A newer Lumen is ready.</h1><p>Install version {{ state?.update?.release.version }} before starting this session. Your workspace, media and settings stay in place.</p><div class="welcome-update-notes"><strong>What’s changed</strong><p>{{ state?.update?.release.notes || 'This release includes required reliability and compatibility improvements.' }}</p></div><a class="welcome-primary" :href="state?.update?.release.download_url" target="_blank" rel="noopener noreferrer">Download update <Download :size="17" aria-hidden="true"/></a><p class="welcome-footnote">Download the installer, quit Lumen and install the new version. Then reopen the app.</p>
             </template>
-            <p v-if="error" class="welcome-error" role="alert">{{ error }}</p><p v-if="notice" class="welcome-notice" role="status">{{ notice }}</p>
+            <Notice v-if="error" class="welcome-error" :message="error" /><p v-if="notice" class="welcome-notice" role="status">{{ notice }}</p>
           </section>
         </div>
         <footer class="welcome-footer"><span><ShieldCheck :size="14" aria-hidden="true"/>Your workspace. Your content.</span><span class="welcome-build">Lumen {{ state?.version }} <EarlyAccessBadge/></span></footer>

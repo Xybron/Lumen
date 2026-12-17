@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { createCanvas } from '@napi-rs/canvas';
-import { notesLayerPlacement, notesLayerPreset } from '../../frontend/src/lib/studio/notes-layout.js';
+import { notesLayerPlacement, notesLayerPreset, notesLook, notesLookPatch } from '../../frontend/src/lib/studio/notes-layout.js';
+import { layoutPresentationText, presentationFrame, PRESENTATION_FRAME } from '../../frontend/src/lib/presentation-slide.js';
 import { layoutChannelOverlay } from '../../frontend/src/lib/studio/channel-overlay.js';
 import { createChannelPosterLayoutCache } from '../../frontend/src/lib/studio/channel-poster-layout.js';
 import { initialProduction } from '../src/production-schema.js';
@@ -36,19 +37,48 @@ test('Notes compact layouts retain the heading, points and reference, fit bounds
   assert.deepEqual(note, original, 'Rendering does not rewrite the saved note');
 });
 
-test('Notes placements switch render modes while retaining independent scene styling', () => {
-  const layer = { ...initialProduction().scenes[0].layers[0], kind: 'source' as const, background: '#102030cc', fontSize: 61, color: '#ffeecc',
+test('Notes placements move the layer without changing its look, and full screen drops card corners', () => {
+  const layer = { ...initialProduction().scenes[0].layers[0], kind: 'source' as const, channelStyle: 'overlay' as const, radius: 22, crop: { top: 4, right: 0, bottom: 0, left: 0 },
+    background: '#102030cc', fontSize: 61, color: '#ffeecc',
     textPadding: { top: 12, right: 30, bottom: 15, left: 20 }, mediaBackground: { kind: 'image' as const, url: '/note.png', fit: 'cover' as const, dim: .2, loop: false } };
   const before = structuredClone(layer);
   Object.assign(layer, notesLayerPreset(layer, 'lower-third'));
-  assert.equal(notesLayerPlacement(layer), 'bottom'); assert.equal(layer.channelStyle, 'overlay');
+  assert.equal(notesLayerPlacement(layer), 'bottom'); assert.equal(notesLook(layer), 'custom');
   const bottom = [layer.x, layer.y, layer.width, layer.height];
   Object.assign(layer, notesLayerPreset(layer, 'upper-third'));
-  assert.equal(notesLayerPlacement(layer), 'top'); assert.equal(layer.channelStyle, 'overlay');
+  assert.equal(notesLayerPlacement(layer), 'top'); assert.equal(notesLook(layer), 'custom');
   assert.deepEqual([layer.x, layer.width, layer.height], [bottom[0], bottom[2], bottom[3]]);
   Object.assign(layer, notesLayerPreset(layer, 'full'));
-  assert.equal(notesLayerPlacement(layer), 'full'); assert.equal(layer.channelStyle, 'slide');
+  assert.equal(notesLayerPlacement(layer), 'full'); assert.equal(notesLook(layer), 'custom');
+  assert.equal(layer.radius, 0, 'A full-screen note is not a rounded card'); assert.equal(layer.crop, null);
+  Object.assign(layer, notesLookPatch('design'));
+  assert.equal(layer.channelStyle, 'slide'); assert.equal(notesLook(layer), 'design'); assert.equal(notesLayerPlacement(layer), 'full');
+  Object.assign(layer, notesLayerPreset(layer, 'lower-third'));
+  assert.equal(notesLook(layer), 'design', 'Moving a Notes-design layer keeps the Notes design');
   for (const key of ['background', 'fontSize', 'color', 'textPadding', 'mediaBackground'] as const) assert.deepEqual(layer[key], before[key]);
+});
+
+test('A Notes slide reflows to the shape of its layer instead of stretching', () => {
+  assert.equal(presentationFrame(1920, 1080), PRESENTATION_FRAME);
+  assert.equal(presentationFrame(960, 540), PRESENTATION_FRAME);
+  const panel = presentationFrame(979.2, 928.8), strip = presentationFrame(1728, 280.8);
+  assert.equal(panel.height, 1080); assert.ok(panel.width < 1300 && Math.abs(panel.width / panel.height - 979.2 / 928.8) < .04, JSON.stringify(panel));
+  assert.equal(strip.width, 1920); assert.ok(strip.height <= 320 && Math.abs(strip.width / strip.height - 1728 / 280.8) / (1728 / 280.8) < .06, JSON.stringify(strip));
+  const ctx = createCanvas(16, 16).getContext('2d') as unknown as CanvasRenderingContext2D;
+  const long = { ...note, body: Array.from({ length: 7 }, (_, i) => `Point ${i + 1}: keep putting your faith into practice every day.`).join('\n') };
+  for (const frame of [PRESENTATION_FRAME, panel, strip]) {
+    const blocks = layoutPresentationText(ctx, long, {}, frame);
+    assert.equal(blocks.length, 3);
+    for (const block of blocks) {
+      const left = block.x - (block.align === 'center' ? block.width / 2 : block.align === 'right' ? block.width : 0);
+      assert.ok(left >= 0 && left + block.width <= frame.width + .01, `${frame.width}×${frame.height}: block inside the frame`);
+      assert.ok(block.y >= 0 && block.y + block.lines.length * block.lineHeight <= frame.height + .01, `${frame.width}×${frame.height}: block fits vertically`);
+      ctx.font = `${block.weight} ${block.fontSize}px sans-serif`;
+    }
+  }
+  const tall = layoutPresentationText(ctx, long, {}, panel).find(block => block.role === 'body')!;
+  const wide = layoutPresentationText(ctx, long, {}, PRESENTATION_FRAME).find(block => block.role === 'body')!;
+  assert.ok(tall.width < wide.width, 'A side panel wraps the points narrower rather than squeezing glyphs');
 });
 
 async function renderer() {
@@ -79,7 +109,11 @@ test('Program paints the original full Notes slide and compact overlays only in 
   const expected = createCanvas(1920, 1080); drawPresentationItem(expected.getContext('2d'), item, bank, null, 1920, 1080);
   assert.deepEqual(canvas.toBuffer('image/png'), expected.toBuffer('image/png'), 'Full screen uses the exact saved slide design');
   Object.assign(layer, notesLayerPreset(layer, 'lower-third')); paintScene(canvas, scene, bank);
-  assert.deepEqual(pixel(100, 740), [16, 32, 48, 255]);
+  const dimmed = [0x12, 0x34, 0x56].map(value => Math.round(value * .65));
+  assert.ok(pixel(100, 740).slice(0, 3).every((value, index) => Math.abs(value - dimmed[index]) <= 2), 'Notes design fills the strip with the note background');
+  assert.deepEqual(pixel(100, 80), [69, 103, 137, 255]);
+  Object.assign(layer, notesLookPatch('custom')); paintScene(canvas, scene, bank);
+  assert.deepEqual(pixel(100, 740), [16, 32, 48, 255], 'Custom uses this scene\'s fill');
   assert.deepEqual(pixel(100, 80), [69, 103, 137, 255]);
   const bottomPixels = canvas.toBuffer('image/png');
   item!.title = 'Changed while preaching'; paintScene(canvas, scene, bank);

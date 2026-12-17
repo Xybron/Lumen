@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {chromium} from 'playwright-core';
+import {withStationNotes} from './station-notes.mjs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..'),dir=await fs.mkdtemp('/tmp/lumen-setlist-drag-'),base='http://127.0.0.1:3459';
@@ -15,7 +16,7 @@ try{
  const context=await browser.newContext({viewport:{width:1512,height:982}}),api=context.request;
  const json=async r=>{assert(r.ok(),await r.text());return r.json();};
  await json(await api.post(base+'/api/auth/login',{data:{username:'admin',password:'admin'}}));
- await json(await api.put(base+'/api/content',{data:{version:2,updatedAt:new Date().toISOString(),settings:{},music:{mode:'off'},channels:['scripture','lyrics'].map(kind=>({id:kind,name:kind==='lyrics'?'Lyrics':'Scripture',kind,playlistId:'p_'+kind,defaultMode:'manual'})),playlists:['scripture','lyrics'].map(kind=>({id:'p_'+kind,name:kind,items:[]}))}}));
+ await json(await api.put(base+'/api/content',{data:await withStationNotes(api,base,{version:2,updatedAt:new Date().toISOString(),settings:{},music:{mode:'off'},channels:['scripture','lyrics'].map(kind=>({id:kind,name:kind==='lyrics'?'Lyrics':'Scripture',kind,playlistId:'p_'+kind,defaultMode:'manual'})),playlists:['scripture','lyrics'].map(kind=>({id:'p_'+kind,name:kind,items:[]}))})}));
  const songs=[];for(const title of ['This far by grace','My Meditation','Grateful'])songs.push(await json(await api.post(base+'/api/worship/songs',{data:{title,sections:[{id:'verse',label:'Verse 1',text:'This is our song of praise'},{id:'chorus',label:'Chorus',text:'Sing with joy'}]}})));
  const state=async kind=>json(await api.get(base+'/api/worship/channels/'+kind));
  const command=async(kind,command)=>json(await api.post(base+'/api/worship/channels/'+kind+'/command',{data:{revision:(await state(kind)).revision,command}}));

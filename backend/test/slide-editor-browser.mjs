@@ -8,6 +8,7 @@ import net from 'node:net';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 import ffmpeg from 'ffmpeg-static';
 
 const root = process.env.LUMEN_SLIDE_EDITOR_TEST_ROOT
@@ -88,6 +89,7 @@ try {
         document: { type: 'powerpoint', sourceName: 'Sunday message.pptx', page: 2, totalPages: 5 } },
     ] }], sources: [], destinations: [], routes: [], program: { programSourceId: null, previewSourceId: null },
   };
+  await withStationNotes(request, base, fixture);
   const seeded = await request.put(`${base}/api/content`, { data: fixture }); assert.equal(seeded.status(), 200, await seeded.text());
   await page.goto(base);
   await page.getByRole('heading', { name: 'Editor design check', exact: true }).waitFor({ state: 'attached' });

@@ -6,6 +6,7 @@ import { SkeletonIndicator } from '@/components/ui/skeleton';
 import { useContentStore } from '@/stores/content';
 import { useIdentityStore } from '@/stores/identity';
 import type { Settings } from '@/types';
+import { Notice } from '@/components/ui/notice';
 
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ (e: 'update:open', v: boolean): void }>();
@@ -101,7 +102,7 @@ async function save() {
           <div class="presentation-defaults-preview" aria-label="Font preview"><span>Font preview</span><p :style="{ fontFamily: draft.font, fontSize: `${22 * (Number.isFinite(draft.scale) ? draft.scale : 1)}px` }">Welcome to our service</p></div>
         </section>
         <div v-if="changedElsewhere && !busy" class="presentation-defaults-warning" role="status"><p>These defaults were updated elsewhere. Your draft has been kept.</p><button type="button" class="dialog-action" @click="reset"><RefreshCw :size="14" />Reload latest defaults</button></div>
-        <p v-if="error" class="presentation-defaults-error" role="alert">{{ error }}</p>
+        <Notice v-if="error" class="presentation-defaults-error" :message="error" />
       </form>
       <div class="dialog-actions presentation-defaults-footer">
         <button type="button" class="dialog-action dialog-action-quiet" :disabled="busy" @click="updateOpen(false)">Cancel</button>

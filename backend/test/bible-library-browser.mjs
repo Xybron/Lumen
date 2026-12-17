@@ -7,6 +7,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-bible-library-'));
 const port = await new Promise((resolve, reject) => { const s = net.createServer(); s.on('error', reject); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); }); });
@@ -46,7 +47,7 @@ try {
   context = await browser.newContext({ viewport: { width: 1440, height: 1000 } }); context.setDefaultTimeout(12000);
   const request = context.request, api = async name => json(await request.get(`${base}/api/${name}`));
   await json(await request.post(`${base}/api/auth/login`, { data: { username: 'admin', password: 'admin' } }));
-  await json(await request.put(`${base}/api/content`, { data: { version: 2, updatedAt: new Date().toISOString(), settings: {}, music: { mode: 'off' }, channels: [{ id: 'scripture', kind: 'scripture', name: 'Scripture', playlistId: 'ps', defaultMode: 'manual' }], playlists: [{ id: 'ps', name: 'Scripture', items: [] }] } }));
+  await json(await request.put(`${base}/api/content`, { data: await withStationNotes(request, base, { version: 2, updatedAt: new Date().toISOString(), settings: {}, music: { mode: 'off' }, channels: [{ id: 'scripture', kind: 'scripture', name: 'Scripture', playlistId: 'ps', defaultMode: 'manual' }], playlists: [{ id: 'ps', name: 'Scripture', items: [] }] }) }));
   const before = await api('worship/channels/scripture'), studioBefore = await api('studio');
   await context.addInitScript(() => Object.defineProperty(navigator, 'onLine', { get: () => false }));
   await context.route('**/*', async route => {

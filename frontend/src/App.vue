@@ -10,6 +10,7 @@ import SceneShortcutListener from '@/components/studio/SceneShortcutListener.vue
 import TimerStartNotifications from '@/components/timer/TimerStartNotifications.vue';
 import StudioMultiviewOverlay from '@/components/studio/StudioMultiviewOverlay.vue';
 import ConfirmationDialog from '@/components/shell/ConfirmationDialog.vue';
+import NewChannelDialog from '@/components/channel/NewChannelDialog.vue';
 import ExportProgressOverlay from '@/components/clips/ExportProgressOverlay.vue';
 import BroadcastPanel from '@/components/broadcast/BroadcastPanel.vue';
 import BroadcastAlert from '@/components/broadcast/BroadcastAlert.vue';
@@ -88,6 +89,7 @@ const broadcastSurface = computed(() => identity.ready && identity.isAuthenticat
   <TimerStartNotifications v-if="identity.ready && identity.isAuthenticated && operatorSurface" />
   <StudioMultiviewOverlay v-if="identity.ready && identity.isAuthenticated && identity.can('*', 'author') && floatingMultiviewSurface" />
   <ConfirmationDialog />
+  <NewChannelDialog v-if="operatorSurface && identity.isAuthenticated" />
   <ProUpgradeDialog v-if="operatorSurface && identity.isAuthenticated" />
   <ExportProgressOverlay v-if="exportSurface" :visible="exportSurface" />
   <template v-if="broadcastSurface"><BroadcastPanel /><BroadcastAlert /><SharedOutputsDialog /></template>

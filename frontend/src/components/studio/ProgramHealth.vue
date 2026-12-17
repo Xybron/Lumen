@@ -9,6 +9,7 @@ import { SMOOTH_CAMERA_FPS, type InputHealthSample } from '@/lib/studio/input-he
 import { useStudioStore } from '@/stores/studio';
 import { useBroadcastStore } from '@/stores/broadcast';
 import type { BroadcastIncident } from '../../../../shared/broadcast';
+import { Notice } from '@/components/ui/notice';
 
 const studio = useStudioStore(), broadcast = useBroadcastStore();
 const open = ref(false), loading = ref(false), updated = ref(''), error = ref('');
@@ -77,7 +78,7 @@ onBeforeUnmount(() => request?.abort());
     <DialogTrigger as-child><slot name="trigger"><button type="button"><Activity :size="12" />Program health</button></slot></DialogTrigger>
     <DialogContent class="studio-dialog sm:max-w-[440px]">
       <DialogHeader><DialogTitle>Program health</DialogTitle><DialogDescription>Compare the camera input, Program picture and stream connection.</DialogDescription></DialogHeader>
-      <p v-if="error" role="alert">{{ error }}</p>
+      <Notice v-if="error" :message="error" />
       <div class="health-content">
       <section v-if="lastFailure" class="health-last-failure" aria-label="Last stream interruption">
         <h3>Last stream interruption</h3>

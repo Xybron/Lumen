@@ -60,9 +60,9 @@ try{
  await page.getByRole('button',{name:'Start timer',exact:true}).click();assert.ok(await animatedFrames()>12,'Flip renders intermediate folding frames');
  await page.emulateMedia({reducedMotion:'reduce'});assert.ok(await animatedFrames()<=4,'reduced motion changes digits without folding');await page.emulateMedia({reducedMotion:'no-preference'});
  await page.getByRole('button',{name:'Pause',exact:true}).click();assert.equal(await animatedFrames(),1,'paused Flip stays still');
- await page.getByRole('button',{name:'Use in Studio',exact:true}).click();await page.getByLabel('Timer source design').waitFor();assert.equal(await page.getByLabel('Timer source design').inputValue(),'overlay');
+ await page.getByRole('button',{name:'Use in Studio',exact:true}).click();await page.getByRole('group',{name:'Timer source design'}).waitFor();assert.equal(await page.getByRole('button',{name:'Timer only',exact:true}).getAttribute('aria-pressed'),'true');
  await page.screenshot({path:path.join(artifacts,'studio-timer-only.png'),fullPage:true});
- await page.getByLabel('Timer source design').selectOption('slide');await until(()=>page.locator('[data-timer-channel="service_timer"][data-timer-design="full"]').count().then(c=>c>0),'full design in Studio');
+ await page.getByRole('button',{name:'Full design',exact:true}).click();await until(()=>page.locator('[data-timer-channel="service_timer"][data-timer-design="full"]').count().then(c=>c>0),'full design in Studio');
  await page.screenshot({path:path.join(artifacts,'studio-full-design.png'),fullPage:true});
  let production=await(await request.get(base+'/api/studio')).json();const timerScene=production.scenes.find(scene=>scene.layers.some(layer=>production.sources.some(source=>source.id===layer.sourceId&&source.channelId==='service_timer')));assert.ok(timerScene);
  // Take via the real backend without starting capture or broadcasting.

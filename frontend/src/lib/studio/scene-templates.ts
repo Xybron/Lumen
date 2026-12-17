@@ -200,7 +200,9 @@ function notesOverlayCardPatch(x: number, y: number, width: number, height: numb
     height,
     radius,
     fit: 'contain',
-    channelStyle: 'overlay',
+    // Follow the Notes slide design, so Slide appearance in Notes shows here.
+    // The scene styling below applies when the operator chooses Custom.
+    channelStyle: 'slide',
     background: '#14181fe8',
     backgroundGradient: null,
     fillOpacity: 0.92,

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 const root=process.cwd(),data=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-short-dialog-data-')),artifacts=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-short-dialog-report-'));
 const port=Number(process.env.LUMEN_EDITOR_RESPONSIVE_TEST_PORT || 3579),base=`http://127.0.0.1:${port}`,env=Object.fromEntries(Object.entries(process.env).filter(([n])=>!/^(LUMEN_|VPS_|MEDIA_ENGINE_|SUPABASE_|POWERSYNC_|VITE_|NODE_OPTIONS$|NODE_PATH$|ELECTRON_RUN_AS_NODE$)/i.test(n)));
 let server,browser,page,logs='';const results=[],errors=[],liveActions=[];let rendererScripts=[];
@@ -14,7 +15,7 @@ try{
 server=spawn(process.execPath,['backend/dist/server.js'],{cwd:root,env:{...env,PORT:String(port),HOST:'127.0.0.1',LUMEN_DATA_DIR:data,LUMEN_RENDERER_URL:base},stdio:['ignore','pipe','pipe']});server.stdout.on('data',b=>logs+=b);server.stderr.on('data',b=>logs+=b);await until(async()=>(await fetch(`${base}/api/studio`)).ok);
 browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});const context=await browser.newContext({viewport:{width:1280,height:800}});context.setDefaultTimeout(10000);const request=context.request;
 await request.post(`${base}/api/auth/login`,{data:{username:'admin',password:'admin'}});
-await request.put(`${base}/api/content`,{data:{version:2,updatedAt:new Date().toISOString(),settings:{transitionMs:0},music:{mode:'off'},channels:[{id:'presentation',name:'Presentation',kind:'presentation',playlistId:'deck',defaultMode:'manual'},{id:'lyrics',name:'Lyrics',kind:'lyrics',playlistId:'songs',defaultMode:'manual'},{id:'scripture',name:'Scripture',kind:'scripture',playlistId:'bible',defaultMode:'manual'}],playlists:[{id:'deck',name:'Presentation',items:[{id:'slide',type:'text',title:'Audit slide',body:'Locally saved content.',durationMs:120000}]},{id:'songs',name:'Lyrics',items:[]},{id:'bible',name:'Scripture',items:[]}],sources:[],destinations:[],routes:[],program:{programSourceId:null,previewSourceId:null}}});
+await request.put(`${base}/api/content`,{data:await withStationNotes(request,base,{version:2,updatedAt:new Date().toISOString(),settings:{transitionMs:0},music:{mode:'off'},channels:[{id:'presentation',name:'Presentation',kind:'presentation',playlistId:'deck',defaultMode:'manual'},{id:'lyrics',name:'Lyrics',kind:'lyrics',playlistId:'songs',defaultMode:'manual'},{id:'scripture',name:'Scripture',kind:'scripture',playlistId:'bible',defaultMode:'manual'}],playlists:[{id:'deck',name:'Presentation',items:[{id:'slide',type:'text',title:'Audit slide',body:'Locally saved content.',durationMs:120000}]},{id:'songs',name:'Lyrics',items:[]},{id:'bible',name:'Scripture',items:[]}],sources:[],destinations:[],routes:[],program:{programSourceId:null,previewSourceId:null}})});
 await context.addInitScript(() => {
   const unavailable = async () => { throw new DOMException('Capture is disabled in this layout fixture.', 'NotAllowedError'); };
   Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: Object.assign(new EventTarget(), {

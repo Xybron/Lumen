@@ -9,9 +9,11 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { skipNotesMigration } from './station-notes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-shared-lyrics-ui-'));
+await skipNotesMigration(dir);
 const port = Number(process.env.LUMEN_SHARED_LYRICS_TEST_PORT ?? 3457);
 const base = `http://127.0.0.1:${port}`;
 await new Promise((resolve, reject) => {

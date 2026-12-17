@@ -2,6 +2,7 @@
 import {ref,computed,watch} from 'vue';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import {useWorshipStore} from '@/stores/worship';
+import { Notice } from '@/components/ui/notice';
 const props=withDefaults(defineProps<{channelId:string;enabled:boolean;showControls?:boolean}>(),{showControls:true}),store=useWorshipStore();
 const samples=computed(()=>store.examples[props.channelId]??[]),selected=ref<any>(null),open=ref(false),busy=ref(false),error=ref('');
 watch(()=>props.channelId,id=>void store.refreshListeningExamples(id).catch(()=>{}),{immediate:true});
@@ -29,7 +30,7 @@ defineExpose({edit});
       <label class="w-label">Expected scripture references<input v-model="reference" aria-label="Expected scripture references" class="w-input" placeholder="John 3:16; leave blank if none" maxlength="300" /></label>
       <label class="w-label">Conditions or uncertainty<textarea v-model="notes" aria-label="Example notes" class="w-input" placeholder="Singing, another speaker, unclear words, microphone used…" maxlength="2000" /></label>
       <label><input v-model="reviewed" type="checkbox" /> I listened to the entire clip and checked its words and references.</label>
-      <p v-if="error" role="alert" class="w-error">{{error}}</p>
+      <Notice v-if="error" class="w-error" :message="error" />
       <div style="display:flex;gap:12px;flex-wrap:wrap"><button class="w-button primary" :disabled="busy||!speaker.trim()" @click="save">Save {{reviewed?'reviewed example':'draft'}}</button><a class="w-button" :href="`/api/worship/listening/examples/${selected.id}`" download>Download labels</a><button class="w-button" :disabled="busy" @click="remove">Delete example</button></div>
     </template>
   </DialogContent></Dialog>

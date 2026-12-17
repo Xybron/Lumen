@@ -10,6 +10,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 import ffmpeg from 'ffmpeg-static';
 import sharp from 'sharp';
 
@@ -63,7 +64,7 @@ try {
   const request = context.request;
   // Keep request promises explicit so assertion diagnostics include the response.
   await json(await request.post(`${base}/api/auth/login`, { data: { username: 'admin', password: 'admin' } }));
-  const seeded = await json(await request.put(`${base}/api/content`, { data: {
+  const seeded = await json(await request.put(`${base}/api/content`, { data: await withStationNotes(request, base, {
     version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 }, music: { mode: 'off' },
     channels: [
       { id: 'lyrics', name: 'Lyrics', kind: 'lyrics', playlistId: 'p_lyrics', defaultMode: 'manual' },
@@ -78,7 +79,7 @@ try {
       { id: 'p_orphan', name: 'Archived playlist', items: [{ id: 'orphan_slide', type: 'image', title: 'Orphan image target', background: { kind: 'image', src: imagePath } }] },
     ],
     sources: [{ id: 'routing_alpha', kind: 'channel', ref: 'alpha' }], destinations: [], routes: [], program: { programSourceId: 'routing_alpha', previewSourceId: null },
-  } }));
+  }) }));
   const getStudio = () => request.get(`${base}/api/studio`).then(response => json(response));
   const studio = await getStudio();
   studio.sources = ['image_one', 'image_two'].map(id => ({ id, name: id === 'image_one' ? 'First image source' : 'Second image source', kind: 'image', url: imagePath, loop: false, audio: { muted: true, volume: 1, mode: 'follow', delayMs: 0 } }));

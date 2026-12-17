@@ -7,10 +7,12 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { skipNotesMigration } from './station-notes.mjs';
 import { NotesStore } from '../dist/notes-store.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-notes-short-data-'));
+await skipNotesMigration(directory);
 const artifacts = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-notes-short-report-'));
 const port = await new Promise((resolve, reject) => {
   const probe = net.createServer(); probe.once('error', reject);

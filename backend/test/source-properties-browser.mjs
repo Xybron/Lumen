@@ -191,7 +191,7 @@ try {
   const camera = source('camera_shared', 'camera', { name: 'Main camera' });
   const movie = source('video_shared', 'video', { name: 'Opening video', url: original.path, playback: { paused: true, restart: 2 } });
   const seeds = [camera, movie, source('image_edit', 'image', { url: artwork.path }), source('audio_edit', 'audio', { url: sound.path }),
-    source('screen_edit', 'screen'), source('microphone_edit', 'microphone'), source('channel_edit', 'channel', { channelId: content.channels[0]?.id ?? 'scripture' })];
+    source('screen_edit', 'screen'), source('microphone_edit', 'microphone'), source('channel_edit', 'channel', { channelId: channelTemplate.id })];
   initial.sources = seeds;
   const template = initial.scenes[0].layers[0];
   const layer = (id, sourceId) => ({ ...template, id, name: id, kind: 'source', sourceId, x: 0, y: 0, width: 100, height: 100 });

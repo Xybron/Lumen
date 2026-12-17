@@ -9,6 +9,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-scripture-doubleclick-'));
@@ -45,6 +46,7 @@ try {
     channels: ['scripture', 'lyrics'].map(kind => ({ id: kind, name: kind === 'scripture' ? 'Scripture' : 'Lyrics', kind, playlistId: `p_${kind}`, defaultMode: 'manual' })),
     playlists: ['scripture', 'lyrics'].map(kind => ({ id: `p_${kind}`, name: `${kind} archive`, items: [] })),
   };
+  await withStationNotes(request, base, content);
   const saved = await request.put(`${base}/api/content`, { data: content }); assert.equal(saved.status(), 200, await saved.text());
   const workspace = async () => (await request.get(`${base}/api/worship/channels/scripture`)).json();
   const production = async () => (await request.get(`${base}/api/studio`)).json();

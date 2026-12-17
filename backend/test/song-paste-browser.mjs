@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-song-paste-'));
@@ -54,14 +55,14 @@ try {
   await json(await api.post(base + '/api/auth/login', { data: { username: 'admin', password: 'admin' } }));
   await json(
     await api.put(base + '/api/content', {
-      data: {
+      data: await withStationNotes(api, base, {
         version: 2,
         updatedAt: new Date().toISOString(),
         settings: { transitionMs: 0 },
         music: { mode: 'off' },
         channels: [{ id: 'lyrics', name: 'Lyrics', kind: 'lyrics', playlistId: 'archive', defaultMode: 'manual' }],
         playlists: [{ id: 'archive', name: 'Slides', items: [] }],
-      },
+      }),
     }),
   );
   const songsUrl = base + '/api/worship/songs',

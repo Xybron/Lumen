@@ -8,6 +8,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-layer-clipboard-'));
@@ -44,6 +45,7 @@ try {
   const content = { version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 }, music: { mode: 'off' },
     channels: [{ id: 'lyrics', name: 'Worship lyrics', kind: 'lyrics', playlistId: 'p_lyrics', defaultMode: 'manual' }],
     playlists: [{ id: 'p_lyrics', name: 'Worship lyrics', items: [] }] };
+  await withStationNotes(request, base, content);
   const contentResponse = await request.put(`${base}/api/content`, { data: content });
   assert.equal(contentResponse.status(), 200, await contentResponse.text());
   const get = async () => (await request.get(`${base}/api/studio`)).json();

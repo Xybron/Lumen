@@ -7,6 +7,7 @@ import os from 'node:os';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright-core';
+import {withStationNotes} from './station-notes.mjs';
 
 if(process.env.LUMEN_RUN_ASSEMBLYAI_SMOKE!=='1')throw new Error('Set LUMEN_RUN_ASSEMBLYAI_SMOKE=1 to run the reviewed-clip cloud smoke test.');
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
@@ -37,6 +38,7 @@ try{
   },{audio});
   assert.equal((await request.post(`${base}/api/auth/login`,{data:{username:'admin',password:'admin'}})).status(),200);
   const fixture={version:2,updatedAt:new Date().toISOString(),settings:{transitionMs:0},music:{mode:'off'},channels:[{id:'notes-test',name:'Notes microphone test',kind:'presentation',playlistId:'deck',defaultMode:'manual'},{id:'scripture',name:'Scripture',kind:'scripture',playlistId:'scripture-deck',defaultMode:'manual'}],playlists:[{id:'deck',name:'Notes microphone test',items:[{id:'audience-cue',type:'text',title:'Current audience cue',body:'Keep this audience cue',durationMs:120000},{id:'note',type:'notes',title:'Sermon notes',body:'Reviewed slide text',reference:'',layout:'key-points'}]},{id:'scripture-deck',name:'Scripture',items:[]}]};
+  await withStationNotes(request,base,fixture);
   assert.equal((await request.put(`${base}/api/content`,{data:fixture})).status(),200);
   const contentBefore=await(await request.get(`${base}/api/content`)).json(),studioBefore=await(await request.get(`${base}/api/studio`)).json();
   const endpoint=`${base}/api/notes/channels/notes-test/items/note`;

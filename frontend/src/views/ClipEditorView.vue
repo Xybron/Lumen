@@ -33,6 +33,7 @@ import '@/styles/clips.css';
 import '@/styles/clip-editor.css';
 import '@/styles/clip-transitions.css';
 import '@/styles/clip-intelligence.css';
+import { Notice } from '@/components/ui/notice';
 
 const route = useRoute(), router = useRouter(), identity = useIdentityStore(), delivery = useClipDeliveryStore(), { confirmAction } = useConfirmation();
 const mediaReturn = computed(() => mediaReturnPath(route.query));
@@ -344,7 +345,7 @@ onBeforeUnmount(() => { intelligence.dispose(); if (workspace.value) navigationC
     <div v-else class="nle-workspace">
       <p v-if="loading || !identity.ready" class="nle-notice" role="status">Loading saved project from this station…</p>
       <div v-if="refreshError" class="nle-notice" role="status"><span>{{ refreshError }}</span><button class="clip-link" @click="refresh">Try again</button></div>
-      <div v-if="error" class="nle-notice nle-error" role="alert"><span>{{ error }}</span><template v-if="conflict"><button class="clip-link" @click="reloadDraft">Reload saved draft</button><button class="clip-link" :disabled="busy" @click="save(true)">Save a copy</button></template><button v-else class="clip-icon-button" aria-label="Dismiss error" @click="error = ''"><X :size="13" /></button></div>
+      <Notice v-if="error" class="nle-notice nle-error" :message="error"><template #actions><template v-if="conflict"><button type="button" @click="reloadDraft">Reload saved draft</button><button type="button" :disabled="busy" @click="save(true)">Save a copy</button></template><button v-else type="button" @click="error = ''">Dismiss</button></template></Notice>
       <div v-else-if="savedElsewhere" class="nle-notice"><span>A newer version was saved in another window. Your local edits are untouched.</span><button class="clip-link" @click="reloadDraft">Review latest</button></div>
       <div v-if="draft && !draft.canEdit" class="nle-notice"><LockKeyhole :size="13" /><span>{{ draft.ownerName }} owns this draft. Preview it, or make your own copy to edit.</span><button class="clip-link" :disabled="busy" @click="save(true)">Make a copy</button></div>
       <div class="nle-top" :class="{ 'inspector-closed': !inspectorOpen, 'wide-bin': tab === 'shorts' || tab === 'captions' }">

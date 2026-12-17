@@ -12,6 +12,7 @@ import LumenCredit from '@/components/shell/LumenCredit.vue';
 import { notesRoot, notesSeries } from '@/lib/notes-slides';
 import type { Channel, Item } from '@/types';
 import type { NotesLibraryEntry } from '../../../../shared/recap';
+import { Notice } from '@/components/ui/notice';
 
 const props=defineProps<{channel:Channel;items:Item[];sources?:{channel:Channel;items:Item[]}[];canEdit:boolean;canCreate?:boolean;creating:boolean;refreshKey:number}>();
 const emit=defineEmits<{edit:[item:Item,channelId:string];create:[]}>();
@@ -56,7 +57,7 @@ onBeforeUnmount(()=>{request++;controller?.abort();});
   <section class="notes-library" aria-label="Notes visual library">
     <header class="notes-library-heading"><div class="notes-library-title"><h1>Notes</h1></div><div class="notes-library-heading-actions"><Button variant="accent" :disabled="!canEdit||canCreate===false||creating" @click="emit('create')"><LoaderCircle v-if="creating" :size="15" class="animate-spin"/><Plus v-else :size="15"/>New creation</Button></div></header>
     <div class="notes-library-toolbar"><label><Search :size="14"/><input v-model="query" type="search" placeholder="Find a creation…" aria-label="Find a creation" /></label></div>
-    <div v-if="error" class="notes-library-error" role="alert">{{error}}<button @click="load"><RefreshCw :size="13"/>Try again</button></div>
+    <Notice v-if="error" class="notes-library-error" :message="error"><template #actions><button type="button" @click="load"><RefreshCw :size="12"/>Try again</button></template></Notice>
     <div v-if="loading&&!entries.length" class="notes-library-loading" role="status"><LoaderCircle :size="16" class="animate-spin"/>Loading saved creations…</div>
     <div v-if="!canEdit" class="notes-library-empty"><NotebookPen :size="24"/><h2>Your notes are private</h2><p>An author role is needed to open this library.</p></div>
     <div v-else-if="!rootItems.length" class="notes-library-empty"><EmptyStateArtwork subject="notes"/><h2>Make room for the next message</h2><p>Capture a transcript, write your notes and create something to share.</p><Button :disabled="canCreate===false||creating" variant="outline" @click="emit('create')"><Plus :size="14"/>Create your first note</Button></div>

@@ -9,6 +9,7 @@ import ScenePoster from './ScenePoster.vue';
 import AnimationPresetLibrary from './AnimationPresetLibrary.vue';
 import StudioPropertyInput from './StudioPropertyInput.vue';
 import type { AnimationKeyframe, LayerAnimation, SceneLayer, StudioScene, StudioSource } from '../../../../shared/production';
+import { Notice } from '@/components/ui/notice';
 
 const open = defineModel<boolean>('open', { required: true });
 const props = defineProps<{ scene: StudioScene; layer: SceneLayer; sources?: StudioSource[]; initialPreset?: LayerAnimation['preset'] | null }>();
@@ -203,7 +204,7 @@ function rounded(value: number) { return Math.round(value * 100) / 100; }
     </section>
     </template>
     <p v-if="layer.locked" class="studio-help">This layer is locked. Unlock it in the inspector to change its animation.</p>
-    <p v-if="error" class="studio-error" role="alert">{{ error }}</p>
+    <Notice v-if="error" class="studio-error" :message="error" />
     <div class="animation-editor-footer"><span><span class="tiny-dot" />Program is unchanged</span><div class="dialog-actions"><button class="s-button" :disabled="editorBusy" aria-label="Cancel animation changes" @click="open = false">Cancel</button><button class="s-button primary" :disabled="!canApply" aria-label="Apply animation" @click="apply">{{ busy ? 'Applying…' : 'Apply animation' }}</button></div></div>
   </DialogContent></Dialog>
 </template>

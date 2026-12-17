@@ -106,6 +106,25 @@ try {
     await inspector.getByLabel('Scene name', { exact: true }).waitFor();
   };
   const edit = async (locator, value) => { await locator.fill(value); await locator.press('Tab'); };
+  // Layer fill lives in the Fill popover, not in the inspector itself. Its
+  // Solid type shows the Studio colour picker, whose hex field commits a value.
+  // The popover is labelled by its trigger button.
+  const fill = page.getByRole('dialog', { name: 'Edit layer background', exact: true });
+  const fillHex = fill.getByLabel('Hex color', { exact: true });
+  const openFill = async () => {
+    if (!(await fill.isVisible())) await inspector.getByRole('button', { name: 'Edit layer background', exact: true }).click();
+    await fill.waitFor();
+  };
+  const closeFill = async () => {
+    await fill.getByRole('button', { name: 'Close background settings', exact: true }).click();
+    await fill.waitFor({ state: 'hidden' });
+  };
+  const fillTypeButton = name => fill.getByRole('group', { name: 'Fill type', exact: true }).getByRole('button', { name, exact: true });
+  const fillType = async name => {
+    const type = fillTypeButton(name);
+    if ((await type.getAttribute('aria-pressed')) !== 'true') await type.click();
+  };
+  const setFill = async value => { await openFill(); await fillType('Solid color'); await edit(fillHex, value); await closeFill(); };
 
   if (process.env.LUMEN_PROPERTIES_TEST_ENGINE !== '0') {
     const started = await request.post(`${base}/api/studio/engine/start`);
@@ -179,7 +198,7 @@ try {
   await until(async () => (await currentLayer(textId)).text === 'New words in Preview', 'text edit persists');
   await edit(inspector.getByLabel('Text color', { exact: false }), '#ad70c7');
   await until(async () => (await currentLayer(textId)).color === '#ad70c7', 'text color edit persists');
-  await edit(inspector.getByLabel(/^Fill/), '#334455');
+  await setFill('#334455');
   await until(async () => (await currentLayer(textId)).background === '#334455', 'fill edit persists');
   await edit(inspector.getByLabel('X', { exact: true }), '288');
   await until(async () => Math.abs((await currentLayer(textId)).x - 15) < .001, 'pixel geometry edit persists');
@@ -202,7 +221,7 @@ try {
   await edit(inspector.getByLabel('Layer name', { exact: true }), 'Queued heading');
   await until(() => held, 'held save begins');
   await edit(inspector.getByLabel('Text', { exact: true }), 'Queued text survives');
-  await edit(inspector.getByLabel(/^Fill/), '#405060');
+  await setFill('#405060');
   releaseSave();
   await until(async () => {
     const value = await currentLayer(textId);
@@ -299,10 +318,36 @@ try {
   await selectLayer(textId);
   await inspector.getByLabel('Text color', { exact: false }).evaluate(node => { node.value = '#c981a2'; node.dispatchEvent(new Event('input', { bubbles: true })); });
   await until(async () => (await currentLayer(textId)).color === '#c981a2', 'text color input applies without closing the native picker');
-  await inspector.getByLabel(/^Fill/).evaluate(node => { node.value = '#506070'; node.dispatchEvent(new Event('input', { bubbles: true })); });
-  await until(async () => (await currentLayer(textId)).background === '#506070', 'fill input applies without closing the native picker');
+  // The Fill picker's hue slider applies on every input event, and a typed hex
+  // applies on Enter, both while the Fill popover stays open. A hue drag merges
+  // into the in-flight and latest saves. Hue 30 keeps the saturation and
+  // brightness of the queued #405060, which gives #605040.
+  await openFill(); await fillType('Solid color');
+  const hue = fill.getByLabel('Hue', { exact: true });
+  let fillRequests = 0, releaseFill;
+  const fillHold = new Promise(resolve => { releaseFill = resolve; });
+  await page.route('**/api/studio', async route => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    fillRequests++;
+    if (fillRequests === 1) await fillHold;
+    return route.continue();
+  });
+  await hue.evaluate(node => { node.value = '60'; node.dispatchEvent(new Event('input', { bubbles: true })); });
+  await until(() => fillRequests === 1, 'first fill hue save is in flight');
+  await hue.evaluate(node => {
+    for (const value of ['90', '120', '180', '240', '300', '330', '30']) { node.value = value; node.dispatchEvent(new Event('input', { bubbles: true })); }
+  });
+  releaseFill();
+  await until(async () => fillRequests >= 2 && (await currentLayer(textId)).background === '#605040', 'fill hue applies while the Fill popover stays open');
+  await page.waitForTimeout(150);
+  assert.ok(fillRequests <= 2, `Fill picker changes should coalesce to the in-flight and latest saves, received ${fillRequests}`);
+  await page.unroute('**/api/studio');
+  await fillHex.fill('#506070'); await fillHex.press('Enter');
+  await until(async () => (await currentLayer(textId)).background === '#506070', 'fill input applies without closing the Fill popover');
+  assert.ok(await fill.isVisible(), 'Fill colour changes apply while the Fill popover stays open');
+  await closeFill();
   await unchangedLive('Picker input');
-  checks.push('scene, text and fill colors apply while the native picker is being adjusted');
+  checks.push('scene and text colors apply while the native picker is being adjusted; fill hue and hex apply while the Fill popover stays open, and a hue drag saves only the in-flight/latest values');
 
   // High-frequency native color events are coalesced, and returning to the
   // original A must not accidentally leave the intermediate B saved.
@@ -345,7 +390,7 @@ try {
   checks.push('native picker bursts save only the in-flight/latest values and return A→B→A reaches Preview');
 
   await selectLayer(textId);
-  const opacity = inspector.getByLabel(/^Opacity/);
+  const opacity = inspector.getByLabel(/^Layer opacity/);
   let opacityRequests = 0, releaseOpacity;
   const opacityHold = new Promise(resolve => { releaseOpacity = resolve; });
   await page.route('**/api/studio', async route => {
@@ -383,15 +428,30 @@ try {
   await inspector.getByLabel('Layer name', { exact: true }).press('Tab');
   assert.equal((await currentLayer(textId)).name, acknowledgedName, 'Escape discards a name edit without saving it');
   await save(document => { document.scenes.find(item => item.id === sceneId).layers.find(item => item.id === textId).background = '#22334480'; });
-  await until(() => inspector.locator('.color-field').filter({ hasText: 'Fill' }).locator('code').textContent().then(text => text === '#22334480'), 'partial alpha fixture arrives');
-  await inspector.getByLabel(/^Fill/).evaluate(node => { node.value = '#bcdef0'; node.dispatchEvent(new Event('input', { bubbles: true })); });
-  await until(async () => (await currentLayer(textId)).background === '#bcdef080', 'changing hue retains partial transparency');
-  await inspector.getByLabel('Transparent fill', { exact: true }).check();
-  await until(async () => (await currentLayer(textId)).background === '#bcdef000', 'transparent fill can be enabled');
-  await inspector.getByLabel(/^Fill/).evaluate(node => { node.value = '#506070'; node.dispatchEvent(new Event('input', { bubbles: true })); });
+  // The fixture changes colour and alpha in one revision, so the hex field
+  // showing its colour means the partial alpha has arrived too.
+  await openFill();
+  await until(async () => (await fillHex.inputValue()) === '#223344', 'partial alpha fixture arrives');
+  await edit(fillHex, '#bcdef0');
+  await until(async () => (await currentLayer(textId)).background === '#bcdef080', 'changing the fill colour retains partial transparency');
+  // Selecting Solid again, or a Gradient round trip, keeps that partial alpha.
+  await until(() => inspector.locator('.inspector-footer').textContent().then(text => text.includes('Changes saved')), 'fill colour save finishes');
+  const resaved = page.waitForResponse(response => response.request().method() === 'PUT' && new URL(response.url()).pathname === '/api/studio');
+  await fillTypeButton('Solid color').click();
+  await resaved;
+  assert.equal((await currentLayer(textId)).background, '#bcdef080', 'Selecting Solid again keeps partial transparency');
+  await fillType('Gradient');
+  await until(async () => { const value = await currentLayer(textId); return !!value.backgroundGradient && value.background === '#bcdef080'; }, 'Gradient keeps the partial alpha beneath it');
+  await fillType('Solid color');
+  await until(async () => { const value = await currentLayer(textId); return !value.backgroundGradient && value.background === '#bcdef080'; }, 'returning from Gradient to Solid keeps partial transparency');
+  await fillType('None');
+  await until(async () => (await currentLayer(textId)).background === '#00000000', 'None makes the fill transparent');
+  await fillType('Solid color');
+  await edit(fillHex, '#506070');
   await until(async () => (await currentLayer(textId)).background === '#506070', 'choosing a visible fill color clears fully transparent alpha');
+  await closeFill();
   await unchangedLive('Normalized properties');
-  checks.push('numeric bounds, blank names and Escape are normalized; partial alpha is preserved and choosing a fill clears zero alpha');
+  checks.push('numeric bounds, blank names and Escape are normalized; partial alpha survives colour changes, re-selecting Solid and a Gradient round trip; None clears the fill and choosing a fill clears zero alpha');
 
   // A layer-selection change must reset field identity and never submit the
   // previous layer draft under the newly selected layer's ID.
@@ -439,7 +499,9 @@ try {
   await selectLayer(textId);
   assert.equal(await inspector.getByLabel('Layer name', { exact: true }).inputValue(), finalLayerName);
   assert.equal(await inspector.getByLabel('Text', { exact: true }).inputValue(), 'Draft text across station update');
-  assert.equal(await inspector.getByLabel(/^Fill/).inputValue(), '#506070');
+  await openFill();
+  assert.equal(await fillHex.inputValue(), '#506070');
+  await closeFill();
   assert.equal(await inspector.getByLabel('Text color', { exact: false }).inputValue(), '#c981a2');
   assert.equal(await inspector.getByLabel('X', { exact: true }).inputValue(), '288');
   assert.equal(await inspector.getByLabel('Width', { exact: true }).inputValue(), '960');

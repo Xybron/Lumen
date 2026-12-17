@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue';
+import { POSTER_SCALE } from '@/lib/studio/poster-scale';
 import { timerNow, useTimers } from '@/lib/timer-client';
 import { drawTimer, timerMotionPreference } from '@/lib/timer-render';
 import { timerText, timerWaiting } from '../../../../shared/timers.js';
@@ -12,6 +13,7 @@ const label = computed(() => timer.value && config.value ? timerWaiting(config.v
   ? config.value.schedule?.waiting === 'hidden' ? 'Timer hidden while waiting' : config.value.schedule?.waitingMessage
   : config.value.atZero === 'message' && timer.value.runtime.finished
   ? config.value.endMessage : timerText(config.value, timer.value.runtime, timers.now.value) : 'Timer');
+const posterScale = inject(POSTER_SCALE, null);
 let observer: ResizeObserver | undefined;
 let frame = 0, wake: ReturnType<typeof setTimeout> | undefined, mounted = false;
 function cancelPaint() { cancelAnimationFrame(frame); frame = 0; clearTimeout(wake); wake = undefined; }
@@ -20,7 +22,9 @@ function paint() {
   if (!mounted || document.hidden) return;
   const el = canvas.value, snapshot = timer.value, settings = config.value;
   if (!el || !snapshot || !settings) return;
-  const width = el.clientWidth, height = el.clientHeight, scale = Math.min(window.devicePixelRatio || 1, 2);
+  // Inside a scene poster the face is laid out at design size and scaled down
+  // as a whole: size the backing store for the pixels actually on screen.
+  const width = el.clientWidth, height = el.clientHeight, scale = Math.min(window.devicePixelRatio || 1, 2) * (posterScale?.value || 1);
   if (!width || !height) return;
   if (el.width !== Math.round(width * scale) || el.height !== Math.round(height * scale)) { el.width = Math.round(width * scale); el.height = Math.round(height * scale); }
   const ctx = el.getContext('2d'); if (!ctx) return;
@@ -31,7 +35,7 @@ function paint() {
   if (next === 0) frame = requestAnimationFrame(paint);
   else if (next !== undefined) wake = setTimeout(paint, next);
 }
-watch([label, config, timer, () => props.only, () => props.color], paint, { deep: true, flush: 'post' });
+watch([label, config, timer, () => props.only, () => props.color, () => posterScale?.value], paint, { deep: true, flush: 'post' });
 onMounted(() => {
   mounted = true; observer = new ResizeObserver(paint); if (canvas.value) observer.observe(canvas.value);
   document.addEventListener('visibilitychange', paint); timerMotionPreference?.addEventListener('change', paint);

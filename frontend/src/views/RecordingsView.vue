@@ -26,6 +26,7 @@ import type { ClipDraft, ClipExport, ClipRecording, ClipSettings, ClipWorkspace 
 import type { TransferSelection } from '../../../shared/data-transfer';
 import '@/styles/clips.css';
 import '@/styles/recording-library.css';
+import { Notice } from '@/components/ui/notice';
 
 type Collection = 'recordings' | 'mine' | 'team' | 'exports';
 const identity = useIdentityStore(), route = useRoute(), router = useRouter();
@@ -269,7 +270,7 @@ onBeforeUnmount(() => { saveNavigation(navigationCollection); if (workspace.valu
           <div class="library-tool-options"><label data-field-group class="library-search"><Search :size="15" /><input ref="searchField" v-model="search" :aria-label="collection === 'recordings' ? 'Search recordings' : collection === 'exports' ? 'Search exports' : 'Search projects'" :placeholder="collection === 'recordings' ? 'Search recordings…' : collection === 'exports' ? 'Search exports…' : 'Search projects or people…'" /><button v-if="search" class="library-search-clear" aria-label="Clear search" @click="search = ''"><X :size="12" /></button><kbd v-else>⌘ K</kbd></label><label class="library-sort"><span class="sr-only">Sort library</span><select v-model="order" aria-label="Sort library"><option value="recent">Recent first</option><option value="name">Name A–Z</option></select></label><div class="library-view-options" aria-label="Library layout"><button :aria-pressed="view === 'grid'" :class="{ active: view === 'grid' }" aria-label="Grid view" title="Grid view" @click="view = 'grid'"><Grid2X2 :size="15" /></button><button :aria-pressed="view === 'list'" :class="{ active: view === 'list' }" aria-label="List view" title="List view" @click="view = 'list'"><List :size="16" /></button></div></div>
         </div>
         <div class="library-scroll-area">
-          <div v-if="error" class="clips-inline-error library-error" role="alert"><span>{{ error }}</span><button class="clip-button" @click="load()">Try again</button></div>
+          <Notice v-if="error" class="clips-inline-error library-error" :message="error"><template #actions><button type="button" @click="load()">Try again</button></template></Notice>
           <LoadingSkeleton v-if="(!identity.ready || loading) && !workspace" label="Loading your library" class="library-cards library-skeleton" :class="{ 'library-view-list': view === 'list' }">
             <div v-for="item in 6" :key="item" class="library-card" aria-hidden="true">
               <Skeleton class="library-skeleton-preview" height="auto" :radius="9" />
@@ -309,7 +310,7 @@ onBeforeUnmount(() => { saveNavigation(navigationCollection); if (workspace.valu
       <DialogContent class="library-picker library-storage-dialog" :show-close-button="false">
         <div class="library-picker-heading"><div><DialogTitle class="library-picker-title">Recording storage</DialogTitle><DialogDescription class="library-picker-description">Originals are saved on this station.</DialogDescription></div><DialogClose class="clip-icon-button library-picker-close" aria-label="Close storage details"><X :size="17" /></DialogClose></div>
         <LoadingSkeleton v-if="storageLoading" label="Finding the recording folder" class="library-storage-skeleton"><Skeleton width="35%" :height="10" /><Skeleton :height="38" :radius="6" /><Skeleton width="86%" :height="10" /><Skeleton width="62%" :height="10" /></LoadingSkeleton>
-        <p v-else-if="storageError" class="library-storage-message" role="alert">{{ storageError }}</p>
+        <Notice v-else-if="storageError" class="library-storage-message" :message="storageError" />
         <template v-else><div class="library-storage-location"><span>Recording folder</span><code>{{ storagePath }}</code><button class="clip-button" @click="copyStoragePath"><Copy :size="13" />Copy path</button></div>
           <p class="library-storage-help">To change it, close Lumen, move the entire station folder to the new location, set <code>LUMEN_DATA_DIR</code> to that folder’s full path, then reopen Lumen. Keep the folder structure together so saved projects still find their recordings.</p>
           <small class="library-storage-station">Station folder: {{ stationPath }}<br />Recovery backups: {{ backupPath }}</small>

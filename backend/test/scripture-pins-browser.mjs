@@ -8,6 +8,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-scripture-pins-'));
@@ -48,11 +49,11 @@ try {
   const context = await browser.newContext({ viewport: { width: 1512, height: 982 } });
   const request = context.request;
   assert.equal((await request.post(`${base}/api/auth/login`, { data: { username: 'admin', password: 'admin' } })).status(), 200);
-  const saved = await request.put(`${base}/api/content`, { data: {
+  const saved = await request.put(`${base}/api/content`, { data: await withStationNotes(request, base, {
     version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 }, music: { mode: 'off' },
     channels: [{ id: 'scripture', name: 'Scripture', kind: 'scripture', playlistId: 'p_scripture', defaultMode: 'manual' }],
     playlists: [{ id: 'p_scripture', name: 'Scripture archive', items: [] }],
-  } });
+  }) });
   assert.equal(saved.status(), 200, await saved.text());
   const workspace = async () => (await request.get(`${base}/api/worship/channels/scripture`)).json();
   const production = async () => (await request.get(`${base}/api/studio`)).json();

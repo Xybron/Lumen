@@ -17,12 +17,14 @@ import { useSharedListeningStore } from '@/stores/shared-listening';
 import ChannelGroupPicker from '@/components/channel/ChannelGroupPicker.vue';
 import { CHANNEL_GROUPS } from '@/lib/channel-groups';
 import { useChannelOperations } from '@/composables/useChannelOperations';
+import { openNewChannel } from '@/composables/useNewChannel';
 import AccountMenu from './AccountMenu.vue';
 import ConnectionStatus from './ConnectionStatus.vue';
 import { useFloatingDock } from '@/composables/useFloatingDock';
 import { useMultiview } from '@/composables/useMultiview';
 import { navigateWorkspace, workspaceDockTarget, workspaceDockElement } from '@/composables/useWorkspaceDock';
 import { sceneShortcutProblem } from '@/lib/studio/scene-shortcuts';
+const newChannelIcons = { presentation: Presentation, lyrics: Music2, timer: Timer };
 
 const props = defineProps<{ studio?: boolean; statusHeight?: number }>();
 const multiview = useMultiview();
@@ -144,8 +146,8 @@ const channels = computed(() => {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="center" :side-offset="8" class="w-40">
         <div class="px-2 py-1 text-[10px] uppercase tracking-[0.12em] text-white/35">New channel</div>
-        <DropdownMenuItem v-for="k in CHANNEL_GROUPS.filter(group => !['scripture','notes'].includes(group.kind))" :key="k.kind" @select="ops.create(k.kind)">
-          {{ k.label }}
+        <DropdownMenuItem v-for="k in CHANNEL_GROUPS.filter(group => !['scripture','notes'].includes(group.kind))" :key="k.kind" @select="openNewChannel(k.kind)">
+          <component :is="newChannelIcons[k.kind as keyof typeof newChannelIcons]" :size="14" aria-hidden="true" />{{ k.label }}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

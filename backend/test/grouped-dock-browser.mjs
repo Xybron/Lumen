@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { seedStationContent } from './station-notes.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-grouped-dock-'));
 const port=3529,base=`http://127.0.0.1:${port}`;
@@ -14,19 +15,19 @@ let server,browser,page,logs='';const errors=[],checks=[],actions=[];
 async function until(fn,label,timeout=15000){const end=Date.now()+timeout;while(Date.now()<end){if(await fn())return;await new Promise(r=>setTimeout(r,50));}throw Error(`Timed out: ${label}`);}
 async function json(response){assert.equal(response.status(),200,await response.text());return response.json();}
 try {
-  server=spawn(process.execPath,['backend/dist/server.js'],{cwd:root,env:{...environment,PORT:String(port),HOST:'127.0.0.1',LUMEN_DATA_DIR:directory,LUMEN_RENDERER_URL:base},stdio:['ignore','pipe','pipe']});
-  server.stdout.on('data',b=>logs+=b);server.stderr.on('data',b=>logs+=b);
-  await until(async()=>{try{return(await fetch(`${base}/api/studio`)).ok;}catch{return false;}},'server');
-  browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
-  const context=await browser.newContext({viewport:{width:1512,height:982}});context.setDefaultTimeout(10000);
-  const request=context.request;await json(await request.post(`${base}/api/auth/login`,{data:{username:'admin',password:'admin'}}));
   const fixture={version:2,updatedAt:new Date().toISOString(),settings:{transitionMs:0},music:{mode:'off'},channels:[],playlists:[],sources:[],destinations:[],routes:[],program:{programSourceId:null,previewSourceId:null}};
   for(const [kind,names] of Object.entries({notes:['Sermon notes','Guest notes'],timer:['Service countdown','Prayer countdown'],presentation:['Welcome'],announcement:['Announcements'],scripture:['Main scripture'],lyrics:['Worship','Choir']}))for(const name of names){
     const id=name.toLowerCase().replaceAll(' ','-');fixture.channels.push({id,name,kind,playlistId:`pl-${id}`,defaultMode:'manual'});
     fixture.playlists.push({id:`pl-${id}`,name,items:kind==='notes'?[{id:`item-${id}`,type:'notes',title:name,body:`Original ${name}`,durationMs:120000,layout:'key-points'}]:[]});
     fixture.sources.push({id:`src-${id}`,kind:'channel',ref:id});
   }
-  await json(await request.put(`${base}/api/content`,{data:fixture}));
+  await seedStationContent(directory,fixture);
+  server=spawn(process.execPath,['backend/dist/server.js'],{cwd:root,env:{...environment,PORT:String(port),HOST:'127.0.0.1',LUMEN_DATA_DIR:directory,LUMEN_RENDERER_URL:base},stdio:['ignore','pipe','pipe']});
+  server.stdout.on('data',b=>logs+=b);server.stderr.on('data',b=>logs+=b);
+  await until(async()=>{try{return(await fetch(`${base}/api/studio`)).ok;}catch{return false;}},'server');
+  browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+  const context=await browser.newContext({viewport:{width:1512,height:982}});context.setDefaultTimeout(10000);
+  const request=context.request;await json(await request.post(`${base}/api/auth/login`,{data:{username:'admin',password:'admin'}}));
   const content=async()=>json(await request.get(`${base}/api/content`));
   const studio=await json(await request.get(`${base}/api/studio`));
   studio.sources.push({id:'timer-feed',name:'Countdown feed',kind:'channel',channelId:'service-countdown',loop:false,audio:{volume:0,muted:true,mode:'follow',delayMs:0}});

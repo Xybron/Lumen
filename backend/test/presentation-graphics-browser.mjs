@@ -8,6 +8,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 import esbuild from '../../frontend/node_modules/esbuild/lib/main.js';
 
 const root = process.env.LUMEN_GRAPHICS_TEST_ROOT
@@ -52,6 +53,7 @@ try {
     playlists: [{ id: 'deck', name: 'Graphics presentation', items: [{ id: 'slide', type: 'text', title: 'Prayer for the nation', body: 'A shared Program picture', durationMs: 120000, background: { kind: 'color', color: '#102030' } }] }],
     sources: [{ id: 'alpha-source', kind: 'channel', ref: 'alpha' }], destinations: [], routes: [], program: { programSourceId: null, previewSourceId: null },
   };
+  await withStationNotes(request, base, fixture);
   assert.equal((await request.put(base + '/api/content', { data: fixture })).status(), 200);
   const getContent = async () => (await request.get(base + '/api/content')).json();
   page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));

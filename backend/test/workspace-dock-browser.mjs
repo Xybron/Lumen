@@ -7,10 +7,12 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { skipNotesMigration } from './station-notes.mjs';
 import { NotesStore } from '../dist/notes-store.js';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-dock-data-'));
+await skipNotesMigration(directory);
 const artifacts=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-dock-report-'));
 const port=Number(process.env.LUMEN_DOCK_TEST_PORT||3517),base=`http://127.0.0.1:${port}`;
 const environment=Object.fromEntries(Object.entries(process.env).filter(([name])=>!/^(LUMEN_|VPS_|MEDIA_ENGINE_|SUPABASE_|POWERSYNC_|VITE_|NODE_OPTIONS$|NODE_PATH$|ELECTRON_RUN_AS_NODE$)/i.test(name)));

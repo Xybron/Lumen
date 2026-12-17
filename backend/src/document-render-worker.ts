@@ -8,12 +8,19 @@ import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 const require = createRequire(import.meta.url);
 const pdfRoot = path.dirname(require.resolve('pdfjs-dist/package.json'));
 
+/** pdf.js appends file names to its data folders and rejects any folder that
+ * does not end in "/". Windows paths end in "\", so use forward slashes, which
+ * Node's file APIs accept on every platform. */
+export function pdfDataFolder(folder: string) {
+  return `${folder.replaceAll('\\', '/').replace(/\/+$/, '')}/`;
+}
+
 export async function renderDocument(input: string, output: string, onPage: (page: { page: number; width: number; height: number; total: number }) => void) {
   const loading = getDocument({
     data: new Uint8Array(await fs.readFile(input)),
-    cMapUrl: path.join(pdfRoot, 'cmaps') + path.sep, cMapPacked: true,
-    standardFontDataUrl: path.join(pdfRoot, 'standard_fonts') + path.sep,
-    wasmUrl: path.join(pdfRoot, 'wasm') + path.sep,
+    cMapUrl: pdfDataFolder(path.join(pdfRoot, 'cmaps')), cMapPacked: true,
+    standardFontDataUrl: pdfDataFolder(path.join(pdfRoot, 'standard_fonts')),
+    wasmUrl: pdfDataFolder(path.join(pdfRoot, 'wasm')),
     useSystemFonts: false, verbosity: 0,
   });
   const document = await loading.promise;

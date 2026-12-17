@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-program-music-'));
 const port = Number(process.env.LUMEN_MUSIC_TEST_PORT || 3497), base = `http://127.0.0.1:${port}`;
@@ -44,10 +45,10 @@ try {
     args: ['--autoplay-policy=no-user-gesture-required'] });
   const context = await browser.newContext({ viewport: { width: 1512, height: 982 } }), request = context.request;
   assert.equal((await request.post(`${base}/api/auth/login`, { data: { username: 'admin', password: 'admin' } })).status(), 200);
-  const seeded = await request.put(`${base}/api/content`, { data: { version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 },
+  const seeded = await request.put(`${base}/api/content`, { data: await withStationNotes(request, base, { version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 },
     music: { mode: 'loop', volume: 0.6, current: 'music/Service prelude.wav', queue: ['music/Service prelude.wav', 'music/Quiet moments.wav', 'music/Closing instrumental.wav'], fadeInMs: 0, fadeOutMs: 0 },
     channels: [{ id: 'prayer', name: 'Prayer', kind: 'presentation', playlistId: 'prayers', defaultMode: 'auto' }],
-    playlists: [{ id: 'prayers', name: 'Prayer', items: [{ id: 'first', type: 'text', title: 'Pray together', body: 'Prayer for the nation', durationMs: 2000 }] }] } });
+    playlists: [{ id: 'prayers', name: 'Prayer', items: [{ id: 'first', type: 'text', title: 'Pray together', body: 'Prayer for the nation', durationMs: 2000 }] }] }) });
   assert.equal(seeded.status(), 200, await seeded.text());
   page = await context.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto(`${base}/studio`); await page.getByRole('button', { name: 'Open music queue', exact: true }).waitFor();

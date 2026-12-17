@@ -8,6 +8,7 @@ import net from 'node:net';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 import ffmpeg from 'ffmpeg-static';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -60,9 +61,9 @@ try {
   const command = async command => { const state = await get(); const response = await request.post(`${base}/api/studio/command`, { data: { revision: state.revision, command } }); assert.equal(response.status(), 200, await response.text()); return response.json(); };
   const save = async mutator => { const state = await get(); mutator(state); const response = await request.put(`${base}/api/studio`, { data: state }); assert.equal(response.status(), 200, await response.text()); return response.json(); };
   const fixtureKinds = ['scripture', 'lyrics', 'presentation'];
-  const contentResponse = await request.put(`${base}/api/content`, { data: { version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 }, music: { mode: 'off' },
+  const contentResponse = await request.put(`${base}/api/content`, { data: await withStationNotes(request, base, { version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 }, music: { mode: 'off' },
     channels: fixtureKinds.map(kind => ({ id: `channel_${kind}`, name: kind, kind, playlistId: `playlist_${kind}`, defaultMode: 'manual' })),
-    playlists: fixtureKinds.map(kind => ({ id: `playlist_${kind}`, name: kind, items: [] })) } });
+    playlists: fixtureKinds.map(kind => ({ id: `playlist_${kind}`, name: kind, items: [] })) }) });
   assert.equal(contentResponse.status(), 200, await contentResponse.text());
   const audio = id => ({ id, name: id === 'main' ? 'Service mixer' : 'Backup feed', kind: 'audio', url: `media/music/${id}.wav`, loop: true, audio: { volume: .6, muted: true, mode: 'follow', delayMs: 0 } });
   await save(state => {

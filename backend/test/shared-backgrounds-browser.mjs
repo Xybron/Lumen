@@ -82,9 +82,9 @@ try {
   await until(async()=>(await timerConfig()).backgroundGradient?.includes('#2b3c4b'),'restore creative timer background');
   await page.reload();await dock.getByRole('button',{name:'Open Timers',exact:true}).click();await checkGradient(page.locator('.timer-preview canvas'),'timer gradient survives reload');
   const output=await context.newPage();await output.goto(base+'/live/timer');await output.locator('canvas[data-timer-channel="timer"]').waitFor();await checkGradient(output.locator('canvas[data-timer-channel="timer"]'),'direct timer output paints the gradient');await output.close();
-  await page.getByRole('button',{name:'Use in Studio',exact:true}).click();const design=page.getByLabel('Timer source design',{exact:true});await design.waitFor();
+  await page.getByRole('button',{name:'Use in Studio',exact:true}).click();const design=page.getByRole('group',{name:'Timer source design',exact:true});await design.waitFor();
   const only=page.locator('canvas[data-timer-channel="timer"][data-timer-design="timer"]').first();await only.waitFor();assert.equal((await corners(only))[0][3],0,'Timer only keeps the scene background visible');
-  await design.selectOption('slide');const full=page.locator('canvas[data-timer-channel="timer"][data-timer-design="full"]').first();await full.waitFor();await checkGradient(full,'Studio full design retains the chosen background');
+  await design.getByRole('button',{name:'Full design',exact:true}).click();const full=page.locator('canvas[data-timer-channel="timer"][data-timer-design="full"]').first();await full.waitFor();await checkGradient(full,'Studio full design retains the chosen background');
   await page.screenshot({path:path.join(artifacts,'studio-full-design.png')});
   const studioState=async()=>(await request.get(base+'/api/studio')).json();
   const beforeScene=await studioState(), sceneId=beforeScene.previewSceneId;

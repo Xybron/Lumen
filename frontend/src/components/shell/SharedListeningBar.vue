@@ -10,6 +10,7 @@ import { useRouter } from 'vue-router';
 import { useIdentityStore } from '@/stores/identity';
 import { useNotesListeningStore } from '@/stores/notes-listening';
 import { useWorshipStore } from '@/stores/worship';
+import { Notice } from '@/components/ui/notice';
 
 const content = useContentStore();
 const engines = useEnginesStore(), router = useRouter();
@@ -71,14 +72,14 @@ function cancel() {
                 </li>
               </ul>
             </div>
-            <p v-if="listening.error || listening.notice" role="alert" class="listening-message">{{ listening.error || listening.notice }}</p>
+            <Notice v-if="listening.error || listening.notice" class="listening-message" :tone="listening.error ? 'error' : 'warning'" :message="listening.error || listening.notice" />
             <footer class="listening-session-footer">
               <button v-if="canStop" type="button" class="listening-stop" :disabled="listening.busy || listening.session.state === 'finishing'" @click="listening.stop()" aria-label="Stop shared listening"><LoaderCircle v-if="listening.busy || listening.session.state === 'finishing'" :size="12" class="listening-spinner" /><Square v-else :size="11" />{{ listening.busy || listening.session.state === 'finishing' ? 'Finishing…' : 'Stop listening' }}</button>
               <p v-else class="listening-hint">Started by another operator</p>
             </footer>
           </template>
           <template v-else-if="pending"><p class="listening-hint">Connecting your microphone…</p><button type="button" class="listening-stop" @click="cancel" aria-label="Cancel shared listening start">Cancel</button></template>
-          <template v-else><p role="alert" class="listening-message">{{ listening.notice }}</p><button type="button" class="listening-stop" @click="listening.dismissError()">Dismiss</button></template>
+          <template v-else><Notice class="listening-message" tone="warning" :message="listening.notice" /><button type="button" class="listening-stop" @click="listening.dismissError()">Dismiss</button></template>
         </section>
       </PopoverContent>
     </Popover>

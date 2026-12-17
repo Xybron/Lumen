@@ -8,6 +8,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-scene-shortcuts-'));
@@ -31,9 +32,9 @@ try {
   const get = async () => (await request.get(`${base}/api/studio`)).json();
   const save = async mutate => { const state = await get(); mutate(state); const response = await request.put(`${base}/api/studio`, { data: state }); assert.equal(response.status(), 200, await response.text()); return response.json(); };
   const command = async command => { const state = await get(), response = await request.post(`${base}/api/studio/command`, { data: { revision: state.revision, command } }); assert.equal(response.status(), 200, await response.text()); return response.json(); };
-  assert.equal((await request.put(`${base}/api/content`, { data: { version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 }, music: { mode: 'off' },
+  assert.equal((await request.put(`${base}/api/content`, { data: await withStationNotes(request, base, { version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 }, music: { mode: 'off' },
     channels: [{ id: 'scripture', name: 'Scripture', kind: 'scripture', playlistId: 'scripture_list', defaultMode: 'manual' }, { id: 'lyrics', name: 'Lyrics', kind: 'lyrics', playlistId: 'lyrics_list', defaultMode: 'manual' }],
-    playlists: [{ id: 'scripture_list', name: 'Scripture', items: [] }, { id: 'lyrics_list', name: 'Lyrics', items: [] }] } })).status(), 200);
+    playlists: [{ id: 'scripture_list', name: 'Scripture', items: [] }, { id: 'lyrics_list', name: 'Lyrics', items: [] }] }) })).status(), 200);
   await save(state => {
     state.sources.push({ id: 'shortcut_scripture_source', name: 'Scripture content', kind: 'channel', channelId: 'scripture', loop: false,
       audio: { volume: 1, muted: true, mode: 'follow', delayMs: 0 } });

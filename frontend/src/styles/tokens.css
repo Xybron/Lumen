@@ -8,6 +8,8 @@
 }
 
 :root {
+  /* Lumen is dark everywhere: native selects, scrollbars and pickers follow. */
+  color-scheme: dark;
   --bg-base: #111214;
   --surface-1: #17181b;
   --surface-2: #1c1e21;

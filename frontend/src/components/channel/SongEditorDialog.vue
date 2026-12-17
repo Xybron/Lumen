@@ -11,6 +11,7 @@ import { useWorkspaceNavigationGuard, workspaceNavigating } from '@/composables/
 import { useWorkspaceDraftCache } from '@/composables/useWorkspaceDraftCache';
 import type { Item } from '@/types';
 import type { Song, SongSection } from '../../../../shared/worship';
+import { Notice } from '@/components/ui/notice';
 
 const props = defineProps<{ song: Song | null; initialSections?: SongSection[]; draftKey?: string }>();
 const open = defineModel<boolean>('open');
@@ -191,7 +192,7 @@ async function save() {
           </section>
         </div>
 
-        <p v-if="error || limitMessage" role="alert" class="w-error">{{ error || limitMessage }}</p>
+        <Notice v-if="error || limitMessage" class="w-error" :message="error || limitMessage" />
         <footer class="song-footer">
           <span><LockKeyhole :size="13" aria-hidden="true" />Private preview</span>
           <button type="button" class="w-button primary" :disabled="!canSave" @click="save">{{ busy ? 'Saving…' : song ? 'Save song' : 'Add to library' }}</button>

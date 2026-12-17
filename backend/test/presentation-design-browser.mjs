@@ -8,6 +8,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { withStationNotes } from './station-notes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-presentation-design-'));
@@ -63,12 +64,14 @@ try {
     destinations: [{ id: 'main', kind: 'screen', label: 'Main screen' }], routes: [{ id: 'route_alpha', sourceId: 'src_alpha', destinationId: 'main' }],
     program: { programSourceId: 'src_alpha', previewSourceId: 'src_beta' },
   };
+  await withStationNotes(request, base, fixture);
   const seeded = await request.put(`${base}/api/content`, { data: fixture }); assert.equal(seeded.status(), 200, await seeded.text());
   const getContent = async () => (await request.get(`${base}/api/content`)).json();
   const original = await getContent();
   const studio = await (await request.get(`${base}/api/studio`)).json();
   const page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
-  await page.goto(base); await page.getByRole('heading', { name: 'Alpha presentation', exact: true }).waitFor();
+  // A fresh launch opens Studio; a link with a hash keeps the channel workspace.
+  await page.goto(`${base}/#channels`); await page.getByRole('heading', { name: 'Alpha presentation', exact: true }).waitFor();
   const collapse = page.getByRole('button', { name: 'Collapse toolbar', exact: true });
   if (await collapse.isVisible()) await collapse.click();
   const output = await context.newPage(); output.on('pageerror', error => errors.push(error.message));
@@ -90,8 +93,17 @@ try {
   await rail.getByRole('button', { name: 'Open presentation Beta presentation', exact: true }).click();
   await page.getByRole('heading', { name: 'Beta presentation', exact: true }).waitFor();
   assert.equal((await getContent()).updatedAt, original.updatedAt, 'Focusing a bound playlist does not save content');
-  await page.getByRole('button', { name: 'New slide', exact: true }).click();
+  await page.getByRole('button', { name: 'New slide', exact: true }).first().click();
+  await page.locator('.content-chooser').getByRole('button', { name: /^Prayer/ }).click();
+  const newSlide = page.getByRole('dialog', { name: 'New slide', exact: true }); await newSlide.waitFor();
+  await newSlide.getByRole('button', { name: 'Cancel', exact: true }).click(); await newSlide.waitFor({ state: 'hidden' });
+  assert.equal((await getContent()).playlists.find(playlist => playlist.id === 'p_beta').items.length, 1, 'Cancelling a new slide adds nothing');
+  await page.getByRole('button', { name: 'New slide', exact: true }).first().click();
+  await page.locator('.content-chooser').getByRole('button', { name: /^Prayer/ }).click();
+  await newSlide.getByLabel('Prayer point', { exact: true }).fill('For the city');
+  await newSlide.getByRole('button', { name: 'Add slide', exact: true }).click();
   await until(async () => (await getContent()).playlists.find(playlist => playlist.id === 'p_beta').items.length === 2, 'New slide targets the focused presentation');
+  await until(async () => (await getContent()).playlists.find(playlist => playlist.id === 'p_beta').items.at(-1)?.title === 'For the city', 'Add slide saves the new slide');
   await unchangedLive('Editing a different presentation');
 
   const legacyItems = original.playlists.find(playlist => playlist.id === 'p_legacy').items;
@@ -115,8 +127,9 @@ try {
   await page.screenshot({ path: path.join(dir, 'presentation-linked-desktop.png'), fullPage: true });
 
   await rail.getByRole('button', { name: 'New presentation', exact: true }).click();
-  await rail.getByLabel('Presentation name', { exact: true }).fill('Sunday announcements');
-  await rail.getByRole('button', { name: 'Create', exact: true }).click();
+  const creating = page.getByRole('dialog', { name: 'New presentation', exact: true }); await creating.waitFor();
+  await creating.getByLabel('Presentation name', { exact: true }).fill('Sunday announcements');
+  await creating.getByRole('button', { name: 'Create presentation', exact: true }).click();
   await page.getByRole('heading', { name: 'Sunday announcements', exact: true }).waitFor();
   const withNew = await getContent(), newChannel = withNew.channels.find(channel => channel.name === 'Sunday announcements');
   assert.ok(newChannel); assert.equal(newChannel.kind, 'presentation');

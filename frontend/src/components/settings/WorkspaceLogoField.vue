@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { ImageUp, LoaderCircle, Upload } from 'lucide-vue-next';
+import { Notice } from '@/components/ui/notice';
 
 const props=defineProps<{modelValue:string;disabled:boolean}>();
 const emit=defineEmits<{'update:modelValue':[logo:string];busy:[value:boolean]}>();
@@ -41,6 +42,6 @@ function remove(){if(!props.disabled&&!busy.value){error.value='';emit('update:m
     <input ref="input" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Church logo image" :disabled="disabled||busy" hidden @change="choose" />
     <div class="settings-logo-actions"><button type="button" class="settings-button" :disabled="disabled||busy" @click="input?.click()"><Upload :size="14" />{{modelValue?'Replace logo':'Upload logo'}}</button><button v-if="modelValue" type="button" class="settings-button settings-button-quiet" :disabled="disabled||busy" @click="remove">Remove logo</button></div>
     <p id="settings-logo-help" class="settings-muted">PNG, JPG or WebP · Up to 8 MB<br>A transparent background works best.</p>
-    <p v-if="error" class="settings-logo-error" role="alert">{{error}}</p>
+    <Notice v-if="error" class="settings-logo-error" :message="error" />
   </div>
 </template>

@@ -58,10 +58,10 @@ test('missing credentials and cloud failure do not reveal provider messages or s
   const service = new AuthoringAssist({ key, fetch: async () => response({ error: 'synthetic-test-key provider internals' }, 401) });
   await assert.rejects(service.cleanup('notes', 'Original', 'clean'), error => !String(error).includes('synthetic-test-key') && !String(error).includes('provider internals'));
 });
-test('search returns at most three real lyrical records, dedupes recordings and caches typing queries', async () => {
+test('search returns at most five real lyrical records, dedupes recordings and caches typing queries', async () => {
   let calls = 0;
   const service = new AuthoringAssist({ key, fetch: async url => { calls++; if (String(url).includes('chat/completions')) return completion({ sections: [{ label: 'Verse', lines: [0, 2] }] }); return response([track(1, 'Morning Light'), track(2, 'Morning Light (Live)'), track(3, 'Morning Song'), track(4, 'Morning Road'), track(5, 'Morning Prayer'), { ...track(6, 'Morning'), instrumental: true }, { ...track(7, 'Morning'), plainLyrics: null }]); } });
-  const songs = await service.search('Morning'); assert.deepEqual(songs.map(s => s.id), [1, 3, 4]);
+  const songs = await service.search('Morning'); assert.deepEqual(songs.map(s => s.id), [1, 3, 4, 5]);
   assert(!('plainLyrics' in songs[0])); await service.search('MORNING'); assert.equal(calls, 1);
   const preview = await service.preview(1); assert.equal(preview.removed, 1); assert.equal(preview.original.split('\n').length, 3); assert.equal(calls, 2);
   assert.deepEqual(await service.preview(1), preview); assert.equal(calls, 2);
