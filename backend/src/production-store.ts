@@ -91,10 +91,17 @@ export class ProductionStore {
     this.chain = run.catch(() => {});
     return run;
   }
+  private productionAllowed() {
+    try { this.assertProduction(); return true; } catch { return false; }
+  }
   save(input: ProductionState) {
     return this.mutate(input.revision, draft => {
-      // Committed program and pinned scene snapshots may only change via a
-      // deliberate TAKE/route command, never through an inspector save.
+      // Program changes only through a deliberate Take, never through an
+      // inspector save. A pinned screen follows its scene's saved edits, so
+      // a confidence monitor gets bigger text at once, unless the screen holds
+      // them until Update scene re-routes it. Either way its copy comes from
+      // the saved scene, never from the client's copy, and its run is kept,
+      // so following an edit never replays an entrance.
       // The station animation library likewise changes only through its commands;
       // legacy clients or stale/forged whole-document saves cannot replace it.
       const previous = new Map(draft.outputs.map(o => [o.id, o]));
@@ -109,14 +116,22 @@ export class ProductionStore {
       draft.previewSceneId = input.previewSceneId;
       draft.masterVolume = input.masterVolume;
       draft.masterMuted = input.masterMuted;
+      // Following an edit changes a picture, like Update scene, so it waits
+      // while production is unavailable; the next save then catches up.
+      const follow = this.productionAllowed();
       draft.outputs = input.outputs.map(o => {
         const committed = previous.get(o.id);
         const output = {
           ...o, mode: committed?.mode ?? 'program',
           scene: committed?.scene ?? null, blanked: committed?.blanked ?? false,
         };
+        if (!output.holdEdits) delete output.holdEdits;
         if (committed?.sceneRunId) output.sceneRunId = committed.sceneRunId;
         else delete output.sceneRunId;
+        // A deleted scene leaves the screen its last copy.
+        const edited = follow && output.mode === 'scene' && !output.holdEdits
+          ? draft.scenes.find(scene => scene.id === output.scene?.id) : undefined;
+        if (edited) output.scene = structuredClone(edited);
         return output;
       });
     });

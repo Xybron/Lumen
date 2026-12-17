@@ -27,10 +27,12 @@ test('fresh stations name the Program output clearly without renaming saved outp
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 
-test('draft changes cannot change Program or a pinned output until explicitly committed', async () => {
+test('draft changes cannot change Program, or a pinned output that holds edits, until explicitly committed', async () => {
   const { dir, store } = await fixture();
   let state = await store.command(0, { type: 'take', sceneId: 'scene_welcome' });
   state = await store.command(state.revision, { type: 'route', outputId: 'screen_main', sceneId: 'scene_welcome' });
+  state.outputs[0].holdEdits = true;
+  state = await store.save(state);
   const committed = structuredClone(state.program);
   state.scenes[0].layers[1].text = 'An unpublished edit';
   state.program!.layers[1].text = 'Attempted live edit';

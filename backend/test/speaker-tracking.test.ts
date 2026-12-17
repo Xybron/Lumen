@@ -197,7 +197,7 @@ test('while the speaker goes unseen the match gate widens across the stage, neve
   assert.equal(lock.match([below], atRest, 900), null, 'the seated heads below never are');
 });
 
-test('speaker tracking changes apply live to Program and pinned copies; inspector saves still cannot change them', async t => {
+test('speaker tracking changes apply live to Program and pinned copies; inspector saves reach only the pinned copy', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-tracking-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const state = initialProduction();
@@ -215,12 +215,14 @@ test('speaker tracking changes apply live to Program and pinned copies; inspecto
 
   let next = await apply({ enabled: true, follow: 'quick' });
   assert.deepEqual(copies(next), Array(3).fill({ enabled: true, follow: 'quick' }));
-  // An inspector save edits the scene; the committed copies change only by command.
+  // An inspector save edits the scene. Program changes only by command; the
+  // pinned screen updates as you edit, from the saved scene, never the client copy.
   const draft = structuredClone(next);
   draft.program!.layers.find(layer => layer.id === 'cam')!.tracking = { enabled: false };
+  draft.outputs[0].scene!.layers.find(layer => layer.id === 'cam')!.tracking = { enabled: false };
   draft.scenes[0].layers.find(layer => layer.id === 'cam')!.tracking = { enabled: true };
   next = await store.save(draft);
-  assert.deepEqual(copies(next), [{ enabled: true }, { enabled: true, follow: 'quick' }, { enabled: true, follow: 'quick' }]);
+  assert.deepEqual(copies(next), [{ enabled: true }, { enabled: true, follow: 'quick' }, { enabled: true }]);
   next = await apply(null);
   assert.deepEqual(copies(next), [undefined, undefined, undefined]);
 

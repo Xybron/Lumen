@@ -84,6 +84,8 @@ try {
   });
   await command({ type: 'take', sceneId });
   await command({ type: 'route', outputId: 'screen_main', sceneId: secondSceneId });
+  // This screen keeps a copy, so edits here must not reach it until Update scene.
+  await save(state => { state.outputs.find(output => output.id === 'screen_main').holdEdits = true; });
   const onAir = await get();
   const unchangedAir = async label => {
     const state = await get();

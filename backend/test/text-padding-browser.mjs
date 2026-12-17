@@ -86,6 +86,8 @@ try {
     document.previewSceneId = sceneId;
   });
   await command({ type: 'take', sceneId }); await command({ type: 'route', outputId: 'screen_main', sceneId });
+  // This screen keeps a copy, so edits here must not reach it until Update scene.
+  await save(state => { state.outputs.find(output => output.id === 'screen_main').holdEdits = true; });
   const baseline = await get(), initialLayer = baseline.scenes.find(scene => scene.id === sceneId).layers.find(item => item.id === lyricsId);
   const getLayer = async (id = lyricsId, scene = sceneId) => (await get()).scenes.find(item => item.id === scene).layers.find(item => item.id === id);
   const unchangedLive = async () => {

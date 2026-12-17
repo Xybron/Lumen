@@ -77,6 +77,8 @@ try {
   await command({ type: 'set-main-audio', sourceId: 'properties_main_mic' });
   await command({ type: 'take', sceneId });
   await command({ type: 'route', outputId: 'screen_main', sceneId });
+  // This screen keeps a copy, so edits here must not reach it until Update scene.
+  await save(state => { state.outputs.find(output => output.id === 'screen_main').holdEdits = true; });
   const committed = await get();
   const scene = async () => (await get()).scenes.find(item => item.id === sceneId);
   const currentLayer = async id => (await scene()).layers.find(item => item.id === id);

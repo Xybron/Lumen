@@ -85,6 +85,8 @@ try {
   });
   await command({ type: 'take', sceneId: originalId });
   await command({ type: 'route', outputId: 'screen_main', sceneId: originalId });
+  // This screen keeps a copy, so edits here must not reach it until Update scene.
+  await save(state => { state.outputs.find(output => output.id === 'screen_main').holdEdits = true; });
   const baseline = await get(), initialRich = baseline.scenes.find(scene => scene.id === originalId).layers.find(layer => layer.id === richId);
   const scene = async id => (await get()).scenes.find(scene => scene.id === id);
   const layer = async (sceneId, id) => (await scene(sceneId)).layers.find(layer => layer.id === id);

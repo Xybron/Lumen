@@ -100,6 +100,7 @@ test('Scripture design and media placement survive save/restart/export without a
     const id = store.get().scenes[0].id;
     let state = await store.command(0, { type: 'take', sceneId: id });
     state = await store.command(state.revision, { type: 'route', outputId: 'screen_main', sceneId: id });
+    state.outputs[0].holdEdits = true; state = await store.save(state);
     const before = structuredClone(state);
     Object.assign(state.scenes[0].layers[0], scripturePreset('glass'), { mediaBackground: { kind: 'video', url: 'media/backgrounds/art.webm', fit: 'contain', dim: .3, loop: false, position: { x: 1, y: 0 } } });
     state = await store.save(state);

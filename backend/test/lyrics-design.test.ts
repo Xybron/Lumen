@@ -90,6 +90,7 @@ test('Lyrics design and fills survive station restart and export without changin
     const store = new ProductionStore(directory); await store.init(); const id = store.get().scenes[0].id;
     let state = await store.command(0, { type: 'take', sceneId: id });
     state = await store.command(state.revision, { type: 'route', outputId: 'screen_main', sceneId: id });
+    state.outputs[0].holdEdits = true; state = await store.save(state);
     const before = structuredClone(state);
     Object.assign(state.scenes[0].layers[0], lyricsPreset('ribbon'), { mediaBackground: { kind: 'image', url: 'media/backgrounds/art.png', fit: 'contain', dim: .3, loop: true, position: { x: 1, y: 0 } } });
     state = await store.save(state); assert.deepEqual(state.program, before.program); assert.deepEqual(state.outputs, before.outputs);

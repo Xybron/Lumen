@@ -56,6 +56,14 @@ async function removeOutput(id: string) {
 function audio(id: string) {
   void run(() => studio.edit(draft => { const output = draft.outputs.find(item => item.id === id); if (output) output.audioEnabled = !output.audioEnabled; }));
 }
+// Following edits is the default, so it is stored as an absent flag.
+function hold(id: string, held: boolean) {
+  void run(() => studio.edit(draft => {
+    const output = draft.outputs.find(item => item.id === id);
+    if (!output) return;
+    if (held) output.holdEdits = true; else delete output.holdEdits;
+  }));
+}
 function refresh(id: string) {
   const sceneId = studio.state?.outputs.find(item => item.id === id)?.scene?.id;
   if (sceneId) void run(() => studio.command({ type: 'route', outputId: id, sceneId }));
@@ -68,7 +76,7 @@ function refresh(id: string) {
       <DialogHeader class="dialog-heading"><span class="dialog-heading-icon" aria-hidden="true"><MonitorUp /></span><div class="dialog-heading-copy"><DialogTitle>Outputs</DialogTitle><DialogDescription>Choose where your audience watches and what each screen shows.</DialogDescription></div></DialogHeader>
       <StudioOutputsPanel v-if="studio.state" ref="panel" :outputs="studio.state.outputs" :scenes="studio.state.scenes" :pending="!!studio.saving" :can-operate="canOperate" :program-name="studio.state.program?.name"
         @add="addOutput" @rename="renameOutput" @route="(id, sceneId) => run(() => studio.command({ type: 'route', outputId: id, sceneId }))"
-        @blank="(id, blanked) => run(() => studio.command({ type: 'blank', outputId: id, blanked }))" @audio="audio" @refresh="refresh" @remove="removeOutput" />
+        @blank="(id, blanked) => run(() => studio.command({ type: 'blank', outputId: id, blanked }))" @audio="audio" @hold="hold" @refresh="refresh" @remove="removeOutput" />
       <div v-else class="dialog-body"><p v-if="studio.loading" class="outputs-loading" role="status">Loading outputs…</p><Notice v-else tone="warning" message="Outputs are unavailable. Reconnect to the station and try again." /></div>
     </DialogContent>
   </Dialog>

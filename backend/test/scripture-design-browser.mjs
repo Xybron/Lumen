@@ -37,6 +37,8 @@ try {
   const layer = (id, patch = {}) => ({ id, name: id, kind: 'source', sourceId: 'scripture_source', visible: true, locked: false, x: 0, y: 75, width: 100, height: 25, opacity: 1, fit: 'contain', text: '', color: '#ffffff', background: '#00000000', fontSize: 48, fontWeight: 500, align: 'center', radius: 0, ...patch });
   await save(state => { state.sources.push({ id: 'scripture_source', name: 'Scripture', kind: 'channel', channelId: scriptureChannel, loop: false, audio: { muted: true, volume: 1, mode: 'follow', delayMs: 0 } }); state.scenes.push({ id: 'design', name: 'Scripture design', background: '#285578', layers: [layer('artwork', { kind: 'shape', sourceId: undefined, x: 25, y: 10, width: 50, height: 40 }), layer('verse')] }); state.previewSceneId = 'design'; });
   await command({ type: 'take', sceneId: 'design' }); await command({ type: 'route', outputId: 'screen_main', sceneId: 'design' });
+  // This screen keeps a copy, so edits here must not reach it until Update scene.
+  await save(state => { state.outputs.find(output => output.id === 'screen_main').holdEdits = true; });
   const baseline = await get();
   const getLayer = async (id = 'verse') => (await get()).scenes.find(s => s.id === 'design').layers.find(l => l.id === id);
   page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));

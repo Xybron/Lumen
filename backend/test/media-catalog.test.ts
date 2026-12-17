@@ -107,6 +107,7 @@ test('saved Program and pinned outputs protect backgrounds after draft removal',
   let state = f.store.get(); state.scenes[0].layers[0].mediaBackground = { kind: 'image', url: '/media/backgrounds/stage.png', fit: 'cover', dim: 0, loop: false };
   state = await f.store.save(state); state = await f.store.command(state.revision, { type: 'take', sceneId: state.scenes[0].id });
   state = await f.store.command(state.revision, { type: 'route', outputId: state.outputs[0].id, sceneId: state.scenes[0].id });
+  state.outputs[0].holdEdits = true; state = await f.store.save(state);
   state.scenes[0].layers[0].mediaBackground = null; state = await f.store.save(state);
   const types = (await f.catalog.list()).assets[0].usage.map(u => u.type);
   assert.deepEqual(types, ['program', 'output']); assert.equal((await f.catalog.delete(['library:stage.png'])).blocked.length, 1);

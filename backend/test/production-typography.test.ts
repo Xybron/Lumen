@@ -46,6 +46,8 @@ test('typography changes remain in Preview, survive restart, and preserve indepe
     const sceneId = state.scenes[0].id;
     state = await store.command(state.revision, { type: 'take', sceneId });
     state = await store.command(state.revision, { type: 'route', outputId: 'screen_main', sceneId });
+    state.outputs[0].holdEdits = true;
+    state = await store.save(state);
     state.scenes[0].layers[0].fontFamily = 'courier';
     state.scenes[0].layers[0].textShadow!.blur = 0;
     state.scenes[0].layers[0].textStroke!.width = 0;
@@ -59,7 +61,7 @@ test('typography changes remain in Preview, survive restart, and preserve indepe
     assert.equal(state.program!.layers[0].fontFamily, 'courier');
     assert.equal(state.program!.layers[0].textStroke!.width, 0);
     assert.equal(state.program!.layers[0].textShadow!.blur, 0);
-    assert.deepEqual(typography(state.outputs[0].scene!.layers[0]), style, 'A pinned output keeps its own style');
+    assert.deepEqual(typography(state.outputs[0].scene!.layers[0]), style, 'A pinned output that holds edits keeps its own style');
     // Clear optional effects as the editor does in a full document save.
     state.scenes[0].layers[0].textShadow = undefined;
     state.scenes[0].layers[0].textStroke = undefined;

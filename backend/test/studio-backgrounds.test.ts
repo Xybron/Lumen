@@ -15,6 +15,7 @@ test('scene backgrounds survive save, restart and portable export without publis
     const sceneId = store.get().scenes[0].id;
     let state = await store.command(0, { type: 'take', sceneId });
     state = await store.command(state.revision, { type: 'route', outputId: 'screen_main', sceneId });
+    state.outputs[0].holdEdits = true; state = await store.save(state);
     const original = structuredClone(state.program);
     for (const preset of backgroundPresets) {
       state.scenes[0].background = preset.color;

@@ -63,6 +63,10 @@
 .monitor-title > span { display: flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 600; letter-spacing: .8px; color: #ddfb73; }
 .monitor-title small { color: var(--s-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .monitor-title small i { margin-left: 7px; font-size: 8px; color: #c6ad78; font-style: normal; }
+/* Preview's scene name gives way first, so status chips and Update stay whole. */
+.preview-panel .monitor-title small { display: flex; align-items: center; min-width: 0; }
+.preview-panel .monitor-title small > * { flex-shrink: 0; }
+.preview-panel .monitor-title small > .monitor-scene-name { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .program-panel .monitor-title > span { color: #d5a29a; }.program-panel .tiny-dot { background: #d8998e; }
 .monitor-frame { position: relative; aspect-ratio: 16/9; overflow: hidden; border-radius: 8px; border: 1px solid #ffffff26; background: #090a0c; }
 .preview-frame { border-color: #ddfb7366; }.program-panel .monitor-frame { border-color: #d38e8547; }
@@ -379,7 +383,7 @@
 .scene-list.is-compact .scene-thumbnail { width: 52px; flex-shrink: 0; }
 .scene-list.is-compact .scene-live, .scene-list.is-compact .scene-number { display: none; }
 .scene-list.is-compact .scene-label { margin-top: 0; padding: 0; font-size: 11px; }
-.scene-list.is-compact .scene-card small { display: flex; align-items: center; margin: 5px 0 0; font-size: 9px; }
+.scene-list.is-compact .scene-card small { display: flex; align-items: center; margin: 5px 0 0; font-size: 9px; white-space: nowrap; }
 .scene-list.is-compact .scene-inline-live { display: inline; }
 @media (pointer: coarse) { .scene-drag-handle { min-width: 32px; min-height: 32px; opacity: .9; }.scene-list.is-compact .scene-drag-handle { flex-basis: 28px; min-width: 28px; } }
 .scene-search-empty { display: flex; align-items: center; flex-direction: column; gap: 9px; padding: 30px 10px; color: var(--s-muted); font-size: 11px; text-align: center; }

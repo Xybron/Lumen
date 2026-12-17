@@ -1,5 +1,6 @@
 // Shared declaration contract for Studio. Draft scenes and committed output snapshots are
-// deliberately separate: editing a live scene never edits the picture on air.
+// deliberately separate: editing a scene never edits Program until the next Take. A
+// pinned screen follows its scene's saved edits unless it holds them (holdEdits).
 export interface StudioAudio {
   volume: number;
   muted: boolean;
@@ -241,6 +242,9 @@ export interface StudioOutput {
   mode: 'program' | 'scene';
   scene: StudioScene | null; // pinned, committed snapshot
   sceneRunId?: string; // Fresh only when a pinned scene is deliberately routed.
+  // Absent: the pinned copy follows each saved edit to its scene, keeping its
+  // run so entrances never replay. True: it changes only on Update scene.
+  holdEdits?: boolean;
   blanked: boolean;
   audioEnabled: boolean;
 }

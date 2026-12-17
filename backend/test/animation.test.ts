@@ -160,6 +160,8 @@ test('animation snapshots and run IDs persist safely without draft saves changin
     assert.equal(state.program, null);
     state = await store.command(state.revision, { type: 'take', sceneId: 'scene_welcome' });
     state = await store.command(state.revision, { type: 'route', outputId: 'screen_main', sceneId: 'scene_welcome' });
+    state.outputs[0].holdEdits = true;
+    state = await store.save(state);
     const committed = structuredClone(state.program), pinned = structuredClone(state.outputs[0]);
     const transition = structuredClone(state.programTransition);
     assert.ok(pinned.sceneRunId);

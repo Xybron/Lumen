@@ -39,6 +39,8 @@ test('background edits and removal remain in draft while Program and pinned outp
     state = await f.store.save(state);
     state = await f.store.command(state.revision, { type: 'take', sceneId: state.scenes[0].id });
     state = await f.store.command(state.revision, { type: 'route', outputId: 'screen_main', sceneId: state.scenes[0].id });
+    state.outputs[0].holdEdits = true;
+    state = await f.store.save(state);
     state.scenes[0].layers[0].mediaBackground = null;
     state = await f.store.save(state);
     assert.equal(state.scenes[0].layers[0].mediaBackground, null);
@@ -89,6 +91,8 @@ test('media deletion waits for removal from draft, Program and pinned outputs', 
     assert.equal(removed, false);
     state = await f.store.command(state.revision, { type: 'take', sceneId: state.scenes[0].id });
     state = await f.store.command(state.revision, { type: 'route', outputId: 'screen_main', sceneId: state.scenes[0].id });
+    state.outputs[0].holdEdits = true;
+    state = await f.store.save(state);
     state.scenes[0].layers[0].mediaBackground = null;
     state = await f.store.save(state);
     await assert.rejects(remove(), /scene background/);

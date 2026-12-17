@@ -28,7 +28,10 @@ import SceneShortcutsDialog from '@/components/studio/SceneShortcutsDialog.vue';
 import SceneTemplateDialog from '@/components/studio/SceneTemplateDialog.vue';
 import SceneContextMenu from '@/components/studio/SceneContextMenu.vue';
 import SceneProgramLinks from '@/components/studio/SceneProgramLinks.vue';
+import SceneScreenTags from '@/components/studio/SceneScreenTags.vue';
+import ScenePinnedStatus from '@/components/studio/ScenePinnedStatus.vue';
 import { sceneLinkOptions, sceneProgramLinks } from '@/lib/studio/channel-program';
+import { sceneScreens } from '@/lib/studio/pinned-edits';
 import OutputAudioControl from '@/components/studio/OutputAudioControl.vue';
 import OutputsSummary from '@/components/studio/OutputsSummary.vue';
 import { useOutputsStore } from '@/stores/outputs';
@@ -54,6 +57,7 @@ import { Notice } from '@/components/ui/notice';
 
 const studio = useStudioStore(), identity = useIdentityStore(), content = useContentStore(), router = useRouter();
 const programLinks = computed(() => sceneProgramLinks(studio.state, content.channels));
+const pinnedScreens = computed(() => sceneScreens(studio.state, !!studio.saving));
 async function linkScene(scene: StudioScene, channelId: string, link: boolean) {
   const channel = content.channels.find(item => item.id === channelId)?.name ?? 'This channel';
   try {
@@ -342,6 +346,11 @@ function run(promise: Promise<unknown>) { void promise.catch(() => {}); }
 function value(e: Event) { return (e.target as HTMLInputElement).value; }
 function db(volume: number) { return volume <= 0 ? '−∞' : (20 * Math.log10(volume)).toFixed(1); }
 function isLive(scene: StudioScene) { return studio.state?.program?.id === scene.id; }
+// Update scene for screens that keep a copy of the scene in Preview.
+function updatePinned(outputIds: string[]) {
+  const sceneId = selected.value?.id;
+  if (sceneId && canOperate.value) for (const outputId of outputIds) run(studio.command({ type: 'route', outputId, sceneId }));
+}
 async function deleteScene(scene = selected.value) {
   if (!scene || !canOperate.value) return;
   const { id, name } = scene;
@@ -485,8 +494,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
       <p id="scene-reorder-help" class="sr-only">Drag a scene by its handle to arrange it. With a scene focused, press Alt and the up or down arrow to move it. This does not change Preview or Program. Right-click a scene, or press Shift and F10, for scene actions.</p>
       <VueDraggable :model-value="filteredScenes" draggable=".scene-card" handle=".scene-drag-handle" :animation="140" :disabled="!canOperate || sceneOrderSaving" :delay="120" :delay-on-touch-only="true" :touch-start-threshold="5" :fallback-tolerance="5" :force-fallback="true" :fallback-on-body="true" :scroll="false" ghost-class="scene-sort-ghost" chosen-class="scene-sort-chosen" :class="['scene-list', { 'is-compact': sceneView === 'list' }]" aria-label="Scenes" aria-describedby="scene-reorder-help" @start="startSceneDrag" @end="endSceneDrag"><SceneContextMenu v-for="scene in filteredScenes" :key="scene.id" :name="scene.name" :disabled="!canOperate || sceneOrderSaving || !!draggingSceneId" :first="studio.state.scenes[0]?.id === scene.id" :last="studio.state.scenes[studio.state.scenes.length - 1]?.id === scene.id" @rename="renameScene(scene)" @duplicate="run(studio.addScene(true, scene.id))" @settings="showSceneSettings(scene.id)" @move="moveSceneToEdge(scene.id, $event)" @delete="deleteScene(scene)" :channels="() => sceneLinkOptions(studio.state, scene, content.channels)" @link="(channelId, link) => linkScene(scene, channelId, link)"><button :data-scene-id="scene.id" :class="['scene-card', { selected: selected?.id === scene.id }]" :aria-pressed="selected?.id === scene.id" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" @click="selectScene(scene.id)" @keydown="sceneOrderKey($event, scene.id)">
         <span v-if="canOperate" class="scene-drag-handle" title="Drag to arrange · Alt + ↑ / ↓" aria-hidden="true"><GripVertical :size="14" /></span>
-        <div class="scene-thumbnail" title="Scene preview · camera and screen stills refresh periodically"><SceneThumbnail :scene="scene" :sources="studio.state.sources" /><span v-if="isLive(scene)" class="scene-live"><span />PROGRAM</span><span class="scene-number">{{ sceneNumber(scene.id) }}</span></div>
-        <div class="scene-meta"><div class="scene-label"><span>{{ scene.name }}</span><span v-if="selected?.id === scene.id" class="preview-dot" /></div><small>{{ scene.layers.length }} layers<span v-if="isLive(scene)" class="scene-inline-live">Program</span><SceneProgramLinks v-if="programLinks.get(scene.id)" :links="programLinks.get(scene.id)!" /></small></div>
+        <div class="scene-thumbnail" title="Scene preview · camera and screen stills refresh periodically"><SceneThumbnail :scene="scene" :sources="studio.state.sources" /><span v-if="isLive(scene)" class="scene-live"><span />PROGRAM</span><SceneScreenTags v-if="pinnedScreens.get(scene.id)" :screens="pinnedScreens.get(scene.id)!" /><span class="scene-number">{{ sceneNumber(scene.id) }}</span></div>
+        <div class="scene-meta"><div class="scene-label"><span>{{ scene.name }}</span><span v-if="selected?.id === scene.id" class="preview-dot" /></div><small>{{ scene.layers.length }} layers<span v-if="isLive(scene)" class="scene-inline-live">Program</span><SceneScreenTags v-if="pinnedScreens.get(scene.id)" inline :screens="pinnedScreens.get(scene.id)!" /><SceneProgramLinks v-if="programLinks.get(scene.id)" :links="programLinks.get(scene.id)!" /></small></div>
       </button></SceneContextMenu><div v-if="!filteredScenes.length" class="scene-search-empty"><EmptyStateIcon :subject="sceneSearch.trim() ? 'search' : 'studio'" /><b>{{ sceneSearch.trim() ? 'No matching scenes' : 'No scenes yet' }}</b><span>{{ sceneSearch.trim() ? 'Try a different name.' : 'Start with a scene for your service.' }}</span><button v-if="sceneSearch.trim()" class="s-button" @click="sceneSearch = ''">Clear search</button><button v-else class="s-button" @click="sceneTemplatesOpen = true"><Plus :size="12" />New scene</button></div></VueDraggable>
       <span class="sr-only" role="status">{{ sceneOrderMessage }}</span>
       <div class="scene-sidebar-footer"><button class="s-button" @click="sceneTemplatesOpen = true"><Plus :size="13" /> New scene</button><button class="s-icon" title="Duplicate scene" aria-label="Duplicate scene" :disabled="!selected" @click="run(studio.addScene(true))"><Copy :size="14" /></button><button class="s-icon" title="Delete scene" aria-label="Delete scene" :disabled="!selected" @click="deleteScene()"><Trash2 :size="14" /></button></div>
@@ -506,7 +515,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
       <div v-if="!studio.state.scenes.length && studio.state.program" class="studio-banner studio-clear-program" role="status"><span>Program is still showing the last live scene.</span><button class="s-button" @click="clearProgram">Clear Program</button></div>
       <div class="monitors-grid">
         <StudioMonitorPanel label="Preview" class="preview-panel">
-          <template #scene>{{ selected?.name ?? 'Choose a scene' }}<i v-if="liveEdited">Unpublished edits</i></template>
+          <template #scene><span class="monitor-scene-name">{{ selected?.name ?? 'Choose a scene' }}</span><i v-if="liveEdited">Unpublished edits</i><ScenePinnedStatus v-if="selected && pinnedScreens.get(selected.id)" :screens="pinnedScreens.get(selected.id)!" :can-operate="canOperate" :pending="!!studio.saving" @update="updatePinned" /></template>
           <template #default="{ fullscreen }"><StudioCanvas :inert="fullscreen" :scene="selected" :sources="studio.state.sources" :engine-running="engineRunning" :monitor-suspended="broadcast.open" @inspect="inspectLayer" /></template>
           <template #footer><span>Draft · 1920 × 1080</span><button v-if="sceneAnimationDuration" class="scene-rehearsal-button" :aria-label="scenePreviewPlaying ? 'Pause scene animation preview' : 'Preview scene animations'" title="Rehearse all element animations locally" @click="previewSceneAnimations"><Pause v-if="scenePreviewPlaying" :size="11" /><Play v-else :size="11" />{{ scenePreviewPlaying ? 'Pause' : 'Rehearse' }}</button><span>16:9</span></template>
         </StudioMonitorPanel>

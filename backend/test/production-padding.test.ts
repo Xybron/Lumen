@@ -43,6 +43,8 @@ test('text padding saves across restart and keeps Program and pinned outputs ind
     const sceneId = state.scenes[0].id;
     state = await store.command(state.revision, { type: 'take', sceneId });
     state = await store.command(state.revision, { type: 'route', outputId: 'screen_main', sceneId });
+    state.outputs[0].holdEdits = true;
+    state = await store.save(state);
     const changed = { top: 96, right: 96, bottom: 96, left: 96, linked: true };
     Object.assign(state.scenes[0].layers[0].textPadding!, changed);
     state = await store.save(state);
@@ -54,7 +56,7 @@ test('text padding saves across restart and keeps Program and pinned outputs ind
     assert.deepEqual(reopened.get(), state, 'Draft and committed padding persist independently');
     state = await reopened.command(state.revision, { type: 'take', sceneId });
     assert.deepEqual(state.program!.layers[0].textPadding, changed);
-    assert.deepEqual(state.outputs[0].scene!.layers[0].textPadding, padding, 'A pinned output keeps the earlier sides');
+    assert.deepEqual(state.outputs[0].scene!.layers[0].textPadding, padding, 'A pinned output that holds edits keeps the earlier sides');
 
     state.scenes[0].layers[0].textPadding = undefined;
     state = await reopened.save(JSON.parse(JSON.stringify(state)));

@@ -164,7 +164,7 @@ export const SourceSchema = z.object({
 });
 const OutputSchema = z.object({
   id, name, mode: z.enum(['program', 'scene']), scene: SceneSchema.nullable(),
-  sceneRunId: id.optional(),
+  sceneRunId: id.optional(), holdEdits: z.boolean().optional(),
   blanked: z.boolean(), audioEnabled: z.boolean(),
 }).strict();
 const transitionDuration = z.number().int().min(100).max(3000);
