@@ -93,6 +93,8 @@ try {
     await page.screenshot({ path: path.join(artifacts, `${suffix}-${width}.png`), fullPage: width < 800 });
   };
 
+  // The app opens in Studio; Send to Program lives on the channel pages.
+  await page.getByRole('navigation', { name: 'Channel toolbar', exact: true }).getByRole('button', { name: 'Open Presentation', exact: true }).click();
   await page.getByRole('button', { name: 'Send to Program', exact: true }).waitFor();
   await controls();
   assert.equal(await header().getByRole('button', { name: 'Send to Program', exact: true }).count(), 0, 'Presenting stays in the channel workspace');
@@ -119,8 +121,10 @@ try {
   await page.getByRole('button', { name: 'Send to Program', exact: true }).click();
   await until(async () => !!(await get('studio')).program?.id.startsWith('presentation_'), 'return to presentation');
   assert.equal((await get('studio')).scenes.length, presented.scenes.length, 'Dedicated presentation scene is reused');
+  assert.deepEqual((await get('studio')).channelScenes, [{ channelId: 'prayer', sceneId: presented.program.id }], 'The new scene is linked to its channel');
 
   await toolbar().getByRole('button', { name: 'Record Program', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Start recording', exact: true }).click();
   await until(async () => !!(await get('studio/status')).recording, 'record starts outside Studio');
   const recordingId = (await get('studio/status')).recording.id;
   assert.doesNotMatch(await toolbar().getByRole('button', { name: 'Stop recording Program', exact: true }).innerText(), /\d{2}:\d{2}/, 'Record action has a stable label');
@@ -159,7 +163,7 @@ try {
   assert.equal((await get('studio/status')).recording.id, recordingId, 'Media preserves recording');
   await openOutputs();
   await outputs().getByRole('button', {name:`Set up ${firstOutput.name} display`,exact:true}).click();
-  assert.equal(await outputs().getByLabel(`${firstOutput.name} route`, { exact: true }).inputValue(), original.scenes[0].id, 'Same saved routing is visible in another workspace');
+  assert.equal(await outputs().getByRole('group', { name: `${firstOutput.name} route`, exact: true }).getByRole('radio', { name: new RegExp(`^${original.scenes[0].name}`) }).isChecked(), true, 'Same saved routing is visible in another workspace');
   await outputs().getByRole('tab', { name: 'Share a link', exact: true }).click();
   await outputs().getByRole('heading', { name: 'Share a viewing link', exact: true }).waitFor();
   await outputs().getByRole('button', { name: 'Create output link', exact: true }).click();
@@ -187,11 +191,11 @@ try {
   await toolbar().getByRole('button', { name: 'Open Go Live controls', exact: true }).click();
   await page.getByRole('dialog', { name: 'Go Live', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Close Go Live controls', exact: true }).click();
-  await page.getByRole('button', { name: 'Scripture — scripture', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Channel toolbar', exact: true }).getByRole('button', { name: 'Open Scripture', exact: true }).click();
   await page.getByRole('heading', { name: 'Find a passage', exact: true }).waitFor();
   await controls();
   await openOutputs(); await closeOutputs();
-  await page.getByRole('button', { name: 'Prayer marathon — presentation', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Channel toolbar', exact: true }).getByRole('button', { name: 'Open Presentation', exact: true }).click();
   await page.getByRole('button', { name: 'On Program', exact: true }).waitFor();
   for (const width of [1512, 1280, 768, 375]) await checkBounds(width, 'presentation');
   await openOutputs();

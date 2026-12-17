@@ -5,9 +5,9 @@ import { useEnginesStore } from '@/stores/engines';
 import { useIdentityStore } from '@/stores/identity';
 import { usePresenceStore } from '@/stores/presence';
 import { studioApi } from '@/lib/studio/api';
-import { preparePresentationScene } from '@/lib/studio/presentation-scene';
-import { shortId } from '@/lib/ids';
+import { channelSceneFallback } from '@/lib/studio/channel-program';
 import { flushWs } from '@/lib/ws';
+import { linkedChannelScene } from '../../../shared/channel-scenes.js';
 import type { ProductionState, StudioScene } from '../../../shared/production';
 
 const CURRENT = '@current-program', FULLSCREEN = '@fullscreen';
@@ -39,10 +39,13 @@ export function useChannelPresenter(channelId: MaybeRefOrGetter<string | undefin
     ...scenes.value.map(scene => ({ id: scene.id, label: scene.name })),
     { id: FULLSCREEN, label: 'Full screen' },
   ]);
-  // A single existing composition is useful immediately. Multiple compositions
-  // need an operator choice; never guess between e.g. full screen and lower third.
-  const defaultTarget = computed(() => onProgram.value ? CURRENT : scenes.value.length === 1 ? scenes.value[0]!.id
-    : scenes.value.length === 0 ? FULLSCREEN : '');
+  // The scene linked to the channel's Send to Program, or a single existing
+  // composition, is useful immediately. Otherwise several compositions need an
+  // operator choice; never guess between e.g. full screen and lower third.
+  const linked = computed(() => channel.value ? linkedChannelScene(studio.state, channel.value.id) : null);
+  const defaultTarget = computed(() => onProgram.value ? CURRENT
+    : linked.value && scenes.value.some(scene => scene.id === linked.value!.id) ? linked.value.id
+    : scenes.value.length === 1 ? scenes.value[0]!.id : scenes.value.length === 0 ? FULLSCREEN : '');
   const targetId = computed({
     get: () => chosenTarget.value && targets.value.some(target => target.id === chosenTarget.value)
       ? chosenTarget.value : defaultTarget.value,
@@ -88,16 +91,7 @@ export function useChannelPresenter(channelId: MaybeRefOrGetter<string | undefin
       const engine = engines.engineFor(request.channelId);
       const index = engine?.items.value.findIndex(item => item.id === itemId) ?? -1;
       if (!engine || index < 0) throw new Error('The saved slide could not be found. Update it before presenting.');
-      let sceneId = request.targetId;
-      if (sceneId === FULLSCREEN) {
-        await studio.edit(draft => {
-          check();
-          const scene = preparePresentationScene(draft, channel.value!, shortId);
-          if (!sceneShowsChannel(draft, scene, request.channelId))
-            throw new Error('The full-screen scene is hidden. Choose another scene or make its channel layer visible in Studio.');
-          sceneId = scene.id;
-        });
-      }
+      const sceneId = request.targetId;
       check();
       // This is a manual cue: existing engine behaviour disarms Notes Auto
       // publish while retaining the linked transcript and audio session.
@@ -107,7 +101,11 @@ export function useChannelPresenter(channelId: MaybeRefOrGetter<string | undefin
       engine.sendState(true);
       await flushWs();
       check();
-      if (sceneId !== CURRENT) await studio.command({ type: 'take', sceneId, transition: 'cut', swapPreview: false });
+      // Full screen uses the station's own choice: a scene that shows the
+      // channel across the canvas, or a new one it makes and links.
+      const selected = channel.value!;
+      if (sceneId === FULLSCREEN) await studio.takeChannel(selected.id, latest => ({ transition: 'cut', fullScreen: true, fallback: channelSceneFallback(selected, latest, content.channels) }));
+      else if (sceneId !== CURRENT) await studio.command({ type: 'take', sceneId, transition: 'cut', swapPreview: false });
       if (studio.status.state !== 'running') {
         studio.status = await studioApi.start();
         if (studio.status.state !== 'running') throw new Error('The note is ready, but the output engine did not start. Try Present now again.');

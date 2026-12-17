@@ -20,6 +20,8 @@ watch(fadeDuration, duration => {
   try { localStorage.setItem(durationStorageKey, String(duration)); } catch { /* Optional local preference. */ }
 });
 const taking = ref(false);
+/** The operator's saved Fade length, for Send to Program on channel pages. */
+export function studioFadeDuration() { return fadeDuration.value; }
 
 /** Safe shared bus transitions. Callers own keyboard/focus/rehearsal handling. */
 export function useStudioTransitions() {

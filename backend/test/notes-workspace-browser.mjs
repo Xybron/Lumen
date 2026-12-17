@@ -32,15 +32,19 @@ try {
   const seeded=await request.put(`${base}/api/content`,{data:fixture});assert.equal(seeded.status(),200,await seeded.text());
   const content=async()=>(await request.get(`${base}/api/content`)).json(),studioBefore=await(await request.get(`${base}/api/studio`)).json();
   page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));page.on('request',request=>{if(request.method()==='POST'&&/\/listening$/.test(new URL(request.url()).pathname))listeningStarts.push(request.url());});await page.goto(base);
-  await page.getByRole('heading',{name:'Notes rehearsal',exact:true}).waitFor();
+  // A fresh launch opens Studio; the Notes library is reached from the dock.
+  await page.getByRole('navigation',{name:'Channel toolbar',exact:true}).getByRole('button',{name:'Open Notes',exact:true}).click();
+  await page.getByRole('heading',{name:'Notes',exact:true}).waitFor();
   const output=await context.newPage();await output.goto(`${base}/live/prayer`);await output.getByText('Stay on this live cue',{exact:true}).waitFor();
-  await page.bringToFront();await page.getByRole('button',{name:'Manage slides',exact:true}).click();await page.getByLabel('Destination group',{exact:true}).selectOption('message');
-  await page.getByRole('button',{name:'New note',exact:true}).click();
+  // The Notes library creates each note at the top of the Notes channel; it has no destination group choice.
+  await page.bringToFront();await page.getByRole('button',{name:'New creation',exact:true}).click();
   const dialog=()=>page.getByRole('dialog',{name:'Notes workspace',exact:true});
   const body=()=>dialog().getByLabel('Notes draft text',{exact:true});
   const preview=()=>dialog().getByLabel('Slide preview',{exact:true});
   const update=()=>dialog().getByRole('button',{name:/^Update slides?$/});
   const closeNote=async()=>{await dialog().getByRole('button',{name:'Close',exact:true}).click();await dialog().waitFor({state:'hidden'});};
+  // Library cards show each note's private draft title and open its whole series.
+  const openNote=async title=>{await page.getByRole('button',{name:`Open workspace: ${title}`,exact:true}).click();await body().waitFor();};
   const checkFooter=async label=>{
     const bounds=await dialog().evaluate(element=>{const r=element.getBoundingClientRect(),footer=element.querySelector('.notes-footer').getBoundingClientRect();return {dialog:{top:r.top,bottom:r.bottom},footer:{top:footer.top,bottom:footer.bottom},height:innerHeight};});
     const button=await update().boundingBox();
@@ -51,9 +55,10 @@ try {
     const s = getComputedStyle(button), r = button.getBoundingClientRect();
     return {height:r.height, color:s.color, radius:s.borderRadius, font:s.fontSize, active:button.classList.contains('is-listening')};
   }));
-  assert.equal(headerControls.length,3);
+  // The header has Create & share; Listen sits in the transcript heading. Both use the header button style.
+  assert.equal(headerControls.length,2);
   assert.equal(headerControls[0].height,32);
-  assert.deepEqual(headerControls[1],headerControls[2],'Inactive Listen and Create & share use consistent neutral styling');
+  assert.deepEqual(headerControls[0],headerControls[1],'Inactive Listen and Create & share use consistent neutral styling');
   await dialog().getByRole('button',{name:'Open listening controls',exact:true}).click();
   assert.equal(await page.locator('.notes-listen-trigger.is-listening').count(),0,'Opening controls does not mark listening active');
   const neutral = await page.locator('.notes-listen-trigger').evaluate(el=>getComputedStyle(el).color);
@@ -74,7 +79,7 @@ try {
   assert.equal(await dialog().getByRole('button',{name:'Insert into notes',exact:true}).count(),0,'Empty transcript has no inactive insertion controls');
   assert.equal(await dialog().getByLabel('Notes recognition provider',{exact:true}).count(),0,'Manual Notes does not ask for audio configuration');
   assert((await dialog().boundingBox()).width>=900,'Desktop editor has room for writing and its live preview');
-  const created=(await content()).playlists[0].items.find(item=>item.type==='notes'&&item.title==='Untitled notes');assert(created);assert.equal(created.groupId,'message');assert.equal(created.body,'');
+  const created=(await content()).playlists[0].items.find(item=>item.type==='notes'&&item.title==='Untitled notes');assert(created);assert.equal(created.groupId,undefined,'The library creates a top-level note');assert.equal(created.body,'');
   const endpoint=`${base}/api/notes/channels/prayer/items/${created.id}`;
   // Exercise waiting/live/idle rendering with a synthetic shared session only.
   // No microphone or recognition service is started.
@@ -122,7 +127,7 @@ try {
   await dialog().getByRole('button',{name:'Slide backgrounds',exact:true}).click();
   const backgrounds=page.getByRole('dialog',{name:'Slide backgrounds',exact:true});
   await backgrounds.getByRole('button',{name:'Apply Verdant background',exact:true}).waitFor();
-  assert.equal(await backgrounds.getByRole('button',{name:/^Apply .* background$/}).count(),18);
+  assert.equal(await backgrounds.getByRole('button',{name:/^Apply .* background$/}).count(),28,'16 creative, 6 gradient and 6 essential backgrounds');
   for(const name of ['Verdant','Aurora','Ember','Prism','Editorial']) {
     await backgrounds.getByRole('button',{name:`Apply ${name} background`,exact:true}).click();
     await until(()=>backgrounds.getByRole('button',{name:`Apply ${name} background`,exact:true}).getAttribute('aria-pressed').then(value=>value==='true'),'background selection updates');
@@ -147,9 +152,7 @@ try {
   }
   await page.setViewportSize({width:1512,height:982});
   await closeNote();
-  await page.getByRole('article',{name:/Slide \d+: Untitled notes/}).hover();
-  await page.getByRole('article',{name:/Slide \d+: Untitled notes/}).getByRole('button',{name:'Edit',exact:true}).click();
-  await body().waitFor();
+  await openNote('A message of hope');
   assert.match(await dialog().getByRole('button',{name:'Slide backgrounds',exact:true}).innerText(),/Aurora/,'A creative background survives reopening');
   await dialog().getByRole('button',{name:'Use Emerald theme',exact:true}).click();
   await until(async()=>(await note()).draft.background?.color==='#064e3b','classic background still works after browsing');
@@ -160,8 +163,7 @@ try {
   const notes=new NotesStore(path.join(directory,'notes.db'));
   notes.append('prayer',created.id,'fixture-speech',0,'PRIVATE transcript preamble. Hope grows when we act together.',false);
   notes.append('prayer',created.id,'fixture-speech',1,'Care for the people around you. Uncertain private trailing words.',true);notes.close();
-  const openNote=async(title,index=0)=>{const card=page.getByRole('article',{name:new RegExp(`Slide \\d+: ${title}`)}).nth(index);await card.hover();await card.getByRole('button',{name:'Edit',exact:true}).click();await body().waitFor();};
-  await openNote('Untitled notes');
+  await openNote('A message of hope');
   assert.equal(await body().inputValue(),'PRIVATE rough thought that must not go live.','Draft survives closing and reopening');
   assert.equal(await appearance().getAttribute('aria-expanded'),'true','Appearance expands again when reopening Notes');
   assert.equal(await dialog().getByRole('button',{name:'Use Emerald theme',exact:true}).getAttribute('aria-pressed'),'true','Private styling survives reopening');
@@ -236,11 +238,12 @@ try {
   await phrases.nth(0).click({modifiers:['Shift']});
   assert.deepEqual(await selectedPhrases(),[0],'Clear removes the previous range anchor');
   await clearPhraseSelection();await phrases.nth(2).click();
-  await closeNote();await openNote('Untitled notes');
+  await closeNote();await openNote('A message of hope');
   await dialog().getByRole('group',{name:'Private transcript text',exact:true}).waitFor();
-  assert.deepEqual(await selectedPhrases(),[],'Reopening Notes clears phrase selection');
+  // Close keeps the Notes view: reopening restores the selected phrase and its range anchor.
+  assert.deepEqual(await selectedPhrases(),[2],'Reopening Notes keeps phrase selection');
   await phrases.nth(0).click({modifiers:['Shift']});
-  assert.deepEqual(await selectedPhrases(),[0],'Reopening Notes resets the range anchor');
+  assert.deepEqual(await selectedPhrases(),[0,1,2],'Reopening Notes keeps the range anchor');
   await clearPhraseSelection();
   assert.equal(await body().inputValue(),'Before. After.','Range selection never changes the private draft');
   assert.equal((await series())[0].body,'','Range selection cannot publish a slide');
@@ -261,7 +264,7 @@ try {
   await page.keyboard.press('Escape');
   assert.equal(await dialog().isVisible(),true,'Escape with no phrase selection keeps the Notes workspace open');
   await closeNote();
-  await openNote('Untitled notes');
+  await openNote('A message of hope');
   assert.equal(await body().inputValue(),'Before. After.','The explicit close button preserves the saved private draft');
   await dialog().getByRole('group',{name:'Private transcript text',exact:true}).waitFor();
   await phrases.nth(0).click();await phrases.nth(2).click({modifiers:['Shift']});
@@ -631,7 +634,7 @@ try {
   const published=await series(),firstIds=published.map(item=>item.id);
   assert.equal(firstIds[0],created.id);assert.notEqual(firstIds[1],created.id);
   assert.deepEqual(published.map(item=>item.body),[selected,'Care for the people around you.']);
-  assert(published.every(item=>item.groupId==='message'&&item.layout==='statement'&&item.background.color==='#064e3b'));
+  assert(published.every(item=>item.groupId===created.groupId&&item.layout==='statement'&&item.background.color==='#064e3b'),'Generated slides stay in their note’s group with its applied design');
   assert.doesNotMatch(JSON.stringify(await content()),/PRIVATE|Uncertain private/,'Only explicitly applied text enters presentation content');
   assert.equal(await update().isDisabled(),true,'An acknowledged unchanged draft does not keep offering another update');
   // Hold a draft write while the operator presses Update, then continues typing.
@@ -654,8 +657,10 @@ try {
   await until(async()=>(await series()).length===3,'keyboard shortcut applies next edit');
   const expanded=await series();assert.deepEqual(expanded.slice(0,2).map(item=>item.id),firstIds);
   await closeNote();
-  await openNote('A message of hope',1);
-  assert.equal(await body().inputValue(),laterText,'Opening a generated child edits its entire original Note series');
+  // The library lists one card per Note series, so generated slides are reopened through it.
+  assert.equal(await page.getByRole('button',{name:'Open workspace: A message of hope',exact:true}).count(),1,'Generated slides share their Note’s single library card');
+  await openNote('A message of hope');
+  assert.equal(await body().inputValue(),laterText,'Reopening the Note edits its entire original series');
   assert.equal(await dialog().getByLabel('Notes slide grouping',{exact:true}).inputValue(),'pointers');
   await body().fill('One clear takeaway.');await update().click();
   await until(async()=>(await series()).length===1&&(await series())[0].body==='One clear takeaway.','removed pointer lines retire only their generated slides');
@@ -695,49 +700,66 @@ try {
   await body().scrollIntoViewIfNeeded();await body().waitFor({state:'visible'});
   assert.deepEqual(listeningStarts,[],'Manual editing, transcript review and preview never start a microphone');
   // Explicit presentation should prepare and take the selected point without
-  // making the operator close Notes or visit Studio. Use a real scene command
-  // with a stubbed renderer start; installed-app smoke covers the real engine.
+  // making the operator close Notes or visit Studio. Close keeps the Notes view,
+  // so Present in still says Full screen, its default when this note first
+  // opened with no Studio scene showing Notes. Full screen reuses the scene
+  // that now shows Notes across the canvas. The renderer start is stubbed;
+  // installed-app smoke covers the real engine.
   await page.setViewportSize({width:1512,height:982});
   const production=async()=>(await request.get(`${base}/api/studio`)).json();
   const studio=await production();
   studio.sources.push({id:'quick_notes_source',name:'Notes',kind:'channel',channelId:'prayer',loop:false,audio:{volume:1,muted:true,mode:'follow',delayMs:0}});
   studio.scenes.push({id:'quick_notes_scene',name:'Message Notes',background:'#111214',layers:[{id:'quick_notes_layer',name:'Notes',kind:'source',sourceId:'quick_notes_source',visible:true,locked:false,x:0,y:0,width:100,height:100,opacity:1,fit:'contain',text:'',color:'#ffffff',background:'#00000000',fontSize:72,fontWeight:500,align:'center',radius:0}]});
   const fixtureSave=await request.put(`${base}/api/studio`,{data:studio});assert.equal(fixtureSave.status(),200,await fixtureSave.text());
-  let rendererStarts=0;const taken=[];
+  let rendererStarts=0;const taken=[],channelTakes=[],channelProgram=`${base}/api/studio/channels/prayer/program`;
   await page.route(`${base}/api/studio/engine/start`,route=>{rendererStarts++;return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({state:'running',fps:30,levels:{},sources:{},sourceErrors:{},recording:null})});});
-  page.on('request',req=>{if(req.method()==='POST'&&req.url()===`${base}/api/studio/command`)taken.push(req.postDataJSON().command);});
+  page.on('request',req=>{
+    if(req.method()!=='POST')return;
+    if(req.url()===`${base}/api/studio/command`)taken.push(req.postDataJSON().command);
+    if(req.url()===channelProgram)channelTakes.push(req.postDataJSON());
+  });
+  const presentIn=dialog().getByLabel('Notes presentation scene',{exact:true});
+  await presentIn.getByRole('option',{name:'Message Notes',exact:true}).waitFor({state:'attached'});
+  assert.equal(await presentIn.evaluate(select=>select.selectedOptions[0]?.label),'Full screen','Reopening Notes keeps its Present in choice after a Notes scene appears');
   await body().fill('Ready for the congregation.\nThe next clear point.');
   await dialog().getByRole('button',{name:'Preview slide 2',exact:true}).click();
   const present=()=>dialog().getByRole('button',{name:'Present now',exact:true});
-  await until(()=>present().isEnabled(),'present action ready for selected Notes scene');
+  await until(()=>present().isEnabled(),'present action ready for the kept Full screen choice');
   const heldProgram=(await production()).program;
   await page.route(`${base}/api/content`,route=>route.request().method()==='PUT'?route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Fixture: cannot prepare this point'})}):route.continue());
   await present().click();
   await until(()=>dialog().getByRole('alert').innerText().then(text=>/could not be updated/.test(text)),'Present reports failed preparation');
   assert.deepEqual((await production()).program,heldProgram,'Failed save never takes Program');
-  assert.equal(rendererStarts,0);assert.equal(taken.length,0);
+  assert.equal(rendererStarts,0);assert.equal(taken.length,0);assert.equal(channelTakes.length,0);
   assert.equal(await dialog().isVisible(),true,'Failed Present keeps the draft open');
   await page.unroute(`${base}/api/content`);
+  const beforePresent=await production();
   await present().click();
-  await until(async()=>(await production()).program?.id==='quick_notes_scene','Present takes the existing Notes scene');
+  await until(async()=>(await production()).program?.id==='quick_notes_scene','Full screen presents the existing Notes scene');
   await output.getByRole('img',{name:/The next clear point/}).waitFor();
   assert.equal(await dialog().isVisible(),true,'Present keeps Notes open for the next point');
   assert.deepEqual((await series()).map(item=>item.body),['Ready for the congregation.','The next clear point.']);
   assert.equal(rendererStarts,1,'Explicit Present starts the stopped renderer once');
-  assert.equal(taken.filter(command=>command.type==='take').length,1);
-  assert.equal(taken.find(command=>command.type==='take').swapPreview,false,'Present leaves Studio Preview selection alone');
+  assert.deepEqual(channelTakes.map(take=>take.fullScreen),[true],'Present sends Notes to Program full screen once');
+  assert.equal(taken.filter(command=>command.type==='take').length,0,'Full screen needs no Studio scene command');
+  const presented=await production();
+  assert.equal(presented.scenes.length,beforePresent.scenes.length,'Full screen reuses the Notes scene instead of adding one');
+  assert.equal(presented.previewSceneId,beforePresent.previewSceneId,'Present leaves Studio Preview selection alone');
   await page.screenshot({path:path.join(artifacts,'notes-present-without-leaving.png')});
-  const committedComposition=(await production()).program;
   await body().fill('A fresh point while Notes is on screen.\nThe next clear point.');
   await dialog().getByRole('button',{name:'Preview slide 1',exact:true}).click();
+  // Present again sends Full screen again; the scene is already on Program, so Studio keeps its take.
+  const nextTake=page.waitForResponse(response=>response.url()===channelProgram&&response.request().method()==='POST');
   await body().press(process.platform==='darwin'?'Meta+Shift+Enter':'Control+Shift+Enter');
   await output.getByRole('img',{name:/A fresh point while Notes is on screen/}).waitFor();
-  assert.deepEqual((await production()).program,committedComposition,'Presenting the next point retains the existing Program composition');
-  assert.equal(taken.filter(command=>command.type==='take').length,1,'An already-visible Notes channel does not trigger another scene transition');
+  assert.equal((await nextTake).status(),200);
+  const next=await production();
+  assert.deepEqual(next.program,presented.program,'Presenting the next point retains the existing Program composition');
+  assert.deepEqual(next.programTransition,presented.programTransition,'An already-visible Notes channel does not trigger another scene transition');
   assert.equal(await dialog().isVisible(),true);
   assert.deepEqual(errors,[]);
 
-  await fs.writeFile(path.join(artifacts,'report.json'),JSON.stringify({passed:true,scope:'Browser authoring with seeded transcript fixtures; no ASR accuracy claim.',checks:['Manual creation in selected group','Live WYSIWYG preview and automatic private draft saving','Inline appearance persists privately then applies explicitly','18 built-in backgrounds preview and save privately, survive reopening, restore keyboard focus and remain reachable in short and narrow viewports','Transcript insertion at cursor preserves existing notes','Failed Update retains draft and retries','One-step split update stays open','Stable IDs through repeated saves and child reopening','Later typing stays private during an in-flight update','Keyboard update shortcut','Closing drains in-flight autosave and newest edits','Removed pointers preserve unrelated slides','Shared audience cue and Studio Program unchanged','375px stacked Transcript, Write and Preview with visible Update footer','Appearance expanded by default','Single and selected-group transcript drag with undo and cancel','Shift-click inclusive ranges, endpoint adjustment, reset behavior, and ordered native group drag','Escape clears phrase selection and anchor without dismissing Notes, with nested popover precedence','Precise live insertion marker with line movement, empty/scrolled fields, and cancellation cleanup','Smooth stationary edge auto-scroll with accurate insertion and immediate stop/boundary handling','Smooth transcript follow and reduced-motion preference','Final live words remain until persisted phrase arrives without height collapse or duplicate','Transcript follows new speech, pauses during review, and resumes on request','Explicit Present prepares selected point and takes Notes scene without closing','Failed preparation cannot take Program'],errors},null,2));
+  await fs.writeFile(path.join(artifacts,'report.json'),JSON.stringify({passed:true,scope:'Browser authoring with seeded transcript fixtures; no ASR accuracy claim.',checks:['Manual creation from the Notes library','Live WYSIWYG preview and automatic private draft saving','Inline appearance persists privately then applies explicitly','28 built-in backgrounds preview and save privately, survive reopening, restore keyboard focus and remain reachable in short and narrow viewports','Transcript insertion at cursor preserves existing notes','Failed Update retains draft and retries','One-step split update stays open','Stable IDs through repeated saves and child reopening','Later typing stays private during an in-flight update','Keyboard update shortcut','Closing drains in-flight autosave and newest edits','Removed pointers preserve unrelated slides','Shared audience cue and Studio Program unchanged','375px stacked Transcript, Write and Preview with visible Update footer','Appearance expanded by default','Single and selected-group transcript drag with undo and cancel','Shift-click inclusive ranges, endpoint adjustment, reset behavior, and ordered native group drag','Escape clears phrase selection and anchor without dismissing Notes, with nested popover precedence','Precise live insertion marker with line movement, empty/scrolled fields, and cancellation cleanup','Smooth stationary edge auto-scroll with accurate insertion and immediate stop/boundary handling','Smooth transcript follow and reduced-motion preference','Final live words remain until persisted phrase arrives without height collapse or duplicate','Transcript follows new speech, pauses during review, and resumes on request','Explicit Present prepares selected point and takes Notes scene without closing','Failed preparation cannot take Program'],errors},null,2));
   console.log(`PASS: Notes live preview, autosave, transcript insertion, stable repeated updates, private/public boundaries, inline appearance and mobile panes. Speech is a fixture. Artifacts: ${artifacts}`);
 }catch(error){console.error(logs.slice(-3000));if(page)await page.screenshot({path:path.join(artifacts,'failure.png')}).catch(()=>{});console.error(artifacts);throw error;}
 finally{await browser?.close();if(server&&server.exitCode===null&&server.signalCode===null){const exited=new Promise(resolve=>server.once('exit',resolve));server.kill('SIGTERM');await exited;}await fs.rm(directory,{recursive:true,force:true});}

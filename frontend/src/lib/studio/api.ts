@@ -1,4 +1,4 @@
-import type { ProductionState, StudioCommand, StudioRecording, StudioStatus } from '../../../../shared/production';
+import type { ChannelProgramRequest, ProductionState, StudioCommand, StudioRecording, StudioStatus } from '../../../../shared/production';
 import type { BroadcastIncident } from '../../../../shared/broadcast';
 
 type VideoEncodingDiagnostic = { state?: string; reason?: string; retryReason?: string };
@@ -31,6 +31,7 @@ export const studioApi = {
     broadcast?: { maxInputWaitMs: number; lastFailure: BroadcastIncident | null } | null }>('/diagnostics', { signal }),
   save: (state: ProductionState) => studioRequest<ProductionState>('', { method: 'PUT', body: JSON.stringify(state) }),
   command: (revision: number, command: StudioCommand) => studioRequest<ProductionState>('/command', { method: 'POST', body: JSON.stringify({ revision, command }) }),
+  takeChannel: (channelId: string, request: ChannelProgramRequest) => studioRequest<ProductionState>(`/channels/${encodeURIComponent(channelId)}/program`, { method: 'POST', body: JSON.stringify(request) }),
   start: () => studioRequest<StudioStatus>('/engine/start', { method: 'POST' }),
   stop: () => studioRequest<StudioStatus>('/engine/stop', { method: 'POST' }),
   recordings: () => studioRequest<StudioRecording[]>('/recordings'),

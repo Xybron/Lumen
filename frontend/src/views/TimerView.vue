@@ -18,9 +18,9 @@ import TimerFace from '@/components/timer/TimerFace.vue';
 import TimerTypePicker from '@/components/timer/TimerTypePicker.vue';
 import TimerScheduleEditor from '@/components/timer/TimerScheduleEditor.vue';
 import TimerScheduleCue from '@/components/timer/TimerScheduleCue.vue';
+import ChannelProgramButton from '@/components/channel/ChannelProgramButton.vue';
 import { shortId } from '@/lib/ids';
 import { openProjection } from '@/lib/tauri';
-import { studioApi } from '@/lib/studio/api';
 import { useConfirmation } from '@/composables/useConfirmation';
 import { navigateWorkspace } from '@/composables/useWorkspaceDock';
 import '@/styles/timers.css';
@@ -99,12 +99,6 @@ async function command(command: TimerCommand) {
   busy.value = true; try { await timers.command(props.channel.id, command); } catch (error) { toast.error((error as Error).message); } finally { busy.value = false; }
 }
 async function editSchedule() { await command({ type: 'disarm' }); if (!armed.value) { await openSchedule(); document.querySelector<HTMLInputElement>('[aria-label="Scheduled date"], [aria-label="Start delay minutes"]')?.focus(); } }
-async function present() {
-  if (!canStudio.value || busy.value) return;
-  busy.value = true;
-  try { await timers.present(props.channel.id); await studio.load(); if (studio.status.state !== 'running') studio.status = await studioApi.start(); }
-  catch (error) { toast.error((error as Error).message); } finally { busy.value = false; }
-}
 async function useInStudio() {
   if (!canStudio.value || busy.value) return;
   busy.value = true;
@@ -187,7 +181,7 @@ async function navigateTab(event: KeyboardEvent) { if (!['ArrowLeft', 'ArrowRigh
             </DropdownMenu>
             <span class="timer-runtime-status">{{ readyToArm ? 'Not armed' : runtimeLabel }}</span>
           </div>
-          <button type="button" class="timer-button timer-primary" :disabled="busy || !canStudio || timer?.onProgram" @click="present"><ArrowUpRight :size="14" />{{ timer?.onProgram ? 'In Program' : busy ? 'Please wait…' : 'Send to Program' }}</button>
+          <ChannelProgramButton :key="channel.id" :channel="channel" />
         </div>
 
         <div class="timer-channel-footer">

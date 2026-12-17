@@ -8,6 +8,8 @@ import {
   SCENE_TEMPLATE_CATEGORIES,
   buildSceneFromTemplate,
   defaultSlotBindings,
+  slotBindingOptions,
+  type TemplateSlotRole,
 } from '../../frontend/src/lib/studio/scene-templates.js';
 import { sharedMorphSourceIds } from '../../frontend/src/lib/studio/morph.js';
 
@@ -95,4 +97,40 @@ test('templates auto-bind distinct dual cameras and immediately enable morph on 
   const idleScene = buildSceneFromTemplate(idleTpl, defaultSlotBindings(idleTpl, sampleSources, sampleChannels), sampleSources, sampleChannels).scene;
   const splitReelScene = buildSceneFromTemplate(splitReelTpl, defaultSlotBindings(splitReelTpl, sampleSources, sampleChannels), sampleSources, sampleChannels).scene;
   assert.deepEqual(sharedMorphSourceIds(idleScene, splitReelScene), ['reel_1'], 'slideshow templates share reel_1 for smooth Morph on Fade');
+});
+
+test('presentation slots offer prayer and announcement channels and bind them into the scene', () => {
+  const prayer: Channel = { id: 'ch_prayer', name: 'Prayer Requests', kind: 'prayer', playlistId: 'p_pry', defaultMode: 'manual' };
+  const announcement: Channel = { id: 'ch_news', name: 'Weekly News', kind: 'announcement', playlistId: 'p_ann', defaultMode: 'manual' };
+  const channels = [...sampleChannels, prayer, announcement];
+  const offered = (role: TemplateSlotRole, sources: StudioSource[], stationChannels: Channel[]) =>
+    slotBindingOptions(role, sources, stationChannels).map(option => option.value);
+
+  const options = slotBindingOptions('presentation', [], channels);
+  assert.deepEqual(options.map(option => option.value), ['ch:ch_pres', 'ch:ch_prayer', 'ch:ch_news', 'placeholder']);
+  assert.deepEqual(options[1], { value: 'ch:ch_prayer', label: 'Prayer Requests', group: 'Lumen channels', channelId: 'ch_prayer' });
+  for (const role of ['scripture', 'lyrics', 'notes', 'timer'] as const) {
+    const values = offered(role, [], channels);
+    assert.ok(!values.includes('ch:ch_prayer') && !values.includes('ch:ch_news'), `${role} slots leave prayer and announcement channels out`);
+  }
+
+  // A prayer channel already added to Studio is offered once, as its Studio source, and templates bind to it.
+  const prayerSource: StudioSource = { id: 'src_prayer', name: 'Prayer Requests', kind: 'channel', channelId: 'ch_prayer', loop: false, audio: { volume: 1, muted: true, mode: 'follow', delayMs: 0 } };
+  assert.deepEqual(offered('presentation', [prayerSource], channels), ['src:src_prayer', 'ch:ch_pres', 'ch:ch_news', 'placeholder']);
+  const pip = SCENE_TEMPLATES.find(t => t.id === 'pip-presentation-camera')!;
+  const pipBindings = defaultSlotBindings(pip, [prayerSource], [prayer]);
+  assert.equal(pipBindings.presentation, 'src:src_prayer');
+  const pipBuilt = buildSceneFromTemplate(pip, pipBindings, [prayerSource], [prayer]);
+  assert.equal(pipBuilt.newSources.length, 0);
+  assert.ok(pipBuilt.scene.layers.some(l => l.kind === 'source' && l.sourceId === 'src_prayer'), 'the prayer source fills the Presentation slot');
+
+  // On a station whose only slide channel is an announcement channel, the Announcements slot binds to it.
+  const announcements = SCENE_TEMPLATES.find(t => t.id === 'service-countdown-announcements')!;
+  const bindings = defaultSlotBindings(announcements, [], [announcement]);
+  assert.equal(bindings.presentation, 'ch:ch_news');
+  const built = buildSceneFromTemplate(announcements, bindings, [], [announcement]);
+  assert.equal(built.newSources.length, 1);
+  assert.equal(built.newSources[0].channelId, 'ch_news');
+  assert.ok(built.scene.layers.some(l => l.kind === 'source' && l.sourceId === built.newSources[0].id), 'the announcement channel fills the Announcements slot');
+  assert.equal(SceneSchema.safeParse(built.scene).success, true);
 });

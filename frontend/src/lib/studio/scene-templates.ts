@@ -1,4 +1,4 @@
-import type { Channel } from '@/types';
+import type { Channel, ChannelKind } from '@/types';
 import type { SceneLayer, StudioScene, StudioSource } from '../../../../shared/production';
 import { shortId } from '../ids';
 import { lyricsPreset } from './lyrics-design';
@@ -897,12 +897,15 @@ export const SCENE_TEMPLATES: readonly SceneTemplate[] = [
   },
 ];
 
+// Typed as ChannelKind[] so a misspelled kind fails the type check instead of never matching.
+const PRESENTATION_SLOT_CHANNEL_KINDS: readonly ChannelKind[] = ['presentation', 'prayer', 'announcement'];
+
 function channelMatchesRole(channel: Channel, role: TemplateSlotRole): boolean {
   if (role === 'scripture') return channel.kind === 'scripture';
   if (role === 'lyrics') return channel.kind === 'lyrics';
   if (role === 'notes') return channel.kind === 'notes';
   if (role === 'timer') return channel.kind === 'timer';
-  if (role === 'presentation') return ['presentation', 'prayers', 'announcements'].includes(channel.kind);
+  if (role === 'presentation') return PRESENTATION_SLOT_CHANNEL_KINDS.includes(channel.kind);
   return false;
 }
 

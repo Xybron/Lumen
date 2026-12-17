@@ -55,12 +55,14 @@ try{
     assert.equal(previewRequests.length,previews,`${label}: modified Enter does not natively click and reprepare the focused selection`);
   };
   await page.addInitScript(()=>{if(!localStorage.getItem('lumen.toolbar.v1')&&!localStorage.getItem('lumen.present.toolbar.v1'))localStorage.setItem('lumen.present.toolbar.v1',JSON.stringify({x:260,y:650,collapsed:false}));});
-  await page.goto(base);await page.getByRole('heading',{name:'Find a passage'}).waitFor();
-  await page.evaluate(()=>document.fonts.ready);
   const dock=page.getByRole('navigation',{name:'Channel toolbar'}),grip=page.getByRole('button',{name:'Move toolbar',exact:true});
   const expandDock=async()=>{const expand=dock.getByRole('button',{name:'Expand toolbar',exact:true});if(await expand.isVisible())await expand.click();};
   const openStudio=async()=>{await expandDock();await dock.getByRole('button',{name:'Open Production Studio',exact:true}).click();await page.getByRole('heading',{name:'Production Studio'}).waitFor();};
   const openScripture=async()=>{await expandDock();await dock.getByRole('button',{name:'Open Scripture',exact:true}).click();await page.getByRole('heading',{name:'Find a passage'}).waitFor();};
+  // A fresh launch opens Studio; channel pages are reached from the dock.
+  await page.goto(base);await page.getByRole('heading',{name:'Production Studio'}).waitFor();
+  await openScripture();
+  await page.evaluate(()=>document.fonts.ready);
   const openListeningControls=async()=>{const controls=page.locator('.w-listener-popover');if(!await controls.isVisible())await page.getByRole('button',{name:'Open listening controls',exact:true}).click();await controls.waitFor();};
   const checkSharedHeader=async()=>{
     const header=page.locator('.lumen-header');
@@ -81,8 +83,9 @@ try{
   await page.getByRole('button',{name:'Collapse toolbar',exact:true}).click();
   assert.ok((await dock.boundingBox()).width<originalDock.width);
   const compactDock=await dock.boundingBox();
-  await page.reload();await page.getByRole('button',{name:'Expand toolbar',exact:true}).waitFor();
-  const restoredDock=await dock.boundingBox();assert.deepEqual([restoredDock.x,restoredDock.y],[compactDock.x,compactDock.y],'Present toolbar remembers position and collapse on reload');
+  // A reload is a fresh launch, so it opens Studio with the same toolbar layout.
+  await page.reload();await page.getByRole('heading',{name:'Production Studio'}).waitFor();await page.getByRole('button',{name:'Expand toolbar',exact:true}).waitFor();
+  const restoredDock=await dock.boundingBox();assert.deepEqual([restoredDock.x,restoredDock.y],[compactDock.x,compactDock.y],'The toolbar remembers position and collapse on reload');
   // Opening the Studio URL must retain a collapsed layout without requiring a
   // duplicate header switcher. Expanded in-app navigation is checked below.
   await page.goto(`${base}/studio`);await page.getByRole('heading',{name:'Production Studio'}).waitFor();
@@ -110,13 +113,15 @@ try{
   await page.getByRole('button',{name:'Reset toolbar position',exact:true}).click();
   const resetDock=await dock.boundingBox();
   await openStudio();
-  const resetInStudio=await dock.boundingBox();assert.equal(resetInStudio.x,resetDock.x,'Reset placement stays horizontally aligned between workspaces');
+  // The current workspace's dock button shows its label, so the dock's width can differ; its centre must not.
+  const resetInStudio=await dock.boundingBox();assert.ok(Math.abs(resetInStudio.x+resetInStudio.width/2-(resetDock.x+resetDock.width/2))<1,'Reset placement stays horizontally centred between workspaces');
   const studioBottom=await dock.evaluate(element=>parseFloat(getComputedStyle(element).bottom));
   assert.ok(Math.abs(resetInStudio.y+resetInStudio.height+studioBottom-982)<1,'Default Studio placement respects its status footer');
   await page.getByRole('button',{name:'Collapse toolbar',exact:true}).click();
   const studioCollapsed=await dock.boundingBox();
-  await page.getByRole('link',{name:'Lumen home',exact:true}).click();await page.getByRole('heading',{name:'Find a passage'}).waitFor();
-  assert.ok(await dock.getByRole('button',{name:'Expand toolbar',exact:true}).isVisible(),'Collapsed state survives returning from Studio through Lumen home');
+  // Lumen home now leads to Studio, so return to Scripture with Back; the dock stays collapsed.
+  await page.goBack();await page.getByRole('heading',{name:'Find a passage'}).waitFor();
+  assert.ok(await dock.getByRole('button',{name:'Expand toolbar',exact:true}).isVisible(),'Collapsed state survives returning from Studio');
   const scriptureCollapsed=await dock.boundingBox();
   assert.equal(scriptureCollapsed.x+scriptureCollapsed.width/2,studioCollapsed.x+studioCollapsed.width/2,'Collapsed default placement stays centered as the workspace label changes');
   const scriptureBottom=await dock.evaluate(element=>parseFloat(getComputedStyle(element).bottom));
@@ -215,9 +220,10 @@ try{
   for(const chord of ['Control+Enter','Meta+Enter'])await noPublication('An open Bible library dialog blocks publishing',()=>page.keyboard.press(chord));
   await page.keyboard.press('Escape');
   // The safe result-button shortcut must not turn held, IME, or ambiguous
-  // modified Enter events into a publication.
+  // modified Enter events into a publication. ⌘/Ctrl+Shift+Enter is Send to
+  // Program, which changes Studio; it is checked below once Scripture is on Program.
   await prepareClick(page.locator('.w-verse-result').first(),'3:18');
-  for(const chord of ['Control+Shift+Enter','Meta+Shift+Enter','Control+Alt+Enter','Meta+Alt+Enter','Control+Meta+Enter'])await noPublication(`${chord} is not the Send live chord`,()=>page.keyboard.press(chord));
+  for(const chord of ['Control+Alt+Enter','Meta+Alt+Enter','Control+Meta+Enter'])await noPublication(`${chord} is not the Send live chord`,()=>page.keyboard.press(chord));
   for(const modifier of ['ctrlKey','metaKey']){
     for(const flag of ['repeat','isComposing'])await noPublication(`${modifier} with ${flag} cannot publish`,()=>page.locator('.w-verse-result').first().dispatchEvent('keydown',{key:'Enter',code:'Enter',bubbles:true,[modifier]:true,[flag]:true}));
   }
@@ -307,7 +313,7 @@ try{
   await pendingSongPreviews[0].continue();await until(()=>page.getByRole('button',{name:'Send live',exact:true}).isEnabled(),'pending Lyrics preparation resolves');
   await page.unroute('**/api/worship/preview',holdSongPreview);
   await prepareClick(page.locator('.w-section-cue').first(),'Verse 1');
-  for(const chord of ['Control+Shift+Enter','Meta+Shift+Enter','Control+Alt+Enter','Meta+Alt+Enter','Control+Meta+Enter'])await noPublication(`${chord} does not publish Lyrics`,()=>page.keyboard.press(chord));
+  for(const chord of ['Control+Alt+Enter','Meta+Alt+Enter','Control+Meta+Enter'])await noPublication(`${chord} does not publish Lyrics`,()=>page.keyboard.press(chord));
   for(const modifier of ['ctrlKey','metaKey'])for(const flag of ['repeat','isComposing'])await noPublication(`Lyrics ${modifier} with ${flag} cannot publish`,()=>page.locator('.w-section-cue').first().dispatchEvent('keydown',{key:'Enter',code:'Enter',bubbles:true,[modifier]:true,[flag]:true}));
   await shortcutSend('lyrics','Control+Enter',{kind:'lyrics',songId,sectionId:testSong.sections[0].id},'Lyrics returns to the first section without search refocus');
   await page.getByRole('button',{name:'Next',exact:true}).click();await until(async()=>(await workspace('lyrics')).live?.reference==='Chorus','lyrics next');
@@ -361,6 +367,11 @@ try{
   await page.getByLabel('Search scripture',{exact:true}).fill('John 3:18');await until(()=>page.locator('.w-verse-result').first().innerText().then(s=>s.includes('John 3:18')),'new verse results');
   await page.locator('.w-verse-result').first().click();await until(()=>page.getByTestId('prepared-cue').textContent().then(s=>s.includes('3:18')),'prepare while Studio is live');
   assert.equal((await workspace('scripture')).live.selection.verse,17,'Preparing content stays private even when this channel is on Program');
+  // ⌘/Ctrl+Shift+Enter is Send to Program. Scripture is already on Program, so
+  // it must neither publish the prepared verse nor retake the scene.
+  for(const chord of ['Control+Shift+Enter','Meta+Shift+Enter'])await noPublication(`${chord} is Send to Program, not Send live`,()=>page.keyboard.press(chord));
+  assert.equal((await workspace('scripture')).live.selection.verse,17,'Send to Program never publishes the prepared verse');
+  assert.deepEqual(await (await request.get(`${base}/api/studio`)).json(),committedBeforeUpdate,'Send to Program does not retake a channel that is already on Program');
   await page.getByLabel('Search scripture',{exact:true}).focus();await page.keyboard.press('Control+Enter');await until(async()=>(await workspace('scripture')).live.selection.verse===18,'Update on-air channel with sole Send live shortcut');
   await until(()=>output.locator('.cue-reference').textContent().then(s=>s.includes('3:18')),'Every channel consumer follows the published cue');
   assert.deepEqual(await (await request.get(`${base}/api/studio`)).json(),committedBeforeUpdate,'Publishing into the existing Program scene does not retake it or reset its animations');
@@ -376,7 +387,9 @@ try{
   const scopedUser=await (await request.post(`${base}/api/users`,{data:{username:'scripture-author',password:'test-password'}})).json();
   assert.equal((await request.post(`${base}/api/users/${scopedUser.user.id}/grants`,{data:{channelId:'scripture',role:'author'}})).status(),200);
   const scoped=await browser.newContext();await scoped.request.post(`${base}/api/auth/login`,{data:{username:'scripture-author',password:'test-password'}});
-  const scopedPage=await scoped.newPage();await scopedPage.goto(base);await scopedPage.getByRole('heading',{name:'Find a passage',exact:true}).waitFor();
+  const scopedPage=await scoped.newPage();await scopedPage.goto(base);
+  await scopedPage.getByRole('navigation',{name:'Channel toolbar',exact:true}).getByRole('button',{name:'Open Scripture',exact:true}).click();
+  await scopedPage.getByRole('heading',{name:'Find a passage',exact:true}).waitFor();
   const takeControl=async page=>{
     await page.evaluate(()=>document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('presence').takeover('scripture'));
     await until(()=>page.evaluate(()=>{const stores=document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s;return stores.get('presence').controllerOf('scripture')===stores.get('identity').me.id;}),'Scripture control acquired');
@@ -404,7 +417,7 @@ try{
     await command('scripture',{type:'step',direction:1});assert.equal((await request.post(`${base}/api/worship/channels/scripture/listening/heartbeat`,{data:{sessionId:session.id}})).status(),409,'manual action invalidates listener');
     await openListeningControls();await page.getByRole('button',{name:'Start listening',exact:true}).click();await page.getByRole('button',{name:'Stop listening',exact:true}).waitFor({timeout:100000});await until(()=>page.locator('.w-transcript').count(),'real browser worklet sends fake-device audio',20000);await page.getByRole('button',{name:'Stop listening',exact:true}).click();await page.getByRole('button',{name:'Start listening',exact:true}).waitFor();
   }
-  await shutdown();server=start();await until(async()=>(await request.get(`${base}/api/worship/channels/scripture`)).ok(),'restart');await page.reload();await until(()=>page.getByTestId('live-cue').textContent().then(s=>s.includes('3:17')),'persisted live state');assert.equal((await workspace('lyrics')).live.reference,'Chorus');
+  await shutdown();server=start();await until(async()=>(await request.get(`${base}/api/worship/channels/scripture`)).ok(),'restart');await page.reload();await page.getByRole('heading',{name:'Production Studio'}).waitFor();await openScripture();await until(()=>page.getByTestId('live-cue').textContent().then(s=>s.includes('3:17')),'persisted live state');assert.equal((await workspace('lyrics')).live.reference,'Chorus');
   await output.reload();await output.getByText('John 3:17 · KJV',{exact:true}).waitFor();await openListeningControls();assert.equal(await page.getByRole('button',{name:'Start listening',exact:true}).count(),1,'automatic listening never rearms on restart');
   assert.deepEqual(errors,[]);console.log(`Worship smoke passed${ai?' with real local ASR':''}. Screenshots: ${dir}`);
 }catch(error){console.error(logs.slice(-6000));console.error(`Test artifacts: ${dir}`);throw error;}finally{await browser?.close();await shutdown();}

@@ -3,6 +3,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 
 defineProps<{ open: boolean }>();
 defineEmits<{ (e: 'update:open', v: boolean): void }>();
+const program = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ ⇧ ↵' : 'Ctrl ⇧ ↵';
 </script>
 
 <template>
@@ -17,6 +18,7 @@ defineEmits<{ (e: 'update:open', v: boolean): void }>();
         <div class="flex justify-between"><span class="text-white/65">Previous slide</span><kbd class="kbd">←</kbd></div>
         <div class="flex justify-between"><span class="text-white/65">Toggle Auto/Manual</span><kbd class="kbd">M</kbd></div>
         <div class="flex justify-between"><span class="text-white/65">Blank screen</span><kbd class="kbd">B</kbd></div>
+        <div class="flex justify-between"><span class="text-white/65">Send to Program</span><kbd class="kbd">{{ program }}</kbd></div>
         <div class="flex justify-between"><span class="text-white/65">Logo / hold</span><kbd class="kbd">L</kbd></div>
         <div class="flex justify-between"><span class="text-white/65">Jump to slide N</span><kbd class="kbd">1–9</kbd></div>
         <div class="flex justify-between"><span class="text-white/65">Toggle fullscreen</span><kbd class="kbd">F</kbd></div>

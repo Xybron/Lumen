@@ -3,8 +3,9 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { atomicWriteJson } from './atomic.js';
 import { animationPresetNameKey, initialProduction, ProductionSchema } from './production-schema.js';
-import type { ProductionState, StudioCommand } from '../../shared/production.js';
+import type { ProductionState, StudioCommand, StudioScene, StudioSource } from '../../shared/production.js';
 import { programChannelVisible } from '../../shared/program-channel.js';
+import { channelFullScreenScene, channelLayerArea, channelProgramScene, channelSceneName, fullScreenChannelScene, linkedChannelScene, sceneHasChannel } from '../../shared/channel-scenes.js';
 import type { MediaTransitionSnapshot } from './media-usage.js';
 
 export class ProductionError extends Error {
@@ -99,6 +100,12 @@ export class ProductionStore {
       const previous = new Map(draft.outputs.map(o => [o.id, o]));
       draft.scenes = input.scenes;
       draft.sources = input.sources;
+      // Links change only through their command, but a deleted scene takes
+      // its link with it: the next Send to Program picks or makes another.
+      const sceneIds = new Set(draft.scenes.map(scene => scene.id));
+      const links = draft.channelScenes?.filter(link => sceneIds.has(link.sceneId));
+      if (links?.length) draft.channelScenes = links;
+      else delete draft.channelScenes;
       draft.previewSceneId = input.previewSceneId;
       draft.masterVolume = input.masterVolume;
       draft.masterMuted = input.masterMuted;
@@ -118,31 +125,23 @@ export class ProductionStore {
     const caller = authorize;
     // Settings that never start a picture of their own stay editable while
     // production is unavailable, like any inspector change.
-    authorize = () => { if (command.type !== 'set-transition-settings' && command.type !== 'set-layer-tracking') this.assertProduction(); caller(); };
+    authorize = () => { if (!['set-transition-settings', 'set-layer-tracking', 'link-channel-scene'].includes(command.type)) this.assertProduction(); caller(); };
     return this.mutate(revision, async draft => {
       authorize();
       if (command.type === 'take') {
         const scene = draft.scenes.find(s => s.id === command.sceneId);
         if (!scene) throw new ProductionError(404, 'Scene not found.');
-        const previousProgramId = draft.program?.id;
-        const sourceIds = new Set(scene.layers.filter(layer => layer.kind === 'source' && layer.visible && layer.opacity > 0
-          && layer.x < 100 && layer.y < 100 && layer.x + layer.width > 0 && layer.y + layer.height > 0).map(layer => layer.sourceId));
-        const channels = [...new Set(draft.sources.filter(source => source.kind === 'channel' && sourceIds.has(source.id)).map(source => source.channelId!))];
-        const gates = await this.cueGates(channels);
-        draft.program = structuredClone(scene);
-        delete draft.channelInsert;
-        delete draft.programCueGate;
-        if (gates.length) draft.programCueGates = gates;
-        else delete draft.programCueGates;
-        const kind = command.transition ?? 'cut';
-        draft.programTransition = { id: randomUUID(), kind, durationMs: kind === 'fade' ? command.durationMs ?? 300 : 0 };
-        if (command.swapPreview) {
-          // One revision/broadcast exchanges both buses. Do not restore the
-          // committed snapshot over its saved draft or resurrect a deleted
-          // scene. First/same-scene Takes keep the incoming scene in Preview.
-          draft.previewSceneId = previousProgramId && draft.scenes.some(s => s.id === previousProgramId)
-            ? previousProgramId : scene.id;
+        await this.takeScene(draft, scene, command);
+      } else if (command.type === 'link-channel-scene') {
+        const links = (draft.channelScenes ?? []).filter(link => link.channelId !== command.channelId);
+        if (command.sceneId) {
+          const scene = draft.scenes.find(item => item.id === command.sceneId);
+          if (!scene) throw new ProductionError(404, 'This scene was deleted. Choose another scene.');
+          if (!sceneHasChannel(draft, scene, command.channelId)) throw new ProductionError(422, 'Choose a scene that shows this channel.');
+          links.push({ channelId: command.channelId, sceneId: scene.id });
         }
+        if (links.length) draft.channelScenes = links;
+        else delete draft.channelScenes;
       } else if (command.type === 'set-main-audio') {
         const source = command.sourceId ? draft.sources.find(source => source.id === command.sourceId) : null;
         if (command.sourceId && !source) throw new ProductionError(404, 'Main audio source not found.');
@@ -244,6 +243,79 @@ export class ProductionStore {
         }
       }
     }, authorize);
+  }
+
+  private async takeScene(draft: ProductionState, scene: StudioScene, command: { transition?: 'cut' | 'fade'; durationMs?: number; swapPreview?: boolean }) {
+    const previousProgramId = draft.program?.id;
+    const sourceIds = new Set(scene.layers.filter(layer => layer.kind === 'source' && layer.visible && layer.opacity > 0
+      && layer.x < 100 && layer.y < 100 && layer.x + layer.width > 0 && layer.y + layer.height > 0).map(layer => layer.sourceId));
+    const channels = [...new Set(draft.sources.filter(source => source.kind === 'channel' && sourceIds.has(source.id)).map(source => source.channelId!))];
+    const gates = await this.cueGates(channels);
+    draft.program = structuredClone(scene);
+    delete draft.channelInsert;
+    delete draft.programCueGate;
+    if (gates.length) draft.programCueGates = gates;
+    else delete draft.programCueGates;
+    const kind = command.transition ?? 'cut';
+    draft.programTransition = { id: randomUUID(), kind, durationMs: kind === 'fade' ? command.durationMs ?? 300 : 0 };
+    if (command.swapPreview) {
+      // One revision/broadcast exchanges both buses. Do not restore the
+      // committed snapshot over its saved draft or resurrect a deleted
+      // scene. First/same-scene Takes keep the incoming scene in Preview.
+      draft.previewSceneId = previousProgramId && draft.scenes.some(s => s.id === previousProgramId)
+        ? previousProgramId : scene.id;
+    }
+  }
+
+  /** Send to Program for one channel: its linked scene, else the scene that
+   * shows it largest (which becomes the link), else a new full-screen scene.
+   * One revision, so two operators can never make two scenes. Preview stays. */
+  takeChannel(revision: number, request: { channel: { id: string; name: string }; transition?: 'cut' | 'fade'; durationMs?: number;
+    fullScreen?: boolean; fallback?: { scene: StudioScene; sources: StudioSource[] } }, authorize: () => void = () => {}) {
+    const caller = authorize;
+    authorize = () => { this.assertProduction(); caller(); };
+    return this.mutate(revision, async draft => {
+      authorize();
+      const { channel } = request;
+      const scene = (request.fullScreen ? channelFullScreenScene(draft, channel.id) : channelProgramScene(draft, channel.id)?.scene)
+        ?? this.addChannelScene(draft, channel, request.fallback);
+      // A full-screen choice never replaces a scene the operator linked.
+      const keep = request.fullScreen && !!linkedChannelScene(draft, channel.id);
+      const linked = keep || draft.channelScenes?.some(link => link.channelId === channel.id && link.sceneId === scene.id);
+      if (!linked) draft.channelScenes = [...(draft.channelScenes ?? []).filter(link => link.channelId !== channel.id), { channelId: channel.id, sceneId: scene.id }];
+      // Pressing again while the scene is on Program must not replay its fade.
+      if (draft.program?.id === scene.id && !draft.channelInsert) return linked ? false : undefined;
+      await this.takeScene(draft, scene, { transition: request.transition, durationMs: request.durationMs });
+    }, authorize);
+  }
+
+  private addChannelScene(draft: ProductionState, channel: { id: string; name: string }, fallback?: { scene: StudioScene; sources: StudioSource[] }) {
+    if (draft.scenes.length >= 60) throw new ProductionError(409, 'This station already has 60 scenes. Delete a scene in Studio, then send again.');
+    if (fallback) {
+      // Lumen's full-screen template, built by the browser. It may add only
+      // this channel's own source, and must actually show the channel.
+      const known = new Set(draft.sources.map(source => source.id));
+      const added = fallback.sources.filter(source => !known.has(source.id));
+      if (added.some(source => source.kind !== 'channel' || source.channelId !== channel.id)) throw new ProductionError(422, 'A full-screen channel scene can add only that channel.');
+      if (draft.sources.length + added.length > 40) throw new ProductionError(409, 'The source library is full (40 sources). Remove an unused source in Studio, then send again.');
+      if (draft.scenes.some(scene => scene.id === fallback.scene.id)) throw new ProductionError(409, 'Studio changed on another device. Your view has been refreshed; please retry.');
+      const scene = { ...structuredClone(fallback.scene), name: channelSceneName(channel.name) };
+      const sources = [...draft.sources, ...added.map(source => ({ ...structuredClone(source), audio: { ...source.audio, muted: true } }))];
+      if (!channelLayerArea({ sources }, scene, channel.id)) throw new ProductionError(422, 'The full-screen scene must show this channel.');
+      draft.sources = sources;
+      draft.scenes.push(scene);
+      return scene;
+    }
+    let source = draft.sources.find(item => item.kind === 'channel' && item.channelId === channel.id);
+    if (!source) {
+      if (draft.sources.length >= 40) throw new ProductionError(409, 'The source library is full (40 sources). Remove an unused source in Studio, then send again.');
+      source = { id: `channel_${randomUUID()}`, name: channel.name.trim().slice(0, 100) || 'Channel', kind: 'channel', channelId: channel.id, loop: false,
+        audio: { volume: 1, muted: true, mode: 'follow', delayMs: 0 } };
+      draft.sources.push(source);
+    }
+    const scene = fullScreenChannelScene(channel, source.id, prefix => `${prefix}_${randomUUID()}`);
+    draft.scenes.push(scene);
+    return scene;
   }
 
   /** Restricted remote controls never accept a whole scene/source document. */

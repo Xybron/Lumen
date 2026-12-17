@@ -137,7 +137,7 @@ try{
   assert.equal(await dialog().count(),0,'A deliberately closed workspace stays closed when returning');
   await page.getByRole('button',{name:/^Open workspace:/}).first().click();await body().waitFor();
   assert.equal(await transcript().isVisible(),true,'Explicit reopen keeps Transcript available');
-  assert.deepEqual(await selected(),[],'Explicit close resets selection');
+  assert.deepEqual(await selected(),[],'Close keeps the saved view: the selection cleared before closing stays clear');
   await page.keyboard.press('Escape');
   assert.equal(await dialog().isVisible(),true,'Empty Escape does not dismiss Notes or reset its saved view');
   await close();await studio();await channel('Notes');

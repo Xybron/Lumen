@@ -86,7 +86,14 @@ try{
  production=await(await request.get(base+'/api/studio')).json();assert.ok(production.program.layers.some(layer=>production.sources.some(source=>source.id===layer.sourceId&&source.channelId==='welcome')));
  // Verify the actual compositor/WebRTC output, not just the editor poster.
  content=await(await request.get(base+'/api/content')).json();Object.assign(content.channels.find(c=>c.id==='service_timer').timer,{durationMs:60000,actionsEnabled:false,style:'minimal',background:'#123456',color:'#ffee00'});assert.equal((await request.put(base+'/api/content',{data:content})).status(),200);
- const presented=await request.post(base+'/api/timers/service_timer/present');assert.equal(presented.status(),200,await presented.text());const fullScene=(await presented.json()).sceneId;
+ // Send to Program reuses the scene that already shows the timer, and links it.
+ const reused=await request.post(base+'/api/timers/service_timer/present');assert.equal(reused.status(),200,await reused.text());assert.equal((await reused.json()).sceneId,timerScene.id);
+ production=await(await request.get(base+'/api/studio')).json();assert.equal(production.channelScenes?.find(link=>link.channelId==='service_timer')?.sceneId,timerScene.id);
+ // Once no scene shows the timer, Send to Program makes a linked full-screen timer scene.
+ const timerSources=new Set(production.sources.filter(source=>source.channelId==='service_timer').map(source=>source.id));
+ for(const scene of production.scenes)scene.layers=scene.layers.filter(layer=>!timerSources.has(layer.sourceId));
+ assert.equal((await request.put(base+'/api/studio',{data:production})).status(),200);
+ const presented=await request.post(base+'/api/timers/service_timer/present');assert.equal(presented.status(),200,await presented.text());const fullScene=(await presented.json()).sceneId;assert.notEqual(fullScene,timerScene.id);
  const started=await request.post(base+'/api/studio/engine/start',{timeout:60000});assert.equal(started.status(),200,await started.text());
  const output=await context.newPage();await output.goto(base+'/studio/output/program');const video=output.locator('video');
  const sample=()=>video.evaluate(v=>{const c=document.createElement('canvas');c.width=320;c.height=180;const x=c.getContext('2d');x.drawImage(v,0,0,320,180);const data=x.getImageData(0,0,320,180).data;let yellow=0,blue=0,green=0;for(let i=0;i<data.length;i+=4){if(data[i]>150&&data[i+1]>150&&data[i+2]<100)yellow++;if(data[i]<45&&data[i+1]>30&&data[i+1]<85&&data[i+2]>60&&data[i+2]<120)blue++;if(data[i]<45&&data[i+1]>65&&data[i+2]<80)green++;}return{yellow,blue,green};});

@@ -13,6 +13,7 @@ import { notesRoot, notesSeries } from '@/lib/notes-slides';
 import type { Channel, Item } from '@/types';
 import type { NotesLibraryEntry } from '../../../../shared/recap';
 import { Notice } from '@/components/ui/notice';
+import ChannelProgramButton from './ChannelProgramButton.vue';
 
 const props=defineProps<{channel:Channel;items:Item[];sources?:{channel:Channel;items:Item[]}[];canEdit:boolean;canCreate?:boolean;creating:boolean;refreshKey:number}>();
 const emit=defineEmits<{edit:[item:Item,channelId:string];create:[]}>();
@@ -55,7 +56,7 @@ onBeforeUnmount(()=>{request++;controller?.abort();});
 </script>
 <template>
   <section class="notes-library" aria-label="Notes visual library">
-    <header class="notes-library-heading"><div class="notes-library-title"><h1>Notes</h1></div><div class="notes-library-heading-actions"><Button variant="accent" :disabled="!canEdit||canCreate===false||creating" @click="emit('create')"><LoaderCircle v-if="creating" :size="15" class="animate-spin"/><Plus v-else :size="15"/>New creation</Button></div></header>
+    <header class="notes-library-heading"><div class="notes-library-title"><h1>Notes</h1></div><div class="notes-library-heading-actions"><ChannelProgramButton :key="channel.id" :channel="channel" /><Button variant="accent" :disabled="!canEdit||canCreate===false||creating" @click="emit('create')"><LoaderCircle v-if="creating" :size="15" class="animate-spin"/><Plus v-else :size="15"/>New creation</Button></div></header>
     <div class="notes-library-toolbar"><label><Search :size="14"/><input v-model="query" type="search" placeholder="Find a creation…" aria-label="Find a creation" /></label></div>
     <Notice v-if="error" class="notes-library-error" :message="error"><template #actions><button type="button" @click="load"><RefreshCw :size="12"/>Try again</button></template></Notice>
     <div v-if="loading&&!entries.length" class="notes-library-loading" role="status"><LoaderCircle :size="16" class="animate-spin"/>Loading saved creations…</div>

@@ -289,6 +289,28 @@ export interface ProductionState {
   // Routed once to every audio-enabled final output, independently of scenes.
   // Null/absent retains the station's existing explicit mix without choosing an input.
   mainAudioSourceId?: string | null;
+  // The scene each channel's Send to Program shows. The first send links the
+  // scene that already shows the channel (or a new full-screen scene); after
+  // that it changes only through link-channel-scene. Saves cannot replace it.
+  channelScenes?: ChannelSceneLink[];
+}
+
+export interface ChannelSceneLink {
+  channelId: string;
+  sceneId: string;
+}
+
+// Body of POST /studio/channels/:channelId/program.
+export interface ChannelProgramRequest {
+  revision: number;
+  transition?: 'cut' | 'fade';
+  durationMs?: number;
+  // Show the channel across the whole canvas instead of its linked scene (a
+  // Notes editor choice). Links only when the channel has no link yet.
+  fullScreen?: boolean;
+  // Lumen's full-screen template for this channel, built by the browser. The
+  // station uses it only when it has to make a new scene.
+  fallback?: { scene: StudioScene; sources: StudioSource[] };
 }
 
 export interface StudioRecording {
@@ -329,6 +351,8 @@ export type StudioCommand =
   // Speaker tracking operates the camera, so it also applies at once to this
   // scene's live copies on Program and pinned outputs. null turns it off.
   | { type: 'set-layer-tracking'; sceneId: string; layerId: string; tracking: LayerTracking | null }
+  // null returns the channel to automatic: the scene that shows it largest.
+  | { type: 'link-channel-scene'; channelId: string; sceneId: string | null }
   | { type: 'save-animation-preset'; name: string; animation: LayerAnimation }
   | { type: 'rename-animation-preset'; presetId: string; name: string }
   | { type: 'delete-animation-preset'; presetId: string };

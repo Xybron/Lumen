@@ -27,6 +27,8 @@ import StudioLayersPanel from '@/components/studio/StudioLayersPanel.vue';
 import SceneShortcutsDialog from '@/components/studio/SceneShortcutsDialog.vue';
 import SceneTemplateDialog from '@/components/studio/SceneTemplateDialog.vue';
 import SceneContextMenu from '@/components/studio/SceneContextMenu.vue';
+import SceneProgramLinks from '@/components/studio/SceneProgramLinks.vue';
+import { sceneLinkOptions, sceneProgramLinks } from '@/lib/studio/channel-program';
 import OutputAudioControl from '@/components/studio/OutputAudioControl.vue';
 import OutputsSummary from '@/components/studio/OutputsSummary.vue';
 import { useOutputsStore } from '@/stores/outputs';
@@ -51,6 +53,14 @@ import '@/styles/workspaces.css';
 import { Notice } from '@/components/ui/notice';
 
 const studio = useStudioStore(), identity = useIdentityStore(), content = useContentStore(), router = useRouter();
+const programLinks = computed(() => sceneProgramLinks(studio.state, content.channels));
+async function linkScene(scene: StudioScene, channelId: string, link: boolean) {
+  const channel = content.channels.find(item => item.id === channelId)?.name ?? 'This channel';
+  try {
+    await studio.linkChannelScene(channelId, link ? scene.id : null);
+    toast.success(link ? `${channel}’s Send to Program now sends ${scene.name}.` : `${channel}’s Send to Program picks its scene automatically again.`);
+  } catch { /* Reported by the store. */ }
+}
 const broadcast = useBroadcastStore();
 const route = useRoute(), outputs = useOutputsStore();
 const mediaReturn = computed(() => mediaReturnPath(route.query));
@@ -473,10 +483,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
         <div class="scene-view-controls" role="group" aria-label="Scene list appearance"><button class="s-icon" :aria-pressed="sceneView === 'thumbnails'" aria-label="Show scene thumbnails" title="Thumbnail view" @click="sceneView = 'thumbnails'"><LayoutGrid :size="13" /></button><button class="s-icon" :aria-pressed="sceneView === 'list'" aria-label="Show compact scene list" title="Compact list" @click="sceneView = 'list'"><List :size="14" /></button></div>
       </div>
       <p id="scene-reorder-help" class="sr-only">Drag a scene by its handle to arrange it. With a scene focused, press Alt and the up or down arrow to move it. This does not change Preview or Program. Right-click a scene, or press Shift and F10, for scene actions.</p>
-      <VueDraggable :model-value="filteredScenes" draggable=".scene-card" handle=".scene-drag-handle" :animation="140" :disabled="!canOperate || sceneOrderSaving" :delay="120" :delay-on-touch-only="true" :touch-start-threshold="5" :fallback-tolerance="5" :force-fallback="true" :fallback-on-body="true" :scroll="false" ghost-class="scene-sort-ghost" chosen-class="scene-sort-chosen" :class="['scene-list', { 'is-compact': sceneView === 'list' }]" aria-label="Scenes" aria-describedby="scene-reorder-help" @start="startSceneDrag" @end="endSceneDrag"><SceneContextMenu v-for="scene in filteredScenes" :key="scene.id" :name="scene.name" :disabled="!canOperate || sceneOrderSaving || !!draggingSceneId" :first="studio.state.scenes[0]?.id === scene.id" :last="studio.state.scenes[studio.state.scenes.length - 1]?.id === scene.id" @rename="renameScene(scene)" @duplicate="run(studio.addScene(true, scene.id))" @settings="showSceneSettings(scene.id)" @move="moveSceneToEdge(scene.id, $event)" @delete="deleteScene(scene)"><button :data-scene-id="scene.id" :class="['scene-card', { selected: selected?.id === scene.id }]" :aria-pressed="selected?.id === scene.id" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" @click="selectScene(scene.id)" @keydown="sceneOrderKey($event, scene.id)">
+      <VueDraggable :model-value="filteredScenes" draggable=".scene-card" handle=".scene-drag-handle" :animation="140" :disabled="!canOperate || sceneOrderSaving" :delay="120" :delay-on-touch-only="true" :touch-start-threshold="5" :fallback-tolerance="5" :force-fallback="true" :fallback-on-body="true" :scroll="false" ghost-class="scene-sort-ghost" chosen-class="scene-sort-chosen" :class="['scene-list', { 'is-compact': sceneView === 'list' }]" aria-label="Scenes" aria-describedby="scene-reorder-help" @start="startSceneDrag" @end="endSceneDrag"><SceneContextMenu v-for="scene in filteredScenes" :key="scene.id" :name="scene.name" :disabled="!canOperate || sceneOrderSaving || !!draggingSceneId" :first="studio.state.scenes[0]?.id === scene.id" :last="studio.state.scenes[studio.state.scenes.length - 1]?.id === scene.id" @rename="renameScene(scene)" @duplicate="run(studio.addScene(true, scene.id))" @settings="showSceneSettings(scene.id)" @move="moveSceneToEdge(scene.id, $event)" @delete="deleteScene(scene)" :channels="() => sceneLinkOptions(studio.state, scene, content.channels)" @link="(channelId, link) => linkScene(scene, channelId, link)"><button :data-scene-id="scene.id" :class="['scene-card', { selected: selected?.id === scene.id }]" :aria-pressed="selected?.id === scene.id" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" @click="selectScene(scene.id)" @keydown="sceneOrderKey($event, scene.id)">
         <span v-if="canOperate" class="scene-drag-handle" title="Drag to arrange · Alt + ↑ / ↓" aria-hidden="true"><GripVertical :size="14" /></span>
         <div class="scene-thumbnail" title="Scene preview · camera and screen stills refresh periodically"><SceneThumbnail :scene="scene" :sources="studio.state.sources" /><span v-if="isLive(scene)" class="scene-live"><span />PROGRAM</span><span class="scene-number">{{ sceneNumber(scene.id) }}</span></div>
-        <div class="scene-meta"><div class="scene-label"><span>{{ scene.name }}</span><span v-if="selected?.id === scene.id" class="preview-dot" /></div><small>{{ scene.layers.length }} layers<span v-if="isLive(scene)" class="scene-inline-live">Program</span></small></div>
+        <div class="scene-meta"><div class="scene-label"><span>{{ scene.name }}</span><span v-if="selected?.id === scene.id" class="preview-dot" /></div><small>{{ scene.layers.length }} layers<span v-if="isLive(scene)" class="scene-inline-live">Program</span><SceneProgramLinks v-if="programLinks.get(scene.id)" :links="programLinks.get(scene.id)!" /></small></div>
       </button></SceneContextMenu><div v-if="!filteredScenes.length" class="scene-search-empty"><EmptyStateIcon :subject="sceneSearch.trim() ? 'search' : 'studio'" /><b>{{ sceneSearch.trim() ? 'No matching scenes' : 'No scenes yet' }}</b><span>{{ sceneSearch.trim() ? 'Try a different name.' : 'Start with a scene for your service.' }}</span><button v-if="sceneSearch.trim()" class="s-button" @click="sceneSearch = ''">Clear search</button><button v-else class="s-button" @click="sceneTemplatesOpen = true"><Plus :size="12" />New scene</button></div></VueDraggable>
       <span class="sr-only" role="status">{{ sceneOrderMessage }}</span>
       <div class="scene-sidebar-footer"><button class="s-button" @click="sceneTemplatesOpen = true"><Plus :size="13" /> New scene</button><button class="s-icon" title="Duplicate scene" aria-label="Duplicate scene" :disabled="!selected" @click="run(studio.addScene(true))"><Copy :size="14" /></button><button class="s-icon" title="Delete scene" aria-label="Delete scene" :disabled="!selected" @click="deleteScene()"><Trash2 :size="14" /></button></div>

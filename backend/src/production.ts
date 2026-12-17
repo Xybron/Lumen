@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { DATA_DIR } from './paths.js';
 import { parseCookie, readSession, requireSession, userCan } from './auth.js';
 import { ProductionError, ProductionStore } from './production-store.js';
-import { ProductionSchema, CommandSchema } from './production-schema.js';
+import { ProductionSchema, CommandSchema, ChannelIdSchema, ChannelProgramSchema } from './production-schema.js';
 import { RecordingStore } from './production-recordings.js';
 import { createClips } from './clips.js';
 import type { ShortsAI } from './clip-shorts.js';
@@ -43,7 +43,8 @@ function operator(req: Request, res: Response, next: NextFunction) {
 
 export async function createProduction(rendererOptions: Pick<RendererOriginOptions, 'backendUrl' | 'configuredUrl' | 'development'>,
   cueGates?: (channelIds:string[]) => Promise<NonNullable<ProductionState['programCueGates']>>,
-  dependencies: { watchRelay?: BroadcastWatchRelay | null; broadcastDirectory?: string; localWatch?: boolean; broadcastSpawn?: BroadcastSpawn; broadcastConnectTls?: (options: ConnectionOptions) => TLSSocket; assertProduction?: () => void; assertInternet?: () => Promise<void>; clipsAI?: ShortsAI } = {}) {
+  dependencies: { watchRelay?: BroadcastWatchRelay | null; broadcastDirectory?: string; localWatch?: boolean; broadcastSpawn?: BroadcastSpawn; broadcastConnectTls?: (options: ConnectionOptions) => TLSSocket; assertProduction?: () => void; assertInternet?: () => Promise<void>; clipsAI?: ShortsAI;
+    channels?: () => Promise<{ id: string; name: string }[]> } = {}) {
   if (dependencies.localWatch) {
     const canonical = async (directory: string) => fs.realpath(directory).catch(() => path.resolve(directory));
     if (!dependencies.broadcastDirectory || await canonical(dependencies.broadcastDirectory) === await canonical(path.join(DATA_DIR, 'broadcast'))) throw new ProductionError(422, 'Local Watch requires a separate temporary settings workspace.');
@@ -406,6 +407,15 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
     const parsed = z.object({ revision: z.number().int().nonnegative(), command: CommandSchema }).safeParse(req.body);
     if (!parsed.success) throw new ProductionError(422, 'Invalid Studio command.');
     res.json(await store.command(parsed.data.revision, parsed.data.command));
+  }));
+  // A channel page's Send to Program. It switches Program like any Studio Take,
+  // so it needs the same Studio rights; Send live remains a separate action.
+  router.post('/studio/channels/:channelId/program', operator, asyncRoute(async (req, res) => {
+    const channelId = ChannelIdSchema.parse(req.params.channelId);
+    const input = ChannelProgramSchema.parse(req.body);
+    const channel = (await dependencies.channels?.())?.find(item => item.id === channelId);
+    if (!channel) throw new ProductionError(404, 'This channel is no longer available.');
+    res.json(await store.takeChannel(input.revision, { channel, transition: input.transition, durationMs: input.durationMs, fullScreen: input.fullScreen, fallback: input.fallback }));
   }));
   // Retired: channel publication must never acquire Studio routing authority.
   // Keep a clear response for older controller tabs without changing either

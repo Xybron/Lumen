@@ -1,5 +1,4 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
-import { randomUUID } from 'node:crypto';
 import { readSession, requireSession, userCan } from './auth.js';
 import { ProductionError, type ProductionStore } from './production-store.js';
 import { TimerStore } from './timer-store.js';
@@ -8,30 +7,18 @@ import { programChannelVisible } from '../../shared/program-channel.js';
 import type { Content, Channel } from './schema.js';
 import type { RelayHandle } from './ws.js';
 import type { TimerAction } from '../../shared/timers.js';
-import type { StudioScene } from '../../shared/production.js';
 import { timerScheduledStart } from '../../shared/timers.js';
 
 export async function createTimers(options: { directory: string; content(): Promise<Content>; production: ProductionStore; relay: RelayHandle; prepareProgram?(req?: Request): Promise<void>; programReady?(): boolean }) {
   const { production, relay } = options;
   const programToken = () => { const state = production.get(); return `${state.programTransition?.id ?? ''}:${state.program?.id ?? ''}:${state.channelInsert?.id ?? ''}`; };
   function guard(expected: string) { if (programToken() !== expected) throw new ProductionError(409, 'Program changed. Remaining actions were stopped.'); }
-  async function sceneFor(channel: Channel, expected: string) {
+  // Timers use the same linked scene as the channel's Send to Program button,
+  // with a Cut, so automation never makes a second scene for a channel.
+  async function present(channel: Channel, expected: string, authorize: () => void = () => guard(expected)) {
     guard(expected);
-    const state = production.get();
-    const existing = state.scenes.find(scene => scene.id.startsWith('presentation_') && scene.layers.some(layer => layer.kind === 'source' && state.sources.some(source => source.id === layer.sourceId && source.channelId === channel.id)));
-    if (existing) return existing.id;
-    if (state.scenes.length >= 60) throw new ProductionError(409, 'Remove an unused scene before presenting another channel.');
-    let source = state.sources.find(source => source.kind === 'channel' && source.channelId === channel.id);
-    if (!source) {
-      if (state.sources.length >= 40) throw new ProductionError(409, 'Remove an unused source before presenting another channel.');
-      source = { id: `channel_${randomUUID()}`, name: channel.name.slice(0, 100), kind: 'channel', channelId: channel.id, loop: false, audio: { volume: 1, muted: true, mode: 'follow', delayMs: 0 } };
-      state.sources.push(source);
-    }
-    const scene: StudioScene = { id: `presentation_${randomUUID()}`, name: channel.name.slice(0, 100), background: '#000000', layers: [{
-      id: `layer_${randomUUID()}`, name: channel.name.slice(0, 100), kind: 'source', sourceId: source.id, visible: true, locked: false,
-      x: 0, y: 0, width: 100, height: 100, opacity: 1, fit: 'contain', text: '', color: '#ffffff', background: '#00000000', fontSize: 72, fontWeight: 400, align: 'center', radius: 0, channelStyle: 'slide',
-    }] };
-    state.scenes.push(scene); await production.save(state); guard(expected); return scene.id;
+    const state = await production.takeChannel(production.get().revision, { channel, transition: 'cut' }, authorize);
+    return state.program?.id ?? '';
   }
   async function execute(action: Exclude<TimerAction, { type: 'wait' }>, expected: string) {
     guard(expected); let sceneId: string;
@@ -41,11 +28,12 @@ export async function createTimers(options: { directory: string; content(): Prom
       if (!channel || !['presentation', 'prayer', 'announcement', 'notes'].includes(channel.kind)) throw new ProductionError(404, 'The selected presentation is no longer available.');
       const items = content.playlists.find(playlist => playlist.id === channel.playlistId)?.items ?? [], index = items.findIndex(item => item.type !== 'section');
       if (index < 0) throw new ProductionError(409, `“${channel.name}” has no slides to show.`);
-      sceneId = await sceneFor(channel, expected); guard(expected);
       const payload = { channelId: channel.id, playlistId: channel.playlistId, index, itemId: items[index].id, mode: 'manual', playing: false,
         blanked: false, startedAt: null, elapsedMs: 0, durationMs: items[index].durationMs, listeningManual: true };
       relay.injectRemote({ t: 'state', channel: channel.id, payload });
       relay.injectRemote({ t: 'mobile-channel-state', channel: channel.id, payload });
+      await present(channel, expected);
+      return programToken();
     }
     await production.command(production.get().revision, { type: 'take', sceneId, transition: 'cut', swapPreview: false }, () => guard(expected));
     return programToken();
@@ -57,8 +45,7 @@ export async function createTimers(options: { directory: string; content(): Prom
       if (options.programReady && !options.programReady()) throw new ProductionError(409, 'The engine is stopped. Start the engine and send the timer to Program.');
       const channel = (await options.content()).channels.find(channel => channel.id === id && channel.kind === 'timer');
       if (!channel) throw new ProductionError(404, 'This timer is no longer available.');
-      const sceneId = await sceneFor(channel, expected);
-      await production.command(production.get().revision, { type: 'take', sceneId, transition: 'cut', swapPreview: false }, () => guard(expected));
+      await present(channel, expected);
     },
     changed: payload => relay.injectRemote({ t: 'timer-state', payload }),
   });
@@ -117,8 +104,7 @@ export async function createTimers(options: { directory: string; content(): Prom
     const channel = (await options.content()).channels.find(channel => channel.id === id && channel.kind === 'timer');
     if (!channel) throw new ProductionError(404, 'This timer is no longer available.');
     const expected = programToken();
-    const sceneId = await sceneFor(channel, expected);
-    await production.command(production.get().revision, { type: 'take', sceneId, transition: 'cut', swapPreview: false }, () => { authorize(req, id, true); guard(expected); });
+    const sceneId = await present(channel, expected, () => { authorize(req, id, true); guard(expected); });
     await store.tick(); res.json({ state: store.snapshot(), sceneId });
   }));
   router.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {

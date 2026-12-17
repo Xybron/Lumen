@@ -6,25 +6,27 @@ import { useIdentityStore } from '@/stores/identity';
 import { usePresenceStore } from '@/stores/presence';
 import { useEnginesStore } from '@/stores/engines';
 import { usePlaybackStore } from '@/stores/playback';
+import { useContentStore } from '@/stores/content';
 import { openProjection } from '@/lib/tauri';
-import SendToProgramButton from './SendToProgramButton.vue';
+import ChannelProgramButton from './ChannelProgramButton.vue';
 
-const identity = useIdentityStore(), presence = usePresenceStore(), engines = useEnginesStore(), playback = usePlaybackStore();
+const identity = useIdentityStore(), presence = usePresenceStore(), engines = useEnginesStore(), playback = usePlaybackStore(), content = useContentStore();
 const menuOpen = ref(false);
 const channelId = computed(() => engines.focusedChannelId);
+const channel = computed(() => content.channels.find(item => item.id === channelId.value));
 const canOperate = computed(() => !!channelId.value && identity.can(channelId.value, 'author') && presence.isMine(channelId.value));
 </script>
 
 <template>
   <div class="channel-program-actions">
-  <SendToProgramButton />
+  <ChannelProgramButton v-if="channel" :key="channel.id" :channel="channel" />
   <Popover v-if="channelId" v-model:open="menuOpen">
     <PopoverTrigger as-child><button class="channel-output-more" aria-label="More channel controls" title="More channel controls"><MoreHorizontal :size="16" /></button></PopoverTrigger>
     <PopoverContent align="end" :side-offset="8" class="!p-2 w-60">
       <div class="channel-output-menu">
         <button @click="openProjection(channelId!);menuOpen=false"><ExternalLink :size="14" />Open channel output</button>
         <button class="channel-mobile-blank" :disabled="!canOperate || !playback.current" @click="playback.toggleBlank();menuOpen=false"><Monitor v-if="playback.blanked" :size="14" /><MonitorOff v-else :size="14" />{{ playback.blanked ? 'Resume projection' : 'Blank screen' }}</button>
-        <small>Channel content updates wherever it is used. Send to Program presents this channel fullscreen.</small>
+        <small>Channel content updates wherever it is used. Send to Program shows this channel’s linked scene.</small>
       </div>
     </PopoverContent>
   </Popover>

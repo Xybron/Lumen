@@ -28,6 +28,7 @@ import SongEditorDialog from '@/components/channel/SongEditorDialog.vue';
 import SongDiscoveryDialog from '@/components/channel/SongDiscoveryDialog.vue';
 import LocalListeningPanel from '@/components/channel/LocalListeningPanel.vue';
 import LiveScriptureMatches from '@/components/channel/LiveScriptureMatches.vue';
+import ChannelProgramPanel from '@/components/channel/ChannelProgramPanel.vue';
 import type { Channel } from '@/types';
 import type { Verse,Song,SongSection,CueSelection,WorshipCommand,ScriptureSelection,ScriptureSearchResult,ScriptureSearchChoice,LyricsSearchHit } from '../../../shared/worship';
 import { Notice } from '@/components/ui/notice';
@@ -518,6 +519,7 @@ onBeforeUnmount(()=>{
         <p v-if="state?.live&&!state?.blanked" class="w-channel-live-status" :class="{'is-onair':onProgram}" data-testid="channel-live-status" :title="onProgram?'This channel is used by the committed Program scene. Updates appear there immediately.':'This channel is ready. Add it to a scene in Studio to include it in Program.'"><span v-if="onProgram" class="w-live-dot" />{{onProgram?'On Program':'Ready to present'}}</p>
         <div class="w-step-controls"><button class="w-button" :disabled="!canOperate||!state?.live||store.saving[channel.id]" @click="action({type:'step',direction:-1})"><ChevronLeft :size="16" />Previous</button><button class="w-button" :disabled="!canOperate||!state?.live||store.saving[channel.id]" @click="action({type:'step',direction:1})">Next<ChevronRight :size="16" /></button></div>
         <p class="w-channel-design-note">Style and arrange this channel’s text in Studio.</p></section>
+        <ChannelProgramPanel :channel="channel" :empty="!!state&&(!state.live||state.blanked)" :empty-hint="`Nothing is live yet. Program shows the scene’s background until you send a ${scripture?'verse':'section'} live.`" />
         <p v-if="state&&!canOperate" class="w-ownership"><template v-if="presence.controlledByOther(channel.id)">{{presence.userName(presence.controllerOf(channel.id))??'Another team member'}} controls this channel.<button v-if="identity.can(channel.id,'author')" type="button" class="w-take-control" @click="takeControl">Take control</button></template><template v-else>Read-only access. You can search and prepare; an author controls the output.</template></p>
       </aside>
     </div>

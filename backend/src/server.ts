@@ -115,6 +115,7 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
     configuredUrl: options.rendererUrl ?? process.env.LUMEN_RENDERER_URL,
     development: options.development ?? (process.argv[1]?.endsWith('.ts') ?? false),
   }, worship.sceneCueGates, { ...options.productionDependencies, assertProduction: access.assertProduction, assertInternet: () => connectivity.assertInternet(),
+    channels: async () => (await mobileContent()).channels,
     clipsAI: { remote: authoringRemote, assertAI: () => access.assertFeature('ai-writing') } });
   cleanup.push(() => production.close());
   access.setStationGuards(() => {

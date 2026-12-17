@@ -185,11 +185,15 @@ export const ProductionSchema = z.object({
   outputs: z.array(OutputSchema).min(1).max(6), masterVolume: unit, masterMuted: z.boolean(),
   morphOnFade: z.boolean().optional(),
   mainAudioSourceId: id.nullable().default(null),
+  channelScenes: z.array(z.object({ channelId: id, sceneId: id }).strict()).max(200).optional(),
 }).strict().superRefine((s, ctx) => {
   const check = (items: { id: string }[], label: string) => {
     if (new Set(items.map(i => i.id)).size !== items.length) ctx.addIssue({ code: 'custom', message: `Duplicate ${label} IDs.` });
   };
   check(s.scenes, 'scene'); check(s.sources, 'source'); check(s.outputs, 'output');
+  if (new Set(s.channelScenes?.map(link => link.channelId)).size !== (s.channelScenes?.length ?? 0)) {
+    ctx.addIssue({ code: 'custom', message: 'A channel can link only one scene.' });
+  }
   if (new Set(s.programCueGates?.map(gate => gate.channelId)).size !== (s.programCueGates?.length ?? 0)) {
     ctx.addIssue({ code: 'custom', message: 'Duplicate Program cue channels.' });
   }
@@ -230,10 +234,20 @@ export const CommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('set-main-audio'), sourceId: id.nullable() }).strict(),
   z.object({ type: z.literal('set-transition-settings'), morphOnFade: z.boolean() }).strict(),
   z.object({ type: z.literal('set-layer-tracking'), sceneId: id, layerId: id, tracking: LayerTrackingSchema.nullable() }).strict(),
+  z.object({ type: z.literal('link-channel-scene'), channelId: id, sceneId: id.nullable() }).strict(),
   z.object({ type: z.literal('save-animation-preset'), name, animation: LayerAnimationSchema }).strict(),
   z.object({ type: z.literal('rename-animation-preset'), presetId: id, name }).strict(),
   z.object({ type: z.literal('delete-animation-preset'), presetId: id }).strict(),
 ]);
+
+export const ChannelIdSchema = id;
+export const ChannelProgramSchema = z.object({
+  revision: z.number().int().nonnegative(),
+  transition: z.enum(['cut', 'fade']).optional(),
+  durationMs: transitionDuration.optional(),
+  fullScreen: z.boolean().optional(),
+  fallback: z.object({ scene: SceneSchema, sources: z.array(SourceSchema).max(4) }).strict().optional(),
+}).strict();
 
 export function initialProduction(): ProductionState {
   const layer = (patch: Partial<SceneLayer>): SceneLayer => ({

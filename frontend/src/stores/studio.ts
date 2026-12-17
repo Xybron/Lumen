@@ -17,7 +17,7 @@ import { notesLayerPreset } from '@/lib/studio/notes-layout';
 import { frameAspectPresetPatch, patchLayerCrop, patchMediaFrame, type FrameAspectPreset } from '@/lib/studio/layer-crop';
 import { buildSceneFromTemplate, type SceneTemplate, type SlotBindings } from '@/lib/studio/scene-templates';
 import type { Channel } from '@/types';
-import type { ProductionState, StudioStatus, StudioRecording, StudioScene, SceneLayer, StudioSource, StudioCommand, LayerAnimation, LayerCrop, LayerMediaFrame, LayerTracking, SlideshowConfig, ScriptureLayerDesign, ScriptureElement, ScriptureTextStyle, LyricsLayerDesign, LyricsElement, LayerElementTextStyle } from '../../../shared/production';
+import type { ChannelProgramRequest, ProductionState, StudioStatus, StudioRecording, StudioScene, SceneLayer, StudioSource, StudioCommand, LayerAnimation, LayerCrop, LayerMediaFrame, LayerTracking, SlideshowConfig, ScriptureLayerDesign, ScriptureElement, ScriptureTextStyle, LyricsLayerDesign, LyricsElement, LayerElementTextStyle } from '../../../shared/production';
 
 export function newLayer(patch: Partial<SceneLayer> = {}): SceneLayer {
   return { id: shortId('layer'), name: 'Text', kind: 'text', visible: true, locked: false,
@@ -226,6 +226,18 @@ export const useStudioStore = defineStore('studio', () => {
       if (isCurrent()) acceptState(saved);
     });
   }
+  /** A channel page's Send to Program. The request is built from the latest
+   * document when its turn in the queue comes, so a template fallback never
+   * reuses a stale source list. */
+  function takeChannel(channelId: string, request: (state: ProductionState) => Omit<ChannelProgramRequest, 'revision'>) {
+    pendingEdits.clear();
+    return enqueue(async isCurrent => {
+      if (!state.value) return;
+      const saved = await studioApi.takeChannel(channelId, { ...request(state.value), revision: state.value.revision });
+      if (isCurrent()) acceptState(saved);
+    });
+  }
+  function linkChannelScene(channelId: string, sceneId: string | null) { return command({ type: 'link-channel-scene', channelId, sceneId }); }
   function setMainAudio(sourceId: string | null) { return command({ type: 'set-main-audio', sourceId }); }
   function setMorphOnFade(morphOnFade: boolean) { return command({ type: 'set-transition-settings', morphOnFade }); }
   function saveAnimationPreset(name: string, animation: LayerAnimation) {
@@ -813,7 +825,7 @@ export const useStudioStore = defineStore('studio', () => {
     if (captures.size) { e.preventDefault(); e.returnValue = ''; }
   });
   return { state, status, statusLoaded, loading, loadError, statusError, ensureLoaded, saving, recordings, engineBusy, recordingBusy, selectedLayerId, croppingLayerId, selectedScene, selectedLayer, connectedSources, inputHealth, inputWarnings, animationPresets, canPasteLayer, copiedLayerName,
-    load, edit, command, selectScene, reorderScene, addScene, addSceneFromTemplate, removeScene, updateScene, addLayer, updateLayer, updateLayerScripture, updateScriptureElement, updateLayerLyrics, updateLyricsElement, updateLayerMediaBackground, updateLayerTextEffect, updateLayerTextPadding, updateLayerCrop, updateLayerMediaFrame, updateLayerTracking, applyLayerFramePreset, resetLayerCropAndFrame, removeLayer, moveLayer, copyLayer, pasteLayer, duplicateLayer, reorderLayer, arrangeLayer, alignLayer, presetLayer, nudgeLayer, addSource, removeSource, updateSource, updateSourceSlideshow, stepSlideshow,
+    load, edit, command, takeChannel, linkChannelScene, selectScene, reorderScene, addScene, addSceneFromTemplate, removeScene, updateScene, addLayer, updateLayer, updateLayerScripture, updateScriptureElement, updateLayerLyrics, updateLyricsElement, updateLayerMediaBackground, updateLayerTextEffect, updateLayerTextPadding, updateLayerCrop, updateLayerMediaFrame, updateLayerTracking, applyLayerFramePreset, resetLayerCropAndFrame, removeLayer, moveLayer, copyLayer, pasteLayer, duplicateLayer, reorderLayer, arrangeLayer, alignLayer, presetLayer, nudgeLayer, addSource, removeSource, updateSource, updateSourceSlideshow, stepSlideshow,
     connectSource, disconnectSource, sourceStream, cameraStreams, inputSelection, saveSourceProperties, setMainAudio, setMorphOnFade, publishPresentationMusic, toggleEngine, refreshRecordings, startRecording: () => setRecording('start'), stopRecording: (id: string) => setRecording('stop', id), recoverRecording,
     saveAnimationPreset, renameAnimationPreset, deleteAnimationPreset, applyAnimationPreset };
 });
