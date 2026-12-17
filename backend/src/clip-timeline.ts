@@ -3,6 +3,8 @@ import sharp from 'sharp';
 import { z } from 'zod';
 import type { ClipExportOptions, ClipFormat, ClipSourceRef, ClipTimeline, ClipTimelineItem } from '../../shared/clips.js';
 import { CLIP_SIZES, MAX_CLIP_MS, clipExportDimensions, clipExportProfile, clipOutputArguments } from './clip-media.js';
+import { CAPTION_CONCAT_FORMATS, prepareCaptionSequence } from './clip-captions.js';
+import { reframeCropX } from './clip-reframe.js';
 
 export const MAX_TIMELINE_TRACKS = 12;
 export const MAX_TIMELINE_ITEMS = 120;
@@ -10,6 +12,49 @@ export const MAX_TIMELINE_INPUTS = 64;
 const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/);
 const color = z.string().regex(/^#[\da-fA-F]{6}(?:[\da-fA-F]{2})?$/);
 const ms = z.number().int().min(0).max(MAX_CLIP_MS);
+const controlCharacters = /[\u0000-\u001f\u007f]/;
+export const MAX_CAPTION_SEGMENTS = 3000;
+export const MAX_CAPTION_WORDS = 20_000;
+export const MAX_REFRAME_KEYFRAMES = 4000;
+const captionWordSchema = z.object({
+  text: z.string().min(1).max(60).refine(value => value.trim().length > 0 && !controlCharacters.test(value), 'Caption words need visible text without control characters.'),
+  startMs: ms, endMs: ms,
+}).strict();
+const captionStyleSchema = z.object({
+  preset: z.string().max(40), fontSize: z.number().int().min(16).max(200),
+  fontWeight: z.number().int().min(100).max(900).multipleOf(100),
+  color, highlight: color, outline: color, background: color, uppercase: z.boolean(),
+  animation: z.enum(['none', 'highlight', 'pop', 'box', 'reveal']), maxWords: z.number().int().min(1).max(12),
+}).strict();
+/** Item-relative word timings: ordered, non-overlapping phrases whose words stay inside them. */
+export const captionsSchema = z.object({
+  style: captionStyleSchema,
+  segments: z.array(z.object({ id, startMs: ms, endMs: ms, words: z.array(captionWordSchema).min(1).max(40) }).strict()).max(MAX_CAPTION_SEGMENTS),
+}).strict().superRefine((captions, ctx) => {
+  let previousEnd = 0, words = 0;
+  const ids = new Set<string>();
+  for (const [index, segment] of captions.segments.entries()) {
+    const issue = (message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: ['segments', index] });
+    words += segment.words.length;
+    if (ids.has(segment.id)) issue('Each caption phrase needs a unique ID.');
+    ids.add(segment.id);
+    if (segment.endMs <= segment.startMs) issue('Each caption phrase needs a positive duration.');
+    if (segment.startMs < previousEnd) issue('Caption phrases must be in order and must not overlap.');
+    previousEnd = Math.max(previousEnd, segment.endMs);
+    let previousStart = segment.startMs;
+    for (const word of segment.words) {
+      if (word.startMs < previousStart || word.endMs < word.startMs || word.endMs > segment.endMs) { issue('Caption words must be in order and inside their phrase.'); break; }
+      previousStart = word.startMs;
+    }
+  }
+  if (words > MAX_CAPTION_WORDS) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Use no more than ${MAX_CAPTION_WORDS} caption words in one caption layer.`, path: ['segments'] });
+});
+/** Source-time speaker path; strictly ascending so interpolation is well defined. */
+export const reframeSchema = z.object({
+  mode: z.literal('speaker'),
+  keyframes: z.array(z.object({ atMs: z.number().int().min(0).max(24 * 60 * 60 * 1000), x: z.number().min(0).max(1) }).strict()).max(MAX_REFRAME_KEYFRAMES)
+    .refine(keyframes => keyframes.every((keyframe, index) => index === 0 || keyframe.atMs > keyframes[index - 1]!.atMs), 'Speaker framing keyframes must be in ascending time order.'),
+}).strict();
 const itemSchema = z.object({
   id, name: z.string().trim().min(1).max(120), kind: z.enum(['video', 'image', 'audio', 'text']),
   source: z.object({ kind: z.enum(['recording', 'asset']), id }).strict().optional(),
@@ -23,6 +68,7 @@ const itemSchema = z.object({
   align: z.enum(['left', 'center', 'right']),
   transitionIn: z.object({ kind: z.enum(['dissolve', 'wipe-left', 'wipe-right', 'slide-left', 'slide-right']), durationMs: z.number().int().min(100).max(2000) }).strict().optional(),
   audioFadeInMs: z.number().int().min(0).max(2000).optional(), audioFadeOutMs: z.number().int().min(0).max(2000).optional(),
+  captions: captionsSchema.optional(), reframe: reframeSchema.optional(),
 }).strict();
 
 /** Untrusted timelines contain opaque IDs, never filesystem paths or FFmpeg expressions. */
@@ -49,6 +95,9 @@ export const timelineSchema = z.object({
       if (item.kind === 'text' ? item.source !== undefined : item.source === undefined) issue('Choose a valid media source for this item.');
       if (item.kind === 'text' && item.inMs !== 0) issue('Text items cannot have a source trim.');
       if (item.kind === 'image' && item.inMs !== 0) issue('Still images cannot have a source trim.');
+      if (item.captions && item.kind !== 'text') issue('Captions belong on text items.');
+      if (item.captions && (item.captions.segments.at(-1)?.endMs ?? 0) > item.durationMs) issue('Captions must end within their caption item.');
+      if (item.reframe && item.kind !== 'video') issue('Speaker framing belongs on video items.');
       if (track.kind === 'text' && item.kind !== 'text' || track.kind === 'audio' && item.kind !== 'audio' || track.kind === 'video' && !['video', 'image'].includes(item.kind)) issue('This item belongs on a matching video, audio or text track.');
       if (item.source?.kind === 'recording' && item.kind !== 'video') issue('Recordings can only be used as video items.');
       for (const fade of [item.audioFadeInMs, item.audioFadeOutMs]) if (fade !== undefined && ((item.kind !== 'audio' && item.kind !== 'video') || fade > Math.floor(item.durationMs / 2))) issue('Audio fades belong on audio or video clips and cannot exceed half their duration.');
@@ -142,6 +191,11 @@ export async function prepareTimelineText(timeline: ClipTimeline, format: ClipFo
     if (item.kind !== 'text' || !visible(track, item)) continue;
     if (shouldStop()) throw new TimelineError('Export interrupted before preparing its text.');
     const width = even(frameWidth * item.width), height = even(frameHeight * item.height);
+    if (item.captions) {
+      // One concat list per caption layer: a single ffmpeg input however many words it has.
+      result.set(item.id, await prepareCaptionSequence(item.id, item.captions, item.durationMs, width, height, frameHeight, privateDir, shouldStop));
+      continue;
+    }
     const foreground = rgba(item.color), background = rgba(item.background);
     let canvas = sharp({ create: { width, height, channels: 4, background } });
     if (item.text.trim()) {
@@ -194,15 +248,23 @@ export function exportTimelineArguments(timeline: ClipTimeline, format: ClipForm
     const sourcePath = item.kind === 'text' ? textPaths.get(item.id) : source?.path;
     if (!sourcePath || !path.isAbsolute(sourcePath)) throw new TimelineError(`The media for “${item.name}” has not been prepared.`);
     const still = item.kind === 'text' || item.kind === 'image';
-    args.push('-protocol_whitelist', 'file,pipe', '-format_whitelist', TIMELINE_INPUT_FORMATS, '-threads', '1');
-    if (still) args.push('-loop', '1', '-framerate', '30');
+    const captions = item.kind === 'text' && !!item.captions;
+    if (captions && !sourcePath.endsWith('.ffconcat')) throw new TimelineError(`The captions for “${item.name}” have not been prepared.`);
+    // Caption lists may only name generated PNGs beside them (concat safe mode).
+    args.push('-protocol_whitelist', 'file,pipe', '-format_whitelist', captions ? CAPTION_CONCAT_FORMATS : TIMELINE_INPUT_FORMATS, '-threads', '1');
+    if (captions) args.push('-f', 'concat', '-safe', '1');
+    else if (still) args.push('-loop', '1', '-framerate', '30');
     else args.push('-ss', secs(item.inMs));
     args.push('-t', secs(item.durationMs), '-i', sourcePath);
     if (visual) {
       const itemWidth = even(width * item.width), itemHeight = even(height * item.height);
+      // The speaker path follows the cover crop; a fitted (letterboxed) picture has nothing to pan.
+      const reframeX = item.kind === 'video' && item.fit === 'cover' ? reframeCropX(item) : null;
       const fitted = item.fit === 'contain'
         ? `scale=${itemWidth}:${itemHeight}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${itemWidth}:${itemHeight}:(ow-iw)/2:(oh-ih)/2:color=0x00000000`
-        : `scale=${itemWidth}:${itemHeight}:force_original_aspect_ratio=increase:force_divisible_by=2,crop=${itemWidth}:${itemHeight}:(iw-ow)*${item.positionX}:(ih-oh)*${item.positionY}`;
+        : reframeX
+          ? `scale=${itemWidth}:${itemHeight}:force_original_aspect_ratio=increase:force_divisible_by=2,crop=w=${itemWidth}:h=${itemHeight}:x='${reframeX}':y=(ih-oh)*${item.positionY}`
+          : `scale=${itemWidth}:${itemHeight}:force_original_aspect_ratio=increase:force_divisible_by=2,crop=${itemWidth}:${itemHeight}:(iw-ow)*${item.positionX}:(ih-oh)*${item.positionY}`;
       const effect = item.transitionIn, progress = effect ? `min(1,max(0,(T-${secs(item.startMs)})/${secs(effect.durationMs)}))` : '1';
       const alpha = effect?.kind === 'dissolve' ? `alpha(X,Y)*(${progress})` : effect?.kind === 'wipe-left' ? `alpha(X,Y)*gte(X,W*(1-(${progress})))` : effect?.kind === 'wipe-right' ? `alpha(X,Y)*lt(X,W*(${progress}))` : null;
       const transition = alpha ? `,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='${alpha}':enable='lt(t,${secs(item.startMs + effect!.durationMs)})'` : '';

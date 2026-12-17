@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import EditorTimelineMedia from './EditorTimelineMedia.vue';
-import { ArrowRightLeft, Copy, Eye, EyeOff, Film, LockKeyhole, Magnet, Minus, Music2, Plus, Redo2, Scissors, Trash2, Type, Undo2, UnlockKeyhole, Volume2, VolumeX } from 'lucide-vue-next';
+import { ArrowRightLeft, Copy, Crosshair, Eye, EyeOff, Film, LockKeyhole, Magnet, Minus, Music2, Plus, Redo2, Scissors, Trash2, Type, Undo2, UnlockKeyhole, Volume2, VolumeX } from 'lucide-vue-next';
 import type { ClipTimeline, ClipTimelineItem, ClipTimelineTrack } from '../../../../shared/clips';
 import { clamp, formatClipTime, snapTime } from '@/lib/clip-timeline';
 import { transitionAtCut } from '@/lib/clip-transitions';
@@ -98,6 +98,11 @@ function updateViewport() {
   if (!scroll.value) return;
   containerWidth.value = scroll.value.clientWidth; scrollLeft.value = scroll.value.scrollLeft;
 }
+// Only phrases inside the visible window: a full sermon has thousands.
+function phrases(item: ClipTimelineItem) {
+  const segments = item.captions?.segments ?? [], from = scrollLeft.value / scale.value - item.startMs - 2000, to = (scrollLeft.value + viewportWidth.value) / scale.value - item.startMs + 2000;
+  return segments.filter(segment => segment.endMs >= from && segment.startMs <= to).slice(0, 400).map(segment => ({ id: segment.id, left: segment.startMs * scale.value, width: Math.max(3, (segment.endMs - segment.startMs) * scale.value), text: segment.words.map(word => word.text).join(' ') }));
+}
 function labelStyle(item: ClipTimelineItem) {
   const left = Math.max(10, scrollLeft.value - item.startMs * scale.value + 10);
   const width = Math.min(220, item.durationMs * scale.value - left - 10);
@@ -141,7 +146,9 @@ onBeforeUnmount(() => {
           <div class="nle-track-lane" tabindex="-1" @pointerdown.self="startScrub" @pointermove="moveScrub" @pointerup="endScrub" @pointercancel="endScrub" @lostpointercapture="endScrub">
             <div v-for="item in orderedItems(track)" :key="item.id" class="nle-timeline-item" :class="{ selected: selectedId === item.id }" :data-kind="item.kind" :data-item-id="item.id" :style="{ left: `${item.startMs * scale}px`, width: `${Math.max(8, item.durationMs * scale)}px` }" role="button" tabindex="0" :aria-label="`Select clip ${item.name}`" :aria-pressed="selectedId === item.id" @click.stop="emit('select', item.id)" @keydown.enter.stop.prevent="emit('select', item.id)" @pointerdown="start($event, item, track)" @pointermove="move" @pointerup="end" @pointercancel="end" @lostpointercapture="end">
               <EditorTimelineMedia v-if="item.kind !== 'text'" :item="item" :pixels-per-ms="scale" :viewport-start="scrollLeft" :viewport-width="viewportWidth" :poster="thumbnail(item)" :muted="track.muted || item.muted || item.volume === 0" />
-              <Type v-if="item.kind === 'text'" :size="13" /><span class="nle-timeline-item-name" :style="item.kind !== 'text' ? labelStyle(item) : undefined">{{ item.kind === 'text' ? item.text || item.name : item.name }}</span>
+              <div v-if="item.captions" class="nle-caption-blocks" aria-hidden="true"><i v-for="phrase in phrases(item)" :key="phrase.id" :style="{ left: `${phrase.left}px`, width: `${phrase.width}px` }">{{ phrase.width > 36 ? phrase.text : '' }}</i></div>
+              <template v-else><Type v-if="item.kind === 'text'" :size="13" /><span class="nle-timeline-item-name" :style="item.kind !== 'text' ? labelStyle(item) : undefined">{{ item.kind === 'text' ? item.text || item.name : item.name }}</span></template>
+              <span v-if="item.reframe?.keyframes.length" class="nle-item-badge" title="Keeps the speaker centred"><Crosshair :size="10" />Speaker</span>
               <button class="nle-item-handle nle-handle-left" role="slider" :aria-label="selectedId === item.id ? 'Clip start handle' : `Trim start ${item.name}`" :aria-valuenow="item.inMs" :aria-valuemin="0" :aria-valuemax="item.inMs + item.durationMs" :disabled="disabled || track.locked" @pointerdown="start($event, item, track, 'in')" @pointermove="move" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @keydown="trimKey($event, item, 'in')" /><button class="nle-item-handle nle-handle-right" role="slider" :aria-label="selectedId === item.id ? 'Clip end handle' : `Trim end ${item.name}`" :aria-valuenow="item.inMs + item.durationMs" :aria-valuemin="item.inMs" :aria-valuemax="7_200_000" :disabled="disabled || track.locked" @pointerdown="start($event, item, track, 'out')" @pointermove="move" @pointerup="end" @pointercancel="end" @lostpointercapture="end" @keydown="trimKey($event, item, 'out')" />
             </div>
             <button v-for="item in cutItems(track)" :key="`transition-${item.id}`" class="nle-cut-button" :class="{ active: !!item.transitionIn }" :style="{ left: `${(item.startMs + (item.transitionIn?.durationMs ?? 0) / 2) * scale}px`, width: `${Math.max(22, (item.transitionIn?.durationMs ?? 0) * scale)}px` }" :disabled="disabled || track.locked" :aria-label="`${item.transitionIn ? 'Edit' : 'Add'} transition before ${item.name}`" :title="item.transitionIn ? `${item.transitionIn.kind} · ${(item.transitionIn.durationMs / 1000).toFixed(2)}s` : 'Add transition'" :data-transition-for="item.id" @pointerdown.stop @click.stop="emit('transition', item.id)"><ArrowRightLeft :size="12" /></button>

@@ -1,13 +1,20 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useResizeObserver } from '@vueuse/core';
-import { Film, PanelRightClose, PanelRightOpen, Pause, Play, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-vue-next';
+import { Film, PanelRightClose, PanelRightOpen, Pause, Play, ScanLine, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-vue-next';
+import EditorCaptionLayer from './EditorCaptionLayer.vue';
 import type { ClipFormat, ClipTimeline, ClipTimelineItem } from '../../../../shared/clips';
 import { clamp, formatClipTime } from '@/lib/clip-timeline';
 import { audioFadeGain, orderedTransitionItems, transitionVisual } from '@/lib/clip-transitions';
+import { framedPositionX } from '@/lib/clip-reframe';
 
 const props = defineProps<{ timeline: ClipTimeline; format: ClipFormat; current: number; duration: number; playing: boolean; muted: boolean; selectedId: string | null; disabled: boolean; inspectorOpen: boolean; sourceUrl: (item: ClipTimelineItem) => string }>();
-const emit = defineEmits<{ play: []; pause: []; seek: [ms: number]; mute: []; select: [id: string | null]; begin: []; end: []; patch: [id: string, patch: Partial<ClipTimelineItem>]; inspector: []; error: [message: string] }>();
+const emit = defineEmits<{ play: []; pause: []; seek: [ms: number]; mute: []; select: [id: string | null]; begin: []; end: []; patch: [id: string, patch: Partial<ClipTimelineItem>]; inspector: []; error: [message: string]; format: [value: ClipFormat] }>();
+const safeZones = ref(false), aspects = reactive(new Map<string, number>());
+const FORMATS: ClipFormat[] = ['16:9', '9:16', '1:1'];
+function remember(item: ClipTimelineItem, event: Event) { const video = event.target as HTMLVideoElement; if (video.videoWidth && video.videoHeight) aspects.set(item.id, video.videoWidth / video.videoHeight); sync(); }
+// The speaker-framing path moves the crop; without one, the manual crop applies.
+function objectPosition(item: ClipTimelineItem) { if (item.fit === 'contain') return '50% 50%'; const x = item.reframe?.keyframes.length ? framedPositionX(item, props.format, aspects.get(item.id) ?? 16 / 9, props.current) : item.positionX; return `${x * 100}% ${item.positionY * 100}%`; }
 const stage = ref<HTMLElement | null>(null), frame = ref<HTMLElement | null>(null), size = reactive({ width: 640, height: 360 });
 const media = new Map<string, HTMLMediaElement>();
 const mediaCallbacks = new Map<string, (element: unknown) => void>();
@@ -22,6 +29,7 @@ const rendered = computed(() => {
   return rows.flatMap(({ track, items }) => items.filter(item => warm.has(item.id) || props.current >= item.startMs && props.current < item.startMs + item.durationMs).map(item => ({ item, track })));
 });
 const frameHeight = computed(() => Number.parseFloat(frameSize.value.height));
+const aspectRatio = computed(() => { const [w, h] = props.format.split(':').map(Number); return w! / h!; });
 let drag: { id: string; pointerX: number; pointerY: number; item: ClipTimelineItem; width: number; height: number; resize: boolean; overflowX: number; overflowY: number; crop: boolean; element: HTMLElement } | null = null;
 
 function style(item: ClipTimelineItem) { const effect = transitionVisual(item, props.current); return { left: `${item.x * 100}%`, top: `${item.y * 100}%`, width: `${item.width * 100}%`, height: `${item.height * 100}%`, opacity: item.opacity * effect.opacityMultiplier, transform: effect.translateXFraction ? `translateX(${effect.translateXFraction * 100}%)` : undefined, clipPath: effect.clipInsetLeft || effect.clipInsetRight ? `inset(0 ${effect.clipInsetRight * 100}% 0 ${effect.clipInsetLeft * 100}%)` : undefined }; }
@@ -57,7 +65,8 @@ function begin(event: PointerEvent, item: ClipTimelineItem, resize = false) {
 function move(event: PointerEvent) {
   if (!drag) return;
   const dx = (event.clientX - drag.pointerX) / drag.width, dy = (event.clientY - drag.pointerY) / drag.height;
-  if (drag.crop) emit('patch', drag.id, { positionX: drag.overflowX > 1 ? Math.round(clamp(drag.item.positionX - (event.clientX - drag.pointerX) / drag.overflowX, 0, 1) * 1000) / 1000 : drag.item.positionX, positionY: drag.overflowY > 1 ? Math.round(clamp(drag.item.positionY - (event.clientY - drag.pointerY) / drag.overflowY, 0, 1) * 1000) / 1000 : drag.item.positionY });
+  if (drag.crop && drag.item.reframe?.keyframes.length && drag.overflowX > 1) { const shift = -(event.clientX - drag.pointerX) / (drag.width + drag.overflowX); emit('patch', drag.id, { positionY: drag.overflowY > 1 ? Math.round(clamp(drag.item.positionY - (event.clientY - drag.pointerY) / drag.overflowY, 0, 1) * 1000) / 1000 : drag.item.positionY, reframe: { mode: 'speaker', keyframes: drag.item.reframe.keyframes.map(frame => ({ atMs: frame.atMs, x: Math.round(clamp(frame.x + shift, 0, 1) * 10000) / 10000 })) } }); }
+  else if (drag.crop) emit('patch', drag.id, { positionX: drag.overflowX > 1 ? Math.round(clamp(drag.item.positionX - (event.clientX - drag.pointerX) / drag.overflowX, 0, 1) * 1000) / 1000 : drag.item.positionX, positionY: drag.overflowY > 1 ? Math.round(clamp(drag.item.positionY - (event.clientY - drag.pointerY) / drag.overflowY, 0, 1) * 1000) / 1000 : drag.item.positionY });
   else if (drag.resize) emit('patch', drag.id, { width: Math.round(clamp(drag.item.width + dx, .02, 1 - drag.item.x) * 1000) / 1000, height: Math.round(clamp(drag.item.height + dy, .02, 1 - drag.item.y) * 1000) / 1000 });
   else emit('patch', drag.id, { x: Math.round(clamp(drag.item.x + dx, 0, 1 - drag.item.width) * 1000) / 1000, y: Math.round(clamp(drag.item.y + dy, 0, 1 - drag.item.height) * 1000) / 1000 });
 }
@@ -67,19 +76,21 @@ onBeforeUnmount(() => { for (const element of media.values()) element.pause(); m
 
 <template>
   <section class="nle-preview-area" aria-label="Video preview">
-    <div class="nle-preview-toolbar"><span><i class="clips-preview-indicator" />Player <span class="clips-subtle">{{ format }} · {{ timeline.tracks.filter(track => !track.hidden).length }} tracks</span></span><div><span class="clips-subtle">Fit</span><button class="clip-icon-button" :aria-label="inspectorOpen ? 'Collapse clip inspector' : 'Open clip inspector'" :title="inspectorOpen ? 'Hide inspector' : 'Show inspector'" @click="emit('inspector')"><PanelRightClose v-if="inspectorOpen" :size="15" /><PanelRightOpen v-else :size="15" /></button></div></div>
+    <div class="nle-preview-toolbar"><span><i class="clips-preview-indicator" />Player <span class="clips-subtle">{{ format }} · {{ timeline.tracks.filter(track => !track.hidden).length }} tracks</span></span><div><div class="nle-format-switch" role="group" aria-label="Frame format"><button v-for="option in FORMATS" :key="option" :aria-pressed="format === option" :aria-label="`Frame format ${option}`" :disabled="disabled" @click="emit('format', option)">{{ option }}</button></div><button class="clip-icon-button" :aria-pressed="safeZones" aria-label="Show social safe zones" title="Social app safe zones" @click="safeZones = !safeZones"><ScanLine :size="15" /></button><button class="clip-icon-button" :aria-label="inspectorOpen ? 'Collapse clip inspector' : 'Open clip inspector'" :title="inspectorOpen ? 'Hide inspector' : 'Show inspector'" @click="emit('inspector')"><PanelRightClose v-if="inspectorOpen" :size="15" /><PanelRightOpen v-else :size="15" /></button></div></div>
     <div ref="stage" class="nle-preview-stage">
       <div ref="frame" class="nle-preview-frame" :style="{ ...frameSize, background: timeline.background }" data-testid="clip-preview" @pointerdown.self="emit('select', null)">
         <template v-for="{ item, track } in rendered" :key="item.id">
           <audio v-if="item.kind === 'audio'" :ref="mediaRef(item.id)" :src="sourceUrl(item)" :muted="muted || item.muted || track.muted" preload="auto" @loadedmetadata="sync" @error="emit('error', `Could not play ${item.name}. The original media is unchanged.`)" />
           <div v-else class="nle-visual-item" :class="{ 'nle-text-item': item.kind === 'text' }" :style="{ ...style(item), ...(item.kind === 'text' ? textStyle(item) : {}), visibility: track.hidden || current < item.startMs ? 'hidden' : 'visible', cursor: disabled || track.locked ? 'default' : 'move' }" :data-preview-item="item.id" @pointerdown="begin($event, item)" @pointermove="move" @pointerup="end" @pointercancel="end" @lostpointercapture="end">
-            <video v-if="item.kind === 'video'" :ref="mediaRef(item.id)" :src="sourceUrl(item)" :muted="muted || item.muted || track.muted" playsinline preload="auto" :style="{ objectFit: item.fit, objectPosition: item.fit === 'contain' ? '50% 50%' : `${item.positionX * 100}% ${item.positionY * 100}%` }" @loadedmetadata="sync" @error="emit('error', `Could not play ${item.name}. Try a Chromium browser or download the original.`)" />
+            <video v-if="item.kind === 'video'" :ref="mediaRef(item.id)" :src="sourceUrl(item)" :muted="muted || item.muted || track.muted" playsinline preload="auto" :style="{ objectFit: item.fit, objectPosition: objectPosition(item) }" @loadedmetadata="remember(item, $event)" @error="emit('error', `Could not play ${item.name}. Try a Chromium browser or download the original.`)" />
             <img v-else-if="item.kind === 'image'" :src="sourceUrl(item)" alt="" draggable="false" :style="{ objectFit: item.fit, objectPosition: item.fit === 'contain' ? '50% 50%' : `${item.positionX * 100}% ${item.positionY * 100}%` }" />
+            <EditorCaptionLayer v-else-if="item.captions" :captions="item.captions" :local-ms="current - item.startMs" :frame-height="frameHeight" :box-width="item.width * frameHeight * aspectRatio" :box-height="item.height * frameHeight" />
             <span v-else style="width: 100%; overflow-wrap: break-word">{{ item.text }}</span>
             <div v-if="selectedId === item.id && !disabled && !track.locked" class="nle-selection"><button aria-label="Resize selected element" @pointerdown="begin($event, item, true)" @pointermove="move" @pointerup="end" @pointercancel="end" @lostpointercapture="end" /></div>
           </div>
         </template>
         <span v-if="!active.length" class="nle-blank-frame" aria-label="No clip at playhead"><Film :size="22" /></span>
+        <div v-if="safeZones" class="nle-safe-zones" :data-format="format" aria-hidden="true"><i class="top" /><i class="bottom" /><i class="side" /></div>
       </div>
     </div>
     <div class="nle-player"><div class="nle-player-time">{{ formatClipTime(current, true) }}<span>/ {{ formatClipTime(duration) }}</span></div><div class="nle-player-transport"><button class="clip-icon-button" aria-label="Go to clip start" @click="emit('pause'); emit('seek', 0)"><SkipBack :size="15" /></button><button class="clips-play-button" :aria-label="playing ? 'Pause preview' : 'Play preview'" @click="emit('play')"><Pause v-if="playing" :size="15" fill="currentColor" /><Play v-else :size="15" fill="currentColor" /></button><button class="clip-icon-button" aria-label="Go to clip end" @click="emit('pause'); emit('seek', Math.max(0, duration - 1))"><SkipForward :size="15" /></button></div><button class="clip-button clip-button-quiet clips-preview-audio" :aria-label="muted ? 'Unmute preview audio' : 'Mute preview audio'" :aria-pressed="!muted" @click="emit('mute')"><VolumeX v-if="muted" :size="14" /><Volume2 v-else :size="14" /><span>{{ muted ? 'Preview muted' : 'Preview audio' }}</span></button></div>

@@ -4,7 +4,7 @@ import EmptyStateArtwork from '@/components/empty-state/EmptyStateArtwork.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogClose } from '@/components/ui/dialog';
-import { ArrowLeft, ArrowUpRight, Check, Clapperboard, Copy, Download, Film, FolderOpen, Grid2X2, HardDrive, Link2, List, Music2, PanelLeftClose, PanelLeftOpen, Play, RefreshCw, Scissors, Search, ShieldCheck, Trash2, Users, X } from 'lucide-vue-next';
+import { ArrowLeft, ArrowUpRight, Check, Clapperboard, Copy, Download, Film, FolderOpen, Grid2X2, HardDrive, Link2, List, Music2, PanelLeftClose, PanelLeftOpen, Play, RefreshCw, Scissors, Search, ShieldCheck, Sparkles, Trash2, Users, X } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 import { LoadingSkeleton, Skeleton, SkeletonIndicator } from '@/components/ui/skeleton';
 import WorkspaceHeader from '@/components/shell/WorkspaceHeader.vue';
@@ -194,6 +194,7 @@ function recordingActions(recording: ClipRecording): LibraryAction[] {
   if (recording.status === 'complete') actions.push(
     { label: 'Open editor', icon: Play, run: () => { void router.push(editorUrl(recording.id, undefined, true)); } },
     { label: 'Create a new project', icon: Scissors, run: () => { void router.push(editorUrl(recording.id)); } },
+    { label: 'Create shorts with AI', icon: Sparkles, run: () => { void router.push(`${editorUrl(recording.id)}${editorUrl(recording.id).includes('?') ? '&' : '?'}panel=shorts`); } },
     { label: 'Download original', icon: Download, href: clipsApi.original(recording.id) },
     { label: 'Copy recording link', icon: Link2, run: () => { void copyLink(editorUrl(recording.id)); } },
   );

@@ -114,7 +114,8 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
     backendUrl: `http://${localHost}:${PORT}`,
     configuredUrl: options.rendererUrl ?? process.env.LUMEN_RENDERER_URL,
     development: options.development ?? (process.argv[1]?.endsWith('.ts') ?? false),
-  }, worship.sceneCueGates, { ...options.productionDependencies, assertProduction: access.assertProduction, assertInternet: () => connectivity.assertInternet() });
+  }, worship.sceneCueGates, { ...options.productionDependencies, assertProduction: access.assertProduction, assertInternet: () => connectivity.assertInternet(),
+    clipsAI: { remote: authoringRemote, assertAI: () => access.assertFeature('ai-writing') } });
   cleanup.push(() => production.close());
   access.setStationGuards(() => {
     if (production.busy()) return 'Stop streaming and recording, then stop the Studio engine.';

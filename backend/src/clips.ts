@@ -12,6 +12,9 @@ import { clipExportOptionsSchema, clipExportProfile, normalizeClipExportOptions,
 import { createClipAssets, ClipAssetError, CLIP_INPUT_FORMATS, type SavedAsset } from './clip-assets.js';
 import { timelineSchema, timelineDuration, timelineSourceKey, validateTimelineSources, exportTimelineArguments, prepareTimelineText, parseTimelineMediaInfo, TimelineError, type ResolvedTimelineSource } from './clip-timeline.js';
 import { createClipPreviews, ClipPreviewError } from './clip-previews.js';
+import { createClipTranscripts } from './clip-transcripts.js';
+import { analyzeShorts, type ShortsAI } from './clip-shorts.js';
+import type { ClipShortsAnalysis, ClipTranscriptStatus } from '../../shared/clips.js';
 
 const idSchema = z.string().regex(/^[a-z]+_[\w-]{1,100}$/);
 const settingsShape = {
@@ -91,8 +94,8 @@ export interface ClipTransferAccess {
   withMediaLock?<T>(operation: (session: ClipTransferSession) => Promise<T>): Promise<T>;
 }
 
-interface ActiveWork { kind: 'poster' | 'export' | 'preview'; id: string; process: MediaProcess | null; reason: 'live' | 'cancel' | 'shutdown' | null; done: Promise<void> }
-export async function createClips(options: { dir: string; recordings: RecordingStore; isLive: () => boolean; isStreaming?: () => boolean }) {
+interface ActiveWork { kind: 'poster' | 'export' | 'preview' | 'transcript'; id: string; process: MediaProcess | null; reason: 'live' | 'cancel' | 'shutdown' | null; done: Promise<void> }
+export async function createClips(options: { dir: string; recordings: RecordingStore; isLive: () => boolean; isStreaming?: () => boolean; ai?: ShortsAI; dataDir?: string }) {
   const { dir, recordings, isLive } = options;
   await fs.mkdir(dir, { recursive: true });
   const exportsDir = path.join(dir, 'exports');
@@ -104,6 +107,10 @@ export async function createClips(options: { dir: string; recordings: RecordingS
   const exportPosterPath = (job: SavedExport) => path.join(artifactDir(job), `${job.id}.thumbnail.jpg`);
   const unavailableExport = (job: SavedExport) => !!job.deliveredAt || !!job.expiredAt;
   const assets = await createClipAssets(path.join(dir, 'assets'));
+  const transcripts = await createClipTranscripts({ dir: path.join(dir, 'transcripts'), dataDir: options.dataDir });
+  const shortsDir = path.join(dir, 'shorts');
+  await fs.mkdir(shortsDir, { recursive: true });
+  const shortsRunning = new Map<string, Promise<ClipShortsAnalysis>>();
   const indexPath = path.join(dir, 'clips.json');
   let data: ClipIndex = { version: 1, drafts: [], exports: [], media: {} };
   try { data = clipIndexSchema.parse(JSON.parse(await fs.readFile(indexPath, 'utf8'))); }
@@ -480,6 +487,19 @@ export async function createClips(options: { dir: string; recordings: RecordingS
     } finally { await fs.unlink(partial).catch(() => {}); }
   }
 
+  async function processTranscript(work: ActiveWork, id: string) {
+    let source: string, durationMs: number;
+    try {
+      const original = recording(id);
+      source = recordings.download(id).path;
+      durationMs = data.media[id]?.durationMs ?? original.durationMs;
+    } catch {
+      await transcripts.fail(id, 'This recording is no longer available on this station.');
+      return;
+    }
+    await transcripts.process(work, id, source, durationMs, protectedNow);
+  }
+
   async function tick() {
     if (closed || ticking || transferHolds > 0) return;
     ticking = true;
@@ -491,18 +511,22 @@ export async function createClips(options: { dir: string; recordings: RecordingS
         if (active && !active.reason) { active.reason = 'live'; active.process?.stop('Live production takes priority.'); }
         const queued = data.exports.filter(job => job.status === 'queued');
         if (queued.length) await serial(async () => { queued.forEach(job => { if (job.status === 'queued') job.status = 'waiting-live'; }); await persist(); });
+        const waitingTranscript = transcripts.next();
+        if (waitingTranscript) await transcripts.hold(waitingTranscript);
         return;
       }
       if (active) return;
       // One worker owns exports, timeline previews and passive posters. Never
       // start a second decoder alongside production or another editing job.
       const job = data.exports.find(value => value.status === 'queued' || value.status === 'waiting-live');
-      const preview = job ? null : previews.nextJob();
-      const pendingPoster = job || preview ? undefined : recordings.list().find(value => value.status === 'complete' && !posterReady.has(value.id) && Date.now() - (posterFailures.get(value.id) ?? 0) > 60_000);
-      if (!job && !preview && !pendingPoster) return;
-      const work: ActiveWork = { kind: job ? 'export' : preview ? 'preview' : 'poster', id: job?.id ?? preview?.key ?? pendingPoster!.id, process: null, reason: null, done: Promise.resolve() };
+      // Exports first, then transcripts the team asked for, then passive previews and posters.
+      const transcriptId = job ? null : transcripts.next();
+      const preview = job || transcriptId ? null : previews.nextJob();
+      const pendingPoster = job || transcriptId || preview ? undefined : recordings.list().find(value => value.status === 'complete' && !posterReady.has(value.id) && Date.now() - (posterFailures.get(value.id) ?? 0) > 60_000);
+      if (!job && !transcriptId && !preview && !pendingPoster) return;
+      const work: ActiveWork = { kind: job ? 'export' : transcriptId ? 'transcript' : preview ? 'preview' : 'poster', id: job?.id ?? transcriptId ?? preview?.key ?? pendingPoster!.id, process: null, reason: null, done: Promise.resolve() };
       active = work;
-      work.done = (job ? processExport(work, job) : preview ? previews.process(preview, work) : processPoster(work, pendingPoster!.id))
+      work.done = (job ? processExport(work, job) : transcriptId ? processTranscript(work, transcriptId) : preview ? previews.process(preview, work) : processPoster(work, pendingPoster!.id))
         .catch(error => console.error('[clips] Could not save media job status:', (error as Error).message))
         .finally(() => {
           if (active === work) active = null;
@@ -552,9 +576,61 @@ export async function createClips(options: { dir: string; recordings: RecordingS
       exports: data.exports.map(value => exportFor(value, user)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
       assets: assets.list(),
       liveProtected, blockReason: exportWaitMessage(),
+      transcripts: transcriptStatuses(),
     };
     res.setHeader('Cache-Control', 'no-store'); res.json(workspace);
     void tick().catch(() => {});
+  }));
+  function transcriptFor(value: ClipTranscriptStatus): ClipTranscriptStatus {
+    const waiting = value.status === 'waiting-live' || (value.status === 'queued' && protectedNow());
+    return { ...value, ...(waiting ? { status: 'waiting-live' as const, waitMessage: exportWaitMessage()?.replace(/Your export will start/g, 'Transcription will start').replace(/Your export starts/g, 'Transcription starts') ?? 'Transcription will start automatically when Studio is idle.' } : {}) };
+  }
+  function transcriptStatuses() {
+    const known = new Set(recordings.list().map(value => value.id));
+    return Object.fromEntries(Object.entries(transcripts.all()).filter(([id]) => known.has(id)).map(([id, value]) => [id, transcriptFor(value)]));
+  }
+  const recordingParam = (req: Request) => {
+    const id = idSchema.safeParse(req.params.id);
+    if (!id.success) throw new ClipError(422, 'Choose a recording.');
+    recording(id.data);
+    return id.data;
+  };
+  router.get('/clips/recordings/:id/transcript', asyncRoute(async (req, res) => {
+    const id = recordingParam(req), status = transcripts.status(id);
+    const transcript = status?.status === 'complete' ? await transcripts.read(id) : null;
+    res.json({ status: status ? transcriptFor(status) : null, ...(transcript ? { transcript } : {}) });
+  }));
+  router.post('/clips/recordings/:id/transcript', asyncRoute(async (req, res) => {
+    const body = z.object({ retry: z.boolean().optional() }).strict().safeParse(req.body ?? {});
+    if (!body.success) throw new ClipError(422, 'Transcription accepts only a retry choice.');
+    const id = recordingParam(req);
+    const status = await transcripts.request(id, body.data.retry === true, protectedNow());
+    res.status(status.status === 'complete' ? 200 : 202).json(transcriptFor(status));
+    void tick().catch(() => {});
+  }));
+  const shortsFile = (id: string) => path.join(shortsDir, `${idSchema.parse(id)}.json`);
+  router.get('/clips/recordings/:id/shorts', asyncRoute(async (req, res) => {
+    const id = recordingParam(req);
+    let analysis: ClipShortsAnalysis | null = null;
+    try { analysis = JSON.parse(await fs.readFile(shortsFile(id), 'utf8')) as ClipShortsAnalysis; } catch { /* Not analysed yet. */ }
+    res.json({ analysis });
+  }));
+  router.post('/clips/recordings/:id/shorts', asyncRoute(async (req, res) => {
+    const body = z.object({ focus: z.string().max(200).optional() }).strict().safeParse(req.body ?? {});
+    if (!body.success) throw new ClipError(422, 'Describe the focus in 200 characters or fewer.');
+    const id = recordingParam(req);
+    let running = shortsRunning.get(id);
+    if (!running) {
+      const transcript = transcripts.status(id)?.status === 'complete' ? await transcripts.read(id) : null;
+      if (!transcript) throw new ClipError(409, 'Transcribe this recording first. Shorts are found from what was said.');
+      if (transcript.words.length < 30) throw new ClipError(409, 'This recording has too little speech to find shorts.');
+      running = analyzeShorts(transcript, body.data.focus?.trim() ?? '', options.ai ?? {}).then(async analysis => {
+        await atomicWriteJson(shortsFile(id), analysis);
+        return analysis;
+      }).finally(() => shortsRunning.delete(id));
+      shortsRunning.set(id, running);
+    }
+    res.json(await running);
   }));
   router.post('/clips/drafts', asyncRoute(async (req, res) => {
     const user = userFor(req);
@@ -770,6 +846,8 @@ export async function createClips(options: { dir: string; recordings: RecordingS
     const work = active;
     if (work && !work.reason) { work.reason = 'live'; work.process?.stop('Live production takes priority.'); }
     if (work) await work.done;
+    const queuedTranscript = transcripts.next();
+    if (queuedTranscript) await transcripts.hold(queuedTranscript).catch(() => {});
     // Once the child has exited, a disk-full Clips index must not stop the
     // live engine from starting. The in-memory latch still protects CPU work.
     await serial(async () => {

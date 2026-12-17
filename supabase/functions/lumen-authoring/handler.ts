@@ -28,7 +28,7 @@ export function createAuthoringHandler(deps:Dependencies){
       const access=await deps.authorize(body.deviceId,hash,0);
       if(!access.available)return json({error:access.error||'Activate this computer to use intelligent authoring.'},access.status||403);
       const key=(await deps.key())?.trim();if(!key)return unavailable();
-      const reservation=await deps.authorize(body.deviceId,hash,body.operation==='recap'?8:1);
+      const reservation=await deps.authorize(body.deviceId,hash,body.operation==='recap'||body.operation==='shorts'?8:1);
       if(!reservation.available)return json({error:reservation.error||'Intelligent authoring is temporarily unavailable.'},reservation.status||403);
       const response=await(deps.fetch??fetch)('https://api.openai.com/v1/chat/completions',{
         method:'POST',redirect:'error',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify(request),

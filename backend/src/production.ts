@@ -12,6 +12,7 @@ import { ProductionError, ProductionStore } from './production-store.js';
 import { ProductionSchema, CommandSchema } from './production-schema.js';
 import { RecordingStore } from './production-recordings.js';
 import { createClips } from './clips.js';
+import type { ShortsAI } from './clip-shorts.js';
 import { ProductionDataTransfer } from './production-data-transfer.js';
 import { MediaCatalog, createMediaCatalogRouter } from './media-catalog.js';
 import { createBroadcast, type BroadcastWatchRelay } from './broadcast.js';
@@ -42,7 +43,7 @@ function operator(req: Request, res: Response, next: NextFunction) {
 
 export async function createProduction(rendererOptions: Pick<RendererOriginOptions, 'backendUrl' | 'configuredUrl' | 'development'>,
   cueGates?: (channelIds:string[]) => Promise<NonNullable<ProductionState['programCueGates']>>,
-  dependencies: { watchRelay?: BroadcastWatchRelay | null; broadcastDirectory?: string; localWatch?: boolean; broadcastSpawn?: BroadcastSpawn; broadcastConnectTls?: (options: ConnectionOptions) => TLSSocket; assertProduction?: () => void; assertInternet?: () => Promise<void> } = {}) {
+  dependencies: { watchRelay?: BroadcastWatchRelay | null; broadcastDirectory?: string; localWatch?: boolean; broadcastSpawn?: BroadcastSpawn; broadcastConnectTls?: (options: ConnectionOptions) => TLSSocket; assertProduction?: () => void; assertInternet?: () => Promise<void>; clipsAI?: ShortsAI } = {}) {
   if (dependencies.localWatch) {
     const canonical = async (directory: string) => fs.realpath(directory).catch(() => path.resolve(directory));
     if (!dependencies.broadcastDirectory || await canonical(dependencies.broadcastDirectory) === await canonical(path.join(DATA_DIR, 'broadcast'))) throw new ProductionError(422, 'Local Watch requires a separate temporary settings workspace.');
@@ -107,7 +108,7 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
   const broadcasting = () => ['starting', 'live', 'stopping'].includes(broadcast?.sessionStatus()?.state ?? '');
   const productionBusy = () => !!browser || !!launchTask || recoveryRequests > 0 || status.state === 'starting' || status.state === 'running' || recordings.hasActiveWork();
   const clips = await createClips({
-    dir: path.join(DATA_DIR, 'clips'), recordings, isStreaming: broadcasting,
+    dir: path.join(DATA_DIR, 'clips'), recordings, isStreaming: broadcasting, ai: dependencies.clipsAI,
     // Keep heavy post-production work out of the live renderer's resource
     // budget, including startup, a stranded renderer and recording recovery.
     isLive: productionBusy,

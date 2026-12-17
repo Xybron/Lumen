@@ -6,7 +6,7 @@ import type { MediaLibraryAsset } from '@/lib/media-library';
 
 interface MediaSnapshot { assets: MediaLibraryAsset[]; warning: string; scroll: number }
 interface RecordingNavigation { search: string; filter: 'all' | 'ready'; view: 'grid' | 'list'; order: 'recent' | 'name'; sidebar: boolean; scroll: number }
-interface EditorNavigation { tab: 'media' | 'audio' | 'text' | 'transitions' | 'drafts'; search: string; mediaFilter: 'all' | 'video' | 'image'; inspector: boolean; timelineHeight: number }
+interface EditorNavigation { tab: 'shorts' | 'captions' | 'media' | 'audio' | 'text' | 'transitions' | 'drafts'; search: string; mediaFilter: 'all' | 'video' | 'image'; inspector: boolean; timelineHeight: number }
 
 /** In-memory navigation only. Mutations still use fresh server revisions; unsaved
  * editor timelines and playback state never enter this cache. */

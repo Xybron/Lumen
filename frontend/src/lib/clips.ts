@@ -1,12 +1,12 @@
-import type { ClipAsset, ClipDraft, ClipDraftInput, ClipExport, ClipExportOptions, ClipSourceRef, ClipWorkspace } from '../../../shared/clips';
+import type { ClipAsset, ClipDraft, ClipDraftInput, ClipExport, ClipExportOptions, ClipShortsAnalysis, ClipSourceRef, ClipTranscript, ClipTranscriptStatus, ClipWorkspace } from '../../../shared/clips';
 
 export class ClipsRequestError extends Error {
   constructor(message: string, public status: number) { super(message); }
 }
-async function request<T>(path = '', method = 'GET', body?: unknown): Promise<T> {
+async function request<T>(path = '', method = 'GET', body?: unknown, timeoutMs?: number): Promise<T> {
   const response = await fetch(`/api/clips${path}`, {
     method, credentials: 'include',
-    ...(method === 'GET' ? { signal: AbortSignal.timeout(10000) } : {}),
+    ...(method === 'GET' || timeoutMs ? { signal: AbortSignal.timeout(timeoutMs ?? 10000) } : {}),
     ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
   if (!response.ok) {
@@ -17,6 +17,10 @@ async function request<T>(path = '', method = 'GET', body?: unknown): Promise<T>
 }
 export const clipsApi = {
   workspace: () => request<ClipWorkspace>(),
+  transcript: (recordingId: string) => request<{ status: ClipTranscriptStatus | null; transcript?: ClipTranscript }>(`/recordings/${encodeURIComponent(recordingId)}/transcript`, 'GET', undefined, 30000),
+  transcribe: (recordingId: string, retry = false) => request<ClipTranscriptStatus>(`/recordings/${encodeURIComponent(recordingId)}/transcript`, 'POST', retry ? { retry: true } : {}),
+  shorts: (recordingId: string) => request<{ analysis: ClipShortsAnalysis | null }>(`/recordings/${encodeURIComponent(recordingId)}/shorts`),
+  findShorts: (recordingId: string, focus = '') => request<ClipShortsAnalysis>(`/recordings/${encodeURIComponent(recordingId)}/shorts`, 'POST', focus.trim() ? { focus: focus.trim().slice(0, 200) } : {}, 180000),
   create: (recordingId: string, input: ClipDraftInput) => request<ClipDraft>('/drafts', 'POST', { recordingId, ...input }),
   save: (id: string, revision: number, input: ClipDraftInput) => request<ClipDraft>(`/drafts/${encodeURIComponent(id)}`, 'PUT', { revision, ...input }),
   remove: (id: string, revision: number) => request<{ ok: true }>(`/drafts/${encodeURIComponent(id)}`, 'DELETE', { revision }),
