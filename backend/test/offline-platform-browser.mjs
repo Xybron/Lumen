@@ -72,7 +72,7 @@ try {
   await page.getByText('Presentations, Notes, saved lyrics and scripture, uploaded media, Studio, recording and local outputs work without internet.', { exact: true }).waitFor();
   stationLost = true;
   await page.getByRole('button', { name: 'Check again', exact: true }).click();
-  await page.getByText('Station disconnected', { exact: true }).first().waitFor();
+  await page.getByText('Station not responding', { exact: true }).first().waitFor();
   stationLost = false; state = 'online';
   await page.getByRole('button', { name: 'Check again', exact: true }).click();
   await page.getByRole('button', { name: 'Connection status', exact: true }).waitFor({ state: 'hidden' });

@@ -2,6 +2,7 @@ import { Router, type RequestHandler } from 'express';
 import { requireSession } from './auth.js';
 import type { BroadcastSnapshot } from '../../shared/broadcast.js';
 import { ProductionError } from './production-store.js';
+import { internetFetch } from './internet-fetch.js';
 
 export type InternetState = 'unknown' | 'online' | 'offline';
 export interface ConnectivitySnapshot {
@@ -40,7 +41,7 @@ export class ConnectivityMonitor {
     if (this.closed || (this.checkedAt !== null && this.now() - this.checkedAt < MIN_CHECK_INTERVAL_MS)) return Promise.resolve(this.snapshot());
     const controller = this.controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.options.timeoutMs ?? 4_000);
-    const fetcher = this.options.fetch ?? fetch;
+    const fetcher = this.options.fetch ?? internetFetch;
     const work = (async () => {
       let online = false;
       try {

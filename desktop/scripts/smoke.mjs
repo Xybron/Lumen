@@ -276,10 +276,19 @@ async function launch(name) {
   pass(`${name}: ${mode} app boots and signs in to a fresh isolated station`);
   return dir;
 }
-async function close() {
+async function close({ byWindow = false } = {}) {
   if (!application) return;
   const oldBase = base;
-  await application.close();
+  if (byWindow) {
+    // As the operator does: close the main window and expect the whole app to end.
+    const child = application.process();
+    const exited = child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise(resolve => child.once('exit', resolve));
+    await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.isVisible())?.close());
+    let timer;
+    await Promise.race([exited, new Promise((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('Lumen kept running after its window was closed, with its station stopped')), 30000);
+    })]).finally(() => clearTimeout(timer));
+  } else await application.close();
   application = undefined;
   await until(async () => {
     try { await fetch(`${oldBase}/api/studio`, { signal: AbortSignal.timeout(750) }); return false; }
@@ -381,8 +390,7 @@ try {
   await importDialog.getByTestId('transfer-result').waitFor();
   assert.equal((await api('worship/songs')).find(value => value.id === song.id)?.title, song.title);
   await importDialog.press('Escape');
-  await page.getByRole('link', { name: 'Back to channels', exact: true }).click();
-  await page.getByRole('button', { name: 'Open Production Studio', exact: true }).click();
+  await page.getByRole('link', { name: 'Back to Studio', exact: true }).click();
   await page.getByRole('heading', { name: 'Production Studio', exact: true }).waitFor();
   pass('A second fresh installation imports the archive through Data settings');
 
@@ -494,9 +502,14 @@ try {
   await page.screenshot({ path: path.join(artifacts, 'desktop-notes.png') });
   await notes.getByRole('button', { name: 'Back to visual library', exact: true }).click();
   pass('Packaged Notes opens, previews text, updates and presents without closing the workspace');
-  await close();
+  // Studio guards its page while a camera, microphone or music is captured, and
+  // editors guard unsaved work. A quit cancelled by such a page used to leave
+  // Lumen running unseen with its station stopped, so the next launch showed a
+  // window where every control failed ("Failed to fetch").
+  await page.evaluate(() => window.addEventListener('beforeunload', event => { event.preventDefault(); event.returnValue = ''; }));
+  await close({ byWindow: true });
   assert.deepEqual(errors, [], 'No unhandled application page errors');
-  pass('Desktop shutdown closes the live engine and backend');
+  pass('Closing the window quits Lumen, its live engine and backend, even while a page guards its unload');
   validationStage = 'output-continuity';
   // Every phase retains the same floor; hardware-test artifacts never turn a
   // failed output check into a release qualification or a successful smoke run.

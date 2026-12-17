@@ -3,6 +3,7 @@ import { grantsFor, parseCookie, readSession, SESSION_COOKIE } from './auth.js';
 import { getDb } from './db.js';
 import { hashPassword, verifyPassword } from './pw.js';
 import { distribution } from '../../shared/distribution.js';
+import { internetFetch } from './internet-fetch.js';
 
 function fields(body: unknown, allowed: string[]): body is Record<string, unknown> {
   return !!body && typeof body === 'object' && !Array.isArray(body)
@@ -35,10 +36,10 @@ export async function changeAccountPassword(req: Request, res: Response) {
     if (next.length > 256) return res.status(400).json({ error: 'Use a password of 8–256 characters.' });
     try {
       const headers = { apikey: distribution.publishableKey, 'Content-Type': 'application/json' };
-      const signed = await fetch(`${distribution.url}/auth/v1/token?grant_type=password`, { method: 'POST', headers, body: JSON.stringify({ email: user.username, password: current }), signal: AbortSignal.timeout(6000) });
+      const signed = await internetFetch(`${distribution.url}/auth/v1/token?grant_type=password`, { method: 'POST', headers, body: JSON.stringify({ email: user.username, password: current }), signal: AbortSignal.timeout(6000) });
       const auth = await signed.json() as { access_token?: string; user?: { email?: string } };
       if (!signed.ok || !auth.access_token || auth.user?.email !== user.username) return res.status(400).json({ error: 'Your online password could not be verified. Sign in online again and retry.' });
-      const updated = await fetch(`${distribution.url}/auth/v1/user`, { method: 'PUT', headers: { ...headers, Authorization: `Bearer ${auth.access_token}` }, body: JSON.stringify({ password: next }), signal: AbortSignal.timeout(6000) });
+      const updated = await internetFetch(`${distribution.url}/auth/v1/user`, { method: 'PUT', headers: { ...headers, Authorization: `Bearer ${auth.access_token}` }, body: JSON.stringify({ password: next }), signal: AbortSignal.timeout(6000) });
       if (!updated.ok) return res.status(400).json({ error: 'Could not update your online password. Choose a different password and try again.' });
     } catch { return res.status(503).json({ error: 'Connect to the internet to change your account password. Your current local password still works.' }); }
   }

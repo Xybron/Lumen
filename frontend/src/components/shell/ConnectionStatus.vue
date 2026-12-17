@@ -7,7 +7,7 @@ defineProps<{ compact?: boolean }>();
 const connection = useConnectivityStore();
 const disconnected = computed(() => connection.stationStatus === 'offline');
 const visible = computed(() => connection.stationStatus !== 'online' || !connection.internetAvailable);
-const label = computed(() => disconnected.value ? 'Station disconnected' : connection.internetUnavailable ? 'Offline' : 'Connecting…');
+const label = computed(() => disconnected.value ? 'Station not responding' : connection.internetUnavailable ? 'Offline' : 'Connecting…');
 </script>
 
 <template>
@@ -20,7 +20,7 @@ const label = computed(() => disconnected.value ? 'Station disconnected' : conne
     </PopoverTrigger>
     <PopoverContent side="top" align="end" class="connection-details">
       <strong>{{ label }}</strong>
-      <p v-if="disconnected">This window cannot reach the Lumen station. Keep it open and reconnect to the station before saving or controlling output.</p>
+      <p v-if="disconnected">This window can’t reach the Lumen station, so saving and live controls are paused until it answers. This is separate from the internet. If it lasts more than a minute, quit and reopen Lumen on the production computer.</p>
       <p v-else-if="connection.internetStatus === 'checking'">Checking the station’s internet connection. Your local workspace remains available.</p>
       <p v-else>Presentations, Notes, saved lyrics and scripture, uploaded media, Studio, recording and local outputs work without internet.</p>
       <p v-if="!disconnected">Cloud listening, intelligent cleanup, online lyrics and social streaming need internet. Local listening works once its model is installed. Remote control and local Watch need a connection to the station’s network.</p>

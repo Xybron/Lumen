@@ -49,8 +49,13 @@ const webPreferences = () => ({
   partition: desktopSessionName, preload: path.join(__dirname, 'preload.cjs'),
 });
 
+let logLineStart = true;
 function log(value) {
-  const text = String(value);
+  // Every line is timestamped so a report can be matched to what happened then.
+  const stamp = `${new Date().toISOString()} `;
+  let text = String(value).replace(/\n(?=.)/g, `\n${stamp}`);
+  if (logLineStart && text) text = stamp + text;
+  if (text) logLineStart = text.endsWith('\n');
   if (logFile) void fs.appendFile(logFile, text).catch(() => {});
   if (smokeDirectory) process.stdout.write(text);
 }
@@ -180,6 +185,10 @@ async function launchBackend(runtime, port, stationDirectory) {
     ...(runtime.vad?{LUMEN_DESKTOP_VAD:runtime.vad}:{}),
     ...(runtime.soffice?{LUMEN_SOFFICE_PATH:runtime.soffice}:{}),
     PORT: String(port), HOST: '127.0.0.1', NODE_ENV: 'production',
+    // Node's 4 default workers serve all file I/O and every hostname lookup. A
+    // lookup on a network without internet can hang for tens of seconds; more
+    // workers keep the local station answering meanwhile.
+    UV_THREADPOOL_SIZE: '16',
   });
   const child = spawn(runtime.node, [bootstrap], { env, cwd: path.join(runtime.root, 'lumen'), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   backend = child;
@@ -262,12 +271,37 @@ async function start() {
   log(`[desktop] Lumen ready at ${origin}; station ${stationDirectory}\n`);
 }
 
+let relaunchAfterQuit = false;
+// Opening Lumen again (Dock icon, Start menu, a second launch) while it is still
+// closing must not bring back a window whose station has stopped: every control
+// would fail. Start a fresh Lumen once this one has exited instead.
+function reopen() {
+  if (quitting) {
+    if (!relaunchAfterQuit) { relaunchAfterQuit = true; app.relaunch(); log('[desktop] Lumen will open again once it has finished closing.\n'); }
+    return;
+  }
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show(); mainWindow.focus();
+}
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => { if (mainWindow && !mainWindow.isDestroyed()) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.show(); mainWindow.focus(); } });
+  // Pages guard their unload while sources are captured (Studio) or edits are
+  // unsaved, and Electron then cancels the close, and with it the quit, without
+  // a word. Once the operator has chosen to quit, the station has already
+  // stopped: let every page go, or Lumen keeps running unseen and the next
+  // launch shows a window that can reach nothing ("Failed to fetch").
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('will-prevent-unload', event => { if (quitting) event.preventDefault(); });
+  });
+  app.on('child-process-gone', (_event, details) => {
+    if (details.reason !== 'clean-exit') log(`[desktop] ${details.name || details.serviceName || details.type} process stopped: ${details.reason} (${details.exitCode})\n`);
+  });
+  app.on('second-instance', reopen);
   app.on('before-quit', event => { if (!quitting) { event.preventDefault(); void quit(); } });
   app.on('window-all-closed', () => { if (!quitting) void quit(); });
-  app.on('activate', () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show(); });
+  app.on('activate', reopen);
   void app.whenReady().then(start).catch(async error => {
     log(`[desktop] ${error.stack || error.message}\n`);
     await stopBackend();

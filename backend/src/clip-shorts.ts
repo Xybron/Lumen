@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { authoringRequest, type CloudAuthoring } from '../../shared/authoring-cloud.js';
 import { textAIKey } from './authoring-assist.js';
+import { internetFetch } from './internet-fetch.js';
 import type { ClipShortCandidate, ClipShortRange, ClipShortsAnalysis, ClipTranscript, ClipTranscriptWord } from '../../shared/clips.js';
 
 export interface TranscriptSentence { index: number; text: string; startMs: number; endMs: number; firstWord: number; lastWord: number }
@@ -199,7 +200,7 @@ export async function aiShorts(transcript: ClipTranscript, focus: string, ai: Sh
   let content: unknown, model = String(request.model);
   if (key) {
     model = ai.model ?? process.env.LUMEN_SHORTS_MODEL ?? process.env.LUMEN_TEXT_MODEL ?? model;
-    const response = await (ai.fetch ?? fetch)('https://api.openai.com/v1/chat/completions', {
+    const response = await (ai.fetch ?? internetFetch)('https://api.openai.com/v1/chat/completions', {
       method: 'POST', redirect: 'error', signal: AbortSignal.any([AbortSignal.timeout(120_000), ...(signal ? [signal] : [])]),
       headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ ...request, model }),
     });

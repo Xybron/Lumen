@@ -12,6 +12,7 @@ import { WorkspaceSettingsStore } from './workspace-settings.js';
 import type { StationWorkspace } from '../../shared/workspace.js';
 import { getDb } from './db.js';
 import { ProductionError } from './production-store.js';
+import { internetFetch } from './internet-fetch.js';
 
 const credentials = z.object({ email: z.string().trim().email().max(254).transform(v => v.toLowerCase()), password: z.string().min(8).max(256) });
 const signedSchema = z.object({ payload: z.string().max(16000), signature: z.string().max(200) });
@@ -167,7 +168,7 @@ export class DistributionAccess {
   };
   private async remote(endpoint: string, body?: unknown, token?: string, auth = false, method?: 'PUT'): Promise<any> {
     let response: globalThis.Response;
-    try { response = await fetch(`${distribution.url}/${auth ? 'auth/v1/' : 'functions/v1/lumen-distribution/'}${endpoint}`, {
+    try { response = await internetFetch(`${distribution.url}/${auth ? 'auth/v1/' : 'functions/v1/lumen-distribution/'}${endpoint}`, {
       method: method ?? (body === undefined ? 'GET' : 'POST'), headers: { apikey: distribution.publishableKey, 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(6000),
     }); } catch { throw new AccessError('Could not connect. Check your internet connection and try again.', 503); }
@@ -181,7 +182,7 @@ export class DistributionAccess {
     this.assertFeature('listen');
     let response: globalThis.Response;
     try {
-      response = await fetch(`${distribution.url}/functions/v1/lumen-listening/${action}`, {
+      response = await internetFetch(`${distribution.url}/functions/v1/lumen-listening/${action}`, {
         method:'POST', headers:{apikey:distribution.publishableKey,'Content-Type':'application/json'},
         body:JSON.stringify({deviceId:this.state.deviceId,secret:this.state.secret}),
         signal:AbortSignal.timeout(action==='token'?15000:6000),
@@ -215,7 +216,7 @@ export class DistributionAccess {
     authoringRequest(operation,input);
     let response:globalThis.Response;
     try {
-      response=await fetch(`${distribution.url}/functions/v1/lumen-authoring/generate`,{
+      response=await internetFetch(`${distribution.url}/functions/v1/lumen-authoring/generate`,{
         method:'POST',redirect:'error',headers:{apikey:distribution.publishableKey,'Content-Type':'application/json'},
         body:JSON.stringify({deviceId:this.state.deviceId,secret:this.state.secret,operation,input}),
         signal:AbortSignal.any([AbortSignal.timeout(125000),...(signal?[signal]:[])]),

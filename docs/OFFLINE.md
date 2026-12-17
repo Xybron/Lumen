@@ -14,17 +14,23 @@ stale station credentials.
 
 ## Connection status
 
-The navigation shows Offline, Connecting, or Station disconnected only when
-attention is needed. It stays hidden when online and never floats over workspace
-controls. Click the indicator for details and Check again. It does not appear
-on audience, engine, or virtual output pages. Status uses bounded HTTPS checks
-from the station to two independent connectivity endpoints; these send no user
-content or credentials. Checks begin after the local server has started, repeat
-approximately every 20 seconds, and are shared across windows. The UI polls the
-station separately and retries failed station reads. A captive portal does not
-count as internet access. Restrictive networks blocking both check endpoints may
-be reported as offline; allow `www.gstatic.com/generate_204` or
-`cp.cloudflare.com/generate_204` when those networks should offer cloud features.
+The navigation shows Offline, Connecting, or Station not responding only when
+attention is needed. Station not responding means this window cannot reach the
+Lumen station itself, which is separate from internet access. It stays hidden
+when online and never floats over workspace controls. Click the indicator for
+details and Check again. It does not appear on audience, engine, or virtual
+output pages. Status uses bounded HTTPS checks from the station to two
+independent connectivity endpoints; these send no user content or credentials.
+Checks begin after the local server has started, repeat approximately every 20
+seconds, and are shared across windows. On a network that is connected but has
+no internet, hostname lookups can hang for tens of seconds; the station keeps at
+most one lookup per host outstanding and gives up at each check's deadline, so
+local work never waits behind them. The UI polls the station separately and
+repeats a station read once when a network change cuts it off. A captive portal
+does not count as internet access. Restrictive networks blocking both check
+endpoints may be reported as offline; allow `www.gstatic.com/generate_204` or
+`cp.cloudflare.com/generate_204` when those networks should offer cloud
+features.
 
 The browser's online/offline hint alone never disables local station commands.
 Cloud team sync runs on the client device, so its connection can differ from the

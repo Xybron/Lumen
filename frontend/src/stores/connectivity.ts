@@ -34,9 +34,18 @@ export const useConnectivityStore = defineStore('connectivity', () => {
     let next = 15000;
     pending = (async () => {
       try {
-        let response = await fetch(force ? '/api/connectivity/check' : '/api/connectivity', {
-          method: force ? 'POST' : 'GET', credentials: 'include', cache: 'no-store', signal: request.signal,
-        });
+        let response: Response;
+        try {
+          response = await fetch(force ? '/api/connectivity/check' : '/api/connectivity', {
+            method: force ? 'POST' : 'GET', credentials: 'include', cache: 'no-store', signal: request.signal,
+          });
+        } catch (error) {
+          // Forced checks follow network changes, which can cut off even a request
+          // to this computer. Confirm with a plain status read before reporting
+          // the station unreachable.
+          if (!force || request.signal.aborted) throw error;
+          response = await fetch('/api/connectivity', { credentials: 'include', cache: 'no-store', signal: request.signal });
+        }
         // Public contribution/mobile pages use a separate pairing session.
         // An expired operator login is not a station outage either.
         if (response.status === 401 || response.status === 403) response = await fetch('/api/connectivity', {

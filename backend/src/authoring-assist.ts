@@ -12,6 +12,7 @@ import { WebSongDiscovery } from './web-song-discovery.js';
 import { pastedLyricURL, type readLyricPage } from './lyric-web-page.js';
 import type { CleanupAction, CleanupResult, OnlineSong, OnlineSongPreview } from '../../shared/authoring.js';
 import { CatalogueMatcher, baseTitle, catalogueQuery, catalogueWords, recordingTitle, similarity } from './catalogue-match.js';
+import { internetFetch } from './internet-fetch.js';
 
 const normalize = (s: string) => s.normalize('NFKC').toLocaleLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const heading = /^(?:\[([^\]]{1,80})\]|((?:verse|chorus|pre[- ]?chorus|bridge|refrain|intro|outro|interlude|tag)(?:\s+\d+)?):?)$/i;
@@ -71,7 +72,7 @@ export class AuthoringAssist {
   private web: WebSongDiscovery;
   constructor(options: Dependencies = {}) {
     this.assertAI = options.assertAI ?? (() => {});
-    this.fetcher = options.fetch ?? fetch; this.key = options.key ?? assemblyKey;
+    this.fetcher = options.fetch ?? internetFetch; this.key = options.key ?? assemblyKey;
     this.openAIKey = options.openAIKey ?? (options.key ? async () => '' : textAIKey);
     this.remote = options.remote; this.spell = options.spell;
     this.model = options.model ?? process.env.LUMEN_TEXT_MODEL;
