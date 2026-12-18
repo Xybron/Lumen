@@ -41,6 +41,7 @@ const LayerElementTextStyleSchema = z.object({
 export const ScriptureLayerDesignSchema = z.object({
   layout: z.enum(['stack', 'split', 'header']).optional(),
   referenceFormat: z.enum(['full', 'split', 'numbers']).optional(),
+  bookNames: z.enum(['full', 'short']).optional(),
   referenceWidth: z.number().finite().min(10).max(60).optional(),
   gap: z.number().finite().min(0).max(100).optional(),
   body: LayerElementTextStyleSchema.optional(), reference: LayerElementTextStyleSchema.optional(), version: LayerElementTextStyleSchema.optional(),

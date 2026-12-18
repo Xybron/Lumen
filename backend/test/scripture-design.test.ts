@@ -7,18 +7,46 @@ import type { SceneLayer } from '../../shared/production.js';
 const item: Item = { id: 'cue_test', type: 'scripture', durationMs: 0, body: 'Go ye therefore, and teach all nations, baptizing them in the name of the Father, and of the Son, and of the Holy Ghost.', reference: 'Matthew 28:19–20 · KJV', subtitle: 'King James Version' };
 const layer = (patch: Partial<SceneLayer> = {}): SceneLayer => ({ ...initialProduction().scenes[0].layers[0], ...scripturePreset('broadcast'), ...patch });
 const measure = (text: string, style: ScriptureStyle) => text.length * style.fontSize * .55 + Math.max(0, text.length - 1) * (style.letterSpacing ?? 0);
+const plain = (text: string) => text.replace(/\u00a0/gu, ' ');
 
 test('reference formatting separates the Bible version, preserving numbered and multiword books', () => {
   for (const book of ['Matthew', '1 Corinthians', 'Song of Solomon', '1 Jean', '雅各書']) {
     const cue = { ...item, reference: `${book} 3:1–12 · NIV` };
-    assert.equal(scriptureContent(cue).reference, `${book} 3:1–12`);
-    assert.equal(scriptureContent(cue, 'split').reference, `3:1–12\n${book}`);
+    assert.equal(plain(scriptureContent(cue).reference), `${book} 3:1–12`);
+    assert.equal(plain(scriptureContent(cue, 'split').reference), `3:1–12\n${book}`);
     assert.equal(scriptureContent(cue, 'numbers').reference, '3:1–12');
     assert.equal(scriptureContent(cue).version, 'NIV');
   }
   assert.equal(scriptureContent({ ...item, reference: 'Psalm 23' }).version, '');
   assert.equal(scriptureContent({ ...item, reference: 'Psalm 23' }, 'numbers').reference, 'Psalm 23');
   assert.equal(scriptureContent(item).attribution, item.subtitle);
+});
+
+test('short book names fit the split reference column and numbered books stay on one line', () => {
+  const cite = (reference: string) => ({ ...item, reference }), nb = '\u00a0';
+  assert.equal(scriptureContent(cite('Revelation 1:1 · NKJV'), 'split', 'short').reference, '1:1\nRev');
+  assert.equal(scriptureContent(cite('1 Samuel 3:4–10 · NKJV'), 'split', 'short').reference, `3:4–10\n1${nb}Sam`);
+  assert.equal(scriptureContent(cite('1 Samuel 3:4 · NKJV'), 'split').reference, `3:4\n1${nb}Samuel`);
+  assert.equal(scriptureContent(cite('Song of Solomon 2:1 · KJV'), 'full', 'short').reference, 'Song 2:1');
+  assert.equal(scriptureContent(cite('Psalms 23'), 'split', 'short').reference, 'Ps 23');
+  assert.equal(scriptureContent(cite('2 thessalonians 3:3'), 'full', 'short').reference, `2${nb}Thess 3:3`);
+  assert.equal(scriptureContent(cite('John 3:16 · KJV'), 'split', 'short').reference, '3:16\nJohn');
+  assert.equal(scriptureContent(cite('1 Jean 3:1 · LSG'), 'split', 'short').reference, `3:1\n1${nb}Jean`);
+  const reference = (cue: Item, patch: Partial<SceneLayer['scripture']> = {}, width = 900) => {
+    const design = layer(); design.scripture = { ...design.scripture, ...patch };
+    return layoutScripture(cue, design, width, 260, measure).blocks.find(block => block.key === 'reference')!;
+  };
+  assert.deepEqual(reference(cite('Revelation 1:1 · NKJV')).lines, ['1:1', 'Rev'], 'the split layout defaults to short names');
+  assert.deepEqual(reference(cite('1 Thessalonians 5:16 · NKJV')).lines, ['5:16', `1${nb}Thess`]);
+  assert.deepEqual(reference(cite('Revelation 1:1 · NKJV'), { layout: 'stack', referenceFormat: 'full' }).lines, ['Revelation 1:1']);
+  // Full names shrink a little instead of splitting a word or a numbered book.
+  for (const [cue, lines, width] of [['Revelation 1:1', ['1:1', 'Revelation'], 900], ['1 Samuel 3:4', ['3:4', `1${nb}Samuel`], 900],
+    ['1 Thessalonians 5:16', ['5:16', `1${nb}Thessalonians`], 1400]] as const) {
+    const block = reference(cite(`${cue} · NKJV`), { bookNames: 'full' }, width);
+    assert.deepEqual(block.lines, lines);
+    assert.ok(block.style.fontSize < 44 || width > 900, 'the 900px column needs smaller text, not a split word');
+    assert.ok(block.lines.every(line => measure(line, block.style) <= block.width + .001));
+  }
 });
 
 test('all visibility combinations fit independently and leave shared Scripture content untouched', () => {

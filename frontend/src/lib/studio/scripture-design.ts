@@ -1,7 +1,8 @@
-import type { SceneLayer, ScriptureElement } from '../../../../shared/production';
+import type { SceneLayer, ScriptureElement, ScriptureLayerDesign } from '../../../../shared/production';
 import type { Item } from '../../types';
 import { resolveTextPadding } from './text-padding';
 import { fitTextGroup, type ElementTextStyle, type LayerTextBlock, type MeasureElementText } from './layer-text-layout';
+import { keepBookTogether, shortBookName } from './scripture-book-names';
 
 export type ScriptureStyle = ElementTextStyle;
 export function scriptureStyle(layer: SceneLayer, element: ScriptureElement): ScriptureStyle {
@@ -13,16 +14,25 @@ export function scriptureStyle(layer: SceneLayer, element: ScriptureElement): Sc
     color: layer.color, align: layer.align, ...layer.scripture?.[element] };
 }
 
+/** The narrow reference column of a split layout reads best with short book names. */
+export function scriptureBookNames(design: ScriptureLayerDesign = {}): NonNullable<ScriptureLayerDesign['bookNames']> {
+  return design.bookNames ?? (design.layout === 'split' ? 'short' : 'full');
+}
+
 /** Worship cues use “Book chapter:verse · VERSION”. Attribution is separate. */
-export function scriptureContent(item: Item, format: 'full' | 'split' | 'numbers' = 'full') {
+export function scriptureContent(item: Item, format: ScriptureLayerDesign['referenceFormat'] = 'full', bookNames: ScriptureLayerDesign['bookNames'] = 'full') {
   const raw = (item.reference || item.title || '').trim();
   const separator = raw.lastIndexOf(' · ');
   const reference = separator < 0 ? raw : raw.slice(0, separator);
   const version = separator < 0 ? '' : raw.slice(separator + 3).trim();
   // Match the final chapter/verse segment, leaving numbered and multiword book names intact.
-  const match = reference.match(/^(.*?)\s+(\d+:\d+.*)$/u);
+  const verse = reference.match(/^(.*?)\s+(\d+:\d+.*)$/u);
+  const citation = verse ?? reference.match(/^(.*?)\s+(\d+(?:\s*[-–]\s*\d+)?)$/u);
+  const named = citation?.[1] ?? reference;
+  const book = keepBookTogether(bookNames === 'short' ? shortBookName(named) : named);
+  const full = citation ? `${book} ${citation[2]}` : book;
   return { body: item.body?.trim() ?? '', version,
-    reference: !match || format === 'full' ? reference : format === 'numbers' ? match[2] : `${match[2]}\n${match[1]}`,
+    reference: !verse || format === 'full' ? full : format === 'numbers' ? verse[2] : `${verse[2]}\n${book}`,
     attribution: item.id.startsWith('cue_') ? item.subtitle?.trim() ?? '' : '' };
 }
 
@@ -31,7 +41,7 @@ export interface ScriptureLayout { blocks: ScriptureBlock[]; insets: ReturnType<
 type Measure = MeasureElementText;
 /** Shared by the canvas and DOM posters. Each column fits independently. */
 export function layoutScripture(item: Item, layer: SceneLayer, width: number, height: number, measure: Measure): ScriptureLayout {
-  const design = layer.scripture ?? {}, content = scriptureContent(item, design.referenceFormat);
+  const design = layer.scripture ?? {}, content = scriptureContent(item, design.referenceFormat, scriptureBookNames(design));
   const insets = resolveTextPadding(width, height, layer.textPadding, 'overlay');
   const w = Math.max(1, width - insets.left - insets.right), h = Math.max(1, height - insets.top - insets.bottom);
   const styles = { body: scriptureStyle(layer, 'body'), reference: scriptureStyle(layer, 'reference'), version: scriptureStyle(layer, 'version') };

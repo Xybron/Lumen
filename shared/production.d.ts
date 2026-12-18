@@ -152,6 +152,7 @@ export interface LyricsLayerDesign {
 export interface ScriptureLayerDesign {
   layout?: 'stack' | 'split' | 'header';
   referenceFormat?: 'full' | 'split' | 'numbers';
+  bookNames?: 'full' | 'short'; // unset: short in the split layout's narrow column, full elsewhere
   referenceWidth?: number; // percent of usable width in split layout
   gap?: number; // design pixels
   body?: ScriptureTextStyle;
