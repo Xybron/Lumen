@@ -3,10 +3,11 @@ import { watch } from 'vue';
 import { useIdentityStore } from './identity';
 import type { ClipWorkspace } from '../../../shared/clips';
 import type { MediaLibraryAsset } from '@/lib/media-library';
+import type { EditorPanel } from '@/lib/clip-editor';
 
 interface MediaSnapshot { assets: MediaLibraryAsset[]; warning: string; scroll: number }
 interface RecordingNavigation { search: string; filter: 'all' | 'ready'; view: 'grid' | 'list'; order: 'recent' | 'name'; sidebar: boolean; scroll: number }
-interface EditorNavigation { tab: 'shorts' | 'captions' | 'media' | 'audio' | 'text' | 'transitions' | 'drafts'; search: string; mediaFilter: 'all' | 'video' | 'image'; inspector: boolean; timelineHeight: number }
+interface EditorNavigation { panel: EditorPanel | null; search: string; mediaFilter: 'all' | 'video' | 'image'; timelineHeight: number }
 
 /** In-memory navigation only. Mutations still use fresh server revisions; unsaved
  * editor timelines and playback state never enter this cache. */

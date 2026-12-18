@@ -12,7 +12,7 @@ import { runClipMedia } from '../src/clip-media.js';
 import {
   exportTimelineArguments, MAX_TIMELINE_INPUTS, parseTimelineMediaInfo,
   prepareTimelineText, timelineDuration, timelineSchema, timelineSourceKey,
-  validateTimelineSources, type ResolvedTimelineSource,
+  validateTimelineSources, VOICE_FILTER, type ResolvedTimelineSource,
 } from '../src/clip-timeline.js';
 
 const execute = promisify(execFile);
@@ -101,6 +101,30 @@ test('timeline export arguments bound resources, preserve opaque paths and keep 
   assert.doesNotMatch(graph, /\[0:a:0\]/);
   assert.equal(args.at(-1), '/safe/export.mp4');
   assert.throws(() => exportTimelineArguments(timeline(), '16:9', sources, 'relative.mp4'), /absolute/);
+});
+
+test('clean voice touches only the sermon recording, and even loudness replaces the limiter', () => {
+  const media = new Map<string, ResolvedTimelineSource>([
+    ['recording:rec_test', { ...metadata.get('recording:rec_test')!, path: '/safe/service.webm' }],
+    ['asset:asset_music', { kind: 'audio', durationMs: 10_000, width: 0, height: 0, hasAudio: true, path: '/safe/music.mp3' }],
+  ]);
+  const music = baseItem({ id: 'item_music', name: 'Music', kind: 'audio', source: { kind: 'asset', id: 'asset_music' }, muted: false });
+  const document: ClipTimeline = { ...timeline([baseItem({ muted: false })]) };
+  document.tracks = [...document.tracks, { id: 'track_audio', name: 'Music', kind: 'audio', muted: false, hidden: false, locked: false, items: [music] }];
+  const graphFor = (sound?: ClipTimeline['sound']) => {
+    const args = exportTimelineArguments({ ...document, sound }, '16:9', media, '/safe/export.mp4');
+    return args[args.indexOf('-filter_complex') + 1];
+  };
+  const plain = graphFor();
+  assert.doesNotMatch(plain, /afftdn|loudnorm/);
+  assert.match(plain, /alimiter=level=false\[audio\]/);
+  const cleaned = graphFor({ voice: true, loudness: true });
+  assert.equal(cleaned.split(VOICE_FILTER).length - 1, 1, 'Only the sermon recording is cleaned, never the music.');
+  assert.match(cleaned, /loudnorm=I=-14:TP=-1:LRA=11,aformat=sample_rates=48000:channel_layouts=stereo\[audio\]/);
+  assert.doesNotMatch(cleaned, /alimiter/);
+  assert.equal(timelineSchema.safeParse({ ...document, sound: { voice: true, loudness: false } }).success, true);
+  assert.equal(timelineSchema.safeParse({ ...document, sound: { voice: 'yes' } }).success, false);
+  assert.equal(timelineSchema.safeParse({ ...document, sound: { reverb: true } }).success, false, 'Unknown sound options are refused.');
 });
 
 test('text preparation escapes markup, wraps text and writes only worker-private bounded PNGs', async () => {

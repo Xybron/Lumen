@@ -26,9 +26,21 @@ test('clip input rejects invalid trims, NaN, arbitrary settings and path fields'
 });
 
 test('all supported frame presets match browser cover and contain geometry', () => {
-  assert.equal(clipVideoFilter(settings), 'scale=1080:1920:force_original_aspect_ratio=increase:force_divisible_by=2,crop=1080:1920:(iw-ow)*0.75:(ih-oh)*0.5,setsar=1');
-  assert.match(clipVideoFilter({ ...settings, format: '1:1' }), /^scale=1080:1080:.*crop=1080:1080:/);
-  assert.match(clipVideoFilter({ ...settings, format: '16:9' }), /^scale=1920:1080:.*crop=1920:1080:/);
+  // Cover crops the source to the frame's shape at the chosen position, then scales only that:
+  // the same part of the picture CSS object-fit: cover shows.
+  const frames = [['9:16', 1080, 1920], ['1:1', 1080, 1080], ['16:9', 1920, 1080]] as const;
+  for (const [format, width, height] of frames) for (const [positionX, positionY] of [[.75, .5], [0, 1], [.5, .25]]) {
+    const filter = clipVideoFilter({ ...settings, format, positionX, positionY });
+    const parts = /^crop=w='(.+?)':h='(.+?)':x='(.+?)':y='(.+?)',scale=(\d+):(\d+),setsar=1$/.exec(filter);
+    assert.ok(parts, filter);
+    assert.deepEqual([Number(parts[5]), Number(parts[6])], [width, height]);
+    for (const [iw, ih] of [[1920, 1080], [1280, 720], [3840, 2160], [1080, 1920], [1440, 1080]]) {
+      const value = (expression: string, ow = 0, oh = 0) => Function('iw', 'ih', 'ow', 'oh', 'min', `return ${expression}`)(iw, ih, ow, oh, Math.min) as number;
+      const ow = value(parts[1]!), oh = value(parts[2]!), x = value(parts[3]!, ow, oh), y = value(parts[4]!, ow, oh);
+      const scale = Math.max(width / iw, height / ih), shownWidth = width / scale, shownHeight = height / scale;
+      for (const [actual, expected] of [[ow, shownWidth], [oh, shownHeight], [x, (iw - shownWidth) * positionX], [y, (ih - shownHeight) * positionY]]) assert.ok(Math.abs(actual! - expected!) < .01, `${format} ${iw}x${ih}: ${actual} vs ${expected}`);
+    }
+  }
   assert.equal(clipVideoFilter({ ...settings, fit: 'contain' }), 'scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1');
 });
 

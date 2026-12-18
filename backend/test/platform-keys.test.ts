@@ -79,6 +79,8 @@ test('the list opens on the page you are on and search finds keys on any page', 
   assert.equal(shortcutSectionFor('dashboard', 'lyrics', true), 'studio', 'Multiview is open over the page');
   assert.equal(shortcutSectionFor('studio', null), 'studio');
   assert.equal(shortcutSectionFor('clip-editor', null), 'clips');
+  assert.equal(shortcutSectionFor('short-editor', null), 'shorts');
+  assert.equal(shortcutSectionFor('shorts-studio', null), 'library');
   assert.equal(shortcutSectionFor('recordings', null), 'library');
   assert.equal(shortcutSectionFor('settings', null), 'dock');
   const sections = shortcutSections('pc');

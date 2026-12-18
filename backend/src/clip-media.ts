@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { setPriority } from 'node:os';
+import { availableParallelism, setPriority } from 'node:os';
 import ffmpeg from 'ffmpeg-static';
 import { z } from 'zod';
 import type { ClipExportOptions, ClipFormat, ClipSettings } from '../../shared/clips.js';
@@ -30,16 +30,20 @@ export function clipExportDimensions(format: ClipFormat, options?: ClipExportOpt
   if (normalizeClipExportOptions(options).resolution === '1080p') return CLIP_SIZES[format];
   return format === '16:9' ? [1280, 720] : format === '9:16' ? [720, 1280] : [720, 720];
 }
+/** Worker threads for one export: one while anything live could need the machine, else up to four. */
+export function clipExportThreads(live: boolean) {
+  return live ? 1 : Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)));
+}
 /** Codec/muxer tail only; the caller chooses its verified stream maps and duration. */
-export function clipOutputArguments(output: string, options?: ClipExportOptions): string[] {
+export function clipOutputArguments(output: string, options?: ClipExportOptions, threads = 1): string[] {
   const profile = clipExportProfile(options);
   const args: string[] = [];
   if (profile.video) {
-    if (profile.container === 'webm') args.push('-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '6', '-b:v', '0', '-crf', '32');
+    if (profile.container === 'webm') args.push('-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '6', '-b:v', '0', '-crf', '32', ...(threads > 1 ? ['-row-mt', '1'] : []));
     else args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23');
     args.push('-pix_fmt', 'yuv420p', '-r', '30');
   } else args.push('-vn');
-  args.push('-threads', '1');
+  args.push('-threads', String(Math.max(1, Math.round(threads))));
   if (profile.container === 'webm') args.push('-c:a', 'libopus', '-b:a', '160k');
   else if (profile.container === 'mp3') args.push('-c:a', 'libmp3lame', '-b:a', '192k');
   else if (profile.container === 'wav') args.push('-c:a', 'pcm_s16le');
@@ -56,20 +60,21 @@ export function clipVideoFilter(settings: ClipSettings, options?: ClipExportOpti
   if (settings.fit === 'contain') {
     return `scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1`;
   }
-  return `scale=${width}:${height}:force_original_aspect_ratio=increase:force_divisible_by=2,crop=${width}:${height}:(iw-ow)*${settings.positionX}:(ih-oh)*${settings.positionY},setsar=1`;
+  // Crop the visible region first, then scale only that.
+  return `crop=w='min(iw,ih*${width}/${height})':h='min(ih,iw*${height}/${width})':x='(iw-ow)*${settings.positionX}':y='(ih-oh)*${settings.positionY}',scale=${width}:${height},setsar=1`;
 }
 
-export function exportArguments(input: string, output: string, settings: ClipSettings, options?: ClipExportOptions, hasAudio = true) {
-  const profile = clipExportProfile(options);
+export function exportArguments(input: string, output: string, settings: ClipSettings, options?: ClipExportOptions, hasAudio = true, threads = 1) {
+  const profile = clipExportProfile(options), workers = String(Math.max(1, Math.round(threads)));
   const args = [
-    '-hide_banner', '-nostdin', '-y', '-threads', '1',
+    '-hide_banner', '-nostdin', '-y', '-threads', workers,
     '-ss', (settings.inMs / 1000).toFixed(3), '-i', input,
   ];
   if (!profile.video && !hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo');
   args.push('-t', ((settings.outMs - settings.inMs) / 1000).toFixed(3));
   if (profile.video) args.push('-map', '0:v:0', '-map', '0:a:0?', '-vf', clipVideoFilter(settings, options));
   else args.push('-map', hasAudio ? '0:a:0' : '1:a:0');
-  return [...args, '-sn', '-dn', '-filter_threads', '1', '-filter_complex_threads', '1', ...clipOutputArguments(output, options)];
+  return [...args, '-sn', '-dn', '-filter_threads', workers, '-filter_complex_threads', workers, ...clipOutputArguments(output, options, threads)];
 }
 
 export function clipExportMatches(stderr: string, format: ClipFormat, options: ClipExportOptions | undefined, expectedDurationMs: number): boolean {

@@ -26,6 +26,8 @@ export class RecordingStore {
       try {
         const r: SavedRecording = JSON.parse(await fs.readFile(path.join(this.dir, name, 'recording.json'), 'utf8'));
         if (r.id !== name) continue;
+        // Older recordings kept the engine's fractional milliseconds; clip projects need whole ones.
+        if (Number.isFinite(r.durationMs)) r.durationMs = Math.round(r.durationMs);
         if (['starting', 'recording', 'stopping', 'finalizing'].includes(r.status)) {
           r.status = 'interrupted'; r.error = 'Station restarted. Saved chunks can be recovered.';
           // A crash between chunk fsync and metadata commit must not lose the
@@ -122,7 +124,7 @@ export class RecordingStore {
       const r = this.require(id);
       if (r.status === 'complete' || r.status === 'finalizing' || this.finalizing.has(id)) return;
       if (!r.nextChunk) throw new ProductionError(409, 'No recorded media has arrived yet.');
-      if (durationMs !== undefined) r.durationMs = durationMs;
+      if (durationMs !== undefined) r.durationMs = Math.round(durationMs);
       r.status = 'finalizing'; r.error = undefined;
       await this.persist(r); this.changed();
       // The request acknowledges the queued finalization. MediaRecorder chunks

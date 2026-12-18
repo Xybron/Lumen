@@ -14,7 +14,9 @@ export const PREVIEW_CACHE_BYTES = 128 * 1024 * 1024;
 const MAX_SOURCE_MS = 24 * 60 * 60 * 1000;
 const INPUT_FORMATS = 'mov,matroska,webm,mp3,wav,ogg,flac,aac';
 const generatedName = /^[a-f0-9]{64}\.(?:jpg|png)$/;
-export type ClipPreviewType = 'frame' | 'waveform';
+/** frame: a 192×108 timeline tile · still: a 640×360 poster · waveform: 30 s of sound. */
+export type ClipPreviewType = 'frame' | 'still' | 'waveform';
+const FRAME_SIZE = { frame: [192, 108], still: [640, 360] } as const;
 export interface ClipPreviewSource {
   path: string;
   kind: 'video' | 'audio' | 'image';
@@ -60,8 +62,8 @@ export async function createClipPreviews(options: {
   const deleting = new Set<string>(), owners = new Map<string, string>();
   const sourceKey = (source: ClipSourceRef) => `${source.kind}:${source.id}`;
   let closed = false, cacheBytes = 0, cacheWrites: Promise<unknown> = Promise.resolve();
-  const mimeFor = (type: ClipPreviewType) => type === 'frame' ? 'image/jpeg' as const : 'image/png' as const;
-  const filenameFor = (job: Pick<ClipPreviewJob, 'key' | 'type'>) => path.join(dir, `${job.key}.${job.type === 'frame' ? 'jpg' : 'png'}`);
+  const mimeFor = (type: ClipPreviewType) => type === 'waveform' ? 'image/png' as const : 'image/jpeg' as const;
+  const filenameFor = (job: Pick<ClipPreviewJob, 'key' | 'type'>) => path.join(dir, `${job.key}.${job.type === 'waveform' ? 'png' : 'jpg'}`);
   function remember<K, V>(map: Map<K, V>, key: K, value: V, maximum: number) {
     map.delete(key); map.set(key, value);
     while (map.size > maximum) map.delete(map.keys().next().value!);
@@ -98,7 +100,7 @@ export async function createClipPreviews(options: {
   await evict();
 
   async function request(source: ClipSourceRef, type: ClipPreviewType, atMs: number): Promise<ClipPreviewResult> {
-    if (!source || Object.keys(source).some(key => key !== 'kind' && key !== 'id') || !['recording', 'asset'].includes(source.kind) || typeof source.id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/.test(source.id) || !['frame', 'waveform'].includes(type) || !Number.isInteger(atMs) || atMs < 0 || atMs > MAX_SOURCE_MS) {
+    if (!source || Object.keys(source).some(key => key !== 'kind' && key !== 'id') || !['recording', 'asset'].includes(source.kind) || typeof source.id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/.test(source.id) || !['frame', 'still', 'waveform'].includes(type) || !Number.isInteger(atMs) || atMs < 0 || atMs > MAX_SOURCE_MS) {
       throw new ClipPreviewError(422, 'Choose a valid source, preview type and time.');
     }
     if (closed) return { status: 'unavailable', reason: 'shutting-down' };
@@ -106,14 +108,14 @@ export async function createClipPreviews(options: {
     const resolved = await resolveSource({ kind: source.kind, id: source.id });
     if (closed) return { status: 'unavailable', reason: 'shutting-down' };
     if (!resolved || !path.isAbsolute(resolved.path)) throw new ClipPreviewError(404, 'The requested media is unavailable.');
-    if (resolved.kind === 'image') return { status: 'unavailable', reason: type === 'frame' ? 'not-video' : 'not-audio' };
-    if (type === 'frame' && resolved.kind !== 'video') return { status: 'unavailable', reason: 'not-video' };
+    if (resolved.kind === 'image') return { status: 'unavailable', reason: type === 'waveform' ? 'not-audio' : 'not-video' };
+    if (type !== 'waveform' && resolved.kind !== 'video') return { status: 'unavailable', reason: 'not-video' };
     const stat = await fs.lstat(resolved.path);
     if (closed) return { status: 'unavailable', reason: 'shutting-down' };
     if (deleting.has(sourceKey(source))) throw new ClipPreviewError(404, 'The requested media is being removed.');
     if (!stat.isFile() || stat.isSymbolicLink()) throw new ClipPreviewError(404, 'The requested media is unavailable.');
     const identity = createHash('sha256').update(JSON.stringify([source.kind, source.id, stat.size, stat.mtimeMs, stat.ctimeMs])).digest('hex');
-    const quantized = Math.floor(atMs / (type === 'frame' ? PREVIEW_FRAME_MS : PREVIEW_WAVEFORM_MS)) * (type === 'frame' ? PREVIEW_FRAME_MS : PREVIEW_WAVEFORM_MS);
+    const quantum = type === 'waveform' ? PREVIEW_WAVEFORM_MS : PREVIEW_FRAME_MS, quantized = Math.floor(atMs / quantum) * quantum;
     const key = createHash('sha256').update(`${identity}:${type}:${quantized}:v1`).digest('hex');
     const job: ClipPreviewJob = { id: key, key, identity, source: { ...source }, type, atMs: quantized, resolved };
     const cacheName = path.basename(filenameFor(job)), cached = files.get(cacheName);
@@ -199,19 +201,20 @@ export async function createClipPreviews(options: {
       if (job.type === 'waveform' && !info.hasAudio) { noteUnavailable(job.key, 'no-audio'); return; }
       if (stop()) return;
       const common = ['-hide_banner', '-nostdin', '-y', '-threads', '1', '-protocol_whitelist', 'file,pipe', '-format_whitelist', INPUT_FORMATS, '-ss', (job.atMs / 1000).toFixed(3), '-i', resolved.path];
-      const args = job.type === 'frame' ? [
+      const [frameWidth, frameHeight] = job.type === 'waveform' ? [3000, 64] : FRAME_SIZE[job.type];
+      const args = job.type !== 'waveform' ? [
         ...common, '-map', '0:v:0', '-an', '-sn', '-dn', '-frames:v', '1',
-        '-vf', 'scale=192:108:force_original_aspect_ratio=decrease,pad=192:108:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1',
-        '-filter_threads', '1', '-threads', '1', '-q:v', '4', '-update', '1', '-f', 'image2', partial,
+        '-vf', `scale=${frameWidth}:${frameHeight}:force_original_aspect_ratio=decrease,pad=${frameWidth}:${frameHeight}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1`,
+        '-filter_threads', '1', '-threads', '1', '-q:v', job.type === 'still' ? '3' : '4', '-update', '1', '-f', 'image2', partial,
       ] : [
         ...common, '-t', '30', '-sn', '-dn',
         '-filter_complex', '[0:a:0]atrim=duration=30,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,apad=whole_dur=30,atrim=duration=30,showwavespic=s=3000x64:split_channels=1:colors=0x70c9e5|0x70c9e5:scale=sqrt:draw=full,format=rgba[wave]',
         '-map', '[wave]', '-filter_complex_threads', '1', '-threads', '1', '-frames:v', '1', '-update', '1', '-f', 'image2', '-c:v', 'png', partial,
       ];
-      if (!await run(args, job.type === 'frame' ? 20_000 : 30_000) || stop()) return;
+      if (!await run(args, job.type === 'waveform' ? 30_000 : 20_000) || stop()) return;
       const image = await sharp(partial, { limitInputPixels: 3000 * 108 }).metadata();
       if (stop()) return;
-      if (image.width !== (job.type === 'frame' ? 192 : 3000) || image.height !== (job.type === 'frame' ? 108 : 64)) throw new Error('Preview dimensions did not verify.');
+      if (image.width !== frameWidth || image.height !== frameHeight) throw new Error('Preview dimensions did not verify.');
       const outputStat = await fs.stat(partial);
       if (outputStat.size <= 0 || outputStat.size > 2 * 1024 * 1024) throw new Error('Preview exceeded its bounded image size.');
       await cacheSerial(async () => {

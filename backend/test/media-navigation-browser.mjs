@@ -163,8 +163,9 @@ try {
   checks.push('Layer reference selects Preview only; Program and pinned output links only reveal controls');
   await navigate(targetUrl(`/recordings/${recordingId}/editor?draft=${draft.id}&item=image_item&play=1`));
   await until(() => page.locator('[data-item-id="image_item"]').getAttribute('aria-pressed').then(value => value === 'true'), 'exact timeline image selected');
-  assert.equal(await page.getByLabel('Timeline clip name', { exact: true }).inputValue(), 'Exact image target');
-  assert.equal(await page.getByRole('button', { name: 'Pause', exact: true }).count(), 0, 'Media reference never autoplays');
+  assert.equal(await page.getByRole('button', { name: 'Select clip Exact image target', exact: true }).getAttribute('aria-pressed'), 'true', 'The exact image is the selected clip');
+  await page.locator('.nle-inspector').getByRole('heading', { name: 'Image', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Pause preview', exact: true }).count(), 0, 'Media reference never autoplays');
   await page.getByRole('link', { name: 'Back to Media', exact: true }).click();
   await page.getByRole('heading', { name: 'Media library', exact: true }).waitFor();
   assert.equal(new URL(page.url()).searchParams.get('asset'), 'library-navigation', 'Return keeps the requested Media image selection');

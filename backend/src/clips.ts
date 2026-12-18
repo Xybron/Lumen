@@ -8,12 +8,13 @@ import { requireSession, type SessionUser } from './auth.js';
 import { atomicWriteJson } from './atomic.js';
 import type { RecordingStore } from './production-recordings.js';
 import type { ClipDraft, ClipDraftInput, ClipExport, ClipSettings, ClipTimeline, ClipWorkspace } from '../../shared/clips.js';
-import { clipExportOptionsSchema, clipExportProfile, normalizeClipExportOptions, clipExportMatches, exportArguments, MAX_CLIP_MS, MAX_EXPORT_BYTES, parseMediaInfo, runClipMedia, type MediaProcess } from './clip-media.js';
+import { clipExportOptionsSchema, clipExportProfile, clipExportThreads, normalizeClipExportOptions, clipExportMatches, exportArguments, MAX_CLIP_MS, MAX_EXPORT_BYTES, parseMediaInfo, runClipMedia, type MediaProcess } from './clip-media.js';
 import { createClipAssets, ClipAssetError, CLIP_INPUT_FORMATS, type SavedAsset } from './clip-assets.js';
 import { timelineSchema, timelineDuration, timelineSourceKey, validateTimelineSources, exportTimelineArguments, prepareTimelineText, parseTimelineMediaInfo, TimelineError, type ResolvedTimelineSource } from './clip-timeline.js';
 import { createClipPreviews, ClipPreviewError } from './clip-previews.js';
 import { createClipTranscripts } from './clip-transcripts.js';
-import { analyzeShorts, type ShortsAI } from './clip-shorts.js';
+import { analyzeShorts, mergeShorts, type ShortsAI } from './clip-shorts.js';
+import { createClipScripture, type ClipScriptureLibrary } from './clip-scripture.js';
 import type { ClipShortsAnalysis, ClipTranscriptStatus } from '../../shared/clips.js';
 
 const idSchema = z.string().regex(/^[a-z]+_[\w-]{1,100}$/);
@@ -24,6 +25,10 @@ const settingsShape = {
   fit: z.enum(['cover', 'contain']),
   positionX: z.number().min(0).max(1), positionY: z.number().min(0).max(1),
   timeline: timelineSchema.optional(),
+  short: z.object({
+    candidateId: z.string().regex(/^[a-z]+_[\w-]{1,100}$/), title: z.string().trim().min(1).max(160), hook: z.string().max(160),
+    caption: z.string().max(2200), hashtags: z.array(z.string().trim().min(1).max(60)).max(30),
+  }).strict().optional(),
 } as const;
 const inputObject = z.object({ name: z.string().trim().min(1).max(120), ...settingsShape }).strict();
 export const clipDraftInputSchema = inputObject.refine(v => {
@@ -97,7 +102,7 @@ export interface ClipTransferAccess {
 }
 
 interface ActiveWork { kind: 'poster' | 'export' | 'preview' | 'transcript'; id: string; process: MediaProcess | null; reason: 'live' | 'cancel' | 'shutdown' | null; done: Promise<void>; background?: boolean; stepAside?: boolean }
-export async function createClips(options: { dir: string; recordings: RecordingStore; isLive: () => boolean; isStreaming?: () => boolean; ai?: ShortsAI; dataDir?: string; backgroundSpeechQuietMs?: number }) {
+export async function createClips(options: { dir: string; recordings: RecordingStore; isLive: () => boolean; isStreaming?: () => boolean; ai?: ShortsAI; scripture?: ClipScriptureLibrary; dataDir?: string; backgroundSpeechQuietMs?: number }) {
   const { dir, recordings, isLive } = options;
   await fs.mkdir(dir, { recursive: true });
   const exportsDir = path.join(dir, 'exports');
@@ -112,7 +117,8 @@ export async function createClips(options: { dir: string; recordings: RecordingS
   const shortsDir = path.join(dir, 'shorts');
   await fs.mkdir(shortsDir, { recursive: true });
   // Suggestions describe the transcript they came from; a new transcript makes them stale.
-  const transcripts = await createClipTranscripts({ dir: path.join(dir, 'transcripts'), dataDir: options.dataDir, completed: id => fs.rm(path.join(shortsDir, `${idSchema.parse(id)}.json`), { force: true }) });
+  const scripture = createClipScripture(options.scripture, path.join(dir, 'scripture'), () => isLive() || !!options.isStreaming?.());
+  const transcripts = await createClipTranscripts({ dir: path.join(dir, 'transcripts'), dataDir: options.dataDir, completed: async id => { await Promise.all([fs.rm(path.join(shortsDir, `${idSchema.parse(id)}.json`), { force: true }), scripture.forget(idSchema.parse(id))]); } });
   const shortsRunning = new Map<string, Promise<ClipShortsAnalysis>>();
   const indexPath = path.join(dir, 'clips.json');
   let data: ClipIndex = { version: 1, drafts: [], exports: [], media: {} };
@@ -346,7 +352,7 @@ export async function createClips(options: { dir: string; recordings: RecordingS
           });
         }
         if (work.reason || protectedNow()) { work.reason ??= 'live'; return; }
-        args = exportTimelineArguments(job.settings.timeline, job.settings.format, sources, partial, textPaths, job.options);
+        args = exportTimelineArguments(job.settings.timeline, job.settings.format, sources, partial, textPaths, job.options, clipExportThreads(protectedNow()));
       } else {
         let hasAudio = true;
         if (!profile.video) {
@@ -357,7 +363,7 @@ export async function createClips(options: { dir: string; recordings: RecordingS
           hasAudio = /Stream.*Audio:/.test(await headers.result);
           if (work.reason || protectedNow()) { work.reason ??= 'live'; return; }
         }
-        args = exportArguments(recordings.download(original.id).path, partial, job.settings, job.options, hasAudio);
+        args = exportArguments(recordings.download(original.id).path, partial, job.settings, job.options, hasAudio, clipExportThreads(protectedNow()));
       }
       const process = runClipMedia(args, timeout, us => {
         if (!work.reason && job.status === 'exporting') job.progress = Math.max(job.progress, Math.min(.99, us / durationUs));
@@ -573,7 +579,7 @@ export async function createClips(options: { dir: string; recordings: RecordingS
     if (closed) throw new ClipError(503, 'Clips is shutting down. Please retry shortly.');
     const parsed = z.object({
       sourceKind: z.enum(['recording', 'asset']), sourceId: idSchema,
-      type: z.enum(['frame', 'waveform']), atMs: z.string().regex(/^\d{1,8}$/).transform(Number).pipe(z.number().int().min(0).max(86_400_000)),
+      type: z.enum(['frame', 'still', 'waveform']), atMs: z.string().regex(/^\d{1,8}$/).transform(Number).pipe(z.number().int().min(0).max(86_400_000)),
     }).safeParse({ ...req.params, atMs: req.query.atMs });
     if (!parsed.success) throw new ClipError(422, 'Choose a valid media source, preview type and time.');
     const { sourceKind, sourceId, type, atMs } = parsed.data;
@@ -629,6 +635,12 @@ export async function createClips(options: { dir: string; recordings: RecordingS
     res.status(status.status === 'complete' ? 200 : 202).json(transcriptFor(status));
     void tick().catch(() => {});
   }));
+  // Verses the recording quotes, found once per transcript in the Bible version chosen in Lumen Scripture.
+  router.get('/clips/recordings/:id/scripture', asyncRoute(async (req, res) => {
+    const id = recordingParam(req), status = transcripts.status(id);
+    const transcript = status?.status === 'complete' ? await transcripts.read(id) : null;
+    res.json(transcript ? await scripture.find(id, transcript.words, `${status!.transcribedAt ?? status!.updatedAt}:${transcript.words.length}`) : { version: null, quotes: [] });
+  }));
   const shortsFile = (id: string) => path.join(shortsDir, `${idSchema.parse(id)}.json`);
   router.get('/clips/recordings/:id/shorts', asyncRoute(async (req, res) => {
     const id = recordingParam(req);
@@ -637,7 +649,7 @@ export async function createClips(options: { dir: string; recordings: RecordingS
     res.json({ analysis });
   }));
   router.post('/clips/recordings/:id/shorts', asyncRoute(async (req, res) => {
-    const body = z.object({ focus: z.string().max(200).optional() }).strict().safeParse(req.body ?? {});
+    const body = z.object({ focus: z.string().max(200).optional(), merge: z.boolean().optional() }).strict().safeParse(req.body ?? {});
     if (!body.success) throw new ClipError(422, 'Describe the focus in 200 characters or fewer.');
     const id = recordingParam(req);
     let running = shortsRunning.get(id);
@@ -645,7 +657,10 @@ export async function createClips(options: { dir: string; recordings: RecordingS
       const transcript = transcripts.status(id)?.status === 'complete' ? await transcripts.read(id) : null;
       if (!transcript) throw new ClipError(409, 'Transcribe this recording first. Shorts are found from what was said.');
       if (transcript.words.length < 30) throw new ClipError(409, 'This recording has too little speech to find shorts.');
-      running = analyzeShorts(transcript, body.data.focus?.trim() ?? '', options.ai ?? {}).then(async analysis => {
+      running = analyzeShorts(transcript, body.data.focus?.trim() ?? '', options.ai ?? {}).then(async found => {
+        let previous: ClipShortsAnalysis | null = null;
+        if (body.data.merge) try { previous = JSON.parse(await fs.readFile(shortsFile(id), 'utf8')) as ClipShortsAnalysis; } catch { /* Nothing found yet. */ }
+        const analysis = previous ? mergeShorts(previous, found) : found;
         await atomicWriteJson(shortsFile(id), analysis);
         return analysis;
       }).finally(() => shortsRunning.delete(id));

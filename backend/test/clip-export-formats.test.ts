@@ -21,7 +21,7 @@ test('export options default only legacy jobs and reject paths, arbitrary codecs
   assert.deepEqual(clipExportDimensions('16:9'), [1920, 1080]); assert.deepEqual(clipExportDimensions('9:16'), [1080, 1920]);
   const options: ClipExportOptions = { container: 'webm', resolution: '720p' };
   assert.deepEqual(clipExportDimensions('16:9', options), [1280, 720]); assert.deepEqual(clipExportDimensions('9:16', options), [720, 1280]); assert.deepEqual(clipExportDimensions('1:1', options), [720, 720]);
-  assert.match(clipVideoFilter(settings, options), /^scale=1280:720:/);
+  assert.match(clipVideoFilter(settings, options), /,scale=1280:720,setsar=1$/);
 });
 
 test('every export profile has a matching private extension, MIME and bounded codec argument vector', () => {

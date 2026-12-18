@@ -11,7 +11,7 @@ import { exportTimelineArguments, prepareTimelineText, timelineSchema } from '..
 import { captionStates, prepareCaptionSequence } from '../src/clip-captions.js';
 import { reframeCentreExpression, reframeCropX, reframeWindow, simplifyKeyframes } from '../src/clip-reframe.js';
 import { mergeWhisperWords, transcriptChunks } from '../src/clip-transcripts.js';
-import { aiShorts, buildCandidates, quickShorts, transcriptSentences } from '../src/clip-shorts.js';
+import { aiShorts, buildCandidates, mergeShorts, quickShorts, transcriptSentences } from '../src/clip-shorts.js';
 import { authoringRequest } from '../../shared/authoring-cloud.js';
 
 const execute = promisify(execFile);
@@ -104,8 +104,9 @@ test('speaker framing becomes a flat crop expression on timeline time', async ()
   assert.equal(simplifyKeyframes([{ atMs: 0, x: .5 }, { atMs: 1, x: .5 }, { atMs: 2, x: .5 }], .001).length, 2);
   const args = exportTimelineArguments(timeline({ video: [framed] }), '9:16', sources, '/tmp/out.mp4');
   const graph = args[args.indexOf('-filter_complex') + 1]!;
-  assert.match(graph, /crop=w=1080:h=1920:x='clip\(/);
-  assert.match(exportTimelineArguments(timeline({ video: [item()] }), '9:16', sources, '/tmp/out.mp4').join(' '), /crop=1080:1920:\(iw-ow\)\*0\.5:\(ih-oh\)\*0\.5/, 'Unframed crops are unchanged.');
+  // The visible region is cropped from the source first, then only that is scaled.
+  assert.match(graph, /crop=w='min\(iw,ih\*1080\/1920\)':h='min\(ih,iw\*1920\/1080\)':x='clip\(.*,0,iw-ow\)':y='\(ih-oh\)\*0\.5',scale=1080:1920/);
+  assert.match(exportTimelineArguments(timeline({ video: [item()] }), '9:16', sources, '/tmp/out.mp4').join(' '), /crop=w='min\(iw,ih\*1080\/1920\)':h='min\(ih,iw\*1920\/1080\)':x='\(iw-ow\)\*0\.5':y='\(ih-oh\)\*0\.5',scale=1080:1920/, 'Unframed crops stay centred.');
   assert.doesNotMatch(exportTimelineArguments(timeline({ video: [{ ...framed, fit: 'contain' }] }), '9:16', sources, '/tmp/out.mp4').join(' '), /clip\(/);
   // The expression parses and moves the crop in the bundled FFmpeg.
   const filter = `crop=w=100:h=180:x='${reframeCropX(item({ startMs: 0, inMs: 0, durationMs: 2000, reframe: { mode: 'speaker', keyframes: [{ atMs: 0, x: 0 }, { atMs: 2000, x: 1 }] } }))}':y=0,cropdetect=limit=0:round=2:reset=1,showinfo`;
@@ -188,4 +189,13 @@ test('AI shorts use sentence indexes, fall back when unavailable, and never trus
   assert.ok(remoteCalled);
   assert.throws(() => authoringRequest('shorts', { sentences: [], focus: '', durationSeconds: 1 }));
   assert.equal((authoringRequest('shorts', { sentences: [{ i: 0, t: 'a', s: 0 }, { i: 1, t: 'b', s: 1 }, { i: 2, t: 'c', s: 2 }], focus: '', durationSeconds: 3 }) as { max_tokens: number }).max_tokens, 6000);
+});
+
+test('finding more keeps earlier shorts and adds only new moments', () => {
+  const short = (id: string, startMs: number, endMs: number) => ({ id, kind: 'moment' as const, title: id, hook: '', caption: '', hashtags: [], score: 80, reason: '', ranges: [{ startMs, endMs }], excerpt: '', durationMs: endMs - startMs });
+  const previous = { recordingId: 'rec_test', createdAt: '2026-12-18T10:00:00.000Z', method: 'ai' as const, model: 'm', candidates: [short('short_a', 0, 30_000), short('short_b', 60_000, 90_000)] };
+  const next = { recordingId: 'rec_test', createdAt: '2026-12-18T11:00:00.000Z', method: 'quick' as const, notice: 'offline', candidates: [short('short_c', 5000, 32_000), short('short_d', 100_000, 130_000), short('short_e', 85_000, 120_000)] };
+  const merged = mergeShorts(previous, next);
+  assert.deepEqual(merged.candidates.map(value => value.id), ['short_a', 'short_b', 'short_d', 'short_e'], 'A moment mostly inside one already found is left out.');
+  assert.equal(merged.method, 'ai'); assert.equal(merged.model, 'm'); assert.equal(merged.notice, undefined); assert.equal(merged.createdAt, next.createdAt);
 });

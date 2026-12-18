@@ -70,7 +70,8 @@ async function escapeDialog(dialog, label, fallback = 'Close') {
 }
 const activeDialog = name => page.getByRole('dialog', { name, exact: true });
 const dock = () => page.getByRole('navigation', { name: 'Channel toolbar', exact: true });
-const channel = name => dock().getByRole('button', { name: `${name} — ${name.toLowerCase()}`, exact: true }).click();
+// Each kind of channel has one button in the dock, which opens its current channel.
+const channel = name => dock().getByRole('button', { name: `Open ${name}`, exact: true }).click();
 const playback = () => page.evaluate(() => {
   const store = document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('playback');
   return { index: store.index, playing: store.playing, blanked: store.blanked, mode: store.mode };
@@ -148,8 +149,9 @@ try {
   const notes = activeDialog('Notes workspace'); await notes.waitFor();
   const draft = notes.getByLabel('Notes draft text', { exact: true }), draftBefore = await draft.inputValue();
   const addChannel = dock().getByRole('button', { name: 'Add channel', exact: true });
-  await addChannel.click(); await page.getByRole('menuitem', { name: 'Scripture', exact: true }).waitFor();
-  await page.keyboard.press('Escape'); await page.getByRole('menuitem', { name: 'Scripture', exact: true }).waitFor({ state: 'hidden' });
+  // Scripture and Notes are single channels, so the Add channel menu offers the other kinds.
+  await addChannel.click(); await page.getByRole('menuitem', { name: 'Lyrics', exact: true }).waitFor();
+  await page.keyboard.press('Escape'); await page.getByRole('menuitem', { name: 'Lyrics', exact: true }).waitFor({ state: 'hidden' });
   assert.equal(await notes.isVisible(), true, 'First Escape dismisses only a nested dock menu'); await focused(addChannel, 'Menu Escape restores its dock trigger');
   await dock().getByRole('button', { name: 'Open Multiview', exact: true }).click();
   const multiview = page.getByRole('region', { name: 'Floating Multiview', exact: true }); await multiview.waitFor();
@@ -249,7 +251,9 @@ try {
     await escapeDialog(dialog, title, triggerName === 'New project' ? 'Close recording picker' : 'Close storage details'); await focused(trigger, `${title} returns focus`);
   }
   await page.goto(`${base}/recordings/${recordingId}/editor`); await page.getByTestId('clip-editor').waitFor();
-  const importButton = page.getByRole('button', { name: 'Import media', exact: true }).first(); await importButton.waitFor(); await importButton.focus();
+  const mediaTool = page.getByRole('navigation', { name: 'Editor tools', exact: true }).getByRole('button', { name: 'Media', exact: true });
+  if (await mediaTool.getAttribute('aria-pressed') !== 'true') await mediaTool.click();
+  const importButton = page.locator('.nle-bin').getByRole('button', { name: 'Import', exact: true }); await importButton.waitFor(); await importButton.focus();
   const fileChooser = page.waitForEvent('filechooser'); await page.keyboard.press('Space'); await fileChooser;
   assert.equal(await page.getByRole('button', { name: 'Play preview', exact: true }).isVisible(), true, 'Space on a native import button does not start preview');
   assert.equal(await page.getByRole('button', { name: 'Pause preview', exact: true }).count(), 0);

@@ -68,13 +68,16 @@ const baseTimeline = () => ({ version: 1, background: '#000000', tracks: [
   { id: 'audio_track', name: 'Audio', kind: 'audio', hidden: false, muted: false, locked: false, items: [] },
 ] });
 const timelineEnd = timeline => Math.max(...timeline.tracks.flatMap(track => track.items.map(item => item.startMs + item.durationMs)));
-async function fill(label, value) { const element = page.getByLabel(label, { exact: true }); await element.fill(String(value)); await element.press('Tab'); }
 async function selectClip(name = 'Blue message') { await page.getByRole('button', { name: `Select clip ${name}`, exact: true }).click(); }
+const saveState = () => page.locator('.clips-draft-state').getAttribute('data-state');
+// Edits save themselves; ⌘S only saves sooner. Wait until this edit is on the station.
 async function save() {
-  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
-  draft = await until(async () => { const id = new URL(page.url()).searchParams.get('draft'), saved = (await workspace()).drafts.find(value => value.id === id); return saved && await page.getByRole('button', { name: 'Save draft', exact: true }).isDisabled() && await page.locator('.clips-draft-state').innerText() === 'Saved' && saved; }, 'transition edit acknowledges saved revision');
+  const before = draft.revision;
+  await page.keyboard.press('ControlOrMeta+s');
+  draft = await until(async () => { const saved = (await workspace()).drafts.find(value => value.id === draft.id); return saved?.revision > before && await saveState() === 'saved' && saved; }, 'transition edit saves itself');
   return draft;
 }
+async function fade(name, choice) { await selectClip(name); await page.getByRole('group', { name: 'Sound fade', exact: true }).getByRole('button', { name: choice, exact: true }).click(); }
 async function mediaSettled() {
   await until(async () => {
     const pending = await page.locator('[data-preview-kind][data-state="loading"], [data-preview-kind][data-state="queued"], [data-preview-kind][data-state="processing"]').count();
@@ -93,8 +96,7 @@ async function seek(ms, timeline = draft.timeline) {
   const geometry = await rulerGeometry(); await page.mouse.click(geometry.x + ms * geometry.scale, geometry.y);
   const active = timeline.tracks.flatMap(track => track.items.filter(item => item.kind === 'video' && ms >= item.startMs && ms < item.startMs + item.durationMs));
   await until(async () => {
-    const clock = await page.locator('.nle-player-time').evaluate(element => element.textContent.match(/^\s*(\d+):(\d+):(\d+(?:\.\d+)?)/).slice(1).map(Number));
-    if (Math.abs((clock[0] * 3600 + clock[1] * 60 + clock[2]) * 1000 - ms) > 60) return false;
+    if (Math.abs(Number(await page.locator('[data-timeline-playhead]').getAttribute('aria-valuenow')) - ms) > 60) return false;
     for (const item of active) {
       const state = await page.locator(`[data-preview-item="${item.id}"] video`).evaluate(video => ({ ready: video.readyState >= 2 && !video.seeking, paused: video.paused, time: video.currentTime * 1000, muted: video.muted }));
       if (!state.ready || !state.paused || !state.muted || Math.abs(state.time - (item.inMs + ms - item.startMs)) > 130) return false;
@@ -111,9 +113,12 @@ async function pictureSamples(buffer) {
 }
 async function picture(ms) { await seek(ms); return pictureSamples(await page.getByTestId('clip-preview').screenshot()); }
 async function editorScreenshot(filename) {
-  await page.locator('.nle-transition-panel, .nle-inspector-body').evaluateAll(elements => { for (const element of elements) element.scrollTop = 0; });
+  await page.locator('.nle-inspector').evaluateAll(elements => { for (const element of elements) element.scrollTop = 0; });
   await page.screenshot({ path: path.join(directory, filename), fullPage: true });
 }
+const dominant = (rgb, name) => { const channel = { red: 0, green: 1, blue: 2 }[name]; return rgb[channel] > rgb[(channel + 1) % 3] + 70 && rgb[channel] > rgb[(channel + 2) % 3] + 70; };
+// A freshly mounted video can report its seek a frame before the compositor shows it; look again for up to two seconds.
+async function shownPicture(ms, name) { const start = Date.now(); let samples; do { samples = await picture(ms); } while (!samples.every(rgb => dominant(rgb, name)) && Date.now() - start < 2000); return samples; }
 function assertDominant(rgb, name, message) { const channel = { red: 0, green: 1, blue: 2 }[name]; assert.ok(rgb[channel] > rgb[(channel + 1) % 3] + 70 && rgb[channel] > rgb[(channel + 2) % 3] + 70, `${message}: ${rgb}`); }
 async function verifyStripAlignment() {
   await mediaSettled(); const { scale } = await rulerGeometry();
@@ -127,13 +132,16 @@ async function verifyStripAlignment() {
 }
 
 // Accessible labels are kept independent of the panel's visual layout.
+async function selectJoin(id = 'blue_second') { await page.locator(`[data-transition-for="${id}"]`).click(); await page.getByRole('group', { name: 'Transition style', exact: true }).waitFor(); }
+const lengthButton = durationMs => page.getByRole('group', { name: 'Transition length', exact: true }).getByRole('button', { name: `${durationMs / 1000} s`, exact: true });
+async function setLength(durationMs) { await lengthButton(durationMs).click(); }
 async function applyTransition(kind, durationMs = 1000) {
-  await selectClip(); await page.getByRole('button', { name: 'Transitions', exact: true }).click();
+  await selectJoin();
   const names = { dissolve: 'Dissolve', 'wipe-left': 'Wipe left', 'wipe-right': 'Wipe right', 'slide-left': 'Slide left', 'slide-right': 'Slide right' };
   await page.getByRole('button', { name: `Apply ${names[kind]} transition`, exact: true }).click();
-  await fill('Transition duration', durationMs / 1000);
+  await setLength(durationMs);
 }
-async function clearTransition() { await selectClip(); await page.getByRole('button', { name: 'Transitions', exact: true }).click(); await page.getByRole('button', { name: 'Remove transition', exact: true }).click(); }
+async function clearTransition() { await selectJoin(); await page.getByRole('button', { name: 'Remove transition', exact: true }).click(); }
 async function exportThroughDialog(container, resolution) {
   const previous = new Set((await workspace()).exports.map(value => value.id));
   await page.getByRole('button', { name: 'Export', exact: true }).click();
@@ -212,24 +220,20 @@ try {
   await page.goto(`${base}/recordings/${recordingId}/editor?draft=${draft.id}`); await page.getByTestId('clip-editor').waitFor();
   await verifyStripAlignment();
   const baselinePixels = {};
-  for (const [ms, color] of [[500, 'red'], [3500, 'blue'], [6500, 'green']]) { const samples = await picture(ms); baselinePixels[color] = samples; for (const rgb of samples) assertDominant(rgb, color, 'The generated source starts as three honest cuts'); }
+  for (const [ms, color] of [[500, 'red'], [3500, 'blue'], [6500, 'green']]) { const samples = await shownPicture(ms, color); baselinePixels[color] = samples; for (const rgb of samples) assertDominant(rgb, color, 'The generated source starts as three honest cuts'); }
   console.log(JSON.stringify({ phase: 'baseline preview pixels', baselinePixels }));
   await unchanged('Initial transition editing');
   checks.push('Authenticated independent editor, true recorded colour/time fixture and decoded source-aligned strips/waveforms with live/main-audio/original protection');
 
-  await selectClip('Red opening'); await fill('Audio fade out', 1);
-  await selectClip(); await fill('Audio fade in', 1); draft = await save();
-  assert.equal(draft.timeline.tracks[0].items[0].audioFadeOutMs, 1000); assert.equal(draft.timeline.tracks[0].items[1].audioFadeInMs, 1000);
+  await fade('Red opening', 'Out'); await fade('Blue message', 'In'); draft = await save();
+  assert.equal(draft.timeline.tracks[0].items[0].audioFadeOutMs, 500); assert.equal(draft.timeline.tracks[0].items[1].audioFadeInMs, 500);
   await applyTransition('dissolve', 1000); draft = await save();
   assert.deepEqual(draft.timeline.tracks[0].items.map(item => item.startMs), [0, 2000, 5000]); assert.deepEqual(draft.timeline.tracks[0].items.map(item => item.inMs), [0, 3000, 6000]); assert.equal(timelineEnd(draft.timeline), 8000);
   assert.deepEqual(draft.timeline.tracks[0].items[1].transitionIn, { kind: 'dissolve', durationMs: 1000 });
-  const pendingDuration = page.getByLabel('Transition duration', { exact: true }), previousRevision = draft.revision;
-  await pendingDuration.fill('0.75');
-  assert.equal(await page.getByRole('button', { name: 'Save draft', exact: true }).isEnabled(), true, 'Typing a transition duration enables Save without requiring blur');
-  await pendingDuration.press('Control+s');
-  draft = await until(async () => { const saved = (await workspace()).drafts.find(value => value.id === draft.id); return saved?.revision > previousRevision && saved.timeline.tracks[0].items[1].transitionIn?.durationMs === 750 && await page.getByRole('button', { name: 'Save draft', exact: true }).isDisabled() && await page.locator('.clips-draft-state').innerText() === 'Saved' && saved; }, 'Ctrl+S flushes the exact still-focused transition duration');
-  assert.deepEqual(draft.timeline.tracks[0].items.map(item => item.startMs), [0, 2250, 5250]);
-  await fill('Transition duration', 1); draft = await save();
+  await setLength(250); draft = await save();
+  assert.equal(draft.timeline.tracks[0].items[1].transitionIn.durationMs, 250);
+  assert.deepEqual(draft.timeline.tracks[0].items.map(item => item.startMs), [0, 2750, 5750]);
+  await setLength(1000); draft = await save();
   await verifyStripAlignment();
   const dissolveReference = new Map();
   for (const ms of [2250, 2500, 2750]) {
@@ -243,7 +247,7 @@ try {
     }
   }
   await editorScreenshot('transition-dissolve-desktop.png');
-  await fill('Transition duration', .5); draft = await save(); assert.deepEqual(draft.timeline.tracks[0].items.map(item => item.startMs), [0, 2500, 5500]); assert.equal(timelineEnd(draft.timeline), 8500);
+  await setLength(500); draft = await save(); assert.deepEqual(draft.timeline.tracks[0].items.map(item => item.startMs), [0, 2500, 5500]); assert.equal(timelineEnd(draft.timeline), 8500);
   await page.getByRole('button', { name: 'Undo edit', exact: true }).click(); draft = await save(); assert.equal(draft.timeline.tracks[0].items[1].transitionIn.durationMs, 1000);
   await page.getByRole('button', { name: 'Redo edit', exact: true }).click(); draft = await save(); assert.equal(draft.timeline.tracks[0].items[1].transitionIn.durationMs, 500);
   // One captured trim gesture may temporarily clamp/remove an incoming cut.
@@ -252,26 +256,27 @@ try {
   await selectClip('Red opening');
   const beforeTrimGesture = structuredClone(draft.timeline), beforeTrimWrites = clipMutations.length;
   const endHandle = page.getByRole('slider', { name: 'Clip end handle', exact: true }), handleRect = await endHandle.boundingBox(), trimGeometry = await rulerGeometry();
+  const drawnMs = id => page.locator(`[data-item-id="${id}"]`).evaluate((element, scale) => Number.parseFloat(element.style.width) / scale, trimGeometry.scale);
   // The cut badge occupies the middle of the overlap. Grab the handle near its
   // top so this is a genuine trim gesture, not a click on that separate badge.
   const handleX = handleRect.x + handleRect.width / 2, handleY = handleRect.y + 8;
   await page.mouse.move(handleX, handleY); await page.mouse.down();
-  for (const [length, expectedTransition] of [[200, '0.10s'], [100, null], [400, '0.20s']]) {
+  for (const [length, expectedTransition] of [[200, '0.10 s'], [100, null], [400, '0.20 s']]) {
     await page.mouse.move(handleX - (3000 - length) * trimGeometry.scale, handleY, { steps: 4 });
-    await until(async () => Math.abs(Number(await page.getByLabel('Timeline clip duration', { exact: true }).inputValue()) * 1000 - length) <= 10, `Captured trim temporarily reaches ${length} ms`);
+    await until(async () => Math.abs(await drawnMs('red_first') - length) <= 10, `Captured trim temporarily reaches ${length} ms`);
     const cut = page.locator('[data-transition-for="blue_second"]');
     if (expectedTransition) await until(async () => (await cut.getAttribute('title'))?.includes(expectedTransition), 'The temporary cut uses the current gesture delta');
     else assert.equal(await cut.count(), 0, 'A too-short temporary source has no invalid incoming transition');
   }
   await page.mouse.move(handleX, handleY, { steps: 6 }); await page.mouse.up();
-  assert.equal(await page.getByLabel('Timeline clip duration', { exact: true }).inputValue(), '3.00');
-  assert.equal(await page.getByLabel('Clip end time', { exact: true }).inputValue(), '00:00:03.000');
-  assert.match(await page.locator('[data-transition-for="blue_second"]').getAttribute('title'), /0\.50s/);
+  assert.ok(Math.abs(await drawnMs('red_first') - 3000) < 1, 'The returned trim draws the whole three seconds again');
+  assert.match(await page.locator('[data-transition-for="blue_second"]').getAttribute('title'), /0\.50 s/);
   for (const item of beforeTrimGesture.tracks[0].items) {
     const style = await page.locator(`[data-item-id="${item.id}"]`).evaluate(element => ({ left: Number.parseFloat(element.style.left), width: Number.parseFloat(element.style.width) }));
     assert.ok(Math.abs(style.left - item.startMs * trimGeometry.scale) < .1); assert.ok(Math.abs(style.width - item.durationMs * trimGeometry.scale) < .1, 'Returning a trim restores every source and following clip');
   }
-  assert.equal(await page.getByRole('button', { name: 'Save draft', exact: true }).isDisabled(), true, 'A net-zero trim creates no unsaved edit');
+  await page.waitForTimeout(1200); // longer than the autosave pause
+  assert.equal(await saveState(), 'saved', 'A net-zero trim creates no unsaved edit');
   assert.equal(clipMutations.length, beforeTrimWrites); assert.deepEqual((await workspace()).drafts.find(value => value.id === draft.id).timeline, beforeTrimGesture);
   await clearTransition(); draft = await save(); assert.deepEqual(draft.timeline.tracks[0].items.map(item => item.startMs), [0, 3000, 6000]); assert.equal(draft.timeline.tracks[0].items[1].transitionIn, undefined);
   await applyTransition('dissolve', 1000); draft = await save();
@@ -304,7 +309,7 @@ try {
   assert.equal((await editor.request.post(`${base}/api/clips/drafts/${draft.id}/exports`, { data: { revision: draft.revision, options: { container: 'exe', resolution: '720p' } } })).status(), 422);
   checks.push('Accessible export choices, audio-only resolution safeguard, genuine MP3/WAV stereo downloads with no video, private byte-range downloads and export ownership/format validation');
 
-  await selectClip(); await seek(4000); await page.getByRole('button', { name: 'Split selected clip', exact: true }).click(); draft = await save();
+  await selectClip(); await seek(4000); await page.getByRole('button', { name: 'Split at playhead', exact: true }).click(); draft = await save();
   const blueParts = draft.timeline.tracks[0].items.filter(item => item.inMs >= 3000 && item.inMs < 6000); assert.equal(blueParts.length, 2); assert.ok(blueParts[0].transitionIn); assert.equal(blueParts[1].transitionIn, undefined, 'Split does not duplicate an incoming transition in the middle of a source');
   await page.getByRole('button', { name: 'Undo edit', exact: true }).click(); draft = await save(); assert.equal(draft.timeline.tracks[0].items.length, 3);
   await selectClip('Green ending'); const green = await page.getByRole('button', { name: 'Select clip Green ending', exact: true }).boundingBox(), red = await page.getByRole('button', { name: 'Select clip Red opening', exact: true }).boundingBox();
@@ -313,16 +318,16 @@ try {
   assert.equal(draft.timeline.tracks[0].items[0].name, 'Green ending'); assert.equal(draft.timeline.tracks[0].items[0].transitionIn, undefined, 'The new first clip cannot retain an orphan transition');
   assert.equal(draft.timeline.tracks[0].items.find(item => item.id === 'blue_second').transitionIn.kind, 'slide-right');
   await verifyStripAlignment(); const savedTimeline = structuredClone(draft.timeline);
-  const beforeReopen = await page.evaluate(() => ({ label: document.querySelector('.clips-draft-state')?.textContent, saveDisabled: document.querySelector('[data-testid="clip-save"]')?.disabled, active: { tag: document.activeElement?.tagName, label: document.activeElement?.getAttribute('aria-label'), value: document.activeElement?.value } }));
+  const beforeReopen = await page.evaluate(() => ({ label: document.querySelector('.clips-draft-state')?.textContent?.trim(), state: document.querySelector('.clips-draft-state')?.dataset.state, active: { tag: document.activeElement?.tagName, label: document.activeElement?.getAttribute('aria-label'), value: document.activeElement?.value } }));
   console.log(JSON.stringify({ phase: 'saved project before reopening', beforeReopen }));
-  assert.equal(beforeReopen.saveDisabled, true); assert.equal(beforeReopen.label, 'Saved');
+  assert.equal(beforeReopen.state, 'saved'); assert.equal(beforeReopen.label, 'Saved');
   await page.reload({ waitUntil: 'domcontentloaded' }); await page.getByTestId('clip-editor').waitFor(); await mediaSettled(); assert.deepEqual((await workspace()).drafts.find(value => value.id === draft.id).timeline, savedTimeline);
   // Reload intentionally recovers outstanding temporary receipts without their
   // old browser destinations. Keep this transition-layout test unobstructed.
   await until(async () => (await page.getByTestId('export-progress-card').count()) > 0, 'outstanding fallback receipts are recovered after reload');
   while (await page.getByTestId('export-progress-card').count()) await page.getByTestId('export-progress-card').first().getByRole('button', { name: /^Dismiss export / }).click();
-  await selectClip(); await page.getByRole('button', { name: 'Transitions', exact: true }).click(); assert.equal(await page.getByLabel('Transition duration', { exact: true }).inputValue(), '1');
-  await page.setViewportSize({ width: 390, height: 844 }); await page.getByRole('button', { name: 'Transitions', exact: true }).click(); assert.ok(await page.getByRole('button', { name: 'Apply Dissolve transition', exact: true }).isVisible());
+  await selectJoin(); assert.equal(await lengthButton(1000).getAttribute('aria-pressed'), 'true', 'The reopened join keeps its one-second length');
+  await page.setViewportSize({ width: 390, height: 844 }); assert.ok(await page.getByRole('button', { name: 'Apply Dissolve transition', exact: true }).isVisible(), 'Transition properties stay usable on a phone');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)); await page.screenshot({ path: path.join(directory, 'transition-phone.png'), fullPage: true });
   await unchanged('All transition previews, exports and durable editing'); assert.deepEqual(errors, []);
   checks.push('Transition-aware split/reorder, no orphan first-clip effects, source-aligned media after overlap, saved-draft reopening and usable phone transition controls');

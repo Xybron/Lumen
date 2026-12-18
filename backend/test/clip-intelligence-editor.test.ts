@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import type { ClipRecording, ClipShortCandidate, ClipTimeline } from '../../shared/clips.js';
 import { applyCaptions, buildSegments, editSegmentText, fitCaptions, mergeWithNext, presetStyle, repage, splitSegment, timelineWords } from '../../frontend/src/lib/clip-captions.js';
 import { cameraPath, cropPosition, framedPositionX, reframeCentre, visibleWidth } from '../../frontend/src/lib/clip-reframe.js';
-import { buildShort } from '../../frontend/src/lib/clip-shorts.js';
+import { applyShortStyle, buildShort, DEFAULT_SHORT_STYLE, emphasiseKeywords, trimRanges } from '../../frontend/src/lib/clip-shorts.js';
 import { makeItem, makeTrack } from '../../frontend/src/lib/clip-timeline.js';
 import { timelineSchema } from '../src/clip-timeline.js';
-import { fitCaptionFont } from '../../shared/caption-fit.js';
+import { fitCaptionFont } from '../../shared/caption-render.js';
 
 const words = (text: string, start = 0, step = 300) => text.split(' ').map((word, index) => ({ text: word, startMs: start + index * step, endMs: start + index * step + 250 }));
 function assertOrdered(segments: ReturnType<typeof buildSegments>, durationMs: number) {
@@ -104,7 +104,7 @@ const transcript = words('Faith comes by hearing and hearing by the word of God.
 test('a summary becomes an editable short with dissolves, a hook, captions and framing that pass server validation', () => {
   const candidate: ClipShortCandidate = { id: 'short_1', kind: 'summary', title: 'Faith comes by hearing', hook: 'Where does faith come from?', caption: 'Faith grows as we listen.', hashtags: ['faith'], score: 90, reason: 'Clear', excerpt: '', durationMs: 7000,
     ranges: [{ startMs: 30_000, endMs: 34_400 }, { startMs: 35_200, endMs: 37_800 }] };
-  const input = buildShort(candidate, recording, transcript, { format: '9:16', captions: 'pop', hook: true, framing: [[{ atMs: 30_000, x: .4 }, { atMs: 34_000, x: .6 }], [{ atMs: 35_200, x: .5 }]] });
+  const input = buildShort(candidate, recording, transcript, { format: '9:16', style: DEFAULT_SHORT_STYLE, framing: [[{ atMs: 30_000, x: .4 }, { atMs: 34_000, x: .6 }], [{ atMs: 35_200, x: .5 }]] });
   const timeline = input.timeline!;
   assert.equal(input.format, '9:16');
   assert.equal(timeline.tracks[0]!.items.length, 2);
@@ -112,13 +112,53 @@ test('a summary becomes an editable short with dissolves, a hook, captions and f
   assert.ok(timeline.tracks[0]!.items.every(item => item.reframe?.keyframes.length));
   const caption = timeline.tracks.flatMap(track => track.items).find(item => item.captions);
   assert.ok(caption && caption.captions!.segments.length > 2);
-  assert.ok(timeline.tracks.flatMap(track => track.items).some(item => item.name === 'Hook'));
+  const hook = timeline.tracks.flatMap(track => track.items).find(item => item.name === 'Hook');
+  assert.equal(hook?.font, 'montserrat', 'The hook is drawn by the shared renderer.');
+  assert.deepEqual(input.short, { candidateId: 'short_1', title: 'Faith comes by hearing', hook: 'Where does faith come from?', caption: 'Faith grows as we listen.', hashtags: ['faith'] });
+  assert.equal(caption!.captions!.style.font, 'montserrat');
   const parsed = timelineSchema.safeParse(timeline);
   assert.ok(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues.slice(0, 3)));
 });
 
+test('the shared short style changes the look but keeps edits', () => {
+  const candidate: ClipShortCandidate = { id: 'short_2', kind: 'moment', title: 'Faith', hook: 'Faith comes by hearing', caption: '', hashtags: [], score: 80, reason: '', excerpt: '', durationMs: 6000, ranges: [{ startMs: 30_000, endMs: 36_000 }] };
+  const input = buildShort(candidate, recording, transcript, { format: '9:16', style: DEFAULT_SHORT_STYLE, framing: null }), timeline = input.timeline!;
+  const caption = () => timeline.tracks.flatMap(track => track.items).find(item => item.captions)!;
+  const hook = () => timeline.tracks.flatMap(track => track.items).find(item => item.name === 'Hook');
+  caption().y = .2; caption().captions!.segments[0]!.words[0]!.text = 'Edited';
+  applyShortStyle(timeline, { ...DEFAULT_SHORT_STYLE, template: 'boxed', highlight: '#67e8f9', hook: false }, '9:16', input.short!);
+  assert.equal(caption().captions!.style.background, '#0a0a0ccc'); assert.equal(caption().captions!.style.highlight, '#67e8f9');
+  assert.equal(caption().y, .2, 'A moved caption stays where it was put.');
+  assert.ok(caption().captions!.segments.some(segment => segment.words.some(word => word.text === 'Edited')), 'Edited words survive a new template.');
+  assert.equal(hook(), undefined);
+  const logo = { id: 'asset_logo', width: 400, height: 200 };
+  applyShortStyle(timeline, { ...DEFAULT_SHORT_STYLE, hook: true, logo: true, logoAsset: logo }, '9:16', input.short!);
+  const placed = timeline.tracks.flatMap(track => track.items).find(item => item.name === 'Logo')!;
+  assert.equal(placed.source?.id, 'asset_logo'); assert.equal(placed.durationMs, 6000); assert.ok(placed.x + placed.width <= 1);
+  assert.ok(hook(), 'Switching the hook back on restores it.');
+  applyShortStyle(timeline, { ...DEFAULT_SHORT_STYLE, logo: false, logoAsset: logo }, '9:16', input.short!);
+  assert.equal(timeline.tracks.flatMap(track => track.items).filter(item => item.name === 'Logo').length, 0);
+  assert.ok(timelineSchema.safeParse(timeline).success);
+});
+
+test('long suggestions end at a sentence within the chosen length', () => {
+  const words = Array.from({ length: 80 }, (_, index) => ({ text: index % 10 === 9 ? 'end.' : 'word', startMs: index * 1000, endMs: index * 1000 + 800 }));
+  const cut = trimRanges([{ startMs: 0, endMs: 80_000 }], words, 30_000);
+  assert.equal(cut.trimmed, true);
+  assert.equal(cut.ranges[0]!.endMs, 29_800 + 250, 'It ends just after the last sentence inside 30 seconds.');
+  assert.equal(trimRanges([{ startMs: 0, endMs: 20_000 }], words, 30_000).trimmed, false);
+  const pieces = trimRanges([{ startMs: 0, endMs: 20_000 }, { startMs: 40_000, endMs: 70_000 }], words, 30_000);
+  assert.equal(pieces.ranges.length, 2); assert.ok(pieces.ranges[1]!.endMs <= 50_250);
+});
+
+test('title words are emphasised where they are spoken, never back to back', () => {
+  const captions = { style: DEFAULT_SHORT_STYLE as never, segments: [{ id: 'a', startMs: 0, endMs: 4000, words: ['Faith', 'is', 'faith', 'and', 'more', 'than', 'that', 'my', 'faith'].map((text, index) => ({ text, startMs: index * 400, endMs: index * 400 + 300 })) }] };
+  emphasiseKeywords(captions as never, 'Faith over fear');
+  assert.deepEqual(captions.segments[0]!.words.map(word => !!(word as { emphasis?: boolean }).emphasis), [true, false, false, false, false, false, false, false, true]);
+});
+
 test('a long hook shrinks and its box grows so the headline is never clipped', () => {
-  const short = (hook: string) => buildShort({ id: 's', kind: 'moment', title: 't', hook, caption: '', hashtags: [], score: 1, reason: '', excerpt: '', durationMs: 4000, ranges: [{ startMs: 30_000, endMs: 34_000 }] }, recording, transcript, { format: '9:16', captions: null, hook: true, framing: null })
+  const short = (hook: string) => buildShort({ id: 's', kind: 'moment', title: 't', hook, caption: '', hashtags: [], score: 1, reason: '', excerpt: '', durationMs: 4000, ranges: [{ startMs: 30_000, endMs: 34_000 }] }, recording, transcript, { format: '9:16', style: DEFAULT_SHORT_STYLE, framing: null })
     .timeline!.tracks.flatMap(track => track.items).find(item => item.name === 'Hook')!;
   const brief = short('Grace changes everything'), long = short('Focus on legacy, trust God’s preparation, praise always, and be grateful');
   assert.equal(brief.fontSize, 58);

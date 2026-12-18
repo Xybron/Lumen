@@ -1,29 +1,36 @@
 import type { ClipCaptions, ClipCaptionSegment, ClipCaptionStyle, ClipCaptionWord, ClipFormat, ClipTimeline, ClipTimelineItem, ClipTranscriptWord } from '../../../shared/clips';
-import { clipId, makeItem, makeTrack, MIN_ITEM_MS, timelineDuration } from './clip-timeline';
-import { fitCaptionFont } from '../../../shared/caption-fit.js';
+import { clipId, endOf, makeItem, makeTrack, MIN_ITEM_MS } from './clip-timeline';
 
 /** Server limits (backend clip-timeline.ts). Keep generated captions inside them. */
 export const MAX_CAPTION_SEGMENTS = 3000;
 export const MAX_SEGMENT_WORDS = 40;
 const MAX_WORD_LENGTH = 60;
-const HOLD_MS = 350;
-const PAUSE_MS = 700;
+/** How long a phrase stays after its last word, unless the next one starts first. */
+export const CAPTION_HOLD_MS = 350;
+/** A silence longer than this between two words starts a new phrase. */
+export const CAPTION_PAUSE_MS = 700;
 
 export interface CaptionPreset { id: string; label: string; style: Omit<ClipCaptionStyle, 'maxWords' | 'preset'> & { maxWords: number } }
-/** Social caption looks. The export draws the same fields (see ClipCaptionStyle). */
+const NONE = '#00000000';
+/** Caption templates. The preview and the export draw these fields with shared/caption-render.js. */
 export const CAPTION_PRESETS: CaptionPreset[] = [
-  { id: 'pop', label: 'Bold pop', style: { fontSize: 76, fontWeight: 900, color: '#ffffff', highlight: '#ffe14d', outline: '#000000', background: '#00000000', uppercase: true, animation: 'pop', maxWords: 3 } },
-  { id: 'highlight', label: 'Highlight', style: { fontSize: 68, fontWeight: 800, color: '#ffffff', highlight: '#ddfb73', outline: '#000000', background: '#00000000', uppercase: false, animation: 'highlight', maxWords: 4 } },
-  { id: 'box', label: 'Word box', style: { fontSize: 66, fontWeight: 800, color: '#ffffff', highlight: '#7c5cff', outline: '#000000', background: '#00000000', uppercase: true, animation: 'box', maxWords: 3 } },
-  { id: 'reveal', label: 'Word by word', style: { fontSize: 64, fontWeight: 700, color: '#ffffff', highlight: '#ffffff', outline: '#00000000', background: '#000000b3', uppercase: false, animation: 'reveal', maxWords: 5 } },
-  { id: 'clean', label: 'Clean', style: { fontSize: 54, fontWeight: 600, color: '#ffffff', highlight: '#ffffff', outline: '#00000000', background: '#00000099', uppercase: false, animation: 'none', maxWords: 7 } },
-  { id: 'subtitle', label: 'Subtitle', style: { fontSize: 44, fontWeight: 600, color: '#ffffff', highlight: '#ffffff', outline: '#000000', background: '#00000000', uppercase: false, animation: 'none', maxWords: 9 } },
+  { id: 'bold', label: 'Bold pop', style: { font: 'montserrat', fontSize: 72, fontWeight: 900, color: '#ffffff', highlight: '#ddfb73', outline: '#000000', background: NONE, shadow: '#00000099', uppercase: true, animation: 'pop', maxWords: 3 } },
+  { id: 'karaoke', label: 'Karaoke', style: { font: 'inter', fontSize: 66, fontWeight: 800, color: '#ffffff', highlight: '#ddfb73', outline: NONE, background: NONE, shadow: '#000000b3', uppercase: false, animation: 'box', maxWords: 4 } },
+  { id: 'clean', label: 'Clean', style: { font: 'inter', fontSize: 54, fontWeight: 600, color: '#ffffff', highlight: '#ddfb73', outline: NONE, background: NONE, shadow: '#000000d9', uppercase: false, animation: 'underline', maxWords: 6 } },
+  { id: 'boxed', label: 'Boxed', style: { font: 'inter', fontSize: 56, fontWeight: 700, color: '#ffffff', highlight: '#ffd84d', outline: NONE, background: '#0a0a0ccc', uppercase: false, animation: 'highlight', maxWords: 5 } },
+  { id: 'neon', label: 'Neon', style: { font: 'inter', fontSize: 66, fontWeight: 800, color: '#c9f8ff', highlight: '#ff8fd0', outline: NONE, background: NONE, shadow: '#22d3ee', glow: true, uppercase: false, animation: 'highlight', maxWords: 3 } },
+  { id: 'type', label: 'Typewriter', style: { font: 'mono', fontSize: 52, fontWeight: 700, color: '#ffffff', highlight: '#ddfb73', outline: NONE, background: NONE, shadow: '#000000cc', uppercase: false, animation: 'type', maxWords: 5 } },
+  { id: 'verse', label: 'Scripture', style: { font: 'serif', fontSize: 60, fontWeight: 600, color: '#f6efd9', highlight: '#ffd84d', outline: NONE, background: '#111214a8', uppercase: false, animation: 'highlight', maxWords: 6 } },
+  { id: 'mark', label: 'Highlight', style: { font: 'inter', fontSize: 56, fontWeight: 800, color: '#111214', highlight: '#ddfb73', outline: NONE, background: '#ffffff', uppercase: false, animation: 'box', maxWords: 4 } },
 ];
+/** Highlight colours offered for every template. */
+export const CAPTION_HIGHLIGHTS = [{ id: 'lime', value: '#ddfb73' }, { id: 'gold', value: '#ffd84d' }, { id: 'pink', value: '#ff8fd0' }, { id: 'cyan', value: '#67e8f9' }, { id: 'white', value: '#ffffff' }] as const;
+export const captionPreset = (id: string) => CAPTION_PRESETS.find(value => value.id === id) ?? CAPTION_PRESETS[0]!;
+/** Wide frames have less height per word: keep the same on-screen weight. */
+export const formatScale = (format: ClipFormat) => format === '16:9' ? .72 : format === '1:1' ? .85 : 1;
 export function presetStyle(id: string, format: ClipFormat = '9:16'): ClipCaptionStyle {
-  const preset = CAPTION_PRESETS.find(value => value.id === id) ?? CAPTION_PRESETS[0]!;
-  // Wide frames have less height per word: keep the same on-screen weight.
-  const scale = format === '16:9' ? .72 : format === '1:1' ? .85 : 1;
-  return { preset: preset.id, ...preset.style, fontSize: Math.round(preset.style.fontSize * scale) };
+  const preset = captionPreset(id);
+  return { preset: preset.id, ...preset.style, fontSize: Math.round(preset.style.fontSize * formatScale(format)) };
 }
 /** Caption box placement: the lower third, clear of social app controls in portrait. */
 export function captionBox(format: ClipFormat) {
@@ -48,12 +55,12 @@ export function buildSegments(words: readonly ClipCaptionWord[], maxWords: numbe
   const limit = Math.max(1, Math.min(12, Math.round(maxWords)));
   for (const [index, word] of usable.entries()) {
     const previous = current[current.length - 1];
-    if (previous && (word.startMs - previous.endMs > PAUSE_MS || current.length >= limit)) { groups.push(current); current = []; }
+    if (previous && (word.startMs - previous.endMs > CAPTION_PAUSE_MS || current.length >= limit)) { groups.push(current); current = []; }
     current.push(word);
     const next = usable[index + 1];
     if (endsPhrase(word.text) || (softBreak(word.text) && current.length >= Math.ceil(limit / 2)) || !next) { groups.push(current); current = []; }
   }
-  const segments = groups.filter(group => group.length).map(group => ({ id: clipId('cap'), startMs: group[0]!.startMs, endMs: group[group.length - 1]!.endMs + HOLD_MS, words: group }));
+  const segments = groups.filter(group => group.length).map(group => ({ id: clipId('cap'), startMs: group[0]!.startMs, endMs: group[group.length - 1]!.endMs + CAPTION_HOLD_MS, words: group }));
   for (const [index, segment] of segments.entries()) {
     const next = segments[index + 1];
     segment.endMs = Math.min(segment.endMs, next ? next.startMs : durationMs, durationMs);
@@ -98,7 +105,8 @@ export function captionItem(timeline: ClipTimeline): ClipTimelineItem | null {
 
 /** Add (or replace) the project's caption layer. Returns the caption item. */
 export function applyCaptions(timeline: ClipTimeline, format: ClipFormat, words: readonly ClipCaptionWord[], style: ClipCaptionStyle): ClipTimelineItem | null {
-  const durationMs = timelineDuration(timeline);
+  // The layer spans the rest of the project, never its own old length.
+  const durationMs = Math.max(0, ...timeline.tracks.flatMap(track => track.items.filter(item => !item.captions).map(endOf)));
   if (durationMs < MIN_ITEM_MS) return null;
   const segments = buildSegments(words, style.maxWords, durationMs);
   if (!segments.length) return null;
@@ -114,20 +122,6 @@ export function applyCaptions(timeline: ClipTimeline, format: ClipFormat, words:
   item.captions = { style: { ...style }, segments };
   if (!existing) track.items.push(item);
   return item;
-}
-
-let measureContext: CanvasRenderingContext2D | null | undefined;
-/** Preview font size for a phrase, by the export's shrink-to-fit rule and the same Arial metrics. */
-export function captionFontPx(segment: ClipCaptionSegment, style: ClipCaptionStyle, boxWidth: number, boxHeight: number, frameHeight: number) {
-  const base = style.fontSize * frameHeight / 1080;
-  if (measureContext === undefined) measureContext = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
-  const context = measureContext;
-  if (!context || boxWidth <= 0 || boxHeight <= 0) return base;
-  // Measure at the export's reference scale so rounding matches, then scale back to the preview.
-  const scale = 1080 / frameHeight;
-  const measure = (text: string, px: number) => { context.font = `${style.fontWeight} ${Math.max(1, Math.round(px))}px Arial, Helvetica, sans-serif`; return context.measureText(text).width; };
-  const texts = segment.words.map(word => style.uppercase ? word.text.trim().toLocaleUpperCase() : word.text.trim());
-  return fitCaptionFont(texts, style, boxWidth * scale, boxHeight * scale, Math.round(style.fontSize), measure) / scale;
 }
 
 export function activeCaption(captions: ClipCaptions, localMs: number) {
@@ -191,7 +185,7 @@ export function fitCaptions(captions: ClipCaptions, shiftMs: number, durationMs:
   for (const segment of captions.segments) {
     const startMs = segment.startMs - shiftMs, endMs = Math.min(durationMs, segment.endMs - shiftMs);
     if (endMs <= 0 || startMs >= durationMs) continue;
-    const words = segment.words.map(word => ({ text: word.text, startMs: word.startMs - shiftMs, endMs: Math.min(endMs, word.endMs - shiftMs) })).filter(word => word.endMs > 0 && word.startMs < endMs)
+    const words = segment.words.map(word => ({ ...word, startMs: word.startMs - shiftMs, endMs: Math.min(endMs, word.endMs - shiftMs) })).filter(word => word.endMs > 0 && word.startMs < endMs)
       .map(word => ({ ...word, startMs: Math.max(0, word.startMs), endMs: Math.max(Math.max(0, word.startMs) + 1, word.endMs) }));
     if (!words.length) continue;
     segments.push({ id: segment.id, startMs: Math.max(0, Math.min(startMs, words[0]!.startMs)), endMs: Math.max(endMs, words[words.length - 1]!.startMs + 1), words });

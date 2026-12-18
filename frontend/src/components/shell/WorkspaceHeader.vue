@@ -23,7 +23,7 @@ const workspace = computed(() => {
     const channel = content.channels.find(item => item.id === useEnginesStore().focusedChannelId);
     return channel?.kind === 'scripture' ? 'Scripture' : channel?.kind === 'lyrics' ? 'Lyrics' : channel?.kind === 'notes' ? 'Notes' : channel?.kind === 'timer' ? 'Timer' : 'Presentation';
   }
-  return ({ studio: 'Studio', media: 'Media', recordings: 'Recordings', team: 'Shared preparation', settings: 'Settings', 'clip-editor': 'Editor', switch: 'Switcher' } as Record<string, string>)[String(route.name)] || '';
+  return ({ studio: 'Studio', media: 'Media', recordings: 'Recordings', team: 'Shared preparation', settings: 'Settings', 'clip-editor': 'Editor', 'shorts-studio': 'Shorts', 'short-editor': 'Shorts', switch: 'Switcher' } as Record<string, string>)[String(route.name)] || '';
 });
 const { isFullscreen, isSupported, toggle } = useAppFullscreen();
 async function toggleFullscreen() {

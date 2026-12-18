@@ -3,7 +3,7 @@ import { keyName, keyPlatform, keys, type KeyPlatform } from './platform-keys';
 /** Every key Lumen answers to, by page. Keys are platform-neutral combinations
  * (see platform-keys.ts), so one list reads right on a Mac and on Windows.
  * Only list keys that work today; the dock and scene rows are added live. */
-export type ShortcutSectionId = 'dock' | 'presentation' | 'worship' | 'notes' | 'timer' | 'studio' | 'clips' | 'library';
+export type ShortcutSectionId = 'dock' | 'presentation' | 'worship' | 'notes' | 'timer' | 'studio' | 'clips' | 'shorts' | 'library';
 export interface ShortcutRow { label: string; keys: string[]; join?: 'or' | 'to' | '/'; detail?: string }
 export interface ShortcutGroup { title: string; note?: string; rows: ShortcutRow[]; dock?: boolean; scenes?: boolean }
 export interface ShortcutSection { id: ShortcutSectionId; label: string; groups: ShortcutGroup[] }
@@ -54,9 +54,14 @@ export function shortcutSections(platform: KeyPlatform = keyPlatform): ShortcutS
     ] },
     { id: 'clips', label: 'Clip editor', groups: [
       { title: 'Playback', rows: [row('Play or pause', 'space'), row('Pause', 'k'), row('Back or forward 1 second', ['j', 'l'], '/'),
-        row('Step one frame', ['left', 'right'], '/'), row('Jump 1 second', ['shift+left', 'shift+right'], '/')] },
-      { title: 'Editing', rows: [row('Split at the playhead', 's'), row('Trim the start or end to the playhead', ['i', 'o'], '/'), row('Transitions', 't'),
-        row('Duplicate clip', 'mod+d'), row('Delete clip', 'delete'), row('Undo', 'mod+z'), row('Redo', 'mod+shift+z'), row('Save', 'mod+s')] },
+        row('Step one frame', ['left', 'right'], '/'), row('Jump 1 second', ['shift+left', 'shift+right'], '/'), row('Go to the start or end', ['home', 'end'], '/')] },
+      { title: 'Editing', rows: [row('Split at the playhead', 's'), row('Trim the start or end to the playhead', ['i', 'o'], '/'), row('Transition at the nearest join', 't'),
+        row('Duplicate clip', 'mod+d'), row('Delete clip', 'delete'), row('Undo', 'mod+z'), row('Redo', 'mod+shift+z'), row('Save now', 'mod+s'),
+        row('Deselect, then close the panel', 'esc')] },
+    ] },
+    { id: 'shorts', label: 'Short editor', groups: [
+      { title: 'Playback', rows: [row('Play or pause', 'space'), row('Back or forward 1 second, on the timeline', ['left', 'right'], '/'), row('Jump 5 seconds, on the timeline', ['shift+left', 'shift+right'], '/')] },
+      { title: 'Editing', rows: [row('Undo', 'mod+z'), row('Redo', 'mod+shift+z'), row('Nudge the captions or hook, or 5% with Shift', ['up', 'down', 'left', 'right']), row('Deselect', 'esc')] },
     ] },
     { id: 'library', label: 'Media & Recordings', groups: [
       { title: 'Media', rows: [row('Search media', 'mod+k')] },
@@ -69,7 +74,8 @@ export function shortcutSections(platform: KeyPlatform = keyPlatform): ShortcutS
 export function shortcutSectionFor(route: string, channelKind: string | null | undefined, multiviewOpen = false): ShortcutSectionId {
   if (route === 'studio' || route === 'studio-multiview' || multiviewOpen) return 'studio';
   if (route === 'clip-editor') return 'clips';
-  if (route === 'media' || route === 'recordings') return 'library';
+  if (route === 'short-editor') return 'shorts';
+  if (route === 'media' || route === 'recordings' || route === 'shorts-studio') return 'library';
   if (route !== 'dashboard') return 'dock';
   if (channelKind === 'scripture' || channelKind === 'lyrics') return 'worship';
   if (channelKind === 'notes' || channelKind === 'timer') return channelKind;

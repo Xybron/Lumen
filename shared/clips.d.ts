@@ -35,6 +35,10 @@ export interface ClipTimelineItem {
   color: string;
   background: string;
   align: 'left' | 'center' | 'right';
+  /** Text items: typeface of `text`. Absent means Arial (Pango); set, the shared title renderer draws it. */
+  font?: ClipCaptionFont;
+  /** Text items with a `font`: a small capitalised line above the text, such as a verse card's reference, on a card the width of the box. */
+  label?: ClipTextLabel;
   // Owned by the incoming visual item; its first frames truly overlap its
   // previous neighbour without changing either source trim or duration.
   transitionIn?: ClipTransition;
@@ -46,38 +50,55 @@ export interface ClipTimelineItem {
   reframe?: ClipReframe;
 }
 
+export interface ClipTextLabel { text: string; color: string }
+/** A Bible verse a recording quotes, in the version chosen in Lumen Scripture. Times are in the recording. */
+export interface ClipScriptureQuote { id: string; reference: string; version: string; text: string; startMs: number; endMs: number }
+export interface ClipScriptureResult { version: string | null; quotes: ClipScriptureQuote[] }
+
 /**
  * Word-timed captions. Every time is in milliseconds relative to the caption
  * item's own start on the timeline, so moving the item moves its captions.
  * Segments are on-screen phrases: ordered, non-overlapping, within the item.
+ * An `emphasis` word is always painted in the highlight colour (in a box,
+ * for boxed templates that box the active word).
  */
-export interface ClipCaptionWord { text: string; startMs: number; endMs: number }
+export interface ClipCaptionWord { text: string; startMs: number; endMs: number; emphasis?: boolean }
 export interface ClipCaptionSegment { id: string; startMs: number; endMs: number; words: ClipCaptionWord[] }
-export type ClipCaptionAnimation = 'none' | 'highlight' | 'pop' | 'box' | 'reveal';
+export type ClipCaptionAnimation = 'none' | 'highlight' | 'pop' | 'box' | 'reveal' | 'underline' | 'type';
+export type ClipCaptionFont = 'arial' | 'inter' | 'montserrat' | 'mono' | 'serif';
 /**
- * Rendering contract shared by the browser preview and the export:
+ * Rendering contract: shared/caption-render.js draws captions for both the
+ * editor preview and the export, with the bundled fonts.
  * - The phrase is centred horizontally and vertically inside the item box,
- *   wrapping at the box width, in Arial at `fontSize` (1080px-high reference,
- *   like text items) and `fontWeight`. `uppercase` upper-cases the words.
+ *   wrapping at the box width, in `font` (Arial when absent) at `fontSize`
+ *   (1080px-high reference, like text items) and `fontWeight`. `uppercase`
+ *   upper-cases the words.
  * - A phrase too tall for the box is shrunk in 8% steps, to no less than 60%
- *   of `fontSize`, until its wrapped lines (1.2 line height, plus the
- *   background padding) fit the box height.
- * - `outline` strokes the glyphs (about 8% of the font size) unless its alpha is 00.
- * - `background` fills a padded box behind the phrase unless its alpha is 00.
+ *   of `fontSize`, until its wrapped lines fit the box height (1.2 line
+ *   height; 1.5 when each line sits on its own `background` box).
+ * - `outline` strokes the glyphs unless its alpha is 00. `shadow` adds a soft
+ *   drop shadow, or with `glow` a glow (the active word glows in `highlight`).
+ * - `background` fills a rounded box behind each line unless its alpha is 00.
  * - The active word is the last word whose startMs has passed within the
  *   current segment. `highlight` paints it in the highlight colour; `pop`
  *   paints it in the highlight colour at 115% size; `box` fills a box behind
- *   it in the highlight colour; `reveal` hides words that have not started yet
- *   (keeping their space); `none` draws the phrase without emphasis.
+ *   it in the highlight colour; `underline` underlines it; `reveal` hides
+ *   words that have not started yet (keeping their space); `type` reveals
+ *   like `reveal` with a caret after the active word; `none` draws the phrase
+ *   without emphasis.
  */
 export interface ClipCaptionStyle {
+  /** The template it came from; a label only, the fields below are drawn. */
   preset: string;
+  font?: ClipCaptionFont;
   fontSize: number;
   fontWeight: number;
   color: string;
   highlight: string;
   outline: string;
   background: string;
+  shadow?: string;
+  glow?: boolean;
   uppercase: boolean;
   animation: ClipCaptionAnimation;
   /** Words per phrase when captions are rebuilt from the transcript. */
@@ -103,10 +124,17 @@ export interface ClipTimelineTrack {
   locked: boolean;
   items: ClipTimelineItem[];
 }
+/**
+ * Export-time sound treatment. `voice` cleans the speech in recordings (cuts
+ * rumble and steady background noise); `loudness` evens the whole mix to the
+ * level phones and social apps expect. Both apply when exporting only.
+ */
+export interface ClipSound { voice?: boolean; loudness?: boolean }
 export interface ClipTimeline {
   version: 1;
   background: string;
   tracks: ClipTimelineTrack[];
+  sound?: ClipSound;
 }
 export interface ClipAsset {
   id: string;
@@ -132,6 +160,16 @@ export interface ClipSettings {
   // Absent in legacy single-range drafts. Saving a multi-track project keeps
   // its immutable timeline alongside the original trim for compatibility.
   timeline?: ClipTimeline;
+  /** Set on shorts: the suggestion it came from and its ready-to-post text. */
+  short?: ClipShortInfo;
+}
+export interface ClipShortInfo {
+  candidateId: string;
+  title: string;
+  /** The hook headline as last edited; kept while the hook is switched off. */
+  hook: string;
+  caption: string;
+  hashtags: string[];
 }
 export interface ClipRecording extends StudioRecording {
   width?: number;

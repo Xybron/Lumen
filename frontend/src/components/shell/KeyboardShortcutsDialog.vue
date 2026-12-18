@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useEventListener } from '@vueuse/core';
-import { Clapperboard, Images, Keyboard, Music2, NotebookPen, PanelBottom, Presentation, Scissors, Search, Timer, X } from 'lucide-vue-next';
+import { Clapperboard, Images, Keyboard, Music2, NotebookPen, PanelBottom, Presentation, Scissors, Search, Smartphone, Timer, X } from 'lucide-vue-next';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import SceneShortcutsDialog from '@/components/studio/SceneShortcutsDialog.vue';
 import { useContentStore } from '@/stores/content';
@@ -20,7 +20,7 @@ import { keys } from '@/lib/platform-keys';
 
 const route = useRoute(), content = useContentStore(), engines = useEnginesStore(), identity = useIdentityStore(), studio = useStudioStore();
 const multiview = useMultiview(), dock = useDockItems(), scenes = useSceneShortcutPreferences();
-const icons = { dock: PanelBottom, presentation: Presentation, worship: Music2, notes: NotebookPen, timer: Timer, studio: Clapperboard, clips: Scissors, library: Images };
+const icons = { dock: PanelBottom, presentation: Presentation, worship: Music2, notes: NotebookPen, timer: Timer, studio: Clapperboard, clips: Scissors, shorts: Smartphone, library: Images };
 const section = ref<ShortcutSectionId>('dock'), query = ref(''), search = ref<HTMLInputElement | null>(null), sceneShortcutsOpen = ref(false);
 const canChangeScenes = computed(() => identity.can('*', 'author'));
 const here = computed(() => shortcutSectionFor(String(route.name), content.channels.find(channel => channel.id === engines.focusedChannelId)?.kind, multiview.open.value));

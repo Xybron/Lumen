@@ -1,9 +1,10 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import { z } from 'zod';
 import type { ClipExportOptions, ClipFormat, ClipSourceRef, ClipTimeline, ClipTimelineItem } from '../../shared/clips.js';
 import { CLIP_SIZES, MAX_CLIP_MS, clipExportDimensions, clipExportProfile, clipOutputArguments } from './clip-media.js';
-import { CAPTION_CONCAT_FORMATS, prepareCaptionSequence } from './clip-captions.js';
+import { CAPTION_CONCAT_FORMATS, prepareCaptionSequence, renderTitle } from './clip-captions.js';
 import { reframeCropX } from './clip-reframe.js';
 
 export const MAX_TIMELINE_TRACKS = 12;
@@ -18,13 +19,14 @@ export const MAX_CAPTION_WORDS = 20_000;
 export const MAX_REFRAME_KEYFRAMES = 4000;
 const captionWordSchema = z.object({
   text: z.string().min(1).max(60).refine(value => value.trim().length > 0 && !controlCharacters.test(value), 'Caption words need visible text without control characters.'),
-  startMs: ms, endMs: ms,
+  startMs: ms, endMs: ms, emphasis: z.boolean().optional(),
 }).strict();
+export const captionFontSchema = z.enum(['arial', 'inter', 'montserrat', 'mono', 'serif']);
 const captionStyleSchema = z.object({
-  preset: z.string().max(40), fontSize: z.number().int().min(16).max(200),
+  preset: z.string().max(40), font: captionFontSchema.optional(), fontSize: z.number().int().min(16).max(200),
   fontWeight: z.number().int().min(100).max(900).multipleOf(100),
-  color, highlight: color, outline: color, background: color, uppercase: z.boolean(),
-  animation: z.enum(['none', 'highlight', 'pop', 'box', 'reveal']), maxWords: z.number().int().min(1).max(12),
+  color, highlight: color, outline: color, background: color, shadow: color.optional(), glow: z.boolean().optional(), uppercase: z.boolean(),
+  animation: z.enum(['none', 'highlight', 'pop', 'box', 'reveal', 'underline', 'type']), maxWords: z.number().int().min(1).max(12),
 }).strict();
 /** Item-relative word timings: ordered, non-overlapping phrases whose words stay inside them. */
 export const captionsSchema = z.object({
@@ -65,7 +67,8 @@ const itemSchema = z.object({
   opacity: z.number().min(0).max(1), volume: z.number().min(0).max(1), muted: z.boolean(),
   text: z.string().max(5000).refine(value => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value), 'Text contains unsupported control characters.'), fontSize: z.number().int().min(12).max(300),
   fontWeight: z.number().int().min(100).max(900).multipleOf(100), color, background: color,
-  align: z.enum(['left', 'center', 'right']),
+  align: z.enum(['left', 'center', 'right']), font: captionFontSchema.optional(),
+  label: z.object({ text: z.string().trim().min(1).max(80).refine(value => !/[\u0000-\u001f]/.test(value), 'Labels are one line of visible text.'), color }).strict().optional(),
   transitionIn: z.object({ kind: z.enum(['dissolve', 'wipe-left', 'wipe-right', 'slide-left', 'slide-right']), durationMs: z.number().int().min(100).max(2000) }).strict().optional(),
   audioFadeInMs: z.number().int().min(0).max(2000).optional(), audioFadeOutMs: z.number().int().min(0).max(2000).optional(),
   captions: captionsSchema.optional(), reframe: reframeSchema.optional(),
@@ -73,7 +76,7 @@ const itemSchema = z.object({
 
 /** Untrusted timelines contain opaque IDs, never filesystem paths or FFmpeg expressions. */
 export const timelineSchema = z.object({
-  version: z.literal(1), background: color,
+  version: z.literal(1), background: color, sound: z.object({ voice: z.boolean().optional(), loudness: z.boolean().optional() }).strict().optional(),
   tracks: z.array(z.object({
     id, name: z.string().trim().min(1).max(120), kind: z.enum(['video', 'audio', 'text']),
     muted: z.boolean(), hidden: z.boolean(), locked: z.boolean(),
@@ -96,6 +99,7 @@ export const timelineSchema = z.object({
       if (item.kind === 'text' && item.inMs !== 0) issue('Text items cannot have a source trim.');
       if (item.kind === 'image' && item.inMs !== 0) issue('Still images cannot have a source trim.');
       if (item.captions && item.kind !== 'text') issue('Captions belong on text items.');
+      if (item.label && (item.kind !== 'text' || !item.font)) issue('Only text with a chosen font can carry a label.');
       if (item.captions && (item.captions.segments.at(-1)?.endMs ?? 0) > item.durationMs) issue('Captions must end within their caption item.');
       if (item.reframe && item.kind !== 'video') issue('Speaker framing belongs on video items.');
       if (track.kind === 'text' && item.kind !== 'text' || track.kind === 'audio' && item.kind !== 'audio' || track.kind === 'video' && !['video', 'image'].includes(item.kind)) issue('This item belongs on a matching video, audio or text track.');
@@ -196,6 +200,13 @@ export async function prepareTimelineText(timeline: ClipTimeline, format: ClipFo
       result.set(item.id, await prepareCaptionSequence(item.id, item.captions, item.durationMs, width, height, frameHeight, privateDir, shouldStop));
       continue;
     }
+    if (item.font) {
+      // Titles with a bundled font are drawn exactly as the editor previews them.
+      const target = path.join(privateDir, `text-${item.id}.png`);
+      await fs.writeFile(target, renderTitle(item, width, height, frameHeight));
+      result.set(item.id, target);
+      continue;
+    }
     const foreground = rgba(item.color), background = rgba(item.background);
     let canvas = sharp({ create: { width, height, channels: 4, background } });
     if (item.text.trim()) {
@@ -229,14 +240,21 @@ const secs = (ms: number) => (ms / 1000).toFixed(3);
 const ffColor = (value: string) => `0x${value.slice(1)}`;
 export const TIMELINE_INPUT_FORMATS = 'mov,matroska,webm,mp3,wav,ogg,flac,aac,image2,png_pipe,jpeg_pipe,webp_pipe,gif';
 
+/** Cuts rumble below 80 Hz and steady background noise (hiss, hum, fans) from speech. */
+export const VOICE_FILTER = 'highpass=f=80,afftdn=nr=12:nf=-40:tn=1';
+/** Evens the mix to -14 LUFS with peaks under -1 dBTP, the level social apps play at. */
+export const LOUDNESS_FILTER = 'loudnorm=I=-14:TP=-1:LRA=11,aformat=sample_rates=48000:channel_layouts=stereo';
 /** Low-priority worker supplies only resolved local source paths and private text PNGs. */
-export function exportTimelineArguments(timeline: ClipTimeline, format: ClipFormat, sources: ReadonlyMap<string, ResolvedTimelineSource>, output: string, textPaths: ReadonlyMap<string, string> = new Map(), options?: ClipExportOptions): string[] {
+export function exportTimelineArguments(timeline: ClipTimeline, format: ClipFormat, sources: ReadonlyMap<string, ResolvedTimelineSource>, output: string, textPaths: ReadonlyMap<string, string> = new Map(), options?: ClipExportOptions, threads = 1): string[] {
   validateTimelineSources(timeline, sources);
   if (!path.isAbsolute(output)) throw new TimelineError('An absolute export destination is required.');
   const [width, height] = clipExportDimensions(format, options), profile = clipExportProfile(options), durationMs = timelineDuration(timeline), duration = secs(durationMs);
-  const args = ['-hide_banner', '-nostdin', '-y', '-threads', '1'];
+  const workers = String(Math.max(1, Math.round(threads)));
+  const args = ['-hide_banner', '-nostdin', '-y', '-threads', workers];
+  // Composite in YUV: layers with alpha are converted by overlay itself, and
+  // full-frame video never makes an RGBA round trip.
   const filters = [
-    ...(profile.video ? [`color=c=${ffColor(timeline.background)}:s=${width}x${height}:r=30:d=${duration},format=rgba[base0]`] : []),
+    ...(profile.video ? [`color=c=${ffColor(timeline.background)}:s=${width}x${height}:r=30:d=${duration},format=yuv420p[base0]`] : []),
     `anullsrc=r=48000:cl=stereo,atrim=duration=${duration}[silence]`,
   ];
   const audio = ['[silence]'];
@@ -251,7 +269,7 @@ export function exportTimelineArguments(timeline: ClipTimeline, format: ClipForm
     const captions = item.kind === 'text' && !!item.captions;
     if (captions && !sourcePath.endsWith('.ffconcat')) throw new TimelineError(`The captions for “${item.name}” have not been prepared.`);
     // Caption lists may only name generated PNGs beside them (concat safe mode).
-    args.push('-protocol_whitelist', 'file,pipe', '-format_whitelist', captions ? CAPTION_CONCAT_FORMATS : TIMELINE_INPUT_FORMATS, '-threads', '1');
+    args.push('-protocol_whitelist', 'file,pipe', '-format_whitelist', captions ? CAPTION_CONCAT_FORMATS : TIMELINE_INPUT_FORMATS, '-threads', still ? '1' : workers);
     if (captions) args.push('-f', 'concat', '-safe', '1');
     else if (still) args.push('-loop', '1', '-framerate', '30');
     else args.push('-ss', secs(item.inMs));
@@ -260,30 +278,37 @@ export function exportTimelineArguments(timeline: ClipTimeline, format: ClipForm
       const itemWidth = even(width * item.width), itemHeight = even(height * item.height);
       // The speaker path follows the cover crop; a fitted (letterboxed) picture has nothing to pan.
       const reframeX = item.kind === 'video' && item.fit === 'cover' ? reframeCropX(item) : null;
+      // A cover crop takes the visible source region first, then scales only
+      // that: the same picture as scale-then-crop at a fraction of the work.
+      const crop = `crop=w='min(iw,ih*${itemWidth}/${itemHeight})':h='min(ih,iw*${itemHeight}/${itemWidth})'`;
       const fitted = item.fit === 'contain'
-        ? `scale=${itemWidth}:${itemHeight}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${itemWidth}:${itemHeight}:(ow-iw)/2:(oh-ih)/2:color=0x00000000`
+        ? `format=rgba,scale=${itemWidth}:${itemHeight}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${itemWidth}:${itemHeight}:(ow-iw)/2:(oh-ih)/2:color=0x00000000`
         : reframeX
-          ? `scale=${itemWidth}:${itemHeight}:force_original_aspect_ratio=increase:force_divisible_by=2,crop=w=${itemWidth}:h=${itemHeight}:x='${reframeX}':y=(ih-oh)*${item.positionY}`
-          : `scale=${itemWidth}:${itemHeight}:force_original_aspect_ratio=increase:force_divisible_by=2,crop=${itemWidth}:${itemHeight}:(iw-ow)*${item.positionX}:(ih-oh)*${item.positionY}`;
+          ? `${crop}:x='${reframeX}':y='(ih-oh)*${item.positionY}',scale=${itemWidth}:${itemHeight}`
+          : `${crop}:x='(iw-ow)*${item.positionX}':y='(ih-oh)*${item.positionY}',scale=${itemWidth}:${itemHeight}`;
       const effect = item.transitionIn, progress = effect ? `min(1,max(0,(T-${secs(item.startMs)})/${secs(effect.durationMs)}))` : '1';
       const alpha = effect?.kind === 'dissolve' ? `alpha(X,Y)*(${progress})` : effect?.kind === 'wipe-left' ? `alpha(X,Y)*gte(X,W*(1-(${progress})))` : effect?.kind === 'wipe-right' ? `alpha(X,Y)*lt(X,W*(${progress}))` : null;
       const transition = alpha ? `,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='${alpha}':enable='lt(t,${secs(item.startMs + effect!.durationMs)})'` : '';
       const move = effect && (effect.kind === 'slide-left' || effect.kind === 'slide-right') ? `${effect.kind === 'slide-left' ? '+' : '-'}${itemWidth}*max(0,1-(t-${secs(item.startMs)})/${secs(effect.durationMs)})` : '';
-      filters.push(`[${inputIndex}:v:0]trim=duration=${secs(item.durationMs)},setpts=PTS-STARTPTS+${secs(item.startMs)}/TB,fps=30,format=rgba,${fitted},setsar=1,colorchannelmixer=aa=${item.opacity}${transition}[visual${visualIndex}]`);
+      // Alpha is only worked on where it matters: stills, fades, letterboxes and transitions.
+      const blend = still || item.fit === 'contain' || item.opacity < 1 || alpha ? `,format=rgba,colorchannelmixer=aa=${item.opacity}` : '';
+      filters.push(`[${inputIndex}:v:0]trim=duration=${secs(item.durationMs)},setpts=PTS-STARTPTS+${secs(item.startMs)}/TB,fps=30,${still ? 'format=rgba,' : ''}${fitted},setsar=1${blend}${transition}[visual${visualIndex}]`);
       filters.push(`[base${visualIndex}][visual${visualIndex}]overlay=x='${Math.round(width * item.x)}${move}':y=${Math.round(height * item.y)}:eof_action=pass:repeatlast=0:enable='gte(t,${secs(item.startMs)})*lt(t,${secs(item.startMs + item.durationMs)})'[base${visualIndex + 1}]`);
       visualIndex++;
     }
     if (sound) {
       const label = `audio${inputIndex}`;
       const fades = `${item.audioFadeInMs ? `,afade=t=in:st=0:d=${secs(item.audioFadeInMs)}` : ''}${item.audioFadeOutMs ? `,afade=t=out:st=${secs(item.durationMs - item.audioFadeOutMs)}:d=${secs(item.audioFadeOutMs)}` : ''}`;
-      filters.push(`[${inputIndex}:a:0]atrim=duration=${secs(item.durationMs)},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${item.volume}${fades},adelay=${item.startMs}:all=1[${label}]`);
+      // Speech clean-up only touches recorded speech, never imported music or effects.
+      const clean = timeline.sound?.voice && item.source?.kind === 'recording' ? `,${VOICE_FILTER}` : '';
+      filters.push(`[${inputIndex}:a:0]atrim=duration=${secs(item.durationMs)},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo${clean},volume=${item.volume}${fades},adelay=${item.startMs}:all=1[${label}]`);
       audio.push(`[${label}]`);
     }
     inputIndex++;
   }
   if (profile.video) filters.push(`[base${visualIndex}]format=yuv420p[video]`);
-  filters.push(`${audio.join('')}amix=inputs=${audio.length}:duration=longest:dropout_transition=0:normalize=0,atrim=duration=${duration},alimiter=level=false[audio]`);
-  args.push('-filter_complex_threads', '1', '-filter_threads', '1', '-filter_complex', filters.join(';'),
-    ...(profile.video ? ['-map', '[video]'] : []), '-map', '[audio]', '-t', duration, '-sn', '-dn', ...clipOutputArguments(output, options));
+  filters.push(`${audio.join('')}amix=inputs=${audio.length}:duration=longest:dropout_transition=0:normalize=0,atrim=duration=${duration},${timeline.sound?.loudness ? LOUDNESS_FILTER : 'alimiter=level=false'}[audio]`);
+  args.push('-filter_complex_threads', workers, '-filter_threads', workers, '-filter_complex', filters.join(';'),
+    ...(profile.video ? ['-map', '[video]'] : []), '-map', '[audio]', '-t', duration, '-sn', '-dn', ...clipOutputArguments(output, options, threads));
   return args;
 }

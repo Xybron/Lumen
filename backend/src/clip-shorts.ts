@@ -217,6 +217,24 @@ export async function aiShorts(transcript: ClipTranscript, focus: string, ai: Sh
   return { candidates: buildCandidates(raw as RawShortCandidate[], sentences, transcript.words, transcript.durationMs), model };
 }
 
+const MAX_SHORTS = 40;
+/** Share of the shorter suggestion that the two cover in common. */
+function sharedShare(a: ClipShortCandidate, b: ClipShortCandidate) {
+  let shared = 0;
+  for (const x of a.ranges) for (const y of b.ranges) shared += overlap(x, y);
+  return shared / Math.max(1, Math.min(total(a.ranges), total(b.ranges)));
+}
+/** Earlier suggestions stay, in order; new ones follow unless they mostly repeat one already found. */
+export function mergeShorts(previous: ClipShortsAnalysis, next: ClipShortsAnalysis): ClipShortsAnalysis {
+  const added = next.candidates.filter(candidate => previous.candidates.every(old => sharedShare(candidate, old) < .5));
+  const ai = previous.method === 'ai' ? previous : next.method === 'ai' ? next : null;
+  return {
+    recordingId: previous.recordingId, createdAt: next.createdAt, method: ai ? 'ai' : 'quick',
+    ...(ai?.model ? { model: ai.model } : {}), ...(!ai && (next.notice ?? previous.notice) ? { notice: next.notice ?? previous.notice } : {}),
+    candidates: [...previous.candidates, ...added].slice(0, MAX_SHORTS),
+  };
+}
+
 /** AI first; the offline analyzer whenever AI is unavailable, fails, or finds nothing usable. */
 export async function analyzeShorts(transcript: ClipTranscript, focus: string, ai: ShortsAI, signal?: AbortSignal): Promise<ClipShortsAnalysis> {
   const base = { recordingId: transcript.recordingId, createdAt: new Date().toISOString() };

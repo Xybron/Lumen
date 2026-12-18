@@ -113,7 +113,8 @@ try {
   dialog = adminPage.getByRole('dialog', { name: 'Delete all exports?' });
   await dialog.getByRole('button', { name: 'Delete export', exact: true }).click();
   await until(async () => (await workspace(admin)).exports.length === 0, 'all remaining exports disappear');
-  assert.equal(await exists(path.join(dir, 'clips', 'exports', 'export_other.mp4')), false);
+  // The station drops the export from the list before it deletes the file, so wait for the file too.
+  await until(async () => !await exists(path.join(dir, 'clips', 'exports', 'export_other.mp4')), 'remaining export file removed');
   assert.equal((await workspace(owner)).drafts.length, 1, 'Saved project remains');
   assert.equal(await exists(path.join(dir, 'recordings', draft.recordingId, 'recording.webm')), true, 'Original recording remains');
   await stop(); await start(); await login(owner, 'exportowner', 'test-export-password');

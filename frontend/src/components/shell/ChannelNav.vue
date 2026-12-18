@@ -171,7 +171,7 @@ const channels = computed(() => {
       @click="multiview.toggle()"><Grid2X2 :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><DockKey :number="dockNumber('multiview')" /><span class="dock-tool-label" aria-hidden="true">Multiview</span></button>
 
     <a href="/recordings" target="_blank" rel="noopener" class="dock-tool dock-utility" aria-label="Open Recordings and Clips" :title="dockShortcutTitle('Recordings & clips — opens in a new tab', dockNumber('recordings'))" :aria-keyshortcuts="dockShortcutAria(dockNumber('recordings'))"
-      :aria-current="route.name === 'recordings' || route.name === 'clip-editor' ? 'page' : undefined">
+      :aria-current="['recordings', 'clip-editor', 'shorts-studio', 'short-editor'].includes(String(route.name)) ? 'page' : undefined">
       <Scissors :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><DockKey :number="dockNumber('recordings')" /><span class="dock-tool-label" aria-hidden="true">Recordings &amp; Clips</span>
     </a>
 

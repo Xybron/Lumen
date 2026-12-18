@@ -1,7 +1,7 @@
 import type { ClipSourceRef, ClipTimelineItem } from '../../../shared/clips';
 import { clipsApi } from './clips';
 
-export type TimelinePreviewKind = 'frame' | 'waveform';
+export type TimelinePreviewKind = 'frame' | 'still' | 'waveform';
 export type TimelinePreviewState = 'loading' | 'queued' | 'processing' | 'waiting-live' | 'ready' | 'unavailable';
 export interface TimelinePreviewResult { state: TimelinePreviewState; url?: string; reason?: string }
 export interface TimelinePreviewLease extends TimelinePreviewResult { release: () => void }
@@ -48,7 +48,7 @@ export function waveformTiles(item: Pick<ClipTimelineItem, 'inMs'>, pixelsPerMs:
   return { tiles, limited: last - start + 1 > MAX_WAVEFORM_TILES };
 }
 export function timelinePreviewKey(source: ClipSourceRef, kind: TimelinePreviewKind, atMs: number) {
-  const quantum = kind === 'frame' ? FRAME_QUANTUM_MS : WAVEFORM_CHUNK_MS;
+  const quantum = kind === 'waveform' ? WAVEFORM_CHUNK_MS : FRAME_QUANTUM_MS;
   return `${source.kind}:${source.id}:${kind}:${Math.floor(Math.max(0, atMs) / quantum) * quantum}`;
 }
 
@@ -153,7 +153,7 @@ export function acquireTimelinePreview(source: ClipSourceRef, kind: TimelinePrev
   if (entry && !entry.refs && entry.state !== 'ready' && entry.settledAt && Date.now() - entry.settledAt > 10_000) { remove(entry); entry = undefined; }
   if (!entry) {
     if (!evict(0, true)) return Promise.resolve({ state: 'unavailable', reason: 'memory-limit', release: () => {} });
-    const quantum = kind === 'frame' ? FRAME_QUANTUM_MS : WAVEFORM_CHUNK_MS;
+    const quantum = kind === 'waveform' ? WAVEFORM_CHUNK_MS : FRAME_QUANTUM_MS;
     entry = { key, source: { ...source }, kind, atMs: Math.floor(Math.max(0, atMs) / quantum) * quantum, state: 'loading', bytes: 0, refs: 0, touched: Date.now(), settledAt: 0, controller: new AbortController(), listeners: new Set() }; entries.set(key, entry);
   }
   const current = entry; current.refs++; current.touched = Date.now(); if (onState) current.listeners.add(onState);

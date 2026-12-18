@@ -116,7 +116,7 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
     development: options.development ?? (process.argv[1]?.endsWith('.ts') ?? false),
   }, worship.sceneCueGates, { ...options.productionDependencies, assertProduction: access.assertProduction, assertInternet: () => connectivity.assertInternet(),
     channels: async () => (await mobileContent()).channels,
-    clipsAI: { remote: authoringRemote, assertAI: () => access.assertFeature('ai-writing') } });
+    clipsAI: { remote: authoringRemote, assertAI: () => access.assertFeature('ai-writing') }, clipsScripture: worship.library });
   cleanup.push(() => production.close());
   access.setStationGuards(() => {
     if (production.busy()) return 'Stop streaming and recording, then stop the Studio engine.';

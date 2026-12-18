@@ -1,4 +1,4 @@
-import type { ClipAsset, ClipDraft, ClipDraftInput, ClipExport, ClipExportOptions, ClipShortsAnalysis, ClipSourceRef, ClipTranscript, ClipTranscriptStatus, ClipWorkspace } from '../../../shared/clips';
+import type { ClipAsset, ClipDraft, ClipDraftInput, ClipExport, ClipExportOptions, ClipShortsAnalysis, ClipSourceRef, ClipTranscript, ClipTranscriptStatus, ClipWorkspace, ClipScriptureResult } from '../../../shared/clips';
 
 export class ClipsRequestError extends Error {
   constructor(message: string, public status: number) { super(message); }
@@ -20,7 +20,10 @@ export const clipsApi = {
   transcript: (recordingId: string) => request<{ status: ClipTranscriptStatus | null; transcript?: ClipTranscript }>(`/recordings/${encodeURIComponent(recordingId)}/transcript`, 'GET', undefined, 30000),
   transcribe: (recordingId: string, retry = false) => request<ClipTranscriptStatus>(`/recordings/${encodeURIComponent(recordingId)}/transcript`, 'POST', retry ? { retry: true } : {}),
   shorts: (recordingId: string) => request<{ analysis: ClipShortsAnalysis | null }>(`/recordings/${encodeURIComponent(recordingId)}/shorts`),
-  findShorts: (recordingId: string, focus = '') => request<ClipShortsAnalysis>(`/recordings/${encodeURIComponent(recordingId)}/shorts`, 'POST', focus.trim() ? { focus: focus.trim().slice(0, 200) } : {}, 180000),
+  /** Verses the recording quotes; the first search of a long recording takes several seconds. */
+  scripture: (recordingId: string) => request<ClipScriptureResult>(`/recordings/${encodeURIComponent(recordingId)}/scripture`, 'GET', undefined, 120000),
+  /** merge keeps what was found before and adds new moments to it. */
+  findShorts: (recordingId: string, focus = '', merge = false) => request<ClipShortsAnalysis>(`/recordings/${encodeURIComponent(recordingId)}/shorts`, 'POST', { ...(focus.trim() ? { focus: focus.trim().slice(0, 200) } : {}), ...(merge ? { merge: true } : {}) }, 180000),
   create: (recordingId: string, input: ClipDraftInput) => request<ClipDraft>('/drafts', 'POST', { recordingId, ...input }),
   save: (id: string, revision: number, input: ClipDraftInput) => request<ClipDraft>(`/drafts/${encodeURIComponent(id)}`, 'PUT', { revision, ...input }),
   remove: (id: string, revision: number) => request<{ ok: true }>(`/drafts/${encodeURIComponent(id)}`, 'DELETE', { revision }),
@@ -34,7 +37,7 @@ export const clipsApi = {
   download: (id: string) => `/api/clips/exports/${encodeURIComponent(id)}/download`,
   original: (id: string) => `/api/studio/recordings/${encodeURIComponent(id)}/download`,
   asset: (id: string) => `/api/clips/assets/${encodeURIComponent(id)}/media`,
-  timelinePreview: (source: ClipSourceRef, type: 'frame' | 'waveform', atMs: number) => `/api/clips/timeline/${source.kind}/${encodeURIComponent(source.id)}/${type}?atMs=${Math.max(0, Math.round(atMs))}`,
+  timelinePreview: (source: ClipSourceRef, type: 'frame' | 'still' | 'waveform', atMs: number) => `/api/clips/timeline/${source.kind}/${encodeURIComponent(source.id)}/${type}?atMs=${Math.max(0, Math.round(atMs))}`,
   upload: async (file: File, metadata: { durationMs: number; width: number; height: number }, onProgress?: (progress: number) => void, signal?: AbortSignal): Promise<ClipAsset> => {
     if (file.size > 512 * 1024 * 1024) throw new ClipsRequestError('Choose media smaller than 512 MB.', 413);
     if (signal?.aborted) throw new ClipsRequestError('Media upload cancelled.', 0);

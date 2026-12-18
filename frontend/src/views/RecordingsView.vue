@@ -196,7 +196,7 @@ function recordingActions(recording: ClipRecording): LibraryAction[] {
   if (recording.status === 'complete') actions.push(
     { label: 'Open editor', icon: Play, run: () => { void router.push(editorUrl(recording.id, undefined, true)); } },
     { label: 'Create a new project', icon: Scissors, run: () => { void router.push(editorUrl(recording.id)); } },
-    { label: 'Create shorts with AI', icon: Sparkles, run: () => { void router.push(`${editorUrl(recording.id)}${editorUrl(recording.id).includes('?') ? '&' : '?'}panel=shorts`); } },
+    { label: 'Make shorts', icon: Sparkles, run: () => { void router.push({ name: 'shorts-studio', params: { recordingId: recording.id }, query: mediaReturn.value ? { returnTo: mediaReturn.value } : {} }); } },
     { label: 'Download original', icon: Download, href: clipsApi.original(recording.id) },
     { label: 'Copy recording link', icon: Link2, run: () => { void copyLink(editorUrl(recording.id)); } },
   );

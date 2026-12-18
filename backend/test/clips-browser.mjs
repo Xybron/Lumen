@@ -80,6 +80,22 @@ async function verifyMp4(job, width, height, durationSeconds, expectedDominant) 
   }
   return filename;
 }
+// The editor saves on its own; ⌘S saves at once. Wait until the header and the server agree.
+const saveState = (target = page) => target.locator('.clips-draft-state').getAttribute('data-state');
+async function saveFromEditor(label = 'the editor saves the project') {
+  await page.keyboard.press('ControlOrMeta+s');
+  return until(async () => { const id = new URL(page.url()).searchParams.get('draft'); if (!id || await saveState() !== 'saved') return false; return (await workspace()).drafts.find(item => item.id === id); }, label);
+}
+const projectName = () => page.getByRole('button', { name: 'Project', exact: true }).getAttribute('title');
+async function renameProject(name) {
+  await page.getByRole('button', { name: 'Project', exact: true }).click();
+  const field = page.getByLabel('Project name', { exact: true }); await field.fill(name); await field.press('Tab');
+  await page.keyboard.press('Escape'); await field.waitFor({ state: 'hidden' });
+}
+const playheadSlider = () => page.getByRole('slider', { name: 'Timeline playhead', exact: true });
+async function playheadAt(seconds) { await playheadSlider().press('Home'); for (let index = 0; index < seconds; index++) await playheadSlider().press('Shift+ArrowRight'); }
+const sourceRange = () => page.locator('.nle-inspector-detail').innerText();
+const previewVideo = () => page.getByTestId('clip-preview').locator('video').first();
 
 try {
   await fs.mkdir(path.dirname(original), { recursive: true });
@@ -144,11 +160,10 @@ try {
   readonlyPage.on('pageerror', error => errors.push(error.message));
   readonlyPage.on('request', request => { const pathname = new URL(request.url()).pathname; if (['PUT', 'POST', 'DELETE'].includes(request.method()) && pathname.startsWith('/api/studio')) mutations.push(`${request.method()} ${pathname}`); });
   await readonlyPage.goto(`${base}/recordings/${recordingId}/editor?draft=${first.id}`);
-  await until(() => readonlyPage.getByLabel('Clip name', { exact: true }).isDisabled(), 'other teammate draft renders read-only');
-  assert.equal(await readonlyPage.getByRole('button', { name: 'Save draft', exact: true }).isDisabled(), true);
+  await until(async () => await saveState(readonlyPage) === 'read-only', 'other teammate draft renders read-only');
   assert.equal(await readonlyPage.getByRole('button', { name: 'Export', exact: true }).isDisabled(), true);
   await readonlyPage.getByRole('button', { name: 'Make a copy', exact: true }).click();
-  await until(() => readonlyPage.getByLabel('Clip name', { exact: true }).isEnabled(), 'read-only draft becomes own independent copy');
+  await until(async () => await saveState(readonlyPage) === 'saved' && await readonlyPage.getByRole('button', { name: 'Export', exact: true }).isEnabled(), 'read-only draft becomes own independent copy');
   assert.equal((await workspace()).drafts.find(draft => draft.id === first.id).name, updated.name);
   await readonlyPage.close();
   checks.push('A teammate without live-production permission sees another editor’s draft read-only and can make their own editable copy');
@@ -169,65 +184,57 @@ try {
   await page.screenshot({ path: path.join(directory, 'recording-library.png'), fullPage: true });
   await card.getByRole('link', { name: `Edit recording ${recordingName}`, exact: true }).click();
   await page.getByTestId('clip-editor').waitFor();
-  await until(() => page.locator('video').evaluate(video => video.readyState >= 2 && video.videoWidth === 960 && video.duration > 35), 'fullscreen editor opens real seekable media');
+  await until(() => previewVideo().evaluate(video => video.readyState >= 2 && video.videoWidth === 960 && video.duration > 35), 'full-window editor opens real seekable media');
   if (new URL(page.url()).searchParams.get('play') === '1') {
-    await until(() => page.locator('video').evaluate(video => !video.paused), 'thumbnail tap starts the preview');
-    assert.equal(await page.locator('video').evaluate(video => video.muted), true, 'Automatic preview playback is muted and cannot bleed into production audio');
+    await until(() => previewVideo().evaluate(video => !video.paused), 'thumbnail tap starts the preview');
+    assert.equal(await previewVideo().evaluate(video => video.muted), true, 'Automatic preview playback is muted and cannot bleed into production audio');
     await page.getByRole('button', { name: 'Pause preview', exact: true }).click();
   }
   checks.push('Searchable thumbnail library opens the standalone full-window player/editor with real decoded video');
 
   // Remaining editor selectors follow the public accessible labels supplied by
-  // ClipEditorView rather than testing internal Vue component state.
-  await page.getByLabel('Clip name', { exact: true }).fill('Portrait sermon excerpt');
-  await page.getByLabel('Clip start time', { exact: true }).fill('2');
-  await page.getByLabel('Clip end time', { exact: true }).fill('6');
+  // the editor rather than testing internal Vue component state.
+  await renameProject('Portrait sermon excerpt');
   await page.getByRole('button', { name: 'Frame format 9:16', exact: true }).click();
-  await page.getByLabel('Horizontal framing position', { exact: true }).fill('1');
-  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
-  let editorDraft = await until(async () => (await workspace()).drafts.find(draft => draft.name === 'Portrait sermon excerpt'), 'new editor draft persists');
-  assert.equal(editorDraft.format, '9:16'); assert.equal(editorDraft.inMs, 2000); assert.equal(editorDraft.outMs, 6000); assert.equal(editorDraft.positionX, 1);
-  await until(async () => new URL(page.url()).searchParams.get('draft') === editorDraft.id && await page.getByRole('button', { name: 'Save draft', exact: true }).isDisabled() && await page.locator('.clips-draft-state').innerText() === 'Saved', 'editor acknowledges the saved revision before reload');
+  // Cut 0:02–0:06 out of the recording: O and I trim at the playhead, and the magnetic main track closes the gap at the start.
+  const mainClip = page.locator('.nle-track.is-main .nle-timeline-item').first(); await mainClip.click();
+  await playheadAt(6); await playheadSlider().press('o');
+  await playheadAt(2); await playheadSlider().press('i');
+  assert.equal(await sourceRange(), '0:02 – 0:06', 'O and I trim the selected clip at the playhead');
+  assert.equal(await mainClip.evaluate(element => Number.parseFloat(element.style.left)), 0, 'the trimmed clip closes up to the start of the sequence');
+  await until(() => previewVideo().evaluate(video => Math.abs(video.currentTime - 2) < .2), 'the playhead stays on the chosen first frame as the clip closes up');
   const portraitBounds = await page.getByTestId('clip-preview').boundingBox();
   assert.ok(Math.abs(portraitBounds.width / portraitBounds.height - 9 / 16) < .02, `Portrait preview must match export framing: ${portraitBounds.width}×${portraitBounds.height}`);
-  await page.getByLabel('Image fitting', { exact: true }).selectOption('contain');
-  assert.equal(await page.getByLabel('Horizontal framing position', { exact: true }).isDisabled(), true, 'Contain fitting disables ineffective crop controls');
-  assert.equal(await page.locator('video').evaluate(video => getComputedStyle(video).objectPosition), '50% 50%', 'Contain preview uses the same centred letterbox as MP4 export');
-  await page.getByLabel('Image fitting', { exact: true }).selectOption('cover');
-  await page.mouse.move(portraitBounds.x + portraitBounds.width / 2, portraitBounds.y + portraitBounds.height / 2);
-  await page.mouse.down(); await page.mouse.move(portraitBounds.x + portraitBounds.width / 2 + 25, portraitBounds.y + portraitBounds.height / 2, { steps: 5 }); await page.mouse.up();
-  assert.ok(Number(await page.getByLabel('Horizontal framing position', { exact: true }).inputValue()) < 1, 'Picture dragging adjusts the actual normalised crop');
-  await page.getByLabel('Horizontal framing position', { exact: true }).fill('1');
-  await page.getByRole('slider', { name: 'Clip start handle', exact: true }).press('Shift+ArrowRight');
-  assert.equal(await page.getByLabel('Clip start time', { exact: true }).inputValue(), '00:00:03.000');
-  await page.getByRole('slider', { name: 'Clip start handle', exact: true }).press('Shift+ArrowLeft');
-  assert.equal(await page.getByLabel('Clip start time', { exact: true }).inputValue(), '00:00:02.000');
-  await until(() => page.getByRole('button', { name: 'Save draft', exact: true }).isDisabled(), 'temporary framing/keyboard rehearsal restores the acknowledged draft');
+  // Fill crops the wide picture; dragging the picture pans the crop, here to the right-hand edge.
+  await page.mouse.move(portraitBounds.x + portraitBounds.width / 2, portraitBounds.y + portraitBounds.height / 2); await page.mouse.down();
+  await page.mouse.move(portraitBounds.x - portraitBounds.width * 2, portraitBounds.y + portraitBounds.height / 2, { steps: 8 }); await page.mouse.up();
+  await until(() => previewVideo().evaluate(video => getComputedStyle(video).objectPosition === '100% 50%'), 'dragging the picture pans the crop to the edge');
+  const fit = page.getByRole('group', { name: 'Frame fit', exact: true });
+  await fit.getByRole('button', { name: 'Fit', exact: true }).click();
+  assert.equal(await previewVideo().evaluate(video => getComputedStyle(video).objectPosition), '50% 50%', 'Fit preview uses the same centred letterbox as MP4 export');
+  await fit.getByRole('button', { name: 'Fill', exact: true }).click();
+  assert.equal(await previewVideo().evaluate(video => getComputedStyle(video).objectPosition), '100% 50%', 'Fill returns to the chosen crop');
+  const startHandle = page.getByRole('slider', { name: 'Clip start handle', exact: true });
+  await startHandle.press('Shift+ArrowRight'); assert.equal(await sourceRange(), '0:03 – 0:06');
+  await startHandle.press('Shift+ArrowLeft'); assert.equal(await sourceRange(), '0:02 – 0:06');
+  let editorDraft = await saveFromEditor('the portrait excerpt is saved');
+  assert.equal(editorDraft.name, 'Portrait sermon excerpt'); assert.equal(editorDraft.format, '9:16');
+  assert.equal(editorDraft.inMs, 2000); assert.equal(editorDraft.outMs, 6000); assert.equal(editorDraft.positionX, 1);
+  assert.deepEqual(editorDraft.timeline.tracks[0].items.map(item => [item.startMs, item.inMs, item.durationMs, item.fit]), [[0, 2000, 4000, 'cover']]);
   await page.reload(); await page.getByTestId('clip-editor').waitFor();
-  await until(async () => await page.getByLabel('Clip name', { exact: true }).inputValue() === editorDraft.name, 'draft restores by URL after reload');
-  assert.equal(await page.getByLabel('Clip start time', { exact: true }).inputValue(), '00:00:02.000');
-  const playhead = page.getByRole('slider', { name: 'Timeline playhead', exact: true });
+  await until(async () => await projectName() === editorDraft.name, 'draft restores by URL after reload');
+  const playhead = playheadSlider();
   await playhead.press('Home'); await playhead.press('Shift+ArrowRight');
   for (let frame = 0; frame < 15; frame++) await playhead.press('ArrowRight');
-  await until(() => page.locator('video').evaluate(video => Math.abs(video.currentTime - 3.495) < .3), 'timeline seeking uses project-relative time plus the source trim');
-  await page.getByRole('button', { name: 'Play preview', exact: true }).click(); await until(() => page.locator('video').evaluate(video => !video.paused && video.currentTime > 3.5), 'clip playback');
+  await until(() => previewVideo().evaluate(video => Math.abs(video.currentTime - 3.5) < .3), 'timeline seeking uses project-relative time plus the source trim');
+  await page.getByRole('button', { name: 'Play preview', exact: true }).click(); await until(() => previewVideo().evaluate(video => !video.paused && video.currentTime > 3.5), 'clip playback');
   await page.getByRole('button', { name: 'Pause preview', exact: true }).click();
-  await page.getByRole('button', { name: 'Enter fullscreen', exact: true }).click();
-  await until(() => page.evaluate(() => !!document.fullscreenElement), 'native fullscreen enters');
-  await page.getByRole('button', { name: 'Exit fullscreen', exact: true }).click();
-  await until(() => page.evaluate(() => !document.fullscreenElement), 'native fullscreen exits');
-  await page.getByLabel('Clip name', { exact: true }).fill('Unsaved work stays in this window');
-  await page.getByRole('link', { name: 'Back to recordings', exact: true }).click();
-  const leaveDialog = page.getByRole('dialog', { name: 'Leave this project without saving?', exact: true });
-  await leaveDialog.waitFor(); await leaveDialog.getByRole('button', { name: 'Keep editing', exact: true }).click();
-  assert.equal(await page.getByLabel('Clip name', { exact: true }).inputValue(), 'Unsaved work stays in this window');
-  await page.getByLabel('Clip name', { exact: true }).fill(editorDraft.name);
-  await until(() => page.getByRole('button', { name: 'Save draft', exact: true }).isDisabled(), 'navigation safeguard keeps and restores local unsaved work');
-  await page.locator('body').click({ position: { x: 5, y: 150 } }); await page.keyboard.press('Space'); await page.keyboard.press('Shift+Space'); await page.keyboard.press('Control+1');
+  await page.locator('.nle-preview-stage').click({ position: { x: 4, y: 4 } }); await page.keyboard.press('Space'); await page.keyboard.press('Shift+Space'); await page.keyboard.press('Control+1');
+  if (await page.getByRole('button', { name: 'Pause preview', exact: true }).isVisible()) await page.getByRole('button', { name: 'Pause preview', exact: true }).click();
   assert.deepEqual(mutations, [], 'Editor shortcuts never send Studio scene/audio mutations');
   await page.screenshot({ path: path.join(directory, 'clip-editor-portrait.png'), fullPage: true });
   await unchangedLive('Editor playback, trimming, framing and saved draft reload');
-  checks.push('Trim in/out, portrait crop position, timeline seeking/playback and named draft survive reload; local keyboard controls never switch Studio');
+  checks.push('Trims at the playhead, portrait crop by dragging the picture, Fill and Fit, timeline seeking/playback and the named project survive reload; local keyboard controls never switch Studio');
 
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   const exportDialog = page.getByRole('dialog', { name: 'Export your edit', exact: true }); await exportDialog.waitFor();
@@ -244,15 +251,14 @@ try {
   assert.match((await download).suggestedFilename(), /\.mp4$/i, 'Completed export downloads from editor');
 
   const remoteDraft = await saveDraft(editorDraft, { name: 'Title acknowledged in another editor window' });
-  await page.getByLabel('Clip name', { exact: true }).fill('Local edit survives a conflict');
-  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
-  await page.getByRole('alert').getByText(/Your edits are still here/).waitFor();
-  assert.equal(await page.getByLabel('Clip name', { exact: true }).inputValue(), 'Local edit survives a conflict', '409 keeps unsaved text instead of refreshing it away');
+  await renameProject('Local edit survives a conflict');
+  await page.getByText(/Your edits are still here/).waitFor();
+  assert.equal(await projectName(), 'Local edit survives a conflict', '409 keeps the local edit instead of refreshing it away');
   assert.equal((await workspace()).drafts.find(draft => draft.id === editorDraft.id).name, remoteDraft.name);
   await page.getByRole('button', { name: 'Save a copy', exact: true }).click();
   editorDraft = await until(async () => (await workspace()).drafts.find(draft => draft.name === 'Local edit survives a conflict copy'), 'conflicting local work saves as an independent copy');
   assert.notEqual(editorDraft.id, remoteDraft.id); assert.equal(editorDraft.positionX, 1);
-  checks.push('Native fullscreen, editor export/progress/download and revision-conflict recovery keep local edits; Save a copy never overwrites the other window');
+  checks.push('Editor export/progress/download and revision-conflict recovery keep local edits; Save a copy never overwrites the other window');
   const landscapeJob = await exportDraft(updated); await verifyMp4(await completedExport(landscapeJob.id), 1920, 1080, 4, 'red');
   const square = await createDraft({ name: 'Square blue excerpt', format: '1:1', positionX: 0, inMs: 1000, outMs: 3000 });
   const squareJob = await exportDraft(square); await verifyMp4(await completedExport(squareJob.id), 1080, 1080, 2, 'blue');
@@ -328,11 +334,11 @@ try {
 
   for (const [width, height] of [[1512, 982], [1024, 768], [390, 844]]) {
     await page.setViewportSize({ width, height }); await page.goto(`${base}/recordings/${recordingId}/editor?draft=${editorDraft.id}`); await page.getByTestId('clip-editor').waitFor();
-    await until(() => page.locator('video').evaluate(video => video.readyState >= 2), `${width}px editor playable`);
+    await until(() => previewVideo().evaluate(video => video.readyState >= 2), `${width}px editor playable`);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `Editor must not overflow horizontally at ${width}px`);
     const frame = await page.getByTestId('clip-preview').boundingBox();
     assert.ok(Math.abs(frame.width / frame.height - 9 / 16) < .02, `Portrait preview preserves the output ratio at ${width}px: ${frame.width}×${frame.height}`);
-    assert.ok(await page.getByRole('button', { name: 'Save draft', exact: true }).isVisible());
+    assert.ok(await page.getByRole('button', { name: 'Export', exact: true }).isVisible());
     await page.screenshot({ path: path.join(directory, `clip-editor-${width}.png`), fullPage: true });
     await page.goto(`${base}/recordings`); await page.getByTestId('recording-library').waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `Library must not overflow horizontally at ${width}px`);

@@ -30,7 +30,7 @@ const route = useRoute(), router = useRouter(), identity = useIdentityStore();
 const connectivity = useConnectivityStore();
 const access = useAccessStore(), updateHeight = ref(0);
 const multiview = useMultiview();
-const operatorSurface = computed(() => ['dashboard', 'studio', 'media', 'recordings', 'clip-editor', 'team', 'settings', 'switch', 'studio-multiview'].includes(String(route.name)));
+const operatorSurface = computed(() => ['dashboard', 'studio', 'media', 'recordings', 'clip-editor', 'shorts-studio', 'short-editor', 'team', 'settings', 'switch', 'studio-multiview'].includes(String(route.name)));
 watch(operatorSurface, active => { if (active) access.start(); else access.stop(); }, { immediate: true });
 const accessBlocked = computed(() => operatorSurface.value && (!access.status || (access.status.managed && !access.status.admitted)));
 watch(operatorSurface, active => { if (active) connectivity.start(); else connectivity.stop(); }, { immediate: true });
@@ -66,8 +66,8 @@ watch(updateHeight, height => multiview.setUpdateBannerHeight(height), { immedia
 const dockVisible = computed(() => identity.ready && identity.isAuthenticated && (channelOrStudio.value || route.name === 'media'));
 watch(dockVisible, visible => { workspaceDockVisible.value = visible; }, { immediate: true });
 const preserveStudio = computed(() => channelOrStudio.value || route.name === 'media' || route.name === 'settings' ||
-  (['switch', 'recordings', 'clip-editor'].includes(String(route.name)) && !!mediaReturnPath(route.query)));
-const exportSurface = computed(() => ['dashboard', 'studio', 'media', 'studio-multiview', 'switch', 'recordings', 'clip-editor'].includes(String(route.name)));
+  (['switch', 'recordings', 'clip-editor', 'shorts-studio', 'short-editor'].includes(String(route.name)) && !!mediaReturnPath(route.query)));
+const exportSurface = computed(() => ['dashboard', 'studio', 'media', 'studio-multiview', 'switch', 'recordings', 'clip-editor', 'shorts-studio', 'short-editor'].includes(String(route.name)));
 const broadcastSurface = computed(() => identity.ready && identity.isAuthenticated && identity.can('*', 'author') && (exportSurface.value || route.name === 'team'));
 </script>
 

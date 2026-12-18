@@ -65,7 +65,28 @@ function monitorPage(target) {
   });
 }
 async function fill(label, value) { const control = page.getByLabel(label, { exact: true }); await control.fill(String(value)); await control.press('Tab'); }
-async function saveDraft() { await page.getByRole('button', { name: 'Save draft', exact: true }).click(); return until(async () => { const id = new URL(page.url()).searchParams.get('draft'), saved = (await workspace()).drafts.find(item => item.id === id); return saved && await page.getByRole('button', { name: 'Save draft', exact: true }).isDisabled() && await page.locator('.clips-draft-state').innerText() === 'Saved' && saved; }, 'timeline acknowledges saved revision'); }
+// Edits save themselves; ⌘S saves at once. Wait until the header and the server agree.
+const saveState = (target = page) => target.locator('.clips-draft-state').getAttribute('data-state');
+async function saveDraft(label = 'the editor saves the project') {
+  await page.keyboard.press('ControlOrMeta+s');
+  return until(async () => { const id = new URL(page.url()).searchParams.get('draft'); if (!id || await saveState() !== 'saved') return false; return (await workspace()).drafts.find(item => item.id === id); }, label);
+}
+const playheadSlider = () => page.getByRole('slider', { name: 'Timeline playhead', exact: true });
+async function playheadAt(seconds) { await playheadSlider().press('Home'); for (let index = 0; index < seconds; index++) await playheadSlider().press('Shift+ArrowRight'); }
+const rail = () => page.getByRole('navigation', { name: 'Editor tools', exact: true });
+async function openPanel(name) {
+  const button = rail().getByRole('button', { name, exact: true });
+  if (await button.getAttribute('aria-pressed') !== 'true') await button.click();
+  await page.locator('.nle-bin').getByRole('heading', { name, exact: true }).waitFor();
+}
+const projectName = (target = page) => target.getByRole('button', { name: 'Project', exact: true }).getAttribute('title');
+async function renameProject(name) {
+  await page.getByRole('button', { name: 'Project', exact: true }).click();
+  await fill('Project name', name); await page.keyboard.press('Escape');
+  await page.getByLabel('Project name', { exact: true }).waitFor({ state: 'hidden' });
+}
+const sourceRange = () => page.locator('.nle-inspector-detail').innerText();
+const mainItems = () => page.locator('.nle-track.is-main .nle-timeline-item').evaluateAll(elements => elements.map(element => ({ id: element.dataset.itemId, left: Number.parseFloat(element.style.left) })).sort((a, b) => a.left - b.left));
 async function startDefaultExport() {
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Export your edit', exact: true }); await dialog.waitFor();
@@ -94,11 +115,10 @@ async function scrubGeometry() {
 }
 async function assertSeek(ms, label) {
   await until(async () => {
-    const clock = await page.locator('.nle-player-time').evaluate(element => element.textContent?.match(/^\s*(\d+):(\d+):(\d+(?:\.\d+)?)/)?.slice(1).map(Number));
+    const playheadMs = Number(await playheadSlider().getAttribute('aria-valuenow'));
     const media = await page.getByTestId('clip-preview').locator('video').first().evaluate(video => ({ time: video.currentTime * 1000, ready: video.readyState >= 2 && !video.seeking, paused: video.paused }));
-    const clockMs = clock && (clock[0] * 3600 + clock[1] * 60 + clock[2]) * 1000;
-    return clockMs !== undefined && Math.abs(clockMs - ms) <= 80 && media.ready && media.paused && Math.abs(media.time - ms) <= 100;
-  }, `${label}: clock and decoded video seek to ${ms} ms`);
+    return Math.abs(playheadMs - ms) <= 80 && media.ready && media.paused && Math.abs(media.time - ms) <= 100;
+  }, `${label}: playhead and decoded video seek to ${ms} ms`);
 }
 async function completedExport(id) { return until(async () => { const job = (await workspace()).exports.find(item => item.id === id); assert.notEqual(job?.status, 'error', job?.error); return job?.status === 'complete' && job; }, 'MP4 compositor completes', 120000); }
 async function decodeExport(job, width, height, seconds) {
@@ -170,15 +190,17 @@ try {
   await card.getByRole('link', { name: `Edit recording ${recordingName}`, exact: true }).click(); await page.getByTestId('clip-editor').waitFor();
   await until(() => page.locator('video').first().evaluate(video => video.readyState >= 2 && video.videoWidth === 640), 'real full-window preview');
   if (await page.getByRole('button', { name: 'Pause preview', exact: true }).isVisible()) await page.getByRole('button', { name: 'Pause preview', exact: true }).click();
-  await page.getByRole('button', { name: 'Go to clip start', exact: true }).click();
+  const playhead = playheadSlider();
+  await playhead.press('Home');
   // Space on a native control activates that control instead of playing the
   // timeline. The focused playhead's intentional Space shortcut is tested below.
-  await page.getByRole('button', { name: 'Audio library', exact: true }).press('Space');
-  await page.locator('.nle-bin').getByRole('heading', { name: /^Audio/ }).waitFor();
-  assert.equal(await page.getByTestId('clip-preview').locator('video').first().evaluate(video => video.paused), true, 'Space on Audio library preserves paused playback');
-  await page.getByRole('button', { name: 'Media library', exact: true }).press('Space');
-  await page.locator('.nle-bin').getByRole('heading', { name: /^Project media/ }).waitFor();
-  assert.equal(await page.getByTestId('clip-preview').locator('video').first().evaluate(video => video.paused), true, 'Space on Media library preserves paused playback');
+  await rail().getByRole('button', { name: 'Audio', exact: true }).press('Space');
+  await page.locator('.nle-bin').getByRole('heading', { name: 'Audio', exact: true }).waitFor();
+  assert.equal(await page.getByTestId('clip-preview').locator('video').first().evaluate(video => video.paused), true, 'Space on the Audio tool preserves paused playback');
+  await rail().getByRole('button', { name: 'Media', exact: true }).press('Space');
+  await page.locator('.nle-bin').getByRole('heading', { name: 'Media', exact: true }).waitFor();
+  assert.equal(await page.getByTestId('clip-preview').locator('video').first().evaluate(video => video.paused), true, 'Space on the Media tool preserves paused playback');
+  assert.equal(await page.locator('.nle-inspector').count(), 0, 'Nothing is selected when the editor opens, so no properties show');
   checks.push('Native editor buttons retain Space activation without toggling timeline playback');
   await unchangedLive('Library and full-window preview'); checks.push('Library search, grid/list, recording picker, decoded thumbnails and editor opening');
 
@@ -212,7 +234,6 @@ try {
   assert.equal(await emptyLane.evaluate(element => element.hasPointerCapture(77)), false, 'Empty-lane touch is not captured');
   await assertSeek(1100, 'Empty-lane touch leaves the playhead unchanged');
 
-  const playhead = page.getByRole('slider', { name: 'Timeline playhead', exact: true });
   const playheadRect = await playhead.boundingBox(); assert.ok(playheadRect, 'The playhead exposes a draggable handle');
   await page.mouse.move(playheadRect.x + playheadRect.width / 2, playheadRect.y + playheadRect.height / 2); await page.mouse.down();
   await page.mouse.move(geometry.x + 5400 * geometry.scale, playheadRect.y + playheadRect.height / 2, { steps: 6 }); await assertSeek(5400, 'Playhead-handle drag forward');
@@ -230,7 +251,8 @@ try {
   await playhead.press('End'); await assertSeek(11999, 'Focused playhead End');
   await playhead.press('Home'); await assertSeek(0, 'Focused playhead returns to the beginning');
 
-  await page.getByLabel('Timeline zoom', { exact: true }).fill('4'); await page.getByLabel('Timeline zoom', { exact: true }).press('Tab');
+  const zoomIn = page.getByRole('button', { name: 'Zoom timeline in', exact: true });
+  await zoomIn.click(); await zoomIn.click();
   await page.locator('.nle-timeline-scroll').evaluate(element => { element.scrollLeft = 800; });
   geometry = await scrubGeometry(); assert.ok(geometry.scrollLeft >= 790 && geometry.scale > .2, 'The scrolled ruler is genuinely zoomed');
   await page.mouse.move(geometry.x + 5000 * geometry.scale, geometry.y); await page.mouse.down(); await assertSeek(5000, 'Zoomed and scrolled ruler pointer-down');
@@ -239,7 +261,7 @@ try {
   }
   await page.mouse.up();
   await page.locator('.nle-timeline-scroll').evaluate(element => { element.scrollLeft = 0; });
-  await page.getByLabel('Timeline zoom', { exact: true }).fill('1'); await page.getByLabel('Timeline zoom', { exact: true }).press('Tab');
+  await page.getByRole('button', { name: 'Fit timeline', exact: true }).click();
   geometry = await scrubGeometry();
 
   // Pointer capture keeps the gesture alive over track labels and clamps it
@@ -256,8 +278,8 @@ try {
   await page.mouse.move(geometry.x + 6000 * geometry.scale, geometry.y, { steps: 5 }); await assertSeek(2000, 'Pointer cancellation prevents further seeking');
   await page.mouse.up();
   assert.equal(await ruler.evaluate((element, id) => element.hasPointerCapture(id), pointerId), false, 'Cancelled capture is released');
-  await page.getByRole('button', { name: 'Go to clip start', exact: true }).click();
-  assert.equal(await page.getByRole('button', { name: 'Save draft', exact: true }).isDisabled(), true);
+  await playhead.press('Home');
+  assert.equal(await saveState(), 'saved', 'Navigation leaves the project saved');
   assert.equal(await page.getByRole('button', { name: 'Undo edit', exact: true }).isDisabled(), true);
   assert.equal(await page.locator('.clips-draft-state').innerText(), 'Saved');
   assert.equal(await page.locator('.nle-timeline-item').first().getAttribute('style'), beforeScrubStyle, 'Scrubbing never moves or trims a clip');
@@ -272,33 +294,33 @@ try {
   await unchangedLive('Continuous timeline scrubbing and rounded preview');
   checks.push('Continuous ruler/lane/playhead scrubbing, focused-handle Space and frame/second/Home/End keys, decoded video seeking, zoom/scroll, bounds, cancellation and rounded preview without draft/live writes');
 
-  await fill('Clip name', 'Service highlight with overlays');
-  await fill('Clip end time', '6');
-  assert.equal(await page.getByLabel('Timeline clip duration', { exact: true }).inputValue(), '6.00');
-  await page.locator('.nle-preview-toolbar').click();
-  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
-  await playhead.press('s');
+  await renameProject('Service highlight with overlays');
+  assert.equal(await projectName(), 'Service highlight with overlays', 'The project menu renames the project');
+  await page.locator('.nle-timeline-item').first().click();
+  await playheadAt(6); await playhead.press('o');
+  assert.equal(await sourceRange(), '0:00 – 0:06', 'O trims the selected clip at the playhead');
+  await playheadAt(3); await playhead.press('s');
   assert.equal(await page.locator('.nle-timeline-item').count(), 2, 'S splits immediately with the playhead focused');
   await page.getByRole('button', { name: 'Undo edit', exact: true }).click(); assert.equal(await page.locator('.nle-timeline-item').count(), 1);
   await page.locator('.nle-timeline-item').first().click();
-  await page.getByRole('button', { name: 'Split selected clip', exact: true }).click(); assert.equal(await page.locator('.nle-timeline-item').count(), 2, 'The Split button has the same result');
+  await page.getByRole('button', { name: 'Split at playhead', exact: true }).click(); assert.equal(await page.locator('.nle-timeline-item').count(), 2, 'The Split button has the same result');
   await page.getByRole('button', { name: 'Undo edit', exact: true }).click(); assert.equal(await page.locator('.nle-timeline-item').count(), 1);
   await page.getByRole('button', { name: 'Redo edit', exact: true }).click(); assert.equal(await page.locator('.nle-timeline-item').count(), 2);
-  await page.locator('.nle-timeline-item').nth(1).click();
-  await fill('Timeline clip name', 'Second half');
+  const [firstHalf, secondHalf] = await mainItems();
+  await page.locator(`[data-item-id="${secondHalf.id}"]`).click(); assert.equal(await sourceRange(), '0:03 – 0:06');
   await page.getByRole('slider', { name: 'Clip end handle', exact: true }).press('Shift+ArrowLeft');
-  assert.equal(await page.getByLabel('Timeline clip duration', { exact: true }).inputValue(), '2.00', 'Keyboard trim changes selected source range');
-  await page.getByRole('button', { name: 'Undo edit', exact: true }).click();
-  const second = page.getByRole('button', { name: 'Select clip Second half', exact: true }), first = page.getByRole('button', { name: `Select clip ${recordingName}`, exact: true });
+  assert.equal(await sourceRange(), '0:03 – 0:05', 'Keyboard trim changes the selected source range');
+  await page.getByRole('button', { name: 'Undo edit', exact: true }).click(); assert.equal(await sourceRange(), '0:03 – 0:06');
+  const second = page.locator(`[data-item-id="${secondHalf.id}"]`), first = page.locator(`[data-item-id="${firstHalf.id}"]`);
   const secondRect = await second.boundingBox(), firstRect = await first.boundingBox(); assert.ok(secondRect && firstRect);
   await page.mouse.move(secondRect.x + 15, secondRect.y + secondRect.height / 2); await page.mouse.down();
   await page.mouse.move(firstRect.x + 12, firstRect.y + firstRect.height / 2, { steps: 8 }); await page.mouse.up();
-  await until(async () => Number(await page.getByLabel('Timeline start', { exact: true }).inputValue()) === 0, 'dragging reorders main sequence');
+  await until(async () => (await mainItems())[0]?.id === secondHalf.id, 'dragging reorders main sequence');
   await page.getByRole('button', { name: 'Duplicate selected clip', exact: true }).click(); assert.equal(await page.locator('.nle-timeline-item').count(), 3);
   await page.getByRole('button', { name: 'Delete selected clip', exact: true }).click(); assert.equal(await page.locator('.nle-timeline-item').count(), 2);
   await page.getByRole('button', { name: 'Undo edit', exact: true }).click(); assert.equal(await page.locator('.nle-timeline-item').count(), 3);
   await page.getByRole('button', { name: 'Redo edit', exact: true }).click(); assert.equal(await page.locator('.nle-timeline-item').count(), 2);
-  checks.push('Source trimming, split, sequence drag/rearrangement, duplicate/delete, keyboard edge trims and undo/redo');
+  checks.push('Project rename, trims at the playhead, split, sequence drag/rearrangement, duplicate/delete, keyboard edge trims and undo/redo');
 
   await page.getByLabel('Import media files', { exact: true }).setInputFiles([importedVideo, importedImage, importedAudio]);
   const assets = await until(async () => { const values = (await workspace()).assets ?? []; return values.length === 3 && values; }, 'video, image and audio imports persist');
@@ -308,95 +330,109 @@ try {
     assert.equal((await anonymous.request.get(`${base}/api/clips/assets/${asset.id}/media`)).status(), 401, 'Imported editing media remains private');
     assert.equal((await secondTeammate.request.get(`${base}/api/clips/assets/${asset.id}/media`)).status(), 200, 'Authenticated teammates can reuse editing media');
   }
-  await page.getByRole('button', { name: 'Media library', exact: true }).click();
+  await openPanel('Media');
   await page.getByRole('button', { name: `Add ${videoAsset.name} to main sequence`, exact: true }).click();
-  assert.equal(await page.getByLabel('Timeline start', { exact: true }).inputValue(), '6.00', 'Imported video appends to the sequence');
-  await page.getByRole('button', { name: 'Go to clip start', exact: true }).click();
+  await playhead.press('Home');
   await page.getByRole('button', { name: `Overlay ${imageAsset.name}`, exact: true }).click();
-  await fill('Timeline clip duration', '2'); await fill('Element width', '20'); await fill('Element height', '20'); await fill('Element x', '0'); await fill('Element y', '0');
-  const overlayId = await page.locator('.nle-timeline-item.selected').getAttribute('data-item-id');
-  const overlay = page.locator(`[data-preview-item="${overlayId}"]`), overlayRect = await overlay.boundingBox(); assert.ok(overlayRect);
-  await page.mouse.move(overlayRect.x + overlayRect.width / 2, overlayRect.y + overlayRect.height / 2); await page.mouse.down(); await page.mouse.move(overlayRect.x + overlayRect.width / 2 + 15, overlayRect.y + overlayRect.height / 2 + 10, { steps: 5 }); await page.mouse.up();
-  assert.ok(Number(await page.getByLabel('Element x', { exact: true }).inputValue()) > 0, 'Dragging preview positions the overlay');
-  await page.getByRole('button', { name: 'Undo edit', exact: true }).click(); assert.equal(Number(await page.getByLabel('Element x', { exact: true }).inputValue()), 0);
+  const overlayId = await page.locator('.nle-timeline-item.is-picked').getAttribute('data-item-id'); assert.ok(overlayId, 'A new overlay is selected');
+  await playheadAt(2); await playhead.press('o'); await playhead.press('Home');
+  const overlay = page.locator(`[data-preview-item="${overlayId}"]`), frame = await page.getByTestId('clip-preview').boundingBox();
+  const shape = () => overlay.evaluate(element => Object.fromEntries(['left', 'top', 'width', 'height'].map(key => [key, Number.parseFloat(element.style[key])])));
+  let overlayRect = await overlay.boundingBox(); assert.ok(overlayRect && frame);
+  // Move past the 2% pull toward the middle of the frame, where a new overlay starts.
+  await page.mouse.move(overlayRect.x + overlayRect.width / 2, overlayRect.y + overlayRect.height / 2); await page.mouse.down(); await page.mouse.move(overlayRect.x + overlayRect.width / 2 + 60, overlayRect.y + overlayRect.height / 2 + 40, { steps: 5 }); await page.mouse.up();
+  assert.ok((await shape()).left > 18, 'Dragging the picture positions the overlay');
+  await page.getByRole('button', { name: 'Undo edit', exact: true }).click(); assert.equal((await shape()).left, 18);
+  overlayRect = await overlay.boundingBox();
+  await page.mouse.move(overlayRect.x + overlayRect.width / 2, overlayRect.y + overlayRect.height / 2); await page.mouse.down(); await page.mouse.move(overlayRect.x + overlayRect.width / 2 - frame.width * .3, overlayRect.y + overlayRect.height / 2 - frame.height * .3, { steps: 6 }); await page.mouse.up();
+  assert.deepEqual(await shape(), { left: 0, top: 0, width: 64, height: 64 }, 'The overlay stops at the corner of the frame');
   const resize = await page.getByRole('button', { name: 'Resize selected element', exact: true }).boundingBox(); assert.ok(resize);
-  await page.mouse.move(resize.x + resize.width / 2, resize.y + resize.height / 2); await page.mouse.down(); await page.mouse.move(resize.x + resize.width / 2 + 12, resize.y + resize.height / 2 + 8, { steps: 5 }); await page.mouse.up();
-  assert.ok(Number(await page.getByLabel('Element width', { exact: true }).inputValue()) > 20, 'Preview corner resizes an overlay');
-  await page.getByRole('button', { name: 'Undo edit', exact: true }).click(); assert.equal(Number(await page.getByLabel('Element width', { exact: true }).inputValue()), 20);
-  await page.getByRole('button', { name: 'Text tools', exact: true }).click(); await page.getByRole('button', { name: /Add a text layer/ }).click();
-  await fill('Overlay text', 'Hope for every day'); await fill('Timeline clip name', 'Sermon title'); await fill('Text size', '92'); await fill('Timeline clip duration', '2');
-  await page.getByLabel('Text alignment', { exact: true }).selectOption('left');
-  await fill('Element x', '20'); await fill('Element y', '70'); await fill('Element width', '60'); await fill('Element height', '20');
-  await page.getByRole('button', { name: 'Audio library', exact: true }).click(); await page.getByRole('button', { name: `Add ${audioAsset.name} to main sequence`, exact: true }).click();
-  await page.getByLabel('Clip volume', { exact: true }).fill('0.25'); await page.getByLabel('Clip volume', { exact: true }).press('Tab');
+  await page.mouse.move(resize.x + resize.width / 2, resize.y + resize.height / 2); await page.mouse.down(); await page.mouse.move(resize.x + resize.width / 2 - frame.width * .44, resize.y + resize.height / 2 - frame.height * .44, { steps: 6 }); await page.mouse.up();
+  let resized = await shape(); assert.ok(Math.abs(resized.width - 20) < 1.1 && Math.abs(resized.height - 20) < 1.1, `The corner handle resizes the overlay: ${JSON.stringify(resized)}`);
+  await page.getByRole('button', { name: 'Undo edit', exact: true }).click(); assert.equal((await shape()).width, 64);
+  await page.getByRole('button', { name: 'Redo edit', exact: true }).click(); resized = await shape(); assert.ok(Math.abs(resized.width - 20) < 1.1);
+  await openPanel('Text'); await page.getByRole('button', { name: 'Add Lower third', exact: true }).click();
+  await fill('Overlay text', 'Hope for every day');
+  for (let step = 0; step < 3; step++) await page.getByRole('button', { name: 'Larger text', exact: true }).click();
+  await page.getByRole('button', { name: 'Align centre', exact: true }).click();
+  await openPanel('Audio'); await page.getByRole('button', { name: `Add ${audioAsset.name} to main sequence`, exact: true }).click();
+  await page.getByLabel('Clip volume', { exact: true }).fill('0.25');
   let editorDraft = await saveDraft();
-  assert.equal(editorDraft.timeline.tracks[0].items.length, 3); assert.equal(editorDraft.timeline.tracks[0].items[0].name, 'Second half');
-  assert.equal(editorDraft.timeline.tracks.flatMap(track => track.items).length, 6);
-  const savedImage = editorDraft.timeline.tracks.flatMap(track => track.items).find(item => item.kind === 'image');
-  assert.equal(savedImage.source.id, imageAsset.id); assert.equal(savedImage.width, .2); assert.equal(savedImage.x, 0); assert.equal(savedImage.durationMs, 2000);
-  const savedText = editorDraft.timeline.tracks.flatMap(track => track.items).find(item => item.kind === 'text'); assert.equal(savedText.text, 'Hope for every day'); assert.equal(savedText.fontSize, 92);
-  const savedAudio = editorDraft.timeline.tracks.flatMap(track => track.items).find(item => item.kind === 'audio'); assert.equal(savedAudio.volume, .25); assert.equal(savedAudio.source.id, audioAsset.id);
-  await page.getByRole('button', { name: 'Select clip Sermon title', exact: true }).click();
+  const savedItems = editorDraft.timeline.tracks.flatMap(track => track.items), sequence = [...editorDraft.timeline.tracks[0].items].sort((a, b) => a.startMs - b.startMs);
+  assert.equal(editorDraft.name, 'Service highlight with overlays');
+  assert.equal(sequence.length, 3); assert.equal(sequence[0].id, secondHalf.id, 'The dragged half leads the sequence');
+  assert.equal(sequence[2].source.id, videoAsset.id); assert.equal(sequence[2].startMs, 6000, 'Imported video appends to the sequence');
+  assert.equal(savedItems.length, 6);
+  const savedImage = savedItems.find(item => item.kind === 'image');
+  assert.equal(savedImage.source.id, imageAsset.id); assert.equal(savedImage.x, 0); assert.equal(savedImage.y, 0); assert.equal(savedImage.durationMs, 2000);
+  assert.ok(Math.abs(savedImage.width - .2) < .011 && Math.abs(savedImage.height - .2) < .011, `Saved overlay size ${savedImage.width} × ${savedImage.height}`);
+  const savedText = savedItems.find(item => item.kind === 'text'); assert.equal(savedText.text, 'Hope for every day'); assert.equal(savedText.fontSize, 52); assert.equal(savedText.align, 'center'); assert.equal(savedText.startMs, 0);
+  const savedAudio = savedItems.find(item => item.kind === 'audio'); assert.equal(savedAudio.volume, .25); assert.equal(savedAudio.source.id, audioAsset.id);
+  await page.getByRole('button', { name: 'Select clip Lower third', exact: true }).click();
   const pendingText = 'Hope for every day · Live in hope', previousRevision = editorDraft.revision;
   await page.getByLabel('Overlay text', { exact: true }).fill(pendingText);
-  assert.equal(await page.getByRole('button', { name: 'Save draft', exact: true }).isEnabled(), true, 'Typing enables Save immediately without requiring a blur');
-  await page.getByLabel('Overlay text', { exact: true }).press('Control+s');
-  editorDraft = await until(async () => { const saved = (await workspace()).drafts.find(item => item.id === editorDraft.id); return saved?.revision > previousRevision && saved.timeline.tracks.flatMap(track => track.items).find(item => item.kind === 'text')?.text === pendingText && await page.getByRole('button', { name: 'Save draft', exact: true }).isDisabled() && await page.locator('.clips-draft-state').innerText() === 'Saved' && saved; }, 'Ctrl+S flushes the still-focused text field into the saved timeline');
+  assert.notEqual(await saveState(), 'saved', 'Typing marks the project changed without requiring a blur');
+  await page.getByLabel('Overlay text', { exact: true }).press('ControlOrMeta+s');
+  editorDraft = await until(async () => { const saved = (await workspace()).drafts.find(item => item.id === editorDraft.id); return saved?.revision > previousRevision && saved.timeline.tracks.flatMap(track => track.items).find(item => item.kind === 'text')?.text === pendingText && await saveState() === 'saved' && saved; }, '⌘S saves the still-focused text field into the timeline');
   assert.equal(await page.locator('.clips-draft-state').innerText(), 'Saved');
-  await page.getByRole('button', { name: 'Media library', exact: true }).click();
+  await openPanel('Media');
   const importedVideoCard = page.locator('.nle-media-card').filter({ has: page.getByRole('button', { name: `Add ${videoAsset.name} to timeline`, exact: true }) });
   await until(() => importedVideoCard.locator('img').evaluate(image => image.complete && image.naturalWidth > 0), 'imported video has a decoded media-bin thumbnail');
   await page.screenshot({ path: path.join(directory, 'nle-editor-multitrack.png'), fullPage: true });
-  await page.reload(); await page.getByTestId('clip-editor').waitFor(); await until(async () => await page.getByLabel('Clip name', { exact: true }).inputValue() === editorDraft.name, 'saved project reopens by URL');
+  await page.reload(); await page.getByTestId('clip-editor').waitFor(); await until(async () => await projectName() === editorDraft.name, 'saved project reopens by URL');
   assert.equal(await page.locator('.nle-timeline-item').count(), 6);
   assert.deepEqual((await workspace()).drafts.find(draft => draft.id === editorDraft.id).timeline, editorDraft.timeline);
   await unchangedLive('Import, multitrack editing, visual transforms and save/reload');
-  checks.push('Private video/image/audio imports, appended video, image overlay, text styling, canvas drag/resize, per-clip audio, six-clip persistence and focused-field Ctrl+S/dirty-state regression');
+  checks.push('Private video/image/audio imports, appended video, image overlay placed and sized on the picture, text styling, per-clip audio, six-clip persistence and focused-field ⌘S');
 
   // SPA returns retain layout/search under the view being left, even though
   // Vue Router has already advanced its global route when unmount runs.
-  await page.getByRole('button', { name: 'Audio library', exact: true }).click();
-  await page.getByLabel('Search project media', { exact: true }).fill(audioAsset.name);
+  await openPanel('Media'); await page.getByLabel('Search project media', { exact: true }).fill(videoAsset.name);
+  await openPanel('Audio');
   await page.getByRole('link', { name: 'Back to recordings', exact: true }).click();
   await page.getByRole('link', { name: 'My projects', exact: true }).click();
   await page.getByLabel('Search projects', { exact: true }).fill(editorDraft.name);
   await page.getByRole('button', { name: 'List view', exact: true }).click();
   await page.getByRole('link', { name: `Edit project ${editorDraft.name}`, exact: true }).click();
-  await until(() => page.getByLabel('Search project media', { exact: true }).inputValue().then(value => value === audioAsset.name), 'editor search resumes after SPA navigation');
-  assert.ok((await page.getByRole('button', { name: 'Audio library', exact: true }).getAttribute('class')).includes('active'), 'Audio tab resumes without playback');
-  assert.ok(await page.getByRole('button', { name: 'Play preview', exact: true }).isVisible());
+  await until(async () => await rail().getByRole('button', { name: 'Audio', exact: true }).getAttribute('aria-pressed') === 'true', 'Audio panel resumes after SPA navigation');
+  assert.ok(await page.getByRole('button', { name: 'Play preview', exact: true }).isVisible(), 'The editor resumes without playback');
+  await openPanel('Media');
+  await until(() => page.getByLabel('Search project media', { exact: true }).inputValue().then(value => value === videoAsset.name), 'editor search resumes after SPA navigation');
   await page.getByRole('link', { name: 'Back to recordings', exact: true }).click();
   assert.equal(await page.getByLabel('Search recordings', { exact: true }).inputValue(), '', 'Project search does not leak into the recording collection');
   await page.getByRole('link', { name: 'My projects', exact: true }).click();
   assert.equal(await page.getByLabel('Search projects', { exact: true }).inputValue(), editorDraft.name, 'My projects remembers its own search');
   assert.equal(await page.getByRole('button', { name: 'List view', exact: true }).getAttribute('aria-pressed'), 'true');
   await page.getByRole('link', { name: `Edit project ${editorDraft.name}`, exact: true }).click();
-  await page.getByLabel('Search project media', { exact: true }).fill('');
-  await page.getByRole('button', { name: 'Media library', exact: true }).click();
-  await until(() => page.getByLabel('Timeline clip name', { exact: true }).isEnabled(), 'saved editor revalidated before edits');
+  await openPanel('Media'); await page.getByLabel('Search project media', { exact: true }).fill('');
+  await until(async () => await saveState() === 'saved' && await projectName() === editorDraft.name, 'saved editor revalidated before edits');
   assert.equal(await page.locator('.clips-draft-state').innerText(), 'Saved');
-  checks.push('Editor tab/search and collection-specific project search/layout survive SPA return with playback paused');
+  checks.push('Editor panel/search and collection-specific project search/layout survive SPA return with playback paused');
 
-  const timelineBeforeLock = structuredClone(editorDraft.timeline), mainTrack = editorDraft.timeline.tracks[0];
+  const timelineBeforeLock = structuredClone(editorDraft.timeline), nameBeforeLock = editorDraft.name, mainTrack = editorDraft.timeline.tracks[0];
+  await page.locator('.nle-track.is-main .nle-timeline-item').first().click();
   await page.getByRole('button', { name: `Lock track ${mainTrack.name}`, exact: true }).click();
-  assert.equal(await page.getByLabel('Timeline clip name', { exact: true }).isDisabled(), true, 'Locked track protects inspector edits');
+  assert.equal(await page.getByLabel('Clip volume', { exact: true }).isDisabled(), true, 'A locked track protects its clips from property edits');
   await page.getByRole('button', { name: `Unlock track ${mainTrack.name}`, exact: true }).click();
-  await page.getByRole('button', { name: 'Go to clip start', exact: true }).click();
+  assert.equal(await page.getByLabel('Clip volume', { exact: true }).isEnabled(), true);
+  await playhead.press('Home');
   await page.getByRole('button', { name: 'Play preview', exact: true }).click();
   await until(() => page.locator('video').first().evaluate(video => !video.paused), 'preview playback');
   assert.equal(await page.locator('video').first().evaluate(video => video.muted), true, 'Editor preview starts muted');
   await page.getByRole('button', { name: 'Pause preview', exact: true }).click();
-  await page.getByRole('button', { name: 'Enter fullscreen', exact: true }).click(); await until(() => page.evaluate(() => !!document.fullscreenElement), 'native editor fullscreen');
-  await page.getByRole('button', { name: 'Exit fullscreen', exact: true }).click(); await until(() => page.evaluate(() => !document.fullscreenElement), 'leave native fullscreen');
-  await fill('Clip name', 'Unsaved work remains in this window'); await page.getByRole('link', { name: 'Back to recordings', exact: true }).click();
-  const leave = page.getByRole('dialog', { name: 'Leave this project without saving?', exact: true }); await leave.waitFor(); await leave.getByRole('button', { name: 'Keep editing', exact: true }).click();
-  assert.equal(await page.getByLabel('Clip name', { exact: true }).inputValue(), 'Unsaved work remains in this window');
-  await fill('Clip name', editorDraft.name);
-  await page.locator('.nle-preview-toolbar').click(); await page.keyboard.press('Space'); await page.keyboard.press('Space'); await page.keyboard.press('Shift+Space'); await page.keyboard.press('Control+1');
+  // Leaving saves what is pending instead of asking.
+  await renameProject('Leaving saves this name');
+  await page.getByRole('link', { name: 'Back to recordings', exact: true }).click(); await page.getByTestId('recording-library').waitFor();
+  assert.equal((await workspace()).drafts.find(draft => draft.id === editorDraft.id).name, 'Leaving saves this name', 'Leaving the editor saves the latest edit first');
+  await page.goBack(); await page.getByTestId('clip-editor').waitFor();
+  await until(async () => await projectName() === 'Leaving saves this name', 'the renamed project reopens');
+  await renameProject(editorDraft.name);
+  await page.locator('.nle-preview-stage').click({ position: { x: 4, y: 4 } }); await page.keyboard.press('Space'); await page.keyboard.press('Space'); await page.keyboard.press('Shift+Space'); await page.keyboard.press('Control+1');
   if (await page.getByRole('button', { name: 'Pause preview', exact: true }).isVisible()) await page.getByRole('button', { name: 'Pause preview', exact: true }).click();
-  assert.deepEqual((await workspace()).drafts.find(draft => draft.id === editorDraft.id).timeline, timelineBeforeLock);
-  await unchangedLive('Playback, shortcuts, fullscreen and unsaved-work safeguard');
-  checks.push('Track locking, muted preview, fullscreen, keyboard safeguards and styled unsaved-navigation protection');
+  editorDraft = await saveDraft();
+  assert.equal(editorDraft.name, nameBeforeLock); assert.deepEqual(editorDraft.timeline, timelineBeforeLock, 'Locking, playback and shortcuts never change the timeline');
+  await unchangedLive('Playback, shortcuts and saving on leave');
+  checks.push('Track locking, muted preview, keyboard safeguards and saving pending edits when leaving the editor');
 
   const legacyInput = { name: 'Legacy one-second excerpt', inMs: 1000, outMs: 2000, format: '16:9', fit: 'cover', positionX: .5, positionY: .5 };
   let legacy = await json(await teammate.request.post(`${base}/api/clips/drafts`, { data: { recordingId, ...legacyInput } }), 201);
@@ -442,16 +478,17 @@ try {
   const copied = await until(async () => { const id = new URL(readonly.url()).searchParams.get('draft'); return id && id !== editorDraft.id && (await workspace(secondTeammate.request)).drafts.find(draft => draft.id === id); }, 'library creates independent team project copy');
   assert.equal(copied.canEdit, true); assert.deepEqual(copied.timeline, editorDraft.timeline, 'Team copy preserves every cut, source, overlay and audio field');
   await readonly.goto(`${base}/recordings/${recordingId}/editor?draft=${editorDraft.id}`); await readonly.getByTestId('clip-editor').waitFor();
-  await until(() => readonly.getByLabel('Clip name', { exact: true }).isDisabled(), 'another teammate original is read-only'); assert.equal(await readonly.getByRole('button', { name: 'Export', exact: true }).isDisabled(), true);
+  await until(async () => await saveState(readonly) === 'read-only', 'another teammate original is read-only'); assert.equal(await readonly.getByRole('button', { name: 'Export', exact: true }).isDisabled(), true);
   assert.equal((await secondTeammate.request.put(`${base}/api/clips/drafts/${editorDraft.id}`, { data: { revision: editorDraft.revision, ...input(editorDraft), name: 'Forbidden overwrite' } })).status(), 403);
   assert.equal((await secondTeammate.request.post(`${base}/api/clips/drafts/${editorDraft.id}/exports`, { data: { revision: editorDraft.revision } })).status(), 403);
   await readonly.close();
   await page.goto(`${base}/recordings/${recordingId}/editor?draft=${editorDraft.id}`); await page.getByTestId('clip-editor').waitFor();
   await dismissRecoveredDeliveries([job.id]);
-  await fill('Clip name', 'Local edit protected from a conflict');
+  await until(async () => await saveState() === 'saved', 'the editor opens the saved project');
   const remote = await json(await teammate.request.put(`${base}/api/clips/drafts/${editorDraft.id}`, { data: { revision: editorDraft.revision, ...input(editorDraft), name: 'Acknowledged in another window' } }));
-  await page.getByRole('button', { name: 'Save draft', exact: true }).click(); await page.getByRole('button', { name: 'Save a copy', exact: true }).waitFor();
-  assert.equal(await page.getByLabel('Clip name', { exact: true }).inputValue(), 'Local edit protected from a conflict');
+  await renameProject('Local edit protected from a conflict');
+  await page.getByRole('button', { name: 'Save a copy', exact: true }).waitFor();
+  assert.equal(await projectName(), 'Local edit protected from a conflict', 'A conflicting save keeps the local edit');
   await page.getByRole('button', { name: 'Save a copy', exact: true }).click();
   editorDraft = await until(async () => { const id = new URL(page.url()).searchParams.get('draft'); return id && id !== remote.id && (await workspace()).drafts.find(draft => draft.id === id); }, 'conflicting timeline saves as independent project');
   assert.equal((await workspace()).drafts.find(draft => draft.id === remote.id).name, remote.name); assert.deepEqual(editorDraft.timeline, remote.timeline);
@@ -467,18 +504,18 @@ try {
     await dismissRecoveredDeliveries([job.id, portrait.id]);
     await until(() => page.getByTestId('clip-preview').evaluate(element => element.clientWidth > 0 && element.clientHeight > 0), `${width}px preview layout`);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `Editor no horizontal overflow at ${width}px`);
-    assert.ok(await page.getByRole('button', { name: 'Save draft', exact: true }).isVisible());
+    assert.ok(await page.getByRole('button', { name: 'Export', exact: true }).isVisible());
     const frame = await page.getByTestId('clip-preview').boundingBox(); assert.ok(Math.abs(frame.width / frame.height - 9 / 16) < .03, `Portrait preview ratio at ${width}px`);
     if (width < 720) {
-      await page.getByRole('button', { name: 'Text tools', exact: true }).click();
-      assert.ok(await page.getByRole('button', { name: /Add a text layer/ }).isVisible(), 'Phone Text tools opens an actionable editing drawer');
-      await page.getByRole('button', { name: 'Close media panel', exact: true }).click();
-      await page.getByRole('button', { name: 'Media library', exact: true }).click();
+      await rail().getByRole('button', { name: 'Text', exact: true }).click();
+      assert.ok(await page.getByRole('button', { name: 'Add Title', exact: true }).isVisible(), 'Phone Text tool opens an actionable drawer');
+      await page.getByRole('button', { name: 'Close panel', exact: true }).click();
+      await rail().getByRole('button', { name: 'Media', exact: true }).click();
       assert.ok(await page.getByRole('button', { name: `Add ${videoAsset.name} to main sequence`, exact: true }).isVisible(), 'Imported media remains available on phone');
-      await page.getByRole('button', { name: 'Close media panel', exact: true }).click();
+      await page.getByRole('button', { name: 'Close panel', exact: true }).click();
       await page.locator('.nle-timeline-item').first().click();
-      assert.ok(await page.getByLabel('Clip name', { exact: true }).isVisible(), 'Phone selection opens the inspector');
-      await page.getByRole('button', { name: 'Collapse inspector', exact: true }).click();
+      assert.ok(await page.getByRole('button', { name: 'Close properties', exact: true }).isVisible(), 'Phone selection opens the properties');
+      await page.getByRole('button', { name: 'Close properties', exact: true }).click();
     }
     await page.screenshot({ path: path.join(directory, `nle-editor-${width}.png`), fullPage: true });
     await page.goto(`${base}/recordings`); await page.getByTestId('recording-library').waitFor(); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `Library no overflow at ${width}px`);

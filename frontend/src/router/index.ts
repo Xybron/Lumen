@@ -18,6 +18,16 @@ export const router = createRouter({
       component: () => import('@/views/ClipEditorView.vue'),
     },
     {
+      path: '/recordings/:recordingId/shorts',
+      name: 'shorts-studio',
+      component: () => import('@/views/ShortsStudioView.vue'),
+    },
+    {
+      path: '/recordings/:recordingId/shorts/:shortId',
+      name: 'short-editor',
+      component: () => import('@/views/ShortEditorView.vue'),
+    },
+    {
       path: '/studio/multiview',
       name: 'studio-multiview',
       component: () => import('@/views/StudioMultiviewView.vue'),

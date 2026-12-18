@@ -84,7 +84,19 @@ async function waveformEnergy(buffer, startMs, endMs, half = 'both') {
   return energy / Math.max(1, through - from);
 }
 async function fill(label, value) { const control = page.getByLabel(label, { exact: true }); await control.fill(String(value)); await control.press('Tab'); }
-async function save() { await page.getByRole('button', { name: 'Save draft', exact: true }).click(); return until(async () => { const id = new URL(page.url()).searchParams.get('draft'); return await page.getByRole('button', { name: 'Save draft', exact: true }).isDisabled() && await page.locator('.clips-draft-state').innerText() === 'Saved' && (await workspace()).drafts.find(draft => draft.id === id); }, 'visual editor save acknowledges its revision'); }
+// Edits save themselves; ⌘S only saves sooner. Wait until this edit is on the station.
+let lastRevision = 0;
+async function save() {
+  await page.keyboard.press('ControlOrMeta+s');
+  const saved = await until(async () => { const id = new URL(page.url()).searchParams.get('draft'), value = (await workspace()).drafts.find(draft => draft.id === id); return value?.revision > lastRevision && await page.locator('.clips-draft-state').getAttribute('data-state') === 'saved' && value; }, 'the visual edit saves itself');
+  lastRevision = saved.revision; return saved;
+}
+const playhead = () => page.getByRole('slider', { name: 'Timeline playhead', exact: true });
+async function playheadAt(seconds) { await playhead().press('Home'); for (let index = 0; index < seconds; index++) await playhead().press('Shift+ArrowRight'); }
+// Trim the selected clip with the playhead and O then I: the end first, so the start trim cannot move the end point.
+async function trimTo(startSeconds, endSeconds) { await playheadAt(endSeconds); await playhead().press('o'); await playheadAt(startSeconds); await playhead().press('i'); }
+const sourceRange = () => page.locator('.nle-inspector-detail').innerText();
+async function zoomInFully() { const button = page.getByRole('button', { name: 'Zoom timeline in', exact: true }); while (await button.isEnabled()) await button.click(); }
 async function mediaSettled(label) {
   await until(async () => {
     const count = await page.locator('[data-timeline-media]').count();
@@ -135,15 +147,16 @@ async function framePixels(itemId) {
   }).filter(Boolean));
 }
 async function verifyRecordedStrip(itemId) {
-  const values = await framePixels(itemId); assert.ok(values.length, 'The recording strip contains decoded source images');
+  // Right after a layout change the strip may not have asked for its pictures yet.
+  const values = await until(async () => { const found = await framePixels(itemId); return found.length ? found : null; }, `${itemId}: the recording strip contains decoded source images`);
   for (const value of values) { const dominant = value.atMs < 6000 ? 0 : 2; assert.ok(value.rgb[dominant] > value.rgb[(dominant + 1) % 3] + 60 && value.rgb[dominant] > value.rgb[(dominant + 2) % 3] + 60, `Frame ${value.atMs} ms matches the real red/blue source, not a repeated poster: ${value.rgb}`); }
   return values;
 }
 async function assertClockAndVideo(ms, itemId = 'main_camera', sourceIn = 0) {
   await until(async () => {
-    const clock = await page.locator('.nle-player-time').evaluate(element => element.textContent.match(/^\s*(\d+):(\d+):(\d+(?:\.\d+)?)/).slice(1).map(Number));
+    const clock = Number(await page.locator('[data-timeline-playhead]').getAttribute('aria-valuenow'));
     const media = await page.locator(`[data-preview-item="${itemId}"] video`).evaluate(element => ({ current: element.currentTime * 1000, ready: element.readyState >= 2 && !element.seeking, paused: element.paused }));
-    return Math.abs((clock[0] * 3600 + clock[1] * 60 + clock[2]) * 1000 - ms) < 100 && media.ready && media.paused && Math.abs(media.current - ms - sourceIn) < 120;
+    return Math.abs(clock - ms) < 100 && media.ready && media.paused && Math.abs(media.current - ms - sourceIn) < 120;
   }, `Scrub clock and real paused video reach ${ms} ms`);
 }
 
@@ -204,10 +217,11 @@ try {
     track('track_overlay', 'Overlay', 'video', [item('silent_overlay', 'Silent imported video', 'video', source('asset', videoAsset.id), { x: .7, y: .05, width: .25, height: .25, muted: true }), item('far_overlay', 'Far-away imported video', 'video', source('asset', videoAsset.id), { startMs: 105000, durationMs: 12000, muted: true })]),
     track('track_audio', 'Audio', 'audio', [item('imported_audio', audioAsset.name, 'audio', source('asset', audioAsset.id))]),
     track('track_empty_audio_1', 'Audio 2', 'audio', []), track('track_empty_audio_2', 'Audio 3', 'audio', []), track('track_empty_audio_3', 'Audio 4', 'audio', []),
+    track('track_empty_audio_4', 'Audio 5', 'audio', []), track('track_empty_audio_5', 'Audio 6', 'audio', []),
     track('track_offscreen_audio', 'Offscreen audio', 'audio', [item('offscreen_audio', 'Offscreen-only audio', 'audio', source('asset', offscreenAudioAsset.id), { muted: true })]),
   ] };
   let draft = await json(await teammate.request.post(`${base}/api/clips/drafts`, { data: { recordingId, name: 'Timeline preview verification', inMs: 0, outMs: 120000, format: '16:9', fit: 'cover', positionX: .5, positionY: .5, timeline: initialTimeline } }), 201);
-  const beforeView = await workspace();
+  const beforeView = await workspace(); lastRevision = draft.revision;
   page = await teammate.newPage(); page.setDefaultTimeout(15000);
   await page.addInitScript(() => {
     window.__timelinePreviewActivity = { play: 0, capture: 0 };
@@ -255,7 +269,7 @@ try {
   await unchanged('Initial virtualized filmstrips and waveforms');
   checks.push('Real changing recording thumbnails, imported silent-video frames and stereo waveform UI, private bounded fetching, no playback/capture or draft/live mutations');
 
-  await page.getByLabel('Timeline zoom', { exact: true }).fill('12'); await page.getByLabel('Timeline zoom', { exact: true }).press('Tab');
+  await zoomInFully();
   await mediaSettled('Zoomed beginning'); await checkTileAlignment(draft, 'Zoomed beginning');
   assert.equal(await page.locator('[data-item-id="far_overlay"] [data-timeline-media]').count(), 0, 'Offscreen clips mount no preview resources');
   const requestsBeforeScroll = previewRequests.length;
@@ -293,32 +307,38 @@ try {
   await unchanged('Graceful missing-source and preview-connection failures');
   checks.push('Missing/invalid preview API requests and a controlled preview-only connection error fail gracefully without media playback or draft/live changes');
 
-  await page.getByLabel('Timeline zoom', { exact: true }).fill('6'); await page.getByLabel('Timeline zoom', { exact: true }).press('Tab'); await mediaSettled('Desktop editing view');
+  for (let step = 0; step < 2; step++) await page.getByRole('button', { name: 'Zoom timeline out', exact: true }).click();
+  await mediaSettled('Desktop editing view');
   await page.screenshot({ path: path.join(directory, 'timeline-previews-desktop.png'), fullPage: true });
   await page.getByRole('button', { name: `Select clip ${recordingName}`, exact: true }).click();
-  await fill('Clip start time', '2'); await fill('Clip end time', '10');
-  await page.getByRole('slider', { name: 'Clip end handle', exact: true }).press('Shift+ArrowLeft'); assert.equal(await page.getByLabel('Clip end time', { exact: true }).inputValue(), '00:00:09.000');
-  await page.getByRole('button', { name: 'Undo edit', exact: true }).click();
+  await trimTo(2, 10); assert.equal(await sourceRange(), '0:02 – 0:10');
+  await page.getByRole('slider', { name: 'Clip end handle', exact: true }).press('Shift+ArrowLeft'); assert.equal(await sourceRange(), '0:02 – 0:09');
+  await page.getByRole('button', { name: 'Undo edit', exact: true }).click(); assert.equal(await sourceRange(), '0:02 – 0:10');
   draft = await save(); await mediaSettled('Trimmed source'); await checkTileAlignment(draft, 'Trimmed source');
   const trimmed = await verifyRecordedStrip('main_camera'); assert.ok(trimmed.every(value => value.atMs >= 2000 && value.atMs < 10000));
   await page.getByRole('button', { name: `Select clip ${audioAsset.name}`, exact: true }).click();
-  await fill('Clip start time', '2'); await fill('Clip end time', '10'); draft = await save();
+  await trimTo(2, 10); draft = await save();
   await mediaSettled('Trimmed imported audio'); await checkTileAlignment(draft, 'Trimmed imported audio');
   assert.equal(draft.timeline.tracks.find(value => value.kind === 'audio').items[0].inMs, 2000);
   await page.getByRole('button', { name: `Select clip ${recordingName}`, exact: true }).click();
-  await page.getByRole('slider', { name: 'Timeline playhead', exact: true }).press('Home');
-  for (let index = 0; index < 4; index++) await page.getByRole('slider', { name: 'Timeline playhead', exact: true }).press('Shift+ArrowRight');
-  await page.getByRole('button', { name: 'Split selected clip', exact: true }).click(); await fill('Timeline clip name', 'Blue second half');
+  // The magnetic main track closes the gap a start trim leaves, so 0:04 on the timeline is six seconds into the recording.
+  await playheadAt(4);
+  await page.getByRole('button', { name: 'Split at playhead', exact: true }).click();
   draft = await save(); await mediaSettled('Split clips'); await checkTileAlignment(draft, 'Split clips');
-  const main = draft.timeline.tracks[0].items, blueHalf = main.find(value => value.name === 'Blue second half'); assert.ok(blueHalf); assert.equal(blueHalf.inMs, 6000);
-  const right = page.getByRole('button', { name: 'Select clip Blue second half', exact: true }), left = page.getByRole('button', { name: `Select clip ${recordingName}`, exact: true });
+  const main = draft.timeline.tracks[0].items, blueHalf = main.find(value => value.inMs === 6000); assert.ok(blueHalf, 'The split starts a second clip six seconds into the recording');
+  // The trims took the far-away overlay with the cut ending, so fit the much shorter project before dragging.
+  await page.getByRole('button', { name: 'Fit timeline', exact: true }).click(); await page.locator('.nle-timeline-scroll').evaluate(element => { element.scrollLeft = 0; });
+  const right = page.locator(`[data-item-id="${blueHalf.id}"]`), left = page.locator(`[data-item-id="${main.find(value => value.id !== blueHalf.id).id}"]`);
   const rightRect = await right.boundingBox(), leftRect = await left.boundingBox();
-  await page.mouse.move(rightRect.x + 15, rightRect.y + rightRect.height / 2); await page.mouse.down(); await page.mouse.move(leftRect.x + 12, leftRect.y + leftRect.height / 2, { steps: 6 }); await page.mouse.up();
-  draft = await save(); assert.equal(draft.timeline.tracks[0].items[0].name, 'Blue second half'); await mediaSettled('Reordered clips'); await checkTileAlignment(draft, 'Reordered clips');
+  // Drop well before the other half: 0:02 is both its middle and the audio clip's edge, so a drop there snaps to "after".
+  await page.mouse.move(rightRect.x + 15, rightRect.y + rightRect.height / 2); await page.mouse.down(); await page.mouse.move(leftRect.x - 40, leftRect.y + leftRect.height / 2, { steps: 6 }); await page.mouse.up();
+  draft = await save(); assert.equal(draft.timeline.tracks[0].items[0].id, blueHalf.id); await mediaSettled('Reordered clips'); await checkTileAlignment(draft, 'Reordered clips');
   assert.ok((await verifyRecordedStrip(blueHalf.id)).every(value => value.atMs >= 6000));
   const redHalf = draft.timeline.tracks[0].items.find(value => value.id !== blueHalf.id); assert.ok((await verifyRecordedStrip(redHalf.id)).every(value => value.atMs >= 2000 && value.atMs < 6000));
   await page.screenshot({ path: path.join(directory, 'timeline-previews-trimmed-reordered.png'), fullPage: true });
   const afterEdits = await workspace(), writesAfterEdits = clipWrites.length;
+  // Earlier clicks may have scrolled the timeline; 0.5 s must be clear of the fixed track-name column before scrubbing there.
+  await page.locator('.nle-timeline-scroll').evaluate(element => { element.scrollLeft = 0; });
   let geometry = await scaleAndRuler(); await page.mouse.move(geometry.x + 500 * geometry.scale, geometry.y); await page.mouse.down(); await assertClockAndVideo(500, blueHalf.id, 6000);
   await page.mouse.move(geometry.x + 2500 * geometry.scale, geometry.y, { steps: 6 }); await assertClockAndVideo(2500, blueHalf.id, 6000); await page.mouse.up();
   await mediaSettled('Scrubbed trimmed footage'); assert.equal(clipWrites.length, writesAfterEdits); assert.deepEqual((await workspace()).drafts, afterEdits.drafts);

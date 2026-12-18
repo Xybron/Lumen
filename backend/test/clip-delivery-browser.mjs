@@ -71,12 +71,19 @@ function baseTimeline() {
   ] };
 }
 async function fill(label, value, target = page) { const control = target.getByLabel(label, { exact: true }); await control.fill(String(value)); await control.press('Tab'); }
+const saveState = (target = page) => target.locator('.clips-draft-state').getAttribute('data-state');
+// The editor saves on its own; ⌘S saves at once.
 async function save() {
-  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+s');
   draft = await until(async () => {
     const id = new URL(page.url()).searchParams.get('draft'), saved = (await workspace()).drafts.find(value => value.id === id);
-    return saved && await page.locator('.clips-draft-state').innerText() === 'Saved' && saved;
+    return saved && await saveState() === 'saved' && saved;
   }, 'client acknowledges the saved draft revision'); return draft;
+}
+async function renameProject(name, target = page) {
+  await target.getByRole('button', { name: 'Project', exact: true }).click();
+  await fill('Project name', name, target); await target.keyboard.press('Escape');
+  await target.getByLabel('Project name', { exact: true }).waitFor({ state: 'hidden' });
 }
 async function navigate(target, url) {
   // The real router keeps the app-level delivery store alive across workspaces.
@@ -202,21 +209,26 @@ try {
   draft = await json(await editor.request.post(`${base}/api/clips/drafts`, { data: { recordingId, name: 'Delivery verification', inMs: 0, outMs: 9000, format: '16:9', fit: 'cover', positionX: .5, positionY: .5, timeline: baseTimeline() } }), 201);
   page = await editor.newPage(); await initializePage(page, true);
   await page.goto(`${base}/recordings/${recordingId}/editor?draft=${draft.id}`); await page.getByTestId('clip-editor').waitFor();
-  await page.getByRole('button', { name: 'Select clip Blue message', exact: true }).click(); await page.getByRole('button', { name: 'Transitions', exact: true }).click();
-  await page.getByRole('button', { name: 'Apply Dissolve transition', exact: true }).click(); await fill('Transition duration', .5); draft = await save();
-  const beforeBulk = JSON.parse(JSON.stringify(draft.timeline)), revision = draft.revision;
-  assert.match(await page.locator('#transition-bulk-count').innerText(), /1 cut to update.*3 skipped/);
-  await page.getByRole('button', { name: 'Apply to all cuts', exact: true }).click();
-  assert.equal(await page.getByRole('button', { name: 'Apply to all cuts', exact: true }).isDisabled(), true);
+  // Clicking the join between two clips opens its transition.
+  await page.getByRole('button', { name: 'Add transition before Blue message', exact: true }).click();
+  await page.getByRole('button', { name: 'Apply Dissolve transition', exact: true }).click();
+  assert.equal(await page.getByRole('group', { name: 'Transition length', exact: true }).getByRole('button', { name: '0.5 s', exact: true }).getAttribute('aria-pressed'), 'true', 'A new dissolve lasts half a second');
+  draft = await save();
+  const beforeBulk = JSON.parse(JSON.stringify(draft.timeline)), revision = draft.revision, applyAll = page.getByRole('button', { name: 'Apply to all cuts', exact: true });
+  assert.equal(await applyAll.getAttribute('title'), '1 more cut', 'Short, locked and gapped cuts are left out');
+  await applyAll.click();
+  assert.equal(await applyAll.isDisabled(), true);
   await page.getByRole('button', { name: 'Undo edit', exact: true }).click();
-  assert.equal(await page.getByRole('button', { name: 'Save draft', exact: true }).isDisabled(), true, 'One undo returns exactly to the already-saved baseline.');
-  assert.match(await page.locator('#transition-bulk-count').innerText(), /1 cut to update.*3 skipped/);
+  await until(async () => await saveState() === 'saved' && JSON.stringify((await workspace()).drafts.find(value => value.id === draft.id).timeline) === JSON.stringify(beforeBulk), 'one undo returns exactly to the saved timeline');
+  assert.equal(await applyAll.getAttribute('title'), '1 more cut');
   assert.deepEqual((await workspace()).drafts.find(value => value.id === draft.id).timeline, beforeBulk);
   await page.getByRole('button', { name: 'Redo edit', exact: true }).click(); draft = await save();
   assert.ok(draft.revision > revision); assert.deepEqual(draft.timeline.tracks[0].items.map(item => item.startMs), [0, 1500, 3000]);
   assert.deepEqual(draft.timeline.tracks[0].items.slice(1).map(item => item.transitionIn), [{ kind: 'dissolve', durationMs: 500 }, { kind: 'dissolve', durationMs: 500 }]);
-  for (let index = 1; index < draft.timeline.tracks.length; index++) assert.deepEqual(draft.timeline.tracks[index], beforeBulk.tracks[index]);
-  checks.push('Apply to all uses the exact selected duration, reports short/locked/gap skips, and is one undo/redo action with saved source/audio preservation');
+  // Other tracks move with the main picture: a layer from Blue into Green starts and ends over the same frames, which the dissolve brought 0.5 s closer.
+  const layers = draft.timeline.tracks.slice(1).map(track => track.items.map(item => [item.id, item.startMs, item.durationMs, item.inMs]));
+  assert.deepEqual(layers, [[['short_a', 0, 400, 0], ['short_b', 400, 1000, 1000]], [['locked_a', 0, 2000, 0], ['locked_b', 2000, 2000, 3000]], [['gap_a', 0, 2000, 0], ['gap_b', 1800, 1500, 3000]]]);
+  checks.push('A join opens its transition; Apply to all uses the selected length, changes only eligible cuts and is one undo/redo action, with the other tracks following the main picture');
 
   await mode('cancel'); const beforeCancel = (await workspace()).exports.length, beforeCancelWrites = clipMutations.length;
   let dialog = await openExport(); await dialog.getByRole('button', { name: 'Start export', exact: true }).click();
@@ -226,7 +238,13 @@ try {
   assert.equal(await page.evaluate(() => window.__deliveryFake.calls[0].active), true);
   checks.push('Cancelling the native destination picker creates no draft save, render job, download or release');
 
-  await mode('hold-close'); await fill('Clip name', 'Chosen destination service');
+  // A failed autosave leaves the rename unsaved, so Export itself saves it, after the picker has opened.
+  await mode('hold-close'); let failSave = true;
+  const draftUrl = `${base}/api/clips/drafts/${draft.id}`, failOnce = route => { if (failSave && route.request().method() === 'PUT') { failSave = false; return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'The station is busy.' }) }); } return route.fallback(); };
+  await page.route(draftUrl, failOnce);
+  await renameProject('Chosen destination service');
+  await page.getByRole('button', { name: 'Try again', exact: true }).waitFor(); assert.equal(await saveState(), 'unsaved');
+  await page.unroute(draftUrl, failOnce);
   const eventStart = events.length, pickedBefore = await page.evaluate(() => window.__deliveryFake.calls.length), exportedBefore = (await workspace()).exports.length;
   dialog = await openExport(); await dialog.getByRole('button', { name: 'Choose export save location', exact: true }).click();
   assert.match(await dialog.getByTestId('export-destination').innerText(), /Chosen destination service\.mp4/);
@@ -244,9 +262,10 @@ try {
   assert.equal(chosenEvents[pickerIndex].active, true);
   assert.equal(await card(chosen).getAttribute('data-state'), 'saving'); assert.ok(await card(chosen).getByRole('progressbar').count());
   await page.getByRole('link', { name: 'Lumen home', exact: true }).click();
-  await page.getByRole('button', { name: 'Presentation B — presentation', exact: true }).click(); await card(chosen).waitFor();
-  await page.getByRole('button', { name: 'Presentation A — presentation', exact: true }).click(); assert.equal(await card(chosen).getAttribute('data-state'), 'saving');
-  await page.screenshot({ path: path.join(directory, 'delivery-progress-across-channels.png'), fullPage: true });
+  // This account has no channel access, so it moves between the app's own pages instead.
+  await card(chosen).waitFor(); assert.equal(await card(chosen).getAttribute('data-state'), 'saving');
+  await navigate(page, '/recordings'); await page.getByTestId('recording-library').waitFor(); assert.equal(await card(chosen).getAttribute('data-state'), 'saving');
+  await page.screenshot({ path: path.join(directory, 'delivery-progress-across-pages.png'), fullPage: true });
   await page.evaluate(() => { window.__deliveryFinishClose(); }); const delivered = await saved(chosen);
   assert.ok(delivered.deliveredAt); assert.equal((await editor.request.get(exportUrl(chosen))).status(), 410); assert.equal((await editor.request.get(exportUrl(chosen, 'thumbnail'))).status(), 410);
   const file = captured.at(-1); assert.equal(file.hash, hash(reference)); assert.equal(file.bytes, completeChosen.bytes); await decodeSaved(file);
@@ -257,7 +276,7 @@ try {
   await page.screenshot({ path: path.join(directory, 'delivery-saved-with-retained-thumbnail.png'), fullPage: true });
   await unchanged('Confirmed native save');
   checks.push('Native destination is chosen before asynchronous save/render; actual HTTP bytes stream in bounded chunks, retain a real thumbnail, wait for close, then acknowledge and remove only scratch exports');
-  checks.push('App-level progress and success persist across Presentation channels without changing Program, Preview, Main audio or originals');
+  checks.push('App-level progress and success persist across the app\'s pages without changing Program, Preview, Main audio or originals');
 
   for (const url of ['/live/chnl_delivery_a', '/studio/output/program', '/studio/engine']) { await navigate(page, url); assert.equal(await page.getByTestId('export-progress-overlay').count(), 0, `No operator delivery overlay on ${url}`); }
   await navigate(page, `/recordings/${recordingId}/editor?draft=${draft.id}`); await page.getByTestId('clip-editor').waitFor(); assert.equal(await card(chosen).getAttribute('data-state'), 'saved');

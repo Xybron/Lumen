@@ -1,0 +1,32 @@
+/* Edit by text: the running transcript, with cut words, long pauses and stumbles. */
+.transcript-text { display: flex; flex-direction: column; gap: 14px; }
+.transcript-passage { display: flex; flex-direction: column; gap: 14px; }
+.transcript-passage + .transcript-passage { padding-top: 14px; border-top: 1px dashed var(--border-hair); }
+.transcript-text p { margin: 0; line-height: 1.75; }
+.transcript-word { padding: 1px 2px; margin: 0 1px 2px 0; border: 0; border-radius: 4px; background: none; color: #c9ccd1; font-size: 14px; cursor: pointer; }
+.transcript-word:hover { background: rgba(255, 255, 255, .07); }
+.transcript-word.em { text-decoration: underline 2px var(--accent); text-underline-offset: 4px; }
+.transcript-word.stumble { text-decoration: underline dotted 1.5px var(--status-pending); text-underline-offset: 4px; }
+.transcript-word.now { color: var(--accent); }
+.transcript-word.sel { background: rgba(221, 251, 115, .16); color: var(--text-primary); }
+.transcript-word.cut { color: #6f737b; text-decoration: line-through 1.5px rgba(238, 163, 154, .8); }
+.transcript-word.outside { color: #5c6068; }
+.transcript-word.cut.sel, .transcript-word.outside.sel { color: #b4b7bd; }
+.transcript-pause { height: 18px; margin: 0 4px 0 1px; padding: 0 5px; border: 1px solid rgba(223, 194, 138, .45); border-radius: 9px; background: transparent; color: var(--status-pending); font-size: 10px; line-height: 16px; vertical-align: 2px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.transcript-pause:hover:not(:disabled) { background: rgba(223, 194, 138, .12); }
+.transcript-pause.removed { border-color: rgba(255, 255, 255, .12); color: #8a8e96; text-decoration: line-through; }
+.transcript-pause:disabled { opacity: .6; cursor: default; }
+.transcript-empty { color: #8a8e96; font-size: 12px; line-height: 18px; }
+.transcript-suggestions { display: flex; flex-direction: column; gap: 8px; }
+.transcript-suggestions h2 { margin: 0 0 2px; font-size: 13px; font-weight: 600; }
+.transcript-suggestion { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--border-hair); border-radius: 10px; background: var(--surface-2); }
+.transcript-suggestion > span { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 2px; }
+.transcript-suggestion strong { overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.transcript-suggestion small { color: #8a8e96; font-size: 12px; }
+.transcript-suggestion .clip-button { flex: none; }
+.transcript-suggestion > i { display: flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; background: #2e2a20; color: var(--status-pending, #dfc28a); font-style: normal; }
+.transcript-suggestion > i.is-verse { background: #2c2a1c; color: #f6efd9; }
+.text-selection-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.text-selection-bar > span { color: #8a8e96; font-size: 12px; font-variant-numeric: tabular-nums; }
+.nle-transcript-panel .transcript-suggestions { padding-bottom: 12px; border-bottom: 1px solid var(--nle-line); }
+.nle-transcript-actions { flex: none; padding: 10px 16px; border-top: 1px solid var(--nle-line); background: var(--nle-panel); }
