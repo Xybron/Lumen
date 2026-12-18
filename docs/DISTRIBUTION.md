@@ -386,8 +386,8 @@ and authenticated client roles cannot execute the key-reading function.
 
 ### Managed authoring service
 
-`lumen-authoring/generate` accepts only `notes-cleanup`, `lyrics-cleanup` and
-`recap`. The local backend supplies the activated installation ID and proof;
+`lumen-authoring/generate` accepts only `notes-cleanup`, `lyrics-cleanup`,
+`recap` and `shorts` (the clip editor's **Find moments**). The local backend supplies the activated installation ID and proof;
 the renderer never receives that proof or the provider credential. The Edge
 Function validates the current installation, workspace approval, active Pro plan
 and expiry on every request, then reserves usage before contacting the provider.
@@ -400,14 +400,16 @@ The service does not persist transcripts or responses. The provider's own data
 handling still applies; `store:false` is not a zero-retention guarantee.
 
 `shared/authoring-cloud.js` defines the fixed prompts, model and request budgets
-for the three operations. The service does not accept custom endpoints, models,
+for the four operations. The service does not accept custom endpoints, models,
 system prompts or arbitrary chat messages. Notes/lyrics are limited to 20,000
-characters and recaps to 160,000. Provider responses are bounded to 1 MB.
+characters and recaps to 160,000. Shorts receive numbered transcript sentences
+(at most 6,000 sentences and 200,000 characters) and return structured clip
+suggestions. Provider responses are bounded to 1 MB.
 Lyrics output contains section indexes; the station validates them and uses the
 original lines, preserving distinct verses and removing exact repetitions.
 
 The private `lumen_authoring_limits` table stores counters only. A cleanup costs
-one unit, a recap eight; the current limits are 60 units/hour and 240/day per
+one unit, a recap or shorts request eight; the current limits are 60 units/hour and 240/day per
 workspace. Consecutive actions are allowed; failed provider attempts count.
 These bounds complement provider account budgets; they do not constitute a
 precise monetary cap. Anonymous and authenticated client roles have no access
@@ -415,6 +417,10 @@ to counters, authorization RPCs or the Vault reader. RLS with no client policy
 is intentional for these server-only tables.
 
 Deploy the migration and function together, including the shared request module.
+A function deployed before `shorts` existed answers **Find moments** with HTTP 400
+("Choose valid notes, lyrics or a transcript to prepare."), and the station
+falls back to its offline keyword suggestions. Redeploy it from the repository
+root with `supabase functions deploy lumen-authoring --project-ref <LAB ref>`.
 `verify_jwt=false` is intentional: activation proof authentication is performed
 inside the function, as with managed listening. Release or revocation prevents
 new authoring requests, while existing local authoring and saved exports work.

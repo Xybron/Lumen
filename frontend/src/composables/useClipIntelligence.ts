@@ -33,19 +33,25 @@ export function useClipIntelligence(context: Context) {
   const speechRecordings = computed(() => recordingsWithSpeech(context.timeline()).map(id => ({ id, name: context.workspace.value?.recordings.find(item => item.id === id)?.name ?? 'Recording', status: status(id) })));
   const captionsReady = computed(() => speechRecordings.value.length > 0 && speechRecordings.value.every(item => words.value.has(item.id)));
 
+  // A finished transcript's identity; it changes when a better transcript replaces it.
+  const version = (id: string | undefined) => { const value = id ? status(id) : null; return value?.status === 'complete' ? value.transcribedAt ?? 'complete' : null; };
+  const loadedVersions = new Map<string, string>();
   async function loadWords(id: string) {
-    if (words.value.has(id) || loadingWords.has(id) || status(id)?.status !== 'complete') return;
+    const current = version(id);
+    if (!current || loadingWords.has(id) || loadedVersions.get(id) === current) return;
     loadingWords.add(id);
     try {
       const result = await clipsApi.transcript(id);
-      if (result.transcript) words.value = new Map(words.value).set(id, result.transcript.words);
+      if (result.transcript) { words.value = new Map(words.value).set(id, result.transcript.words); loadedVersions.set(id, current); }
     } catch { /* Retried on the next workspace refresh. */ } finally { loadingWords.delete(id); }
   }
   // Load finished transcripts for the open recording and any recording in the cut.
-  watch(() => [context.recording.value?.id, ...speechRecordings.value.map(item => `${item.id}:${item.status?.status}`), context.workspace.value?.transcripts?.[context.recording.value?.id ?? '']?.status], () => {
+  watch(() => [context.recording.value?.id, ...speechRecordings.value.map(item => `${item.id}:${version(item.id)}`), version(context.recording.value?.id)], () => {
     const ids = new Set([context.recording.value?.id, ...speechRecordings.value.map(item => item.id)].filter((id): id is string => !!id));
     for (const id of ids) void loadWords(id);
   }, { immediate: true });
+  // The station discards suggestions made from a replaced transcript; show that.
+  watch(() => version(context.recording.value?.id), (now, before) => { if (before && now && now !== before) { analysisFor = ''; void loadAnalysis(); } });
 
   async function transcribe(id: string, retry = false) {
     if (requesting.value) return;

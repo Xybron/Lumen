@@ -192,6 +192,8 @@ export interface ClipTranscript {
   recordingId: string;
   language: string;
   model: string;
+  /** Transcription settings revision; absent on the first transcripts (1). */
+  revision?: number;
   createdAt: string;
   durationMs: number;
   words: ClipTranscriptWord[];
@@ -203,6 +205,16 @@ export interface ClipTranscriptStatus {
   error?: string;
   waitMessage?: string;
   wordCount?: number;
+  /** Speech model file of the finished transcript. */
+  model?: string;
+  /** Transcription settings revision of the finished transcript. */
+  revision?: number;
+  /** When the finished transcript was made; changes when it is replaced. */
+  transcribedAt?: string;
+  /** Progress (0–1) while a more accurate model redoes a finished transcript, which stays usable meanwhile. */
+  improving?: number;
+  /** Started by the station rather than a person; it steps aside for editing work. */
+  automatic?: boolean;
   updatedAt: string;
 }
 

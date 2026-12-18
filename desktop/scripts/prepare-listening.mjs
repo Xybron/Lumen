@@ -59,7 +59,11 @@ export async function prepareListening(resourcesDir, cacheDir) {
     '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_POLICY_DEFAULT_CMP0091=NEW',
     '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>',
     '-DBUILD_SHARED_LIBS=OFF', '-DGGML_NATIVE=OFF', '-DGGML_OPENMP=OFF',
-    '-DGGML_METAL=OFF', '-DGGML_BLAS=OFF', '-DWHISPER_BUILD_TESTS=OFF',
+    // Apple silicon builds include the GPU for idle clip transcription (Turbo
+    // ran 8x faster than on the processor). Live listening passes -ng and stays
+    // on the processor, leaving the GPU to live video.
+    ...(process.platform === 'darwin' && process.arch === 'arm64' ? ['-DGGML_METAL=ON', '-DGGML_METAL_EMBED_LIBRARY=ON'] : ['-DGGML_METAL=OFF']),
+    '-DGGML_BLAS=OFF', '-DWHISPER_BUILD_TESTS=OFF',
     '-DWHISPER_BUILD_SERVER=ON', '-DWHISPER_CURL=OFF', '-DWHISPER_BUILD_IS_DEV=OFF',
     // Baseline instructions work on laptops unlike a build tuned to the runner CPU.
     '-DGGML_SSE42=OFF', '-DGGML_BMI2=OFF',

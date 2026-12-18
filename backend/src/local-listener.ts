@@ -93,7 +93,9 @@ export class LocalListener {
       this.speechDetection=vadArgs.length?'neural':'energy';
       // Marker suppression is model-specific: allowing markers improved Turbo
       // but regressed Base on the reviewed mixed-audio development corpus.
-      const child=spawn(this.executable,['--host','127.0.0.1','--port',String(this.port),'-m',this.modelPath(),'-t','4','--max-context',String(decoder.maxContext),'--beam-size',String(decoder.beamSize),'--no-fallback',...((path.basename(this.modelPath())===listeningModel('large-v3-turbo-q5_0')!.filename?decoder.turboSuppressNonSpeechTokens:decoder.suppressNonSpeechTokens)?['--suppress-nst']:[]),...vadArgs],{stdio:['ignore','ignore','pipe']});
+      // Live listening stays on the processor (-ng) so the GPU is left to live
+      // video; the Mac engine's GPU support is used by idle clip transcription.
+      const child=spawn(this.executable,['--host','127.0.0.1','--port',String(this.port),'-m',this.modelPath(),'-t','4','-ng','--max-context',String(decoder.maxContext),'--beam-size',String(decoder.beamSize),'--no-fallback',...((path.basename(this.modelPath())===listeningModel('large-v3-turbo-q5_0')!.filename?decoder.turboSuppressNonSpeechTokens:decoder.suppressNonSpeechTokens)?['--suppress-nst']:[]),...vadArgs],{stdio:['ignore','ignore','pipe']});
       this.child=child;
       child.stderr?.on('data',b=>{log=(log+b).slice(-3000);});
       child.on('error',error=>{if(this.child===child){this.error=error.message;this.state='error';}});

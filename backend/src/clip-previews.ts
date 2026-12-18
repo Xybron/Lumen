@@ -262,5 +262,7 @@ export async function createClipPreviews(options: {
       return await operation();
     } finally { deleting.delete(key); }
   }
-  return { request, nextJob, process, close, withSourceDeletion };
+  /** Whether a preview is waiting for the worker, without claiming it. */
+  const waiting = () => !closed && queue.length > 0;
+  return { request, nextJob, waiting, process, close, withSourceDeletion };
 }

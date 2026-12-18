@@ -60,6 +60,8 @@ const asyncRoute = (fn: (req: Request, res: Response) => Promise<unknown>) =>
   (req: Request, res: Response, next: NextFunction) => { void fn(req, res).catch(next); };
 const unsettled = (job: SavedExport) => ['queued', 'waiting-live', 'exporting'].includes(job.status);
 export const TEMP_EXPORT_TTL_MS = 24 * 60 * 60 * 1000;
+/** Background speech starts once the worker has had nothing else to do for this long. */
+export const BACKGROUND_SPEECH_QUIET_MS = 10_000;
 export const MAX_TEMP_EXPORT_BYTES = 4 * 1024 * 1024 * 1024;
 const settingsOf = (draft: ClipSettings): ClipSettings => ({
   inMs: draft.inMs, outMs: draft.outMs, format: draft.format, fit: draft.fit,
@@ -94,8 +96,8 @@ export interface ClipTransferAccess {
   withMediaLock?<T>(operation: (session: ClipTransferSession) => Promise<T>): Promise<T>;
 }
 
-interface ActiveWork { kind: 'poster' | 'export' | 'preview' | 'transcript'; id: string; process: MediaProcess | null; reason: 'live' | 'cancel' | 'shutdown' | null; done: Promise<void> }
-export async function createClips(options: { dir: string; recordings: RecordingStore; isLive: () => boolean; isStreaming?: () => boolean; ai?: ShortsAI; dataDir?: string }) {
+interface ActiveWork { kind: 'poster' | 'export' | 'preview' | 'transcript'; id: string; process: MediaProcess | null; reason: 'live' | 'cancel' | 'shutdown' | null; done: Promise<void>; background?: boolean; stepAside?: boolean }
+export async function createClips(options: { dir: string; recordings: RecordingStore; isLive: () => boolean; isStreaming?: () => boolean; ai?: ShortsAI; dataDir?: string; backgroundSpeechQuietMs?: number }) {
   const { dir, recordings, isLive } = options;
   await fs.mkdir(dir, { recursive: true });
   const exportsDir = path.join(dir, 'exports');
@@ -107,9 +109,10 @@ export async function createClips(options: { dir: string; recordings: RecordingS
   const exportPosterPath = (job: SavedExport) => path.join(artifactDir(job), `${job.id}.thumbnail.jpg`);
   const unavailableExport = (job: SavedExport) => !!job.deliveredAt || !!job.expiredAt;
   const assets = await createClipAssets(path.join(dir, 'assets'));
-  const transcripts = await createClipTranscripts({ dir: path.join(dir, 'transcripts'), dataDir: options.dataDir });
   const shortsDir = path.join(dir, 'shorts');
   await fs.mkdir(shortsDir, { recursive: true });
+  // Suggestions describe the transcript they came from; a new transcript makes them stale.
+  const transcripts = await createClipTranscripts({ dir: path.join(dir, 'transcripts'), dataDir: options.dataDir, completed: id => fs.rm(path.join(shortsDir, `${idSchema.parse(id)}.json`), { force: true }) });
   const shortsRunning = new Map<string, Promise<ClipShortsAnalysis>>();
   const indexPath = path.join(dir, 'clips.json');
   let data: ClipIndex = { version: 1, drafts: [], exports: [], media: {} };
@@ -153,6 +156,8 @@ export async function createClips(options: { dir: string; recordings: RecordingS
   let transferHolds = 0;
   let closed = false, liveHold = false, observedLive = false, holdUntil = 0;
   let active: ActiveWork | null = null, ticking = false;
+  // When the worker last served something other than background speech, or live production.
+  let quietSince = Date.now();
   let writes: Promise<unknown> = Promise.resolve();
   const posterReady = new Set<string>(), posterFailures = new Map<string, number>();
   function serial<T>(operation: () => Promise<T>): Promise<T> {
@@ -508,6 +513,7 @@ export async function createClips(options: { dir: string; recordings: RecordingS
       if (live) observedLive = true;
       if (liveHold && !live && (observedLive || Date.now() >= holdUntil)) { liveHold = false; observedLive = false; }
       if (protectedNow()) {
+        quietSince = Date.now();
         if (active && !active.reason) { active.reason = 'live'; active.process?.stop('Live production takes priority.'); }
         const queued = data.exports.filter(job => job.status === 'queued');
         if (queued.length) await serial(async () => { queued.forEach(job => { if (job.status === 'queued') job.status = 'waiting-live'; }); await persist(); });
@@ -515,21 +521,36 @@ export async function createClips(options: { dir: string; recordings: RecordingS
         if (waitingTranscript) await transcripts.hold(waitingTranscript);
         return;
       }
-      if (active) return;
+      if (active) {
+        // Automatic speech work steps aside at once for anything a person is
+        // waiting on, keeping its finished chunks.
+        if (!active.background) quietSince = Date.now();
+        else if (!active.stepAside && (data.exports.some(value => value.status === 'queued' || value.status === 'waiting-live') || transcripts.next() || previews.waiting())) {
+          active.stepAside = true; active.process?.stop('Editing takes priority.');
+        }
+        return;
+      }
       // One worker owns exports, timeline previews and passive posters. Never
       // start a second decoder alongside production or another editing job.
       const job = data.exports.find(value => value.status === 'queued' || value.status === 'waiting-live');
-      // Exports first, then transcripts the team asked for, then passive previews and posters.
+      // Exports first, then transcripts the team asked for, then passive previews
+      // and posters, then background speech: new recordings and better transcripts.
       const transcriptId = job ? null : transcripts.next();
       const preview = job || transcriptId ? null : previews.nextJob();
       const pendingPoster = job || transcriptId || preview ? undefined : recordings.list().find(value => value.status === 'complete' && !posterReady.has(value.id) && Date.now() - (posterFailures.get(value.id) ?? 0) > 60_000);
-      if (!job && !transcriptId && !preview && !pendingPoster) return;
-      const work: ActiveWork = { kind: job ? 'export' : transcriptId ? 'transcript' : preview ? 'preview' : 'poster', id: job?.id ?? transcriptId ?? preview?.key ?? pendingPoster!.id, process: null, reason: null, done: Promise.resolve() };
+      // Background speech waits for the editor to be quiet, so it does not keep restarting while someone works.
+      const speechId = job || transcriptId || preview || pendingPoster || Date.now() - quietSince < (options.backgroundSpeechQuietMs ?? BACKGROUND_SPEECH_QUIET_MS) ? null : await transcripts.nextBackground(recordings.list().filter(value => value.status === 'complete').map(value => value.id));
+      if (!job && !transcriptId && !preview && !pendingPoster && !speechId) return;
+      // The station may have changed while background speech was being chosen.
+      if (speechId && (closed || transferHolds > 0 || protectedNow() || active)) return;
+      const work: ActiveWork = { kind: job ? 'export' : transcriptId ? 'transcript' : preview ? 'preview' : pendingPoster ? 'poster' : 'transcript', id: job?.id ?? transcriptId ?? preview?.key ?? pendingPoster?.id ?? speechId!, process: null, reason: null, done: Promise.resolve(), background: !!speechId };
       active = work;
-      work.done = (job ? processExport(work, job) : transcriptId ? processTranscript(work, transcriptId) : preview ? previews.process(preview, work) : processPoster(work, pendingPoster!.id))
+      if (!work.background) quietSince = Date.now();
+      work.done = (job ? processExport(work, job) : transcriptId ? processTranscript(work, transcriptId) : preview ? previews.process(preview, work) : pendingPoster ? processPoster(work, pendingPoster.id) : processTranscript(work, speechId!))
         .catch(error => console.error('[clips] Could not save media job status:', (error as Error).message))
         .finally(() => {
           if (active === work) active = null;
+          if (!work.background) quietSince = Date.now();
           // Drain visible previews promptly rather than waiting a second per
           // filmstrip frame. The same protection and single-worker checks apply.
           queueMicrotask(() => { void tick().catch(() => {}); });
