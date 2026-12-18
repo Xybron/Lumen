@@ -43,6 +43,7 @@ import { useContentStore } from '@/stores/content';
 import { studioApi } from '@/lib/studio/api';
 import { useAnimationPreview } from '@/composables/useAnimationPreview';
 import { useStudioTransitions } from '@/composables/useStudioTransitions';
+import { useStudioHistoryShortcuts } from '@/composables/useStudioHistoryShortcuts';
 import { useConfirmation } from '@/composables/useConfirmation';
 import { useAppFullscreen } from '@/composables/useAppFullscreen';
 import { useDragEdgeScroll } from '@/composables/useDragEdgeScroll';
@@ -80,6 +81,8 @@ function addSourceDialog() { propertiesSourceId.value = null; sourceOpen.value =
 function editSourceDialog(source: StudioSource) { propertiesSourceId.value = source.id; sourceOpen.value = true; }
 const sceneShortcutsOpen = ref(false);
 const sceneTemplatesOpen = ref(false);
+// Kept alive behind other workspaces: undo belongs to the visible Studio only.
+useStudioHistoryShortcuts(() => route.name === 'studio' && !sourceOpen.value && !guideOpen.value && !sceneTemplatesOpen.value);
 const { isFullscreen, isSupported: fullscreenSupported, toggle: toggleNativeFullscreen } = useAppFullscreen();
 async function toggleFullscreen() {
   try { await toggleNativeFullscreen(); }
@@ -583,7 +586,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
     <StudioInspector v-show="!inspectorCollapsed" @collapse="collapseInspector" @edit-source="editSourceDialog" />
     <ProductionStatusBar ref="statusBar" />
     <SourceDialog v-model:open="sourceOpen" :source-id="propertiesSourceId" />
-    <Dialog v-model:open="guideOpen"><DialogContent class="studio-dialog sm:max-w-[520px]"><DialogHeader><DialogTitle>Your production, in focus.</DialogTitle><DialogDescription>A quick guide to the Studio workflow.</DialogDescription></DialogHeader><ol class="studio-guide"><li><b>Build your scenes.</b><span>Add sources and arrange layers in Preview. Select a layer to edit it; drag to move and use its corner to resize.</span></li><li><b>Start the engine.</b><span>The station runs a dedicated renderer. File playback, outputs, and recording continue when you change workspaces or close the control page.</span></li><li><b>Take the moment live.</b><span>Cut instantly with Space, or Fade with {{ keyLabel('shift+space') }}. Preview goes live and the previous Program scene returns to Preview, ready to switch back. Set the fade duration between the monitors. Shortcuts pause while you type or use a dialog. Draft edits stay separate from Program and pinned output snapshots.</span></li><li><b>Choose each screen’s picture.</b><span>Follow Program, or pin a scene. Reapply a pinned scene with its refresh button. Blanking only hides that output’s picture; audio has its own control.</span></li><li><b>Keep a record.</b><span>Record captures Program plus master audio. Browser cameras and screen shares require their publishing tab to remain open. Use headphones for monitoring.</span></li></ol></DialogContent></Dialog>
+    <Dialog v-model:open="guideOpen"><DialogContent class="studio-dialog sm:max-w-[520px]"><DialogHeader><DialogTitle>Your production, in focus.</DialogTitle><DialogDescription>A quick guide to the Studio workflow.</DialogDescription></DialogHeader><ol class="studio-guide"><li><b>Build your scenes.</b><span>Add sources and arrange layers in Preview. Select a layer to edit it; drag to move and use its corner to resize. Undo a scene edit with {{ keyLabel('mod+z') }} and redo with {{ keyLabel('mod+shift+z') }}; undo never changes Program.</span></li><li><b>Start the engine.</b><span>The station runs a dedicated renderer. File playback, outputs, and recording continue when you change workspaces or close the control page.</span></li><li><b>Take the moment live.</b><span>Cut instantly with Space, or Fade with {{ keyLabel('shift+space') }}. Preview goes live and the previous Program scene returns to Preview, ready to switch back. Set the fade duration between the monitors. Shortcuts pause while you type or use a dialog. Draft edits stay separate from Program and pinned output snapshots.</span></li><li><b>Choose each screen’s picture.</b><span>Follow Program, or pin a scene. Reapply a pinned scene with its refresh button. Blanking only hides that output’s picture; audio has its own control.</span></li><li><b>Keep a record.</b><span>Record captures Program plus master audio. Browser cameras and screen shares require their publishing tab to remain open. Use headphones for monitoring.</span></li></ol></DialogContent></Dialog>
     </template>
     <template v-else>
       <aside v-show="!scenesCollapsed" class="scene-sidebar" aria-label="Scenes"><div class="sidebar-title"><span>Scenes</span></div><p class="studio-local-status" role="status">{{studio.loadError ? 'Scenes are unavailable until the station reconnects.' : 'Loading saved scenes…'}}</p></aside>

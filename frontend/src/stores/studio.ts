@@ -16,6 +16,7 @@ import { arrangeLayers, layerAlignment, layerPreset, nudgeLayerGeometry, reorder
 import { notesLayerPreset } from '@/lib/studio/notes-layout';
 import { frameAspectPresetPatch, patchLayerCrop, patchMediaFrame, type FrameAspectPreset } from '@/lib/studio/layer-crop';
 import { buildSceneFromTemplate, type SceneTemplate, type SlotBindings } from '@/lib/studio/scene-templates';
+import { applySceneHistory, SceneHistory, sceneHistoryStep, type SceneHistoryDirection, type SceneHistoryResult } from '@/lib/studio/scene-history';
 import type { Channel } from '@/types';
 import type { ChannelProgramRequest, ProductionState, StudioStatus, StudioRecording, StudioScene, SceneLayer, StudioSource, StudioCommand, LayerAnimation, LayerCrop, LayerMediaFrame, LayerTracking, SlideshowConfig, ScriptureLayerDesign, ScriptureElement, ScriptureTextStyle, LyricsLayerDesign, LyricsElement, LayerElementTextStyle } from '../../../shared/production';
 
@@ -72,7 +73,9 @@ export const useStudioStore = defineStore('studio', () => {
   watch(selectedLayerId, id => { if (croppingLayerId.value && croppingLayerId.value !== id) croppingLayerId.value = null; });
   const animationPresets = computed(() => [...(state.value?.animationPresets ?? [])].sort((a, b) => a.name.localeCompare(b.name)));
   let writes: Promise<unknown> = Promise.resolve();
-  const pendingEdits = new Map<string, { mutator: (draft: ProductionState) => void; promise: Promise<void> }>();
+  const pendingEdits = new Map<string, { mutator: (draft: ProductionState) => void; at: number; promise: Promise<void> }>();
+  // Undo belongs to this tab's own scene edits (see scene-history.ts).
+  const history = new SceneHistory();
   // Keep the last acknowledged document separate from a local Preview edit.
   // The WebSocket often acknowledges a save before its HTTP response arrives;
   // an older response must not roll the editor back to a previous revision.
@@ -172,6 +175,7 @@ export const useStudioStore = defineStore('studio', () => {
     layerClipboard.value = null;
     pendingPreviewSelection = null;
     pendingEdits.clear();
+    history.clear();
     loadError.value = statusError.value = '';
     statusLoaded.value = loading.value = false;
     status.value = { state: 'offline', fps: 0, levels: {}, sources: {}, sourceErrors: {}, recording: null };
@@ -195,28 +199,66 @@ export const useStudioStore = defineStore('studio', () => {
     writes = run.catch(() => {});
     return run;
   }
-  function edit(mutator: (draft: ProductionState) => void, liveKey?: string): Promise<void> {
+  /** historyKey groups a burst of saves from one control into one undo step;
+   * it defaults to the live control's key. */
+  function edit(mutator: (draft: ProductionState) => void, liveKey?: string, historyKey = liveKey): Promise<void> {
     const pending = liveKey ? pendingEdits.get(liveKey) : undefined;
     if (pending) {
       pending.mutator = mutator;
+      pending.at = Date.now();
       return pending.promise;
     }
     // Only consecutive edits to the same live control can be coalesced. A
     // different property or a command is an ordering boundary, never crossed.
     pendingEdits.clear();
-    const entry = { mutator, promise: Promise.resolve() };
+    const entry = { mutator, at: Date.now(), promise: Promise.resolve() };
     entry.promise = enqueue(async isCurrent => {
       if (liveKey && pendingEdits.get(liveKey) === entry) pendingEdits.delete(liveKey);
       if (!state.value) return;
-      const next = structuredClone(state.value); entry.mutator(next);
+      const before = state.value, next = structuredClone(before); entry.mutator(next);
+      const step = sceneHistoryStep(before, next);
       // Make the draft visible immediately while serializing writes. The
       // server still owns Program snapshots, routing and persistent Main audio.
       state.value = next;
       const saved = await studioApi.save(next);
-      if (isCurrent()) acceptState(saved);
+      if (!isCurrent()) return;
+      acceptState(saved);
+      if (step) history.record(step, historyKey, entry.at);
     });
     if (liveKey) pendingEdits.set(liveKey, entry);
     return entry.promise;
+  }
+  /** Undo or redo this tab's last scene edit. It saves like any other edit,
+   * against the current document: Program changes only at the next Take. */
+  function stepHistory(direction: SceneHistoryDirection) {
+    pendingEdits.clear();
+    return enqueue(async isCurrent => {
+      if (!state.value) return;
+      const step = history.peek(direction);
+      if (!step) { toast(direction === 'undo' ? 'Nothing to undo' : 'Nothing to redo', { id: 'studio-history', duration: 1600 }); return; }
+      const next = structuredClone(state.value), result = applySceneHistory(next, step);
+      if (!result.changed) {
+        history.settle(direction, step, null);
+        toast(`Can’t ${direction}: ${step.label}`, { id: 'studio-history', description: 'It was changed, locked or removed since.' });
+        return;
+      }
+      state.value = next;
+      const saved = await studioApi.save(next);
+      if (!isCurrent()) return;
+      acceptState(saved);
+      history.settle(direction, step, result.inverse);
+      revealHistory(direction, step.label, result);
+    });
+  }
+  function revealHistory(direction: SceneHistoryDirection, label: string, result: SceneHistoryResult) {
+    const preview = selectedScene.value;
+    const layerId = result.layerIds.find(id => preview?.layers.some(layer => layer.id === id));
+    if (layerId) selectedLayerId.value = layerId;
+    else if (!preview?.layers.some(layer => layer.id === selectedLayerId.value)) selectedLayerId.value = null;
+    // Undo never moves Preview to another scene; say where the change was made.
+    if (result.sceneList || !result.sceneIds.length || result.sceneIds.includes(preview?.id ?? '')) return;
+    const scene = state.value?.scenes.find(item => item.id === result.sceneIds[0]);
+    toast(`${direction === 'undo' ? 'Undone' : 'Redone'} in ${scene ? `“${scene.name}”` : 'another scene'}`, { id: 'studio-history', description: label });
   }
   function command(command: StudioCommand) {
     pendingEdits.clear();
@@ -547,12 +589,12 @@ export const useStudioStore = defineStore('studio', () => {
       if (scene) scene.layers = arrangeLayers(scene.layers, id, action);
     });
   }
-  function transformLayer(id: string, transform: (layer: SceneLayer) => Partial<SceneLayer>) {
+  function transformLayer(id: string, transform: (layer: SceneLayer) => Partial<SceneLayer>, historyKey?: string) {
     const sceneId = selectedScene.value?.id;
     return edit(d => {
       const layer = d.scenes.find(s => s.id === sceneId)?.layers.find(l => l.id === id);
       if (layer && !layer.locked) Object.assign(layer, transform(layer));
-    });
+    }, undefined, historyKey);
   }
   function alignLayer(id: string, alignment: LayerAlignment) { return transformLayer(id, layer => layerAlignment(layer, alignment)); }
   function presetLayer(id: string, preset: LayerPreset) {
@@ -562,7 +604,10 @@ export const useStudioStore = defineStore('studio', () => {
       return notes ? notesLayerPreset(layer, preset) : layerPreset(layer, preset);
     });
   }
-  function nudgeLayer(id: string, dx: number, dy: number) { return transformLayer(id, layer => nudgeLayerGeometry(layer, dx, dy)); }
+  // A burst of arrow-key nudges is one undo step.
+  function nudgeLayer(id: string, dx: number, dy: number) {
+    return transformLayer(id, layer => nudgeLayerGeometry(layer, dx, dy), `nudge:${selectedScene.value?.id}:${id}`);
+  }
   async function addSource(source: StudioSource) {
     const sceneId = selectedScene.value?.id;
     // New inputs are opt-in audio. Importing a video or connecting a camera
@@ -825,7 +870,7 @@ export const useStudioStore = defineStore('studio', () => {
     if (captures.size) { e.preventDefault(); e.returnValue = ''; }
   });
   return { state, status, statusLoaded, loading, loadError, statusError, ensureLoaded, saving, recordings, engineBusy, recordingBusy, selectedLayerId, croppingLayerId, selectedScene, selectedLayer, connectedSources, inputHealth, inputWarnings, animationPresets, canPasteLayer, copiedLayerName,
-    load, edit, command, takeChannel, linkChannelScene, selectScene, reorderScene, addScene, addSceneFromTemplate, removeScene, updateScene, addLayer, updateLayer, updateLayerScripture, updateScriptureElement, updateLayerLyrics, updateLyricsElement, updateLayerMediaBackground, updateLayerTextEffect, updateLayerTextPadding, updateLayerCrop, updateLayerMediaFrame, updateLayerTracking, applyLayerFramePreset, resetLayerCropAndFrame, removeLayer, moveLayer, copyLayer, pasteLayer, duplicateLayer, reorderLayer, arrangeLayer, alignLayer, presetLayer, nudgeLayer, addSource, removeSource, updateSource, updateSourceSlideshow, stepSlideshow,
+    load, edit, undo: () => stepHistory('undo'), redo: () => stepHistory('redo'), command, takeChannel, linkChannelScene, selectScene, reorderScene, addScene, addSceneFromTemplate, removeScene, updateScene, addLayer, updateLayer, updateLayerScripture, updateScriptureElement, updateLayerLyrics, updateLyricsElement, updateLayerMediaBackground, updateLayerTextEffect, updateLayerTextPadding, updateLayerCrop, updateLayerMediaFrame, updateLayerTracking, applyLayerFramePreset, resetLayerCropAndFrame, removeLayer, moveLayer, copyLayer, pasteLayer, duplicateLayer, reorderLayer, arrangeLayer, alignLayer, presetLayer, nudgeLayer, addSource, removeSource, updateSource, updateSourceSlideshow, stepSlideshow,
     connectSource, disconnectSource, sourceStream, cameraStreams, inputSelection, saveSourceProperties, setMainAudio, setMorphOnFade, publishPresentationMusic, toggleEngine, refreshRecordings, startRecording: () => setRecording('start'), stopRecording: (id: string) => setRecording('stop', id), recoverRecording,
     saveAnimationPreset, renameAnimationPreset, deleteAnimationPreset, applyAnimationPreset };
 });

@@ -56,12 +56,12 @@ export function normalizeSceneShortcuts(raw: unknown): SceneShortcut[] {
   }
   return result;
 }
+const popups = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]:not([data-channel-search-results]), [data-studio-layer-menu], [data-animation-editor]';
 /** Typing, open menus/modals and local animation rehearsal must stay local.
  * Persistent Scripture/Lyrics result lists are content, not open popups: they must
  * not disable Studio/Multiview controls elsewhere in the same workspace. */
 export function sceneShortcutSurfaceBlocked(target: Element | null, root: Pick<Document, 'querySelector' | 'querySelectorAll'>, rehearsing: boolean): boolean {
   if (rehearsing || target?.closest('input, textarea, select, summary, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="slider"], [role="spinbutton"], [role="menu"], [role="listbox"]:not([data-channel-search-results]), [role="menuitem"]')) return true;
-  const popups = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]:not([data-channel-search-results]), [data-studio-layer-menu], [data-animation-editor]';
   const multiview = target?.closest('[data-workspace-utility="multiview"]');
   const workspace = '.workspace-dialog-layer[role="dialog"]';
   if (!multiview?.closest(workspace)) return !!target?.closest('[role="dialog"]') || !!root.querySelector(popups);
@@ -69,6 +69,29 @@ export function sceneShortcutSurfaceBlocked(target: Element | null, root: Pick<D
   // controls may operate while Notes stays open; typing and unrelated popups
   // still block takes. Never grant this exception to the rest of the dialog.
   return Array.from(root.querySelectorAll(popups)).some(surface => !surface.matches(workspace) || !surface.contains(multiview));
+}
+
+/** Studio undo/redo: ⌘Z or Ctrl+Z undoes; ⌘⇧Z or Ctrl+Shift+Z redoes, and so
+ * does Ctrl+Y outside the Mac. Layouts without Latin letters use the Z/Y keys. */
+export function sceneHistoryShortcut(key: SceneShortcutKey & { key: string }, mac: boolean): 'undo' | 'redo' | null {
+  if (key.isComposing || key.getModifierState?.('AltGraph') || key.altKey || key.ctrlKey === key.metaKey) return null;
+  const letter = /^[a-z]$/i.test(key.key) ? key.key.toLowerCase()
+    : /^\p{L}$/u.test(key.key) && /^Key[YZ]$/.test(key.code) ? key.code.slice(3).toLowerCase() : '';
+  if (letter === 'z') return key.shiftKey ? 'redo' : 'undo';
+  return letter === 'y' && !mac && key.ctrlKey && !key.shiftKey ? 'redo' : null;
+}
+const nonTextInputs = new Set(['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']);
+/** Reka's positioned popovers (fill, colour, text design) are not modal: they edit the scene live. */
+const popover = '[data-reka-popper-content-wrapper] > [role="dialog"]';
+/** Undo yields to fields that keep the browser's own text undo, to rehearsals and
+ * to modal dialogs, menus and lists. A slider, colour, select, button or popover
+ * has no text undo, so ⌘Z there undoes the change it just made to the scene. */
+export function sceneHistorySurfaceBlocked(target: Element | null, root: Pick<Document, 'querySelector' | 'querySelectorAll'>, rehearsing: boolean): boolean {
+  const input = target?.closest('input') as HTMLInputElement | null | undefined;
+  if (rehearsing || (input && !nonTextInputs.has(String(input.type || 'text').toLowerCase())) ||
+    target?.closest('textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"], [role="combobox"], [role="spinbutton"], [role="menu"], [role="listbox"]:not([data-channel-search-results]), [role="menuitem"]')) return true;
+  const dialog = target?.closest('[role="dialog"]');
+  return (!!dialog && !dialog.matches(popover)) || Array.from(root.querySelectorAll(popups)).some(surface => !surface.matches(popover));
 }
 
 /** A rapid Send live → Take must not get ahead of the cue's server commit.

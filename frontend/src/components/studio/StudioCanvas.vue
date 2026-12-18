@@ -397,10 +397,11 @@ function keydown(event: KeyboardEvent) {
     const sceneId = props.scene.id, layerId = layer.id;
     // Compute against the queued document, not the last server response, so a
     // held arrow key cannot lose steps while a previous edit is being saved.
+    // A burst of these resizes is one undo step.
     run(studio.edit(state => {
       const current = state.scenes.find(scene => scene.id === sceneId)?.layers.find(item => item.id === layerId);
       if (current && !current.locked) Object.assign(current, resizeRect(current, direction[0] * step / 19.2, direction[1] * step / 10.8, handle, { snap: false }).rect);
-    }));
+    }, undefined, `resize:${sceneId}:${layerId}:${handle}`));
   } else run(studio.nudgeLayer(layer.id, direction[0] * step, direction[1] * step));
 }
 
