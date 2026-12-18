@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { keys as keyLabel } from '@/lib/platform-keys';
 import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import ProBadge from '@/components/licensing/ProBadge.vue';
 import { useAccessStore } from '@/stores/access';
@@ -665,8 +666,8 @@ onBeforeUnmount(()=>{endPhraseDrag();clearTimeout(autosaveTimer);++generation;++
         <div class="notes-footer-status" role="status"><Check v-if="notice" :size="13" /><span>{{notice||'Draft saved privately. Present when ready.'}}</span><button v-if="insertionUndo" class="notes-undo-insertion" :disabled="!canEdit" aria-label="Undo transcript insertion" @click="undoInsertion">Undo</button></div>
         <div class="notes-footer-actions">
           <label v-if="canPresentChannel" class="notes-present-target"><span>Present in</span><select v-model="presentTarget" aria-label="Notes presentation scene" :disabled="updating"><option v-if="!presentTarget" value="" disabled>Choose a scene</option><option v-for="target in presentTargets" :key="target.id" :value="target.id">{{target.label}}</option></select></label>
-          <button class="notes-update-button" :disabled="!canUpdate" title="Update slides · ⌘ / Ctrl + Enter" @click="updateSlides"><LoaderCircle v-if="updating&&!presenting" :size="15" class="notes-spin" /><Check v-else :size="15" />{{updating&&!presenting?'Updating…':previewItems.length>1?'Update slides':'Update slide'}}</button>
-          <button v-if="canPresentChannel" class="notes-present-button" :disabled="!canPresentNote" title="Present now · ⌘ / Ctrl + Shift + Enter" @click="presentNow"><LoaderCircle v-if="presenting" :size="15" class="notes-spin" /><ArrowUpRight v-else :size="15" />{{presenting?'Presenting…':'Present now'}}</button>
+          <button class="notes-update-button" :disabled="!canUpdate" :title="'Update slides · ' + keyLabel('mod+enter')" @click="updateSlides"><LoaderCircle v-if="updating&&!presenting" :size="15" class="notes-spin" /><Check v-else :size="15" />{{updating&&!presenting?'Updating…':previewItems.length>1?'Update slides':'Update slide'}}</button>
+          <button v-if="canPresentChannel" class="notes-present-button" :disabled="!canPresentNote" :title="'Present now · ' + keyLabel('mod+shift+enter')" @click="presentNow"><LoaderCircle v-if="presenting" :size="15" class="notes-spin" /><ArrowUpRight v-else :size="15" />{{presenting?'Presenting…':'Present now'}}</button>
         </div>
       </footer>
     </DialogContent>

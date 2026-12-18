@@ -21,6 +21,11 @@
   font: inherit; font-size: 10px; font-weight: 500; color: #cfd1d6;
   padding: 1px 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.07);
 }
+/* A side panel too narrow for the label and its keys on one line, as with
+   Ctrl+Shift+Enter on a laptop-width Windows screen: the keys move under the
+   label rather than being cut off. */
+.send-program-split.is-large .send-program-split-main { flex-wrap: wrap; align-content: center; row-gap: 2px; }
+.send-program-split.is-large .send-program-split-main kbd { order: 1; }
 /* `.is-live` on the button keeps the shared lime selection style off it. */
 .send-program-split .send-program-split-main.is-live {
   border-color: rgba(238, 163, 154, 0.55); background: rgba(238, 163, 154, 0.22); color: #f3b9b1; opacity: 1;

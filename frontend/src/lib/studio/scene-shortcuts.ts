@@ -1,4 +1,5 @@
 import type { StudioScene, StudioSource } from '../../../../shared/production';
+import { keys, keyPlatform, type KeyPlatform } from '../platform-keys';
 
 /** Controller-local explicit Studio commands. These never publish channel cues. */
 export interface SceneShortcut {
@@ -26,17 +27,21 @@ const reservedWithAlt = new Set(['KeyC', 'KeyI', 'KeyJ', 'KeyN', 'KeyP', 'KeyQ',
 export function sceneShortcutProblem(key: SceneShortcutKey): string | null {
   if (key.isComposing || key.getModifierState?.('AltGraph')) return 'Finish typing before recording a shortcut.';
   if (!(key.ctrlKey || key.metaKey) || !key.shiftKey || (key.ctrlKey && key.metaKey) || !letterOrNumber.test(key.code)) {
-    return 'Use Ctrl/⌘ + Shift with a letter or number. Add Alt/⌥ if needed.';
+    return `Use ${keys('mod+shift')} with a letter or number. Add ${keys('alt')} if needed.`;
   }
-  if ((key.altKey ? reservedWithAlt : reserved).has(key.code)) return 'That combination is reserved by the browser or system. Try Ctrl/⌘ + Shift + 1, 2, 7, 8 or 9.';
+  if ((key.altKey ? reservedWithAlt : reserved).has(key.code)) return `That combination is reserved by the browser or system. Try ${keys('mod+shift+1')}, 2, 7, 8 or 9.`;
   return null;
 }
 export function sceneShortcutMatches(binding: SceneShortcut, key: SceneShortcutKey): boolean {
   return !sceneShortcutProblem(key) && binding.code === key.code && binding.alt === key.altKey;
 }
-export function sceneShortcutLabel(binding: Pick<SceneShortcut, 'code' | 'alt'>, mac = false): string {
-  const key = binding.code.replace(/^(Key|Digit)/, '');
-  return mac ? `⌘ ⇧ ${binding.alt ? '⌥ ' : ''}${key}` : `Ctrl + Shift + ${binding.alt ? 'Alt + ' : ''}${key}`;
+/** The binding as a platform-neutral combination, such as "mod+shift+alt+l". */
+export function sceneShortcutCombo(binding: Pick<SceneShortcut, 'code' | 'alt'>): string {
+  return `mod+shift+${binding.alt ? 'alt+' : ''}${binding.code.replace(/^(Key|Digit)/, '').toLowerCase()}`;
+}
+/** "⌥⇧⌘L" on a Mac, "Ctrl+Alt+Shift+L" on Windows. */
+export function sceneShortcutLabel(binding: Pick<SceneShortcut, 'code' | 'alt'>, platform: KeyPlatform = keyPlatform): string {
+  return keys(sceneShortcutCombo(binding), platform);
 }
 export function normalizeSceneShortcuts(raw: unknown): SceneShortcut[] {
   if (!Array.isArray(raw)) return [];

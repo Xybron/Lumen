@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { keys as keyLabel } from '@/lib/platform-keys';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useEventListener } from '@vueuse/core';
 import {
@@ -109,7 +110,7 @@ function isolateKeys(event: KeyboardEvent) {
         :disabled="isFullscreen" @pointerdown="begin($event)" @pointermove="move" @pointerup="finish" @pointercancel="cancel" @lostpointercapture="finish" @keydown="keyboard($event)" @dblclick="reset">
         <GripVertical :size="13" /><Grid2X2 :size="15" /><span>Multiview</span>
       </button>
-      <span v-if="!activeDock" class="multiview-window-hint">Space · Cut<span>⇧ Space · Fade</span></span>
+      <span v-if="!activeDock" class="multiview-window-hint">Space · Cut<span>{{ keyLabel('shift+space') }} · Fade</span></span>
       <div v-if="multiview.canDock.value && !isFullscreen" class="multiview-dock-group" role="group" aria-label="Multiview placement">
         <button type="button" class="multiview-dock-button" :class="{ 'is-active': activeDock === 'left' }" aria-label="Dock Multiview left" :aria-pressed="activeDock === 'left'" title="Dock left" @click="multiview.setDock('left')"><PanelLeft :size="13" /></button>
         <button type="button" class="multiview-dock-button" :class="{ 'is-active': !activeDock }" aria-label="Float Multiview" :aria-pressed="!activeDock" title="Float window" @click="multiview.setDock('float')"><PictureInPicture2 :size="13" /></button>

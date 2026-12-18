@@ -15,6 +15,7 @@ import ExportProgressOverlay from '@/components/clips/ExportProgressOverlay.vue'
 import BroadcastPanel from '@/components/broadcast/BroadcastPanel.vue';
 import BroadcastAlert from '@/components/broadcast/BroadcastAlert.vue';
 import SharedOutputsDialog from '@/components/studio/SharedOutputsDialog.vue';
+import KeyboardShortcutsDialog from '@/components/shell/KeyboardShortcutsDialog.vue';
 import { useIdentityStore } from '@/stores/identity';
 import { appFullscreenKey } from '@/composables/useAppFullscreen';
 import { sceneShortcutSurfaceBlocked } from '@/lib/studio/scene-shortcuts';
@@ -87,6 +88,7 @@ const broadcastSurface = computed(() => identity.ready && identity.isAuthenticat
   <ChannelNav v-if="dockVisible" :studio="route.name === 'studio'" :status-height="studioStatusHeight" />
   <SceneShortcutListener v-if="identity.ready && identity.isAuthenticated && operatorSurface" />
   <TimerStartNotifications v-if="identity.ready && identity.isAuthenticated && operatorSurface" />
+  <KeyboardShortcutsDialog v-if="identity.ready && identity.isAuthenticated && operatorSurface" />
   <StudioMultiviewOverlay v-if="identity.ready && identity.isAuthenticated && identity.can('*', 'author') && floatingMultiviewSurface" />
   <ConfirmationDialog />
   <NewChannelDialog v-if="operatorSurface && identity.isAuthenticated" />

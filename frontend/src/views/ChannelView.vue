@@ -13,13 +13,13 @@ import SettingsDialog from '@/components/dashboard/SettingsDialog.vue';
 import ChannelEditor from '@/components/channel/ChannelEditor.vue';
 import NotesLibrary from '@/components/channel/NotesLibrary.vue';
 import MobileTransportStrip from '@/components/channel/MobileTransportStrip.vue';
-import ShortcutsDialog from '@/components/channel/ShortcutsDialog.vue';
 
 import { useContentStore } from '@/stores/content';
 import { useEnginesStore } from '@/stores/engines';
 import { useIdentityStore } from '@/stores/identity';
 import { usePresenceStore } from '@/stores/presence';
 import { useChannelKeyboard } from '@/composables/useChannelKeyboard';
+import { openKeyboardShortcuts } from '@/composables/useKeyboardShortcuts';
 import { orderPresentationGroups } from '@/lib/presentation-groups';
 import { notesRoot, notesSeries, replaceNotesSeries } from '@/lib/notes-slides';
 import type { Item } from '@/types';
@@ -47,7 +47,6 @@ const editingSeries = computed(() => {
   const items = content.playlists.find(playlist => playlist.id === editDestination.value?.playlistId)?.items;
   return editing.value && items ? notesSeries(items, editing.value) : [];
 });
-const shortcutsOpen = ref(false);
 const settingsOpen = ref(false);
 
 const playlistsSheetOpen = ref(false);
@@ -130,7 +129,7 @@ async function commitNotes(items: Item[]): Promise<boolean> {
   return saved;
 }
 
-useChannelKeyboard({ enabled: () => !notesMode.value, onToggleShortcuts: () => (shortcutsOpen.value = !shortcutsOpen.value) });
+useChannelKeyboard({ enabled: () => !notesMode.value });
 
 onMounted(async () => {
   await content.ensureLoaded();
@@ -151,7 +150,7 @@ onMounted(async () => {
     <div class="presentation-center flex flex-col gap-2 sm:gap-3 min-h-0 min-w-0">
       <MobileTransportStrip v-if="!notesMode" />
       <NotesLibrary v-if="notesMode && channel" :channel="channel" :items="[]" :sources="notesSources" :can-edit="notesSources.length > 0" :can-create="!!notesDestination" :creating="creatingNote" :refresh-key="notesRefreshKey" @create="newNotesCreation" @edit="openEdit" />
-      <ChannelEditor v-else :channel="channel" :notes-refresh-key="notesRefreshKey" @edit="openEdit" @create="openCreate" @open-shortcuts="shortcutsOpen = true" />
+      <ChannelEditor v-else :channel="channel" :notes-refresh-key="notesRefreshKey" @edit="openEdit" @create="openCreate" @open-shortcuts="openKeyboardShortcuts('presentation')" />
     </div>
 
     <div v-if="!notesMode && mdUp" ref="upcomingDesktop" class="min-h-0 min-w-0 flex flex-col" />
@@ -175,7 +174,6 @@ onMounted(async () => {
     <EditItemDialog v-model:open="editOpen" :item="editing" :playlist-id="editDestination?.playlistId" :creating="creatingSlide" @save="saveEdit" />
     <NotesWorkspaceDialog v-model:open="notesOpen" :channel="editingChannel" :item="editing" :series="editingSeries" :commit="commitNotes" />
     <SettingsDialog v-model:open="settingsOpen" />
-    <ShortcutsDialog v-model:open="shortcutsOpen" />
 
   </div>
 </template>

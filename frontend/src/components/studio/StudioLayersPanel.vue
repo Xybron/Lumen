@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ariaKeys, keys as keyLabel } from '@/lib/platform-keys';
 import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { computed, nextTick, ref, watch } from 'vue';
 import { Layers, Type, Square, Film, Plus, Eye, EyeOff, Lock, Unlock, Copy, CopyPlus, ClipboardPaste, Trash2, ArrowUp, ArrowDown, SlidersHorizontal, GripVertical, Camera, Monitor, Image, Images, Presentation } from 'lucide-vue-next';
@@ -113,12 +114,12 @@ function rowKey(event: KeyboardEvent, id: string) {
     <div class="layer-panel-footer">
       <span>{{ studio.selectedLayer?.locked ? 'Unlock to edit' : 'Top layer appears in front' }}</span>
       <div class="layer-footer-actions">
-        <button class="s-icon" aria-label="Move layer forward" title="Move layer forward · ⌥↑" :disabled="!studio.selectedLayer || studio.selectedLayer.locked || selectedIndex <= 0" @click="studio.selectedLayer && run(studio.arrangeLayer(studio.selectedLayer.id, 'forward'))"><ArrowUp :size="13" /></button>
-        <button class="s-icon" aria-label="Move layer backward" title="Move layer backward · ⌥↓" :disabled="!studio.selectedLayer || studio.selectedLayer.locked || selectedIndex >= layers.length - 1" @click="studio.selectedLayer && run(studio.arrangeLayer(studio.selectedLayer.id, 'backward'))"><ArrowDown :size="13" /></button>
+        <button class="s-icon" aria-label="Move layer forward" :title="'Move layer forward · ' + keyLabel('alt+up')" :disabled="!studio.selectedLayer || studio.selectedLayer.locked || selectedIndex <= 0" @click="studio.selectedLayer && run(studio.arrangeLayer(studio.selectedLayer.id, 'forward'))"><ArrowUp :size="13" /></button>
+        <button class="s-icon" aria-label="Move layer backward" :title="'Move layer backward · ' + keyLabel('alt+down')" :disabled="!studio.selectedLayer || studio.selectedLayer.locked || selectedIndex >= layers.length - 1" @click="studio.selectedLayer && run(studio.arrangeLayer(studio.selectedLayer.id, 'backward'))"><ArrowDown :size="13" /></button>
         <span class="layer-action-divider" />
         <button class="s-icon" aria-label="Layer properties" title="Layer properties" :disabled="!studio.selectedLayer" @click="emit('inspect')"><SlidersHorizontal :size="13" /></button>
-        <button class="s-icon" aria-label="Copy layer" title="Copy layer · Ctrl/⌘ C" aria-keyshortcuts="Control+C Meta+C" :disabled="!studio.selectedLayer" @click="studio.selectedLayer && run(studio.copyLayer(studio.selectedLayer.id))"><Copy :size="13" /></button>
-        <button class="s-icon" aria-label="Paste layer" :title="studio.copiedLayerName ? 'Paste ' + studio.copiedLayerName + ' · Ctrl/⌘ V' : 'Copy a layer to paste it here'" aria-keyshortcuts="Control+V Meta+V" :disabled="!studio.selectedScene || !studio.canPasteLayer" @click="run(studio.pasteLayer())"><ClipboardPaste :size="13" /></button>
+        <button class="s-icon" aria-label="Copy layer" :title="'Copy layer · ' + keyLabel('mod+c')" :aria-keyshortcuts="ariaKeys('mod+c')" :disabled="!studio.selectedLayer" @click="studio.selectedLayer && run(studio.copyLayer(studio.selectedLayer.id))"><Copy :size="13" /></button>
+        <button class="s-icon" aria-label="Paste layer" :title="studio.copiedLayerName ? 'Paste ' + studio.copiedLayerName + ' · ' + keyLabel('mod+v') : 'Copy a layer to paste it here'" :aria-keyshortcuts="ariaKeys('mod+v')" :disabled="!studio.selectedScene || !studio.canPasteLayer" @click="run(studio.pasteLayer())"><ClipboardPaste :size="13" /></button>
         <button class="s-icon" aria-label="Duplicate layer" title="Duplicate layer" :disabled="!studio.selectedLayer" @click="studio.selectedLayer && run(studio.duplicateLayer(studio.selectedLayer.id))"><CopyPlus :size="13" /></button>
         <button class="s-icon layer-delete-action" aria-label="Delete layer" title="Delete layer" :disabled="!studio.selectedLayer || studio.selectedLayer.locked" @click="studio.selectedLayer && run(studio.removeLayer(studio.selectedLayer.id))"><Trash2 :size="13" /></button>
       </div>

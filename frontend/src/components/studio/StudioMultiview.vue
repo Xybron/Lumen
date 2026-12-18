@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { keys as keyLabel } from '@/lib/platform-keys';
 import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { computed, ref, watch } from 'vue';
 import { useResizeObserver } from '@vueuse/core';
@@ -54,7 +55,6 @@ const stackedMonitorHeight = computed(() => {
 });
 const canSelect = computed(() => identity.ready && identity.isAuthenticated && identity.can('*', 'author') &&
   !!studio.state && !studio.saving && !studio.engineBusy && motion.elapsedMs.value === null);
-const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 
 function focus() { board.value?.focus({ preventScroll: true }); }
 defineExpose({ focus });
@@ -70,7 +70,7 @@ watch([canTake, canSelect], ([takeEnabled, selectEnabled]) => {
 
 function shortcut(sceneId: string) {
   const binding = shortcuts.bindings.value.find(item => item.sceneId === sceneId);
-  return binding ? sceneShortcutLabel(binding, mac) : '';
+  return binding ? sceneShortcutLabel(binding) : '';
 }
 function sceneLabel(scene: StudioScene, index: number) {
   return `${index + 1}. ${scene.name}${studio.state?.previewSceneId === scene.id ? ', in Preview' : ''}${studio.state?.program?.id === scene.id ? ', on Program' : ''}. Select for Preview${shortcut(scene.id) ? `. Scene shortcut: ${shortcut(scene.id)}` : ''}`;
@@ -131,7 +131,7 @@ function focusBoard(event: PointerEvent) {
       <div class="multiview-transitions" role="group" aria-label="Preview to Program transitions">
         <div class="multiview-transition-actions">
           <button class="multiview-transition" :disabled="!canTake" aria-label="Cut in Multiview" aria-keyshortcuts="Space" title="Cut Preview to Program and return the previous Program to Preview (Space)" @click="take('cut')"><span>Cut</span><ArrowRightLeft :size="13" /><kbd>Space</kbd></button>
-          <button class="multiview-transition is-fade" :class="{ 'will-morph': willMorph }" :data-morph-ready="willMorph ? 'true' : undefined" :disabled="!canTake" aria-label="Fade in Multiview" aria-keyshortcuts="Shift+Space" :title="fadeTitle" @click="take('fade')"><span>Fade<i v-if="willMorph" class="morph-ready-dot" aria-hidden="true" /></span><ArrowRightLeft :size="13" /><kbd>⇧ Space</kbd></button>
+          <button class="multiview-transition is-fade" :class="{ 'will-morph': willMorph }" :data-morph-ready="willMorph ? 'true' : undefined" :disabled="!canTake" aria-label="Fade in Multiview" aria-keyshortcuts="Shift+Space" :title="fadeTitle" @click="take('fade')"><span>Fade<i v-if="willMorph" class="morph-ready-dot" aria-hidden="true" /></span><ArrowRightLeft :size="13" /><kbd>{{ keyLabel('shift+space') }}</kbd></button>
         </div>
         <label class="multiview-duration"><span class="multiview-duration-label">Fade duration</span><input v-model="fadeDurationInput" type="number" min="100" max="3000" step="50" aria-label="Multiview fade duration" @change="setFadeDuration" @blur="setFadeDuration" @keydown.enter="setFadeDuration" /><span>ms</span></label>
       </div>

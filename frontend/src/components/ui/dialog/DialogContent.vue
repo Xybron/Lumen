@@ -90,8 +90,13 @@ watch(() => context.open.value, open => {
     menu = trigger.closest<HTMLElement>('[role="menu"]')
   }
   const parentDialog = opener?.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]') ?? activeDialog
+  // A popover, like the ⋯ menu, closes as its item opens a dialog: fall back
+  // to the button that opened the popover.
+  const popover = opener?.closest<HTMLElement>('[data-reka-popper-content-wrapper] > [id]')
+  const popoverButton = popover ? document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(popover.id)}"]`) : null
   returnTargets = [...new Set([
     opener,
+    popoverButton,
     parentDialog,
     ...(parentDialog ? dialogReturnTargets.get(parentDialog) ?? [] : []),
   ].filter((element): element is HTMLElement => element !== null))]

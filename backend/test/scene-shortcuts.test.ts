@@ -27,8 +27,10 @@ test('matching is precise and physical-key based on either platform modifier', (
   assert.equal(sceneShortcutMatches(binding, key({ code: 'Digit2' })), false);
   assert.equal(sceneShortcutMatches(binding, key({ altKey: true })), false);
   assert.equal(sceneShortcutMatches(binding, key({ shiftKey: false })), false);
-  assert.equal(sceneShortcutLabel(binding), 'Ctrl + Shift + 1');
-  assert.equal(sceneShortcutLabel({ code: 'KeyL', alt: true }, true), '⌘ ⇧ ⌥ L');
+  assert.equal(sceneShortcutLabel(binding, 'pc'), 'Ctrl+Shift+1');
+  assert.equal(sceneShortcutLabel({ code: 'KeyL', alt: true }, 'pc'), 'Ctrl+Alt+Shift+L');
+  assert.equal(sceneShortcutLabel(binding, 'apple'), '⇧⌘1');
+  assert.equal(sceneShortcutLabel({ code: 'KeyL', alt: true }, 'apple'), '⌥⇧⌘L');
 });
 test('stored shortcuts are validated, deduplicated, bounded and safe on reload', () => {
   assert.deepEqual(normalizeSceneShortcuts(null), []);

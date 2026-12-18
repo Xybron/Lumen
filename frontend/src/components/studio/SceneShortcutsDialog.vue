@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { keys as keyLabel } from '@/lib/platform-keys';
 import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { computed, ref, watch } from 'vue';
 import { Keyboard, Trash2, X } from 'lucide-vue-next';
@@ -12,7 +13,6 @@ import { Notice } from '@/components/ui/notice';
 const open = defineModel<boolean>('open', { default: false });
 const studio = useStudioStore(), preferences = useSceneShortcutPreferences();
 const recording = ref<string | null>(null), error = ref('');
-const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 const scenes = computed(() => studio.state?.scenes ?? []);
 const visibleBindings = computed(() => preferences.bindings.value.filter(binding => scenes.value.some(scene => scene.id === binding.sceneId)));
 watch(open, () => { recording.value = null; error.value = ''; });
@@ -60,7 +60,7 @@ function clearAll() { save([]); recording.value = null; }
       <div class="scene-shortcuts-list">
         <div v-for="scene in scenes" :key="scene.id" class="scene-shortcut-row" :data-scene-shortcut="scene.id">
           <div class="scene-shortcut-name"><b>{{ scene.name }}</b><span>Take scene</span></div>
-          <button class="scene-shortcut-record" :class="{ recording: recording === scene.id, assigned: binding(scene.id) }" :aria-label="`Record shortcut for ${scene.name}`" :aria-pressed="recording === scene.id" @click="record(scene.id)"><Keyboard :size="14" /><kbd v-if="binding(scene.id) && recording !== scene.id">{{ sceneShortcutLabel(binding(scene.id)!, mac) }}</kbd><span v-else>{{ recording === scene.id ? 'Press shortcut…' : 'Set shortcut' }}</span><X v-if="recording === scene.id" :size="12" /></button>
+          <button class="scene-shortcut-record" :class="{ recording: recording === scene.id, assigned: binding(scene.id) }" :aria-label="`Record shortcut for ${scene.name}`" :aria-pressed="recording === scene.id" @click="record(scene.id)"><Keyboard :size="14" /><kbd v-if="binding(scene.id) && recording !== scene.id">{{ sceneShortcutLabel(binding(scene.id)!) }}</kbd><span v-else>{{ recording === scene.id ? 'Press shortcut…' : 'Set shortcut' }}</span><X v-if="recording === scene.id" :size="12" /></button>
           <select :aria-label="`Transition for ${scene.name}`" :disabled="!binding(scene.id)" :value="binding(scene.id)?.transition ?? 'cut'" @change="update(scene.id, { transition: ($event.target as HTMLSelectElement).value as 'cut' | 'fade' })"><option value="cut">Cut</option><option value="fade">Fade</option></select>
           <label v-if="binding(scene.id)?.transition === 'fade'" class="scene-shortcut-duration"><input type="number" min="100" max="3000" step="50" :aria-label="`Fade duration for ${scene.name}`" :value="binding(scene.id)?.durationMs" @change="fadeDuration($event, scene.id)" /><span>ms</span></label>
           <button class="s-icon scene-shortcut-remove" :aria-label="`Clear shortcut for ${scene.name}`" title="Clear shortcut" :disabled="!binding(scene.id)" @click="clear(scene.id)"><Trash2 :size="14" /></button>
@@ -68,7 +68,7 @@ function clearAll() { save([]); recording.value = null; }
         <div v-if="!scenes.length" class="scene-shortcuts-empty"><EmptyStateIcon subject="studio" /><p>Create a Studio scene first, then assign its shortcut here.</p></div>
       </div>
       <Notice v-if="error" class="scene-shortcuts-error" :message="error" />
-      <div class="scene-shortcuts-hint"><kbd>{{ mac ? '⌘ ⇧ 1' : 'Ctrl + Shift + 1' }}</kbd><span>Start with 1, 2, 7, 8 or 9. Add {{ mac ? '⌥' : 'Alt' }} for more combinations. Browser and system shortcuts are reserved. Escape cancels recording.</span></div>
+      <div class="scene-shortcuts-hint"><kbd>{{ keyLabel('mod+shift+1') }}</kbd><span>Start with 1, 2, 7, 8 or 9. Add {{ keyLabel('alt') }} for more combinations. Browser and system shortcuts are reserved. Escape cancels recording.</span></div>
       <p class="scene-shortcuts-footnote">Saved in this browser. Requires Studio access and a running engine. Paused while typing, using menus or dialogs, and rehearsing animations.</p>
       <div class="dialog-actions"><button class="s-button" :disabled="!visibleBindings.length" @click="clearAll">Clear all</button><button class="s-button primary" @click="open = false">Done</button></div>
     </DialogContent>

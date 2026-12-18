@@ -1,3 +1,4 @@
+import { keys } from '@/lib/platform-keys';
 import { computed, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import { useAnimationPreview } from '@/composables/useAnimationPreview';
@@ -49,9 +50,9 @@ export function useStudioTransitions() {
   });
   const willMorph = computed(() => morphSources.value.length > 0);
   const fadeTitle = computed(() => {
-    if (!willMorph.value) return 'Fade and swap Preview / Program — Shift + Space';
+    if (!willMorph.value) return `Fade and swap Preview / Program — ${keys('shift+space')}`;
     const names = morphSources.value.slice(0, 2).join(', ') + (morphSources.value.length > 2 ? ` +${morphSources.value.length - 2}` : '');
-    return `Fade and smoothly morph ${names} — Shift + Space`;
+    return `Fade and smoothly morph ${names} — ${keys('shift+space')}`;
   });
 
   async function take(kind: 'cut' | 'fade', sceneId = studio.selectedScene?.id): Promise<void> {

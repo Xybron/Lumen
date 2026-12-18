@@ -22,6 +22,8 @@ import AccountMenu from './AccountMenu.vue';
 import ConnectionStatus from './ConnectionStatus.vue';
 import { useFloatingDock } from '@/composables/useFloatingDock';
 import { useMultiview } from '@/composables/useMultiview';
+import { dockShortcutAria, dockShortcutTitle, useDockShortcuts } from '@/composables/useDockShortcuts';
+import DockKey from './DockKey.vue';
 import { navigateWorkspace, workspaceDockTarget, workspaceDockElement } from '@/composables/useWorkspaceDock';
 import { sceneShortcutProblem } from '@/lib/studio/scene-shortcuts';
 const newChannelIcons = { presentation: Presentation, lyrics: Music2, timer: Timer };
@@ -34,6 +36,8 @@ const { element: dock, style: dockStyle, collapsed, dragging, begin, move, finis
   horizontalInsets: () => multiview.dockInsets.value,
 });
 watch([() => props.statusHeight, () => props.studio, multiview.dockInsets], fitDock, { flush: 'post' });
+// ⌥1–⌥9 open the items below in order; holding ⌥ shows their numbers.
+const { number: dockNumber } = useDockShortcuts(collapsed);
 watch(dock, element => { workspaceDockElement.value = element; }, { flush: 'post' });
 onUnmounted(() => { if (workspaceDockElement.value === dock.value) workspaceDockElement.value = null; });
 
@@ -131,7 +135,7 @@ const channels = computed(() => {
       <span v-if="channels.some(ch => ch.listening)" class="dock-listening" title="AI listening active" aria-label="AI listening active" />
     </div>
     <div v-show="!collapsed" id="channel-toolbar-items" class="dock-items no-scrollbar" @transitionend="revealFocusedUtility">
-    <ChannelGroupPicker v-for="group in CHANNEL_GROUPS" :key="group.kind" :kind="group.kind" />
+    <ChannelGroupPicker v-for="group in CHANNEL_GROUPS" :key="group.kind" :kind="group.kind" :shortcut="dockNumber(group.kind)" />
 
     <DropdownMenu>
       <DropdownMenuTrigger as-child>
@@ -155,26 +159,26 @@ const channels = computed(() => {
     <!-- Studio lives alongside the channels, not in a second workspace switch. -->
     <button
       class="dock-tool dock-utility"
-      title="Production Studio — scenes, audio & recording"
-      aria-label="Open Production Studio"
+      :title="dockShortcutTitle('Production Studio — scenes, audio & recording', dockNumber('studio'))"
+      aria-label="Open Production Studio" :aria-keyshortcuts="dockShortcutAria(dockNumber('studio'))"
       :aria-current="route.path === '/studio' ? 'page' : undefined"
       @click="navigate('/studio')"
     >
-      <Clapperboard :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><span class="dock-tool-label" aria-hidden="true">Studio</span>
+      <Clapperboard :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><DockKey :number="dockNumber('studio')" /><span class="dock-tool-label" aria-hidden="true">Studio</span>
     </button>
     <button v-if="identity.can('*', 'author')" class="dock-tool dock-utility"
-      aria-label="Open Multiview" title="Multiview — Preview, Program & scenes" data-multiview-trigger :aria-expanded="multiview.open.value"
-      @click="multiview.toggle()"><Grid2X2 :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><span class="dock-tool-label" aria-hidden="true">Multiview</span></button>
+      aria-label="Open Multiview" :title="dockShortcutTitle('Multiview — Preview, Program & scenes', dockNumber('multiview'))" :aria-keyshortcuts="dockShortcutAria(dockNumber('multiview'))" data-multiview-trigger :aria-expanded="multiview.open.value"
+      @click="multiview.toggle()"><Grid2X2 :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><DockKey :number="dockNumber('multiview')" /><span class="dock-tool-label" aria-hidden="true">Multiview</span></button>
 
-    <a href="/recordings" target="_blank" rel="noopener" class="dock-tool dock-utility" aria-label="Open Recordings and Clips" title="Recordings & clips — opens in a new tab"
+    <a href="/recordings" target="_blank" rel="noopener" class="dock-tool dock-utility" aria-label="Open Recordings and Clips" :title="dockShortcutTitle('Recordings & clips — opens in a new tab', dockNumber('recordings'))" :aria-keyshortcuts="dockShortcutAria(dockNumber('recordings'))"
       :aria-current="route.name === 'recordings' || route.name === 'clip-editor' ? 'page' : undefined">
-      <Scissors :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><span class="dock-tool-label" aria-hidden="true">Recordings &amp; Clips</span>
+      <Scissors :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><DockKey :number="dockNumber('recordings')" /><span class="dock-tool-label" aria-hidden="true">Recordings &amp; Clips</span>
     </a>
 
     <a v-if="identity.can('*', 'author')" href="/media" @click.prevent="navigate('/media')" class="dock-tool dock-utility"
       :aria-current="route.name === 'media' ? 'page' : undefined"
-      aria-label="Open Media library" title="Media library — files and where they are used">
-      <Images :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><span class="dock-tool-label" aria-hidden="true">Media</span>
+      aria-label="Open Media library" :title="dockShortcutTitle('Media library — files and where they are used', dockNumber('media'))" :aria-keyshortcuts="dockShortcutAria(dockNumber('media'))">
+      <Images :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><DockKey :number="dockNumber('media')" /><span class="dock-tool-label" aria-hidden="true">Media</span>
     </a>
 
     <!-- account / admin menu -->

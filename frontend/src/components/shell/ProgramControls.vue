@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onDeactivated, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { ChevronDown, Circle, FolderOpen, Info, Maximize2, Minimize2, MonitorUp, MoreHorizontal, Power, Smartphone } from 'lucide-vue-next';
+import { ChevronDown, Circle, FolderOpen, Info, Keyboard, Maximize2, Minimize2, MonitorUp, MoreHorizontal, Power, Smartphone } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -15,6 +15,7 @@ import { useBroadcastStore } from '@/stores/broadcast';
 import { useIdentityStore } from '@/stores/identity';
 import { useOutputsStore } from '@/stores/outputs';
 import { useAppFullscreen } from '@/composables/useAppFullscreen';
+import { openKeyboardShortcuts } from '@/composables/useKeyboardShortcuts';
 
 const route = useRoute(), studio = useStudioStore(), identity = useIdentityStore();
 const access = useAccessStore();
@@ -71,6 +72,7 @@ function openMobile() { menu.value = false; mobile.value?.show(); }
       <button type="button" @click="openMobile"><Smartphone :size="15" />Remote control<ProBadge feature="remote"/></button>
       <button type="button" @click="menu = false; $router.push('/recordings')"><FolderOpen :size="15" />Recordings</button>
       <button v-if="isSupported" type="button" :aria-label="isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'" @click="toggleFullscreen"><Minimize2 v-if="isFullscreen" :size="15" /><Maximize2 v-else :size="15" />{{ isFullscreen ? 'Exit fullscreen' : 'Fullscreen' }}<kbd>F</kbd></button>
+      <button type="button" @click="menu = false; openKeyboardShortcuts()"><Keyboard :size="15" />Keyboard shortcuts<kbd>?</kbd></button>
 
       <div class="program-menu-divider" />
       <button type="button" @click="menu = false; about = true"><Info :size="15" />About Lumen</button>

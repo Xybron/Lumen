@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { keys as keyLabel } from '@/lib/platform-keys';
 import { computed, ref } from 'vue';
 import '@/styles/studio-context-menu.css';
 import { ContextMenuRoot, ContextMenuTrigger, ContextMenuPortal, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuSub, ContextMenuSubTrigger, ContextMenuSubContent, ContextMenuLabel } from 'reka-ui';
@@ -55,9 +56,9 @@ function arrange(action: LayerArrangeAction) { if (layer.value) run(studio.arran
         <ContextMenuItem class="layer-menu-item" @select="emit('inspect')"><SlidersHorizontal :size="13" />Edit properties</ContextMenuItem>
         <ContextMenuItem v-if="canCrop" class="layer-menu-item" @select="emit('crop')"><Crop :size="13" />Crop &amp; frame</ContextMenuItem>
         <ContextMenuItem class="layer-menu-item" @select="emit('rename')"><Pencil :size="13" />Rename<kbd>F2</kbd></ContextMenuItem>
-        <ContextMenuItem class="layer-menu-item" @select="run(studio.copyLayer(layer.id))"><Copy :size="13" />Copy layer<kbd>Ctrl/⌘ C</kbd></ContextMenuItem>
-        <ContextMenuItem class="layer-menu-item" :disabled="!studio.canPasteLayer" @select="run(studio.pasteLayer())"><ClipboardPaste :size="13" />Paste layer<kbd>Ctrl/⌘ V</kbd></ContextMenuItem>
-        <ContextMenuItem class="layer-menu-item" @select="run(studio.duplicateLayer(layer.id))"><CopyPlus :size="13" />Duplicate</ContextMenuItem>
+        <ContextMenuItem class="layer-menu-item" @select="run(studio.copyLayer(layer.id))"><Copy :size="13" />Copy layer<kbd>{{ keyLabel('mod+c') }}</kbd></ContextMenuItem>
+        <ContextMenuItem class="layer-menu-item" :disabled="!studio.canPasteLayer" @select="run(studio.pasteLayer())"><ClipboardPaste :size="13" />Paste layer<kbd>{{ keyLabel('mod+v') }}</kbd></ContextMenuItem>
+        <ContextMenuItem class="layer-menu-item" @select="run(studio.duplicateLayer(layer.id))"><CopyPlus :size="13" />Duplicate<kbd>{{ keyLabel('mod+d') }}</kbd></ContextMenuItem>
         <ContextMenuSeparator class="layer-menu-separator" />
         <ContextMenuSub v-model:open="arrangeOpen">
           <ContextMenuSubTrigger class="layer-menu-item" :disabled="layer.locked"><Layers :size="13" />Arrange<ChevronRight class="layer-menu-chevron" :size="13" /></ContextMenuSubTrigger>
@@ -85,7 +86,7 @@ function arrange(action: LayerArrangeAction) { if (layer.value) run(studio.arran
         <ContextMenuItem class="layer-menu-item" @select="run(studio.updateLayer(layer.id, { visible: !layer.visible }))"><Eye v-if="layer.visible" :size="13" /><EyeOff v-else :size="13" />{{ layer.visible ? 'Hide layer' : 'Show layer' }}</ContextMenuItem>
         <ContextMenuItem class="layer-menu-item" @select="run(studio.updateLayer(layer.id, { locked: !layer.locked }))"><Lock v-if="layer.locked" :size="13" /><Unlock v-else :size="13" />{{ layer.locked ? 'Unlock layer' : 'Lock layer' }}</ContextMenuItem>
         <ContextMenuSeparator class="layer-menu-separator" />
-        <ContextMenuItem class="layer-menu-item layer-menu-danger" :disabled="layer.locked" @select="run(studio.removeLayer(layer.id))"><Trash2 :size="13" />Delete<kbd>⌫</kbd></ContextMenuItem>
+        <ContextMenuItem class="layer-menu-item layer-menu-danger" :disabled="layer.locked" @select="run(studio.removeLayer(layer.id))"><Trash2 :size="13" />Delete<kbd>{{ keyLabel('delete') }}</kbd></ContextMenuItem>
       </ContextMenuContent>
     </ContextMenuPortal>
   </ContextMenuRoot>
