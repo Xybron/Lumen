@@ -9,10 +9,11 @@ import { ContentSchema } from '../src/schema.js';
 import { ProductionStore } from '../src/production-store.js';
 import { RecordingStore } from '../src/production-recordings.js';
 import { ProductionDataTransfer } from '../src/production-data-transfer.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const none = { bibles: [], songs: [], presentations: [], media: [], scenes: [], recordings: [], setlists: [], clips: [], settings: false };
 async function fixture() {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-clear-test-'));
+  const root = await testTempDir('lumen-clear-test-');
   const library = new WorshipLibrary(path.join(root, 'worship.db'));
   library.importBible({ version: { id: 'KJV', name: 'Synthetic Bible', language: 'en', attribution: 'Test only' }, verses: [{ book: 1, chapter: 1, verse: 1, text: 'Synthetic verse for removal' }] });
   for (const id of ['selected','retained']) library.saveSong({ id, title: id, author: '', copyright: '', sections: [{ id: 'v1', label: 'Verse', text: `${id} distinct lyrics` }] });

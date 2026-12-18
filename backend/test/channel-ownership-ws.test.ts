@@ -6,11 +6,12 @@ import path from 'node:path';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { WebSocket as Client } from 'ws';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 // A channel owner persisted by an earlier session or account (kept across
 // reinstalls) must not lock out the operator who is actually at the station.
 test('persisted owners who are gone or offline do not block a claim; an online owner still does', async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-ownership-'));
+  const directory = await testTempDir('lumen-ownership-');
   const previous = process.env.LUMEN_DATA_DIR; process.env.LUMEN_DATA_DIR = directory;
   const { initDb } = await import('../src/db.js'); const db = initDb();
   const { login, createUser } = await import('../src/auth.js');

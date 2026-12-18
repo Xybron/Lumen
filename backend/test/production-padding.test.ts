@@ -6,6 +6,7 @@ import path from 'node:path';
 import { ProductionStore } from '../src/production-store.js';
 import { LayerSchema, initialProduction } from '../src/production-schema.js';
 import type { LayerTextPadding } from '../../shared/production.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const padding = { top: 24, right: 48, bottom: 36, left: 64, linked: false } satisfies LayerTextPadding;
 
@@ -34,7 +35,7 @@ test('text padding rejects invalid, incomplete, and unknown side settings', () =
 });
 
 test('text padding saves across restart and keeps Program and pinned outputs independent', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-padding-'));
+  const dir = await testTempDir('lumen-padding-');
   try {
     const store = new ProductionStore(dir); await store.init();
     let state = store.get();

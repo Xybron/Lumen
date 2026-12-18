@@ -10,6 +10,7 @@ import {LISTENING_VAD_MODEL} from '../../shared/listening-vad.js';
 import {installListeningModel} from '../../scripts/listening-model-download.mjs';
 import {ListeningSessions} from '../src/listening-session.js';
 import {WorshipLibrary} from '../src/worship-library.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 function wav(silent=false) {
   const out=Buffer.alloc(32044);out.write('RIFF');out.writeUInt32LE(out.length-8,4);out.write('WAVEfmt ',8);out.writeUInt32LE(16,16);out.writeUInt16LE(1,20);out.writeUInt16LE(1,22);out.writeUInt32LE(16000,24);out.writeUInt32LE(32000,28);out.writeUInt16LE(2,32);out.writeUInt16LE(16,34);out.write('data',36);out.writeUInt32LE(out.length-44,40);
@@ -17,7 +18,7 @@ function wav(silent=false) {
   return out;
 }
 async function fixture() {
-  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-listener-unit-')),models=path.join(dir,'ai/models');await fs.mkdir(models,{recursive:true});
+  const dir=await testTempDir('lumen-listener-unit-'),models=path.join(dir,'ai/models');await fs.mkdir(models,{recursive:true});
   for(const id of ['base.en','small.en','small'])await fs.writeFile(path.join(models,`ggml-${id}.bin`),'protocol fixture, not model weights');
   const executable=fileURLToPath(new URL('./fixtures/local-listener-worker.mjs',import.meta.url));await fs.chmod(executable,0o755);
   const listener=new LocalListener({dataDir:dir,executable});
@@ -91,7 +92,7 @@ test('low-confidence/no-speech segments cannot masquerade as a reliable transcri
   assert.equal(localTranscript({text:' legacy worker '}),'legacy worker');assert.equal(localTranscript({text:undefined}),'');assert.equal(localTranscript(null as any),'');
 });
 test('installer rejects paths and preserves existing model files without making a download',async()=>{
-  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-model-download-'));
+  const dir=await testTempDir('lumen-model-download-');
   try {
     let downloaded=false;const fetcher=async()=>{downloaded=true;throw new Error('must not download');};
     await assert.rejects(()=>installListeningModel('../../outside',dir,fetcher),/Unknown listening model/);
@@ -101,7 +102,7 @@ test('installer rejects paths and preserves existing model files without making 
   }finally{await fs.rm(dir,{recursive:true,force:true});}
 });
 test('installer never exposes a partial or unverified download as an installed model',async()=>{
-  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-model-download-'));
+  const dir=await testTempDir('lumen-model-download-');
   try {
     await assert.rejects(()=>installListeningModel('base.en',dir,async()=>new Response('wrong length',{headers:{'content-length':'12'}})),/size did not match/);
     assert.deepEqual(await fs.readdir(dir),[]);

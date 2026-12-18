@@ -9,9 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { withStationNotes } from './station-notes.mjs';
 import sharp from 'sharp';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-media-library-'));
+const dir = await testTempDir('lumen-media-library-');
 const port = Number(process.env.LUMEN_MEDIA_LIBRARY_TEST_PORT ?? 3447), base = `http://127.0.0.1:${port}`;
 await new Promise((resolve, reject) => { const probe = net.createServer(); probe.once('error', reject); probe.listen(port, '127.0.0.1', () => probe.close(resolve)); });
 let server, browser, page, logs = '';

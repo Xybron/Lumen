@@ -8,12 +8,13 @@ import test from 'node:test';
 import ffmpeg from 'ffmpeg-static';
 import { preparePresentationVideo, queueSourceVideo, sourceVideoStatus } from '../src/media-video';
 import { removeLibraryFile } from '../src/media-catalog';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const run = promisify(execFile);
 
 test('MOV presentation video becomes a browser-ready MP4 and removes the original', async () => {
   assert.ok(ffmpeg, 'The bundled converter is required');
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-media-video-'));
+  const dir = await testTempDir('lumen-media-video-');
   const source = path.join(dir, 'sample.mov');
   try {
     await run(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=30',
@@ -35,7 +36,7 @@ test('already suitable media is left in place', async () => {
 
 test('source MOV stays available while a browser-ready MP4 is prepared in the background', async () => {
   assert.ok(ffmpeg);
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-source-video-'));
+  const dir = await testTempDir('lumen-source-video-');
   const source = path.join(dir, 'source.mov');
   try {
     await run(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30',
@@ -58,7 +59,7 @@ test('source MOV stays available while a browser-ready MP4 is prepared in the ba
 
 test('deletion cannot race a queued MOV conversion or its thumbnail writer', async () => {
   assert.ok(ffmpeg);
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-video-deletion-'));
+  const dir = await testTempDir('lumen-video-deletion-');
   const media = path.join(dir, 'media'), background = path.join(media, 'backgrounds'); await fs.mkdir(background, { recursive: true });
   const source = path.join(background, 'active.mov');
   try {

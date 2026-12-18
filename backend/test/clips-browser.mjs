@@ -11,9 +11,10 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import ffmpeg from 'ffmpeg-static';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-clips-'));
+const directory = await testTempDir('lumen-clips-');
 const port = Number(process.env.LUMEN_CLIPS_TEST_PORT ?? 3461), base = `http://127.0.0.1:${port}`;
 const recordingId = 'rec_clip_fixture', recordingName = 'Sunday service rehearsal';
 const original = path.join(directory, 'recordings', recordingId, 'recording.webm');

@@ -8,10 +8,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { withStationNotes } from './station-notes.mjs';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-song-paste-'));
-const artifacts = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-song-preview-report-'));
+const directory = await testTempDir('lumen-song-paste-');
+const artifacts = await testTempDir('lumen-song-preview-report-');
 const port = await new Promise((resolve, reject) => {
   const listener = net.createServer();
   listener.once('error', reject);

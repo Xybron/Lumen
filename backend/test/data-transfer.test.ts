@@ -14,12 +14,13 @@ import { RecordingStore } from '../src/production-recordings.js';
 import { ProductionDataTransfer } from '../src/production-data-transfer.js';
 import { writeArchiveFile } from '../src/data-transfer-codec.js';
 import type { SceneLayer } from '../../shared/production.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const none = { bibles: [] as string[], songs: [] as string[], presentations: [] as string[], media: [] as string[], settings: false };
 const sampleSong = (id: string, text = 'A portable lyric with a distinctive phrase') => ({ id, title: `Song ${id}`, author: 'Fixture author', copyright: 'Synthetic test text', sections: [{ id: 'v1', label: 'Verse 1', text }] });
 const sampleBible = (id: string) => ({ version: { id, name: `Fixture ${id}`, language: 'en', attribution: 'Synthetic test edition' }, verses: [{ book: 1, chapter: 1, verse: 1, endVerse: 3, text: 'A source passage spanning three verses.' }] });
 async function fixture() {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-transfer-'));
+  const root = await testTempDir('lumen-transfer-');
   const library = new WorshipLibrary(path.join(root, 'worship.db'));
   const content = ContentSchema.parse({ version: 2, updatedAt: '2026-01-01T00:00:00.000Z', settings: { fontFamily: 'Fixture Sans' }, playlists: [], channels: [], sources: [{ id: 'live-source', kind: 'media', ref: 'existing' }], destinations: [{ id: 'screen', kind: 'screen', label: 'Screen' }], routes: [{ id: 'on-air', sourceId: 'live-source', destinationId: 'screen' }], music: { mode: 'loop', volume: .2, current: 'existing.mp3', queue: ['existing.mp3'] }, program: { programSourceId: 'live-source', previewSourceId: null } });
   await fs.writeFile(path.join(root, 'content.json'), JSON.stringify(content));

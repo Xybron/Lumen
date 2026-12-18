@@ -7,10 +7,11 @@ import { ProductionStore } from '../src/production-store.js';
 import { RecordingStore } from '../src/production-recordings.js';
 import { createClips } from '../src/clips.js';
 import { ProductionDataTransfer, PortableStudioSchema, portableClipFiles, type PortableClips } from '../src/production-data-transfer.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const stamp = '2026-10-24T00:00:00.000Z';
 async function fixture() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-production-transfer-'));
+  const dir = await testTempDir('lumen-production-transfer-');
   let published = 0, live = false;
   const store = new ProductionStore(dir, () => { published++; }); await store.init();
   const recordings = new RecordingStore(path.join(dir, 'recordings'), () => { published++; }); await recordings.init();

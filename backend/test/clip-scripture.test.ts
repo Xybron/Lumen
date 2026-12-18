@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WorshipLibrary } from '../src/worship-library.js';
 import { createClipScripture } from '../src/clip-scripture.js';
+import { testTempDirSync } from '../../scripts/test-temp.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const kjv = JSON.parse(fs.readFileSync(path.join(root, 'assets/kjv.source.json'), 'utf8').replace(/^﻿/, '')) as { chapters: string[][] }[];
@@ -30,7 +31,7 @@ const sermon = speech([
   'Thank you Jesus.',
 ]);
 const folders: string[] = [];
-const folder = () => { const value = fs.mkdtempSync(path.join(os.tmpdir(), 'lumen-scripture-')); folders.push(value); return value; };
+const folder = () => { const value = testTempDirSync('lumen-scripture-'); folders.push(value); return value; };
 test.after(() => { for (const value of folders) fs.rmSync(value, { recursive: true, force: true }); });
 
 test('finds the verses a sermon quotes, paraphrased or word for word, and where they are said', async t => {

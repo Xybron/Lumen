@@ -7,11 +7,12 @@ import sharp from 'sharp';
 import type { ClipSourceRef } from '../../shared/clips.js';
 import { runClipMedia } from '../src/clip-media.js';
 import { createClipPreviews, PREVIEW_CACHE_BYTES, PREVIEW_QUEUE_LIMIT, type ClipPreviewSource, type ClipPreviewWork } from '../src/clip-previews.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const sourceRef: ClipSourceRef = { kind: 'recording', id: 'rec_test' };
 const freshWork = (): ClipPreviewWork => ({ process: null, reason: null });
 async function fixture() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-clip-previews-'));
+  const dir = await testTempDir('lumen-clip-previews-');
   const video = path.join(dir, 'changing.mp4'), audio = path.join(dir, 'speech.wav');
   await runClipMedia(['-hide_banner', '-nostdin', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=160x90:r=30:d=0.5', '-f', 'lavfi', '-i', 'color=c=blue:s=160x90:r=30:d=0.5', '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0[v]', '-map', '[v]', '-c:v', 'libx264', '-threads', '1', video], 15_000).result;
   await runClipMedia(['-hide_banner', '-nostdin', '-y', '-f', 'lavfi', '-i', "aevalsrc='if(between(t,0.2,0.4),0.5*sin(2*PI*440*t),0)|if(between(t,0.6,0.8),0.4*sin(2*PI*220*t),0)':s=48000:d=1", '-c:a', 'pcm_s16le', audio], 15_000).result;
@@ -58,7 +59,7 @@ test('frame requests produce real changing JPEG frames at quantized times, with 
 });
 
 test('later waveform chunks seek to their real thirty-second source window', { timeout: 30_000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-preview-chunk-')), audio = path.join(directory, 'later.wav');
+  const directory = await testTempDir('lumen-preview-chunk-'), audio = path.join(directory, 'later.wav');
   await runClipMedia(['-hide_banner', '-nostdin', '-y', '-f', 'lavfi', '-i', "aevalsrc='if(between(t,30.2,30.4),0.5*sin(2*PI*440*t),0)':s=48000:d=31", '-c:a', 'pcm_s16le', audio], 15_000).result;
   const helper = await createClipPreviews({ dir: path.join(directory, 'cache'), resolveSource: () => ({ path: audio, kind: 'audio', durationMs: 31_000 }), isProtected: () => false });
   try {
@@ -123,7 +124,7 @@ test('silent videos explicitly report no audio; unsupported source types and inv
 });
 
 test('deduplicated preview queues are bounded, protected work requeues, and shutdown rejects new work', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-preview-queue-')), source = path.join(directory, 'source.mp4'); await fs.writeFile(source, 'metadata is not decoded in this queue test');
+  const directory = await testTempDir('lumen-preview-queue-'), source = path.join(directory, 'source.mp4'); await fs.writeFile(source, 'metadata is not decoded in this queue test');
   let protectedLive = false, checks = 0;
   const helper = await createClipPreviews({ dir: path.join(directory, 'cache'), resolveSource: () => { checks++; return { path: source, kind: 'video', durationMs: 100_000 }; }, isProtected: () => protectedLive });
   try {
@@ -141,7 +142,7 @@ test('deduplicated preview queues are bounded, protected work requeues, and shut
 });
 
 test('startup cache eviction is size-bounded and removes only generated private cache names', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-preview-evict-'));
+  const directory = await testTempDir('lumen-preview-evict-');
   const generated = path.join(directory, `${'a'.repeat(64)}.jpg`), untouched = path.join(directory, 'operator-owned.jpg');
   const partial = path.join(directory, `${'b'.repeat(64)}.png.partial`); await fs.writeFile(partial, 'Interrupted generated output.');
   await fs.writeFile(generated, 'generated fixture'); await fs.truncate(generated, PREVIEW_CACHE_BYTES + 1); await fs.writeFile(untouched, 'Preserve this unrelated file.');
@@ -160,7 +161,7 @@ test('startup cache eviction is size-bounded and removes only generated private 
 });
 
 test('low storage prevents all media work and malformed streams are held instead of repeatedly decoded', async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-preview-pressure-')), source = path.join(directory, 'unreadable.mp4');
+  const directory = await testTempDir('lumen-preview-pressure-'), source = path.join(directory, 'unreadable.mp4');
   await fs.writeFile(source, 'This is not a supported media stream.');
   const helper = await createClipPreviews({ dir: path.join(directory, 'cache'), resolveSource: () => ({ path: source, kind: 'video', durationMs: 1000 }), isProtected: () => false });
   try {

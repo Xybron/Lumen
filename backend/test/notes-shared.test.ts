@@ -8,9 +8,10 @@ import express from 'express';
 import WebSocket from 'ws';
 import type {LocalListener} from '../src/local-listener.js';
 import type {AssemblyTurn} from '../src/assemblyai-stream.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('one preacher stream feeds optional future-only Notes links without duplicate recognition',async t=>{
-  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-shared-notes-')),previous=process.env.LUMEN_DATA_DIR;
+  const directory=await testTempDir('lumen-shared-notes-'),previous=process.env.LUMEN_DATA_DIR;
   process.env.LUMEN_DATA_DIR=directory;
   const {CONTENT_FILE}=await import('../src/paths.js');
   const {initDb}=await import('../src/db.js'),identity=initDb();

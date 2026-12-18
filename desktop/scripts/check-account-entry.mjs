@@ -5,13 +5,14 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 const appPath=process.argv[2];
 if(!appPath?.endsWith('.app')||!process.env.LUMEN_SMOKE_ACCOUNTS_FILE)throw Error('Supply an installed .app and LUMEN_SMOKE_ACCOUNTS_FILE.');
 const accounts=JSON.parse(await fs.readFile(process.env.LUMEN_SMOKE_ACCOUNTS_FILE,'utf8'));
 const account=accounts[0];assert(account?.email&&account?.password,'A diagnostic account is required');
 const require=createRequire(path.join(path.resolve(appPath),'Contents/Resources/lumen/backend/package.json'));
 const {_electron}=require('playwright-core');
-const directory=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'lumen-desktop-smoke-')));
+const directory=await fs.realpath(await testTempDir('lumen-desktop-smoke-'));
 const environment=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^(LUMEN_|NODE_OPTIONS$|ELECTRON_RUN_AS_NODE$|VPS_|SUPABASE_|OPENAI_|ASSEMBLYAI_)/.test(key)));
 let app,page,base,activated=false,channelOnline=false;const errors=[];
 try{

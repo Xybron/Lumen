@@ -9,9 +9,10 @@ import { defaultTimerConfig, defaultTimerSchedule, timerValue, timerScheduledSta
 import { dockTimerStatus } from '../../frontend/src/lib/dock-timer.js';
 import type { Channel } from '../src/schema.js';
 import type { TimerConfig } from '../../shared/timers.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 async function fixture(patch: Partial<TimerConfig> = {}) {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-scheduled-unit-'));
+  const directory = await testTempDir('lumen-scheduled-unit-');
   let now = Date.parse('2026-12-31T23:58:00Z'), visible = false, program = 'initial';
   const config: TimerConfig = { ...defaultTimerConfig(), durationMs: 60000, ...patch,
     schedule: { ...defaultTimerSchedule(), mode: 'at', at: '2026-12-31T23:59:00Z', timeZone: 'Africa/Accra', ...patch.schedule } };

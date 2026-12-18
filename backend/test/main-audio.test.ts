@@ -7,13 +7,14 @@ import { ProductionStore } from '../src/production-store.js';
 import { CommandSchema, ProductionSchema, initialProduction } from '../src/production-schema.js';
 import { sourceAudioWeight, outputAudioEnabled } from '../../frontend/src/lib/studio/audio-routing.js';
 import type { StudioSource } from '../../shared/production.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 function source(id: string, muted = true, kind: StudioSource['kind'] = 'microphone'): StudioSource {
   return { id, name: id, kind, loop: false, ...(kind === 'image' ? { url: 'media/backgrounds/logo.png' } : {}),
     audio: { volume: .6, muted, mode: 'follow', delayMs: 80 } };
 }
 async function fixture() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-main-audio-'));
+  const dir = await testTempDir('lumen-main-audio-');
   const store = new ProductionStore(dir); await store.init();
   const state = store.get();
   state.sources = [source('mixer'), source('backup'), source('extra', false), source('logo', true, 'image')];

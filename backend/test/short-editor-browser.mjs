@@ -13,9 +13,10 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import ffmpeg from 'ffmpeg-static';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-shorts-'));
+const directory = await testTempDir('lumen-shorts-');
 const port = Number(process.env.LUMEN_SHORTS_TEST_PORT ?? 3477), base = `http://127.0.0.1:${port}`;
 const recordingId = 'rec_shorts_fixture', shortId = `short_${randomUUID()}`;
 const errors = [], checks = [], saved = new Map();

@@ -7,6 +7,7 @@ import { broadcastDestinationUrl, createBroadcast } from '../src/broadcast.js';
 import { normalizeInstagramStreamUrl } from '../src/broadcast-destinations.js';
 import { openBroadcastRtmpsTransport } from '../src/broadcast-rtmps.js';
 import { broadcastRtmpBridgeArguments } from '../src/broadcast-process.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const instagramUrl = 'rtmps://edgetee-upload-los4-1.xx.fbcdn.net:443/rtmp/';
 const key = 'fixture-instagram-key?s_bl=1&s_fbp=lhr11-1&s_ow=10&s_prp=';
@@ -52,7 +53,7 @@ test('Instagram URL input cannot select an arbitrary host, protocol, port, path 
 });
 
 test('existing settings migrate without losing keys, and Instagram URL/key lifecycle survives restart privately', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-instagram-config-'));
+  const dir = await testTempDir('lumen-instagram-config-');
   const file = path.join(dir, 'broadcast-private.json');
   const legacy = JSON.stringify({ version: 1, profile: '1080p', recordOnStart: false,
     destinations: [{ id: 'youtube', enabled: true, key: 'fixture-old-youtube' }, { id: 'facebook', enabled: true, key: 'fixture-old-facebook' }], watch: { enabled: false } });

@@ -9,6 +9,7 @@ import {promisify} from 'node:util';
 import {createHash} from 'node:crypto';
 import {SermonManifestSchema,validateCorpusSplits,evaluationClipsContiguous,wordErrors,summarizeEvaluation,canonicalEvaluationWav,type SermonManifest,type EvaluationObservation} from '../src/listening-evaluation.js';
 import {WorshipLibrary} from '../src/worship-library.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const execute=promisify(execFile),root=fileURLToPath(new URL('../../',import.meta.url));
 const run=(...args:string[])=>execute(process.execPath,[path.join(root,'backend/node_modules/tsx/dist/cli.mjs'),path.join(root,'backend/scripts/listening-evaluate.ts'),...args],{cwd:root,timeout:30000});
@@ -64,7 +65,7 @@ test('canonical WAV conversion strips optional chunks and rejects unsupported or
   assert.throws(()=>canonicalEvaluationWav(wav(13)),/0.1–12/);assert.throws(()=>canonicalEvaluationWav(input.subarray(0,100)),/Truncated/);
 });
 test('CLI imports actual local audio, refuses unreviewed evaluation and exports only reviewed train data',async()=>{
-  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-corpus-test-'));
+  const temp=await testTempDir('lumen-corpus-test-');
   try{
     const input=path.join(temp,'input.wav'),out=path.join(temp,'corpus');await fs.writeFile(input,wav(4));
     await run('prepare','--input',input,'--out',out,'--speaker','test-speaker','--split','train','--seconds','3');
@@ -81,7 +82,7 @@ test('CLI imports actual local audio, refuses unreviewed evaluation and exports 
   }finally{await fs.rm(temp,{recursive:true,force:true});}
 });
 test('CLI evaluation uses a private library snapshot and reports actual pipeline decisions',async()=>{
-  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-evaluation-test-'));
+  const temp=await testTempDir('lumen-evaluation-test-');
   try{
     const data=manifest(),audio=wav(),file=path.join(temp,'manifest.json');await fs.mkdir(path.join(temp,'clips'));await fs.writeFile(path.join(temp,data.clips[0].audio),audio);data.clips[0].sha256=createHash('sha256').update(audio).digest('hex');await fs.writeFile(file,JSON.stringify(data));
     const database=path.join(temp,'worship.db'),library=new WorshipLibrary(database);

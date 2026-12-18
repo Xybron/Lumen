@@ -6,10 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 const root = path.resolve(import.meta.dirname, '../..');
 const require = createRequire(path.join(root, 'backend/package.json'));
 const { chromium } = require('playwright-core');
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-screen-picker-'));
+const directory = await testTempDir('lumen-screen-picker-');
 let browser;
 try {
   browser = await chromium.launch({ executablePath: process.env.LUMEN_CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });

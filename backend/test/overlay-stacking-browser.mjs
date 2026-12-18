@@ -11,11 +11,12 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { skipNotesMigration } from './station-notes.mjs';
 import sharp from 'sharp';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-overlay-data-'));
+const directory = await testTempDir('lumen-overlay-data-');
 await skipNotesMigration(directory);
-const artifacts = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-overlay-report-'));
+const artifacts = await testTempDir('lumen-overlay-report-');
 // Reject occupied overrides and otherwise choose an unused ephemeral port.
 // A failed fixture launch must never fall through to another local station.
 const port = await new Promise((resolve, reject) => {

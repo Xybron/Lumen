@@ -7,9 +7,10 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-presentation-stability-'));
+const directory = await testTempDir('lumen-presentation-stability-');
 const dev = process.env.LUMEN_STABILITY_DEV === '1';
 const quick = process.env.LUMEN_STABILITY_QUICK === '1';
 const port = Number(process.env.LUMEN_STABILITY_TEST_PORT ?? 3517), stationBase = `http://127.0.0.1:${port}`;

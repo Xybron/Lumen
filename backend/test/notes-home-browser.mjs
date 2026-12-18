@@ -7,7 +7,8 @@ import { spawn } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import { NotesStore } from '../dist/notes-store.js';
 import { defaultRecapDesign } from '../../shared/recap.js';
-const root=path.resolve(import.meta.dirname,'../..'),directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-notes-home-data-')),artifacts=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-notes-home-report-'));
+import { testTempDir } from '../../scripts/test-temp.mjs';
+const root=path.resolve(import.meta.dirname,'../..'),directory=await testTempDir('lumen-notes-home-data-'),artifacts=await testTempDir('lumen-notes-home-report-');
 const port=Number(process.env.LUMEN_TEST_PORT||3538),base=`http://127.0.0.1:${port}`;
 const environment=Object.fromEntries(Object.entries(process.env).filter(([name])=>!/^(LUMEN_|OPENAI_|ASSEMBLYAI_|VPS_|MEDIA_ENGINE_|SUPABASE_|POWERSYNC_|VITE_|NODE_OPTIONS$|NODE_PATH$|ELECTRON_RUN_AS_NODE$)/i.test(name)));
 const fixture={version:2,updatedAt:new Date().toISOString(),settings:{transitionMs:0},music:{mode:'off'},channels:[

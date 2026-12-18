@@ -6,6 +6,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { WorshipLibrary } from '../src/worship-library.js';
 import { ListeningSessions } from '../src/listening-session.js';
+import { testTempDirSync } from '../../scripts/test-temp.mjs';
 
 const version = { id: 'SPAN', name: 'Synthetic range edition', attribution: 'Synthetic fixtures' };
 const joined = 'Silver lanterns illuminate the courtyard while curious travelers gather beside the ancient fountain.';
@@ -106,7 +107,7 @@ test('keyword and quotation hits preserve source spans; repeated interior citati
 });
 
 test('existing verse databases gain optional ranges without changing their text', () => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'lumen-range-migration-')), file = path.join(folder, 'worship.db');
+  const folder = testTempDirSync('lumen-range-migration-'), file = path.join(folder, 'worship.db');
   const old = new Database(file);
   old.exec(`CREATE TABLE bible_versions(id TEXT PRIMARY KEY,name TEXT NOT NULL,language TEXT NOT NULL,attribution TEXT NOT NULL);
     CREATE TABLE verses(id INTEGER PRIMARY KEY,versionId TEXT NOT NULL,book INTEGER NOT NULL,chapter INTEGER NOT NULL,verse INTEGER NOT NULL,text TEXT NOT NULL,UNIQUE(versionId,book,chapter,verse));

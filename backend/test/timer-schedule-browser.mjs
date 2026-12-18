@@ -7,9 +7,10 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright-core';
 import { defaultTimerConfig } from '../../shared/timers.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-schedule-browser-'));
-const artifacts = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-schedule-report-'));
+const directory = await testTempDir('lumen-schedule-browser-');
+const artifacts = await testTempDir('lumen-schedule-report-');
 const port = await new Promise(resolve => { const server = net.createServer(); server.listen(0, '127.0.0.1', () => { const port = server.address().port; server.close(() => resolve(port)); }); });
 const base = `http://127.0.0.1:${port}`;
 const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(LUMEN_|VPS_|MEDIA_ENGINE_|SUPABASE_|POWERSYNC_|VITE_|NODE_OPTIONS$|NODE_PATH$|ELECTRON_RUN_AS_NODE$)/i.test(name)));

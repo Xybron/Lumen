@@ -4,9 +4,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {ListeningExamples} from '../src/listening-examples.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('saved examples require explicit review and remain private to their operator',async()=>{
-  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-examples-test-')),store=new ListeningExamples(directory);
+  const directory=await testTempDir('lumen-examples-test-'),store=new ListeningExamples(directory);
   try {
     const record=await store.save('owner','scripture',Buffer.alloc(32000),{asrTranscript:'Machine text',sourceSessionId:'test'});
     assert.equal(record.reviewed,false);assert.equal(record.transcript,null);assert.equal(record.expectedReferences,null);

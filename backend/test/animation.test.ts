@@ -8,6 +8,7 @@ import { AnimationRunTracker, ANIMATION_PRESETS, animationTotalMs, createAnimati
 import { blendScenes, weightedScene } from '../../frontend/src/lib/studio/transition';
 import { initialProduction, LayerAnimationSchema, ProductionSchema } from '../src/production-schema.js';
 import { ProductionStore } from '../src/production-store.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const identity = { x: 0, y: 0, scale: 1, opacity: 1, rotation: 0 };
 const scene = () => initialProduction().scenes[0];
@@ -151,7 +152,7 @@ test('interrupted crossfades preserve outgoing element animation clocks, includi
 });
 
 test('animation snapshots and run IDs persist safely without draft saves changing live playback', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-animation-test-'));
+  const dir = await testTempDir('lumen-animation-test-');
   try {
     const store = new ProductionStore(dir); await store.init();
     let state = store.get();
@@ -190,7 +191,7 @@ test('animation snapshots and run IDs persist safely without draft saves changin
 });
 
 test('new output inputs cannot forge a pinned animation run', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-animation-output-test-'));
+  const dir = await testTempDir('lumen-animation-output-test-');
   try {
     const store = new ProductionStore(dir); await store.init();
     const input: ProductionState = store.get();

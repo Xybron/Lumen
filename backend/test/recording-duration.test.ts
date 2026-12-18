@@ -4,11 +4,12 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { RecordingStore } from '../src/production-recordings.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 // The engine reports a recording's length in fractional milliseconds. Clip
 // projects need whole ones, or a new project from that sermon cannot be saved.
 test('recording lengths load as whole milliseconds', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-recording-duration-'));
+  const dir = await testTempDir('lumen-recording-duration-');
   try {
     const id = 'rec_fractional';
     await fs.mkdir(path.join(dir, id), { recursive: true });

@@ -6,6 +6,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { WorshipLibrary } from '../src/worship-library.js';
 import { ListeningSessions } from '../src/listening-session.js';
+import { testTempDirSync } from '../../scripts/test-temp.mjs';
 
 function library(){
   const library=new WorshipLibrary(':memory:');
@@ -60,7 +61,7 @@ test('manual typo suggestions cannot broaden Lyrics listening or automatically p
 });
 
 test('existing labels stay visible after migration while songs can hide or omit their section names', t => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lumen-lyrics-labels-'));
+  const directory = testTempDirSync('lumen-lyrics-labels-');
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const file = path.join(directory, 'worship.db'), old = new Database(file);
   old.exec('CREATE TABLE songs (id TEXT PRIMARY KEY, revision INTEGER, title TEXT, author TEXT, copyright TEXT, sections TEXT, updatedAt TEXT)');

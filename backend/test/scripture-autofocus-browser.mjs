@@ -9,9 +9,10 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { withStationNotes } from './station-notes.mjs';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-scripture-autofocus-'));
+const dir = await testTempDir('lumen-scripture-autofocus-');
 const port = Number(process.env.LUMEN_SCRIPTURE_AUTOFOCUS_TEST_PORT ?? 3447);
 const base = `http://127.0.0.1:${port}`;
 await new Promise((resolve, reject) => {

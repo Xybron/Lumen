@@ -8,9 +8,10 @@ import express from 'express';
 import sharp from 'sharp';
 import type { RecordingStore } from '../src/production-recordings.js';
 import { runClipMedia } from '../src/clip-media.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('authenticated timeline preview API preserves private media and live worker isolation', { timeout: 90_000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-previews-api-'));
+  const directory = await testTempDir('lumen-previews-api-');
   const previousDir = process.env.LUMEN_DATA_DIR; process.env.LUMEN_DATA_DIR = directory;
   const { initDb } = await import('../src/db.js'); const database = initDb();
   const { createUser, login } = await import('../src/auth.js');

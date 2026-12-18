@@ -13,9 +13,10 @@ import { chromium } from 'playwright-core';
 import { withStationNotes } from './station-notes.mjs';
 import ffmpeg from 'ffmpeg-static';
 import sharp from 'sharp';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-media-navigation-'));
+const directory = await testTempDir('lumen-media-navigation-');
 const port = Number(process.env.LUMEN_MEDIA_NAVIGATION_TEST_PORT ?? 3497), base = `http://127.0.0.1:${port}`;
 const executablePath = process.env.LUMEN_CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(LUMEN_|VPS_|MEDIA_ENGINE_|SUPABASE_|POWERSYNC_|VITE_|NODE_OPTIONS$|NODE_PATH$|ELECTRON_RUN_AS_NODE$)/i.test(key)));

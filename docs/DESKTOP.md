@@ -533,7 +533,9 @@ frames and renderer diagnostics; WebRTC may reduce transmitted resolution under
 load, so passing this check does not establish full-HD delivery or a sustained
 30 fps service. It tests the package selected by `--app`, not unbundled source
 changes. It never reads the operator's station or opens a physical
-camera/microphone. Its artifacts remain in temporary directories for diagnosis.
+camera/microphone. Its artifacts remain in a temporary directory for diagnosis.
+Its temporary stations are deleted when the check ends unless
+`LUMEN_KEEP_TEST_DIRS=1` is set.
 
 Automated checks do not establish compatibility with every capture card, audio
 device, display or GPU. Test those on the actual church computer, including a

@@ -8,9 +8,10 @@ import { spawn } from 'node:child_process';
 import { createBroadcast } from '../src/broadcast.js';
 import { createBroadcastRelay } from '../src/broadcast-relay.js';
 import { runClipMedia } from '../src/clip-media.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('real Watch relay can Stop/Retry and recover its persisted epoch fence after relay restart', { timeout: 60_000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-broadcast-relay-integration-')), source = path.join(directory, 'fixture.webm');
+  const directory = await testTempDir('lumen-broadcast-relay-integration-'), source = path.join(directory, 'fixture.webm');
   // The actual independent public relay is intentionally loopback-only here.
   const { createWatchRelay } = await import('../../watch-relay/server.mjs');
   const token = randomBytes(48).toString('hex'), relayDirectory = path.join(directory, 'relay');

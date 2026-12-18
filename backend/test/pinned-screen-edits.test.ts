@@ -5,11 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { ProductionStore } from '../src/production-store.js';
 import { ProductionSchema } from '../src/production-schema.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 // A pinned screen (a confidence monitor, say) follows each saved edit to its
 // scene, unless it holds them for Update scene. Program never does.
 async function fixture(assertProduction?: () => void) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-pinned-edits-test-'));
+  const dir = await testTempDir('lumen-pinned-edits-test-');
   const store = new ProductionStore(dir, undefined, undefined, undefined, assertProduction); await store.init();
   let state = await store.command(0, { type: 'take', sceneId: 'scene_welcome' });
   state = await store.command(state.revision, { type: 'route', outputId: 'screen_main', sceneId: 'scene_welcome' });

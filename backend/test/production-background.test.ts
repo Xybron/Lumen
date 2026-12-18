@@ -8,10 +8,11 @@ import { RecordingStore } from '../src/production-recordings.js';
 import { LayerSchema, initialProduction } from '../src/production-schema.js';
 import { ProductionDataTransfer, portableStudioDependencies } from '../src/production-data-transfer.js';
 import type { LayerMediaBackground } from '../../shared/production.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const background: LayerMediaBackground = { kind: 'video', url: '/media/backgrounds/worship.webm', fit: 'cover', dim: .4, loop: true };
 async function fixture() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-layer-background-'));
+  const dir = await testTempDir('lumen-layer-background-');
   const store = new ProductionStore(dir); await store.init();
   const recordings = new RecordingStore(path.join(dir, 'recordings'), () => {}); await recordings.init();
   const transfer = new ProductionDataTransfer(store, recordings, undefined);

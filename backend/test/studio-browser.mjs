@@ -10,9 +10,10 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { withStationNotes } from './station-notes.mjs';
 import ffmpeg from 'ffmpeg-static';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-studio-smoke-'));
+const dir = await testTempDir('lumen-studio-smoke-');
 const port = Number(process.env.LUMEN_TEST_PORT ?? 3417), base = `http://127.0.0.1:${port}`;
 const executablePath = process.env.LUMEN_CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 // Refuse an occupied port instead of accidentally testing a real station.

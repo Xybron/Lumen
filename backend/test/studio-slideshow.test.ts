@@ -17,6 +17,7 @@ import {
   effectiveTransitionMs,
   shouldUseBlurBackdrop,
 } from '../../frontend/src/lib/studio/slideshow.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 function makeSlideshowSource(slides = [
   { id: 's1', url: '/media/backgrounds/welcome.png', eyebrow: 'WELCOME', title: 'Sunday Service', subtitle: 'Doors open' },
@@ -53,7 +54,7 @@ test('slideshow source schema validation, main-audio guard, and store persistenc
   const remote = makeSlideshowSource([{ id: 's1', url: 'https://example.com/pic.jpg' }]);
   assert.equal(SourceSchema.safeParse(remote).success, false);
 
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-slideshow-store-'));
+  const dir = await testTempDir('lumen-slideshow-store-');
   try {
     const store = new ProductionStore(dir);
     await store.init();
@@ -80,7 +81,7 @@ test('slideshow source schema validation, main-audio guard, and store persistenc
 });
 
 test('slideshow media dependencies are protected from deletion, tracked in Media Usage, and remapped on export/import', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-slideshow-transfer-'));
+  const dir = await testTempDir('lumen-slideshow-transfer-');
   const backupDir = path.join(dir, 'backup');
   try {
     const store = new ProductionStore(dir);

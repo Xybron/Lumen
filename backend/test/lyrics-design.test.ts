@@ -5,6 +5,7 @@ import { lyricsContent, lyricsStyle, lyricsPreset, layoutLyrics, createLyricsLay
 import type { ElementTextStyle } from '../../frontend/src/lib/studio/layer-text-layout.js';
 import type { Item } from '../../frontend/src/types';
 import type { SceneLayer, LyricsElement } from '../../shared/production.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 const item: Item = { id: 'cue_test', type: 'lyrics', durationMs: 0, title: 'Together in this place', body: 'Let every voice rise together\nLet every heart sing as one', reference: 'Chorus', subtitle: 'Lumen · Sample lyrics' };
 const layer = (patch: Partial<SceneLayer> = {}): SceneLayer => ({ ...initialProduction().scenes[0].layers[0], ...lyricsPreset('ribbon'), ...patch });
 const measure = (text: string, style: ElementTextStyle) => text.length * style.fontSize * .55 + Math.max(0, text.length - 1) * (style.letterSpacing ?? 0);
@@ -85,7 +86,7 @@ test('Lyrics design and fills survive station restart and export without changin
   const fs = await import('node:fs/promises'), os = await import('node:os'), path = await import('node:path');
   const { ProductionStore } = await import('../src/production-store.js');
   const { PortableStudioSchema } = await import('../src/production-data-transfer.js');
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-lyrics-persistence-'));
+  const directory = await testTempDir('lumen-lyrics-persistence-');
   try {
     const store = new ProductionStore(directory); await store.init(); const id = store.get().scenes[0].id;
     let state = await store.command(0, { type: 'take', sceneId: id });

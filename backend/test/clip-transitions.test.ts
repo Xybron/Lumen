@@ -12,6 +12,7 @@ import { makeItem, makeTrack, reorderSequence, splitItem } from '../../frontend/
 import { applyTransition, audioFadeGain, detachTransitionLinks, normalizeTrackTransitions, TRANSITION_PRESETS, transitionAtCut, transitionVisual } from '../../frontend/src/lib/clip-transitions.js';
 import { exportTimelineArguments, timelineDuration, timelineSchema, type ResolvedTimelineSource } from '../src/clip-timeline.js';
 import { runClipMedia } from '../src/clip-media.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const execute = promisify(execFile);
 function fixture() {
@@ -106,7 +107,7 @@ test('untrusted transition and audio-fade data is rejected while old timelines r
 });
 
 test('real FFmpeg renders every transition direction with a true blended overlap and no black frame', { timeout: 120_000 }, async () => {
-  assert.ok(ffmpeg); const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-transitions-'));
+  assert.ok(ffmpeg); const directory = await testTempDir('lumen-transitions-');
   try {
     const red = path.join(directory, 'red.png'), incoming = path.join(directory, 'green-blue.png');
     await sharp({ create: { width: 64, height: 64, channels: 3, background: '#ff0000' } }).png().toFile(red);
@@ -131,7 +132,7 @@ test('real FFmpeg renders every transition direction with a true blended overlap
 });
 
 test('real audio-only export retains recorded tone with independent linear fades', { timeout: 45_000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-transition-audio-'));
+  const directory = await testTempDir('lumen-transition-audio-');
   try {
     const source = path.join(directory, 'tone.wav'), output = path.join(directory, 'faded.wav');
     await runClipMedia(['-hide_banner', '-nostdin', '-y', '-f', 'lavfi', '-i', 'sine=f=440:r=48000:d=1', '-c:a', 'pcm_s16le', source], 15_000).result;

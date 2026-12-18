@@ -4,6 +4,7 @@ import { LayerSchema, initialProduction } from '../src/production-schema.js';
 import { scriptureContent, scriptureStyle, scripturePreset, layoutScripture, createScriptureLayoutCache, type ScriptureStyle } from '../../frontend/src/lib/studio/scripture-design.js';
 import type { Item } from '../../frontend/src/types';
 import type { SceneLayer } from '../../shared/production.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 const item: Item = { id: 'cue_test', type: 'scripture', durationMs: 0, body: 'Go ye therefore, and teach all nations, baptizing them in the name of the Father, and of the Son, and of the Holy Ghost.', reference: 'Matthew 28:19–20 · KJV', subtitle: 'King James Version' };
 const layer = (patch: Partial<SceneLayer> = {}): SceneLayer => ({ ...initialProduction().scenes[0].layers[0], ...scripturePreset('broadcast'), ...patch });
 const measure = (text: string, style: ScriptureStyle) => text.length * style.fontSize * .55 + Math.max(0, text.length - 1) * (style.letterSpacing ?? 0);
@@ -122,7 +123,7 @@ test('Scripture design and media placement survive save/restart/export without a
   const { default: path } = await import('node:path');
   const { ProductionStore } = await import('../src/production-store.js');
   const { PortableStudioSchema } = await import('../src/production-data-transfer.js');
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-scripture-persistence-'));
+  const directory = await testTempDir('lumen-scripture-persistence-');
   try {
     const store = new ProductionStore(directory); await store.init();
     const id = store.get().scenes[0].id;

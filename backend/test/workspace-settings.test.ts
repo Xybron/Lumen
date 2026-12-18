@@ -5,9 +5,10 @@ import path from 'node:path';
 import os from 'node:os';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 // Set the isolated station before importing anything that resolves DATA_DIR.
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-settings-test-'));
+const directory = await testTempDir('lumen-settings-test-');
 process.env.LUMEN_DATA_DIR = directory;
 const { WorkspaceSettingsStore, createWorkspaceSettingsRouter } = await import('../src/workspace-settings.js');
 const { resolveStationWorkspace } = await import('../src/workspace.js');

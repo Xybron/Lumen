@@ -10,9 +10,10 @@ import WebSocket from 'ws';
 import type {ListeningResult} from '../../shared/worship.js';
 import type {SharedListeningSnapshot} from '../../shared/listening.js';
 import type {RelayHandle} from '../src/ws.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('shared listening reserves one producer and privately fans out only the latest update',async t=>{
-  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-shared-listening-'));
+  const directory=await testTempDir('lumen-shared-listening-');
   const previousDirectory=process.env.LUMEN_DATA_DIR,previousKey=process.env.ASSEMBLYAI_API_KEY;
   process.env.LUMEN_DATA_DIR=directory;process.env.ASSEMBLYAI_API_KEY='fake-test-key-never-connected';
   const {CONTENT_FILE}=await import('../src/paths.js');

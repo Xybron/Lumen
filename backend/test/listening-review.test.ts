@@ -9,12 +9,13 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {chromium} from 'playwright-core';
 import {SermonManifestSchema} from '../src/listening-evaluation.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const execute=promisify(execFile),root=fileURLToPath(new URL('../../',import.meta.url));
 const sha=(value:Buffer|string)=>createHash('sha256').update(value).digest('hex');
 const run=(...args:string[])=>execute(process.execPath,[path.join(root,'backend/node_modules/tsx/dist/cli.mjs'),path.join(root,'backend/scripts/listening-review.ts'),...args],{cwd:root,timeout:30000});
 async function fixture(){
-  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-review-test-')),audio=Buffer.alloc(44+4*32000);
+  const temp=await testTempDir('lumen-review-test-'),audio=Buffer.alloc(44+4*32000);
   audio.write('RIFF');audio.writeUInt32LE(audio.length-8,4);audio.write('WAVEfmt ',8);audio.writeUInt32LE(16,16);audio.writeUInt16LE(1,20);audio.writeUInt16LE(1,22);audio.writeUInt32LE(16000,24);audio.writeUInt32LE(32000,28);audio.writeUInt16LE(2,32);audio.writeUInt16LE(16,34);audio.write('data',36);audio.writeUInt32LE(audio.length-44,40);
   await fs.mkdir(path.join(temp,'clips'));await fs.writeFile(path.join(temp,'clips/clip-00000.wav'),audio);
   const manifest={schemaVersion:1,speakerId:'speaker-a',language:'en',split:'development',source:{filename:'sermon.wav',sha256:'a'.repeat(64)},clips:[{id:'clip-00000',audio:'clips/clip-00000.wav',sha256:sha(audio),startSeconds:10,durationSeconds:4,reviewed:false,transcript:null,expectedReferences:null,automaticAllowed:false,notes:''}]};

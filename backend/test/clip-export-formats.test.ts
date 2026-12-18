@@ -10,6 +10,7 @@ import {
   clipExportDimensions, clipExportMatches, clipExportOptionsSchema, clipExportProfile,
   clipOutputArguments, clipVideoFilter, exportArguments, MAX_EXPORT_BYTES, normalizeClipExportOptions, runClipMedia,
 } from '../src/clip-media.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const settings: ClipSettings = { inMs: 100, outMs: 600, format: '16:9', fit: 'cover', positionX: .5, positionY: .5 };
 const containers = ['mp4', 'webm', 'mov', 'mp3', 'wav'] as const;
@@ -40,7 +41,7 @@ test('every export profile has a matching private extension, MIME and bounded co
 });
 
 test('real legacy-range encodes match all five formats, requested 720p dimensions, stereo audio and duration', { timeout: 90_000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-export-formats-')), source = path.join(directory, 'original ; harmless.mp4');
+  const directory = await testTempDir('lumen-export-formats-'), source = path.join(directory, 'original ; harmless.mp4');
   try {
     await runClipMedia(['-hide_banner', '-nostdin', '-y', '-f', 'lavfi', '-i', 'color=c=teal:s=160x90:r=30:d=1', '-f', 'lavfi', '-i', 'sine=f=440:r=48000:d=1', '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-threads', '1', '-c:a', 'aac', source], 15_000).result;
     const original = await fs.readFile(source);
@@ -60,7 +61,7 @@ test('real legacy-range encodes match all five formats, requested 720p dimension
 });
 
 test('audio exports from silent legacy recordings use bounded stereo silence rather than a missing-stream failure', { timeout: 45_000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-silent-audio-')), source = path.join(directory, 'silent.mp4');
+  const directory = await testTempDir('lumen-silent-audio-'), source = path.join(directory, 'silent.mp4');
   try {
     await runClipMedia(['-hide_banner', '-nostdin', '-y', '-f', 'lavfi', '-i', 'color=c=black:s=160x90:r=30:d=1', '-an', '-c:v', 'libx264', '-threads', '1', source], 15_000).result;
     for (const container of ['mp3', 'wav'] as const) {
@@ -73,7 +74,7 @@ test('audio exports from silent legacy recordings use bounded stereo silence rat
 });
 
 test('restart interrupts unfinished format jobs and removes only their known staging files', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-format-restart-'));
+  const directory = await testTempDir('lumen-format-restart-');
   const { createClips } = await import('../src/clips.js');
   let clips: Awaited<ReturnType<typeof createClips>> | undefined;
   try {
@@ -91,7 +92,7 @@ test('restart interrupts unfinished format jobs and removes only their known sta
 });
 
 test('real composed timelines honor the same five export profiles, including visual-free audio-only jobs', { timeout: 90_000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-composition-formats-')), source = path.join(directory, 'source.mp4');
+  const directory = await testTempDir('lumen-composition-formats-'), source = path.join(directory, 'source.mp4');
   try {
     await runClipMedia(['-hide_banner', '-nostdin', '-y', '-f', 'lavfi', '-i', 'color=c=blue:s=160x90:r=30:d=1', '-f', 'lavfi', '-i', 'sine=f=440:r=48000:d=1', '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-threads', '1', '-c:a', 'aac', source], 15_000).result;
     const timeline: ClipTimeline = { version: 1, background: '#000000', tracks: [{ id: 'track_main', name: 'Main', kind: 'video', hidden: false, muted: false, locked: false, items: [{

@@ -7,9 +7,10 @@ import { ProductionStore } from '../src/production-store.js';
 import { SceneSchema } from '../src/production-schema.js';
 import { PortableStudioSchema } from '../src/production-data-transfer.js';
 import { backgroundPresets } from '../../frontend/src/lib/background-presets.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('scene backgrounds survive save, restart and portable export without publishing draft changes', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-scene-backgrounds-'));
+  const directory = await testTempDir('lumen-scene-backgrounds-');
   try {
     const store = new ProductionStore(directory); await store.init();
     const sceneId = store.get().scenes[0].id;

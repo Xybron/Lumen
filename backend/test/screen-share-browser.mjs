@@ -9,9 +9,10 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import esbuild from '../../frontend/node_modules/esbuild/lib/main.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-screen-share-'));
+const dir = await testTempDir('lumen-screen-share-');
 const port = Number(process.env.LUMEN_SCREEN_SHARE_TEST_PORT ?? 3434), base = `http://127.0.0.1:${port}`;
 await new Promise((resolve, reject) => { const probe = net.createServer(); probe.once('error', reject); probe.listen(port, '127.0.0.1', () => probe.close(resolve)); });
 let logs = '', browser, page, server;

@@ -6,10 +6,11 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { importWorshipSongs } from '../src/import-worship-songs.js';
 import { WorshipLibrary } from '../src/worship-library.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const song = (id: string, text = 'Silver lanterns illuminate the courtyard') => ({ id, title: `Fixture ${id}`, author: 'Synthetic author', copyright: 'Synthetic test content', sections: [{ id: 'v1', label: 'Verse 1', text }] });
 async function fixture() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-song-import-'));
+  const dir = await testTempDir('lumen-song-import-');
   const database = path.join(dir, 'worship.db'), library = new WorshipLibrary(database);
   return { dir, database, library, backup: (name = 'backup') => path.join(dir, `${name}.db`), async close() { library.close(); await fs.rm(dir, { recursive: true, force: true }); } };
 }

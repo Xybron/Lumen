@@ -383,7 +383,10 @@ npm run test:studio   # isolated Studio/audio/recording regression test
 ```
 
 The browser tests use temporary data, fake devices and generated audio, never
-your physical microphone or service library. Recordings-to-clips/social posts,
+your physical microphone or service library. Tests delete their temporary
+`lumen-*` folders when they end, including after a failure or Ctrl-C; set
+`LUMEN_KEEP_TEST_DIRS=1` to keep them, for example to look at screenshots.
+Recordings-to-clips/social posts,
 multilingual recognition and production-grade sung-vocal separation remain
 future work.
 

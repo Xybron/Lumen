@@ -5,9 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('individual station profiles and password changes remain local and scoped to the authenticated person', async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-account-settings-'));
+  const directory = await testTempDir('lumen-account-settings-');
   const previous = process.env.LUMEN_DATA_DIR;
   process.env.LUMEN_DATA_DIR = directory;
   const { initDb, getDb } = await import('../src/db.js');

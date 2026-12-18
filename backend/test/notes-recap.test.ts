@@ -6,6 +6,7 @@ import { defaultRecapDesign, recapText, recapHTML } from '../../shared/recap.js'
 import { recapZip } from '../src/recap-export.js';
 import type { RecapContent } from '../../shared/recap.js';
 import { LUMEN_MARK_PATH } from '../../shared/brand.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const content:RecapContent={title:'Courage for today',preacher:'',mainScripture:'Joshua 1',serviceDate:'',sections:[{kind:'summary',heading:'Summary',paragraphs:['Stand firm through uncertainty.'],points:[]},{kind:'lesson',heading:'1. Be courageous',paragraphs:[],points:['Courage is not the absence of fear.','Keep moving with faith.']}],reviewNotes:['Confirm the speaker’s name.']};
 const source='Today we read from Joshua chapter one. Be courageous. Courage is not the absence of fear. Keep moving with faith.';
@@ -71,7 +72,7 @@ test('creative exports embed the official Lumen mark independently of optional c
 
 test('existing recaps migrate additively and every creative set survives reopening',async()=>{
   const fs=await import('node:fs/promises'),os=await import('node:os'),path=await import('node:path');
-  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-creative-migration-')),file=path.join(directory,'notes.db');
+  const directory=await testTempDir('lumen-creative-migration-'),file=path.join(directory,'notes.db');
   let store=new NotesStore(file);
   try{
     store.get('channel','note',{title:'Original draft',body:'Keep this draft'});

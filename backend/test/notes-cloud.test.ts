@@ -9,9 +9,10 @@ import express from 'express';
 import WebSocket from 'ws';
 import type {LocalListener} from '../src/local-listener.js';
 import type {AssemblyTurn} from '../src/assemblyai-stream.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('Notes shares streaming scripture detection, commits only final turns, and revokes streams safely',async t=>{
-  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-notes-cloud-')),previous=process.env.LUMEN_DATA_DIR;
+  const directory=await testTempDir('lumen-notes-cloud-'),previous=process.env.LUMEN_DATA_DIR;
   process.env.LUMEN_DATA_DIR=directory;
   const {CONTENT_FILE,DATA_DIR}=await import('../src/paths.js');assert.equal(DATA_DIR,directory);
   const {initDb}=await import('../src/db.js'),identity=initDb();

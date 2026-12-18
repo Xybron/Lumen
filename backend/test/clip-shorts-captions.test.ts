@@ -13,6 +13,7 @@ import { reframeCentreExpression, reframeCropX, reframeWindow, simplifyKeyframes
 import { mergeWhisperWords, transcriptChunks } from '../src/clip-transcripts.js';
 import { aiShorts, buildCandidates, mergeShorts, quickShorts, transcriptSentences } from '../src/clip-shorts.js';
 import { authoringRequest } from '../../shared/authoring-cloud.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const execute = promisify(execFile);
 const item = (patch: Partial<ClipTimelineItem> = {}): ClipTimelineItem => ({
@@ -62,7 +63,7 @@ test('caption states cover the item with gaps, phrases and active words', () => 
 });
 
 test('a caption layer is one concat input of generated PNGs', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-captions-'));
+  const dir = await testTempDir('lumen-captions-');
   try {
     const document = timeline({ text: [captionItem()] });
     const prepared = await prepareTimelineText(document, '9:16', dir);
@@ -86,7 +87,7 @@ test('a caption layer is one concat input of generated PNGs', async () => {
 });
 
 test('prepared caption sequences honour a stop request', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-captions-'));
+  const dir = await testTempDir('lumen-captions-');
   try { await assert.rejects(prepareCaptionSequence('item_x', captions(), 6000, 400, 200, 1920, dir, () => true), /interrupted/); }
   finally { await fs.rm(dir, { recursive: true, force: true }); }
 });

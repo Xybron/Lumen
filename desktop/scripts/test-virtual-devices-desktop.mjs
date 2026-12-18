@@ -4,10 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const require = createRequire(path.join(root, 'backend/package.json'));
 const { _electron } = require('playwright-core');
-const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-desktop-smoke-')));
+const directory = await fs.realpath(await testTempDir('lumen-desktop-smoke-'));
 const executablePath = process.platform === 'win32' ? path.join(root, 'desktop/dist/win-unpacked/Lumen.exe')
   : path.join(root, `desktop/dist/${process.arch === 'arm64' ? 'mac-arm64' : 'mac'}/Lumen.app/Contents/MacOS/Lumen`);
 let app, log = '';

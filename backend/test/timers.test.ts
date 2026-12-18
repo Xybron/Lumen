@@ -8,9 +8,10 @@ import { defaultTimerConfig, timerValue, timerText } from '../../shared/timers.j
 import type { Channel } from '../src/schema.js';
 import { dockTimerStatus } from '../../frontend/src/lib/dock-timer.js';
 import { TimerCommandSchema } from '../src/timer-schema.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 async function fixture(overrides = {}) {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-timer-unit-'));
+  const directory = await testTempDir('lumen-timer-unit-');
   let now = Date.parse('2026-12-31T23:59:50Z'), visible = false, program = 'initial';
   const config = { ...defaultTimerConfig(), durationMs: 10000, ...overrides };
   const channel = { id: 'timer', name: 'Timer', kind: 'timer', playlistId: 'timer-pl', timer: config } as Channel;

@@ -5,9 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { listMediaLibrary } from '../src/media-library.js';
 import type { MediaKind } from '../src/paths.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-media-library-'));
+  const dir = await testTempDir('lumen-media-library-');
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   await fs.mkdir(path.join(dir, 'backgrounds'));
   await fs.mkdir(path.join(dir, 'music'));

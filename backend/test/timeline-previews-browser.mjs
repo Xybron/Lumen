@@ -11,9 +11,10 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import ffmpeg from 'ffmpeg-static';
 import sharp from 'sharp';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-timeline-previews-'));
+const directory = await testTempDir('lumen-timeline-previews-');
 const port = Number(process.env.LUMEN_TIMELINE_PREVIEW_TEST_PORT ?? 3464), base = `http://127.0.0.1:${port}`;
 const recordingId = 'rec_timeline_fixture', recordingName = 'Service camera · red then blue';
 const original = path.join(directory, 'recordings', recordingId, 'recording.webm');

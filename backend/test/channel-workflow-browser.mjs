@@ -11,9 +11,10 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { withStationNotes } from './station-notes.mjs';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-channel-workflow-'));
+const dir = await testTempDir('lumen-channel-workflow-');
 const port = Number(process.env.LUMEN_CHANNEL_WORKFLOW_TEST_PORT ?? 3423), base = `http://127.0.0.1:${port}`;
 const proxyPort = port + 1, rendererOrigin = `http://127.0.0.1:${proxyPort}`;
 const proxySockets = new Set();

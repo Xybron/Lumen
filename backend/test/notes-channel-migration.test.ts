@@ -6,6 +6,7 @@ import os from 'node:os';
 import { ContentSchema } from '../src/schema.js';
 import { migrateNotesChannel, notesChannelUpgrade } from '../src/notes-channel-migration.js';
 import { NotesStore } from '../src/notes-store.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const note = (id: string, extra = {}) => ({ id, type: 'notes', title: 'A sermon point', body: 'Published words', ...extra });
 const content = () => ContentSchema.parse({ version: 2, updatedAt: '2026-01-01T00:00:00.000Z', settings: {}, music: {},
@@ -48,7 +49,7 @@ test('one default Notes channel is added without ID collisions or changing mixed
 });
 
 test('startup migration preserves private Notes byte-for-byte, exact backups, unknown metadata and later deletions', async t => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-notes-upgrade-'));
+  const root = await testTempDir('lumen-notes-upgrade-');
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const original = { ...content(), stationExtra: { keep: true } };
   Object.assign(original.playlists[0].items[0], { legacyExtra: 'preserve' });
@@ -81,8 +82,8 @@ test('startup migration preserves private Notes byte-for-byte, exact backups, un
 });
 
 test('fresh stations receive Notes and invalid existing content is not overwritten or marked complete', async t => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-notes-new-'));
-  const invalid = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-notes-invalid-'));
+  const root = await testTempDir('lumen-notes-new-');
+  const invalid = await testTempDir('lumen-notes-invalid-');
   t.after(() => Promise.all([root, invalid].map(directory => fs.rm(directory, { recursive: true, force: true }))));
   assert.equal((await migrateNotesChannel(root)).created, 'chnl_notes');
   const saved = ContentSchema.parse(JSON.parse(await fs.readFile(path.join(root, 'content.json'), 'utf8')));

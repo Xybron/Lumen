@@ -8,9 +8,10 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import ffmpeg from 'ffmpeg-static';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-morph-crop-browser-'));
+const dir = await testTempDir('lumen-morph-crop-browser-');
 const port = 3481;
 const base = `http://127.0.0.1:${port}`;
 await new Promise((resolve, reject) => {

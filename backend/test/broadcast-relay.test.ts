@@ -6,13 +6,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { createBroadcastRelay, createWatchRelayFromEnv, isPublicRelayAddress, WatchRelayError } from '../src/broadcast-relay.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const token = randomBytes(48).toString('hex');
 const manifest = '#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:2.000000,\nsegment-00000000.ts\n';
 async function fixture(handler: http.RequestListener) {
   const server = http.createServer(handler); await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address(); assert.ok(address && typeof address !== 'string');
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-publisher-'));
+  const directory = await testTempDir('lumen-publisher-');
   await fs.writeFile(path.join(directory, 'index.m3u8'), manifest); await fs.writeFile(path.join(directory, 'segment-00000000.ts'), Buffer.from('generated HLS media'));
   return { directory, server, options: { baseUrl: `http://127.0.0.1:${address.port}`, token, slug: 'sunday', allowLocalhostForTests: true }, async close() { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await fs.rm(directory, { recursive: true, force: true }); } };
 }

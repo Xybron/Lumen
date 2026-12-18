@@ -11,6 +11,7 @@ import { ProductionStore } from '../src/production-store.js';
 import { listMediaLibrary } from '../src/media-library.js';
 import type { ClipIndex, ClipTransferAccess, ClipTransferSession } from '../src/clips.js';
 import type { SavedAsset } from '../src/clip-assets.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const blank = (): Content => ContentSchema.parse({ version: 2, updatedAt: new Date().toISOString(), settings: {}, music: {} });
 const background = (src: string) => ({ kind: 'image' as const, src });
@@ -21,7 +22,7 @@ const timeline = (id: string, kind: 'image' | 'video' | 'audio' = 'image') => ({
 }] }] });
 const settings = (id: string) => ({ inMs: 0, outMs: 1000, format: '16:9' as const, fit: 'contain' as const, positionX: .5, positionY: .5, timeline: timeline(id) });
 async function fixture(t: { after(fn: () => Promise<void>): void }, rendererActive = false) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-media-catalog-'));
+  const dir = await testTempDir('lumen-media-catalog-');
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   for (const sub of ['media/backgrounds', 'media/music', 'media/thumbnails', 'clips/assets', 'clips/exports']) await fs.mkdir(path.join(dir, sub), { recursive: true });
   const contentFile = path.join(dir, 'content.json'), mediaDir = path.join(dir, 'media');

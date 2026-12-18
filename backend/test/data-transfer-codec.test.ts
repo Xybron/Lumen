@@ -4,9 +4,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { writeArchiveFile, readArchiveFile, copyAssetFile, isV2Archive } from '../src/data-transfer-codec.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('v2 streams recordings beyond the legacy 128 MiB limit and rejects damaged frames without leftover files', { timeout: 30_000 }, async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-framed-archive-'));
+  const dir = await testTempDir('lumen-framed-archive-');
   try {
     const input = path.join(dir, 'recording.webm'), output = path.join(dir, 'service.lumen');
     const file = await fs.open(input, 'wx');
@@ -35,7 +36,7 @@ test('v2 streams recordings beyond the legacy 128 MiB limit and rejects damaged 
 });
 
 test('v2 validates before extraction, refuses duplicate IDs, and never reuses an existing extraction directory', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-framed-validation-'));
+  const dir = await testTempDir('lumen-framed-validation-');
   try {
     const input = path.join(dir, 'asset.png'), output = path.join(dir, 'small.lumen'); await fs.writeFile(input, 'synthetic');
     await assert.rejects(() => writeArchiveFile(output, {}, [{ id: 'same', path: input }, { id: 'same', path: input }]), /Duplicate/);
@@ -53,7 +54,7 @@ test('v2 validates before extraction, refuses duplicate IDs, and never reuses an
 });
 
 test('v2 rejects impossible manifest sizes and archives modified during preview', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-framed-bounds-'));
+  const dir = await testTempDir('lumen-framed-bounds-');
   try {
     const filename = path.join(dir, 'empty.lumen'); await writeArchiveFile(filename, {}, []);
     await assert.rejects(() => readArchiveFile(filename, path.join(dir, 'changed'), async () => { await fs.appendFile(filename, 'unexpected'); }), /changed/);

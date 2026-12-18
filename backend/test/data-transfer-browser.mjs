@@ -10,9 +10,10 @@ import { promisify } from 'node:util';
 import ffmpeg from 'ffmpeg-static';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const artifacts = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-data-transfer-'));
+const artifacts = await testTempDir('lumen-data-transfer-');
 const { WorshipLibrary } = await import('../dist/worship-library.js');
 const { NotesStore } = await import('../dist/notes-store.js');
 const { ContentSchema } = await import('../dist/schema.js');

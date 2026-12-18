@@ -11,9 +11,10 @@ import { chromium } from 'playwright-core';
 import { withStationNotes } from './station-notes.mjs';
 import ffmpeg from 'ffmpeg-static';
 import sharp from 'sharp';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-media-types-'));
+const dir = await testTempDir('lumen-media-types-');
 const port = Number(process.env.LUMEN_MEDIA_TYPES_TEST_PORT ?? 3458), base = `http://127.0.0.1:${port}`;
 const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(LUMEN_|VPS_|MEDIA_ENGINE_|NODE_OPTIONS$|ELECTRON_RUN_AS_NODE$)/i.test(key)));
 let server, browser, page, logs = '';

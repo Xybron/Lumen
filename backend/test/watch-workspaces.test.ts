@@ -6,6 +6,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { createBroadcastRelay, createProtectedOutputRelay, createWatchRelayFromEnv, probeProtectedOutput } from '../src/broadcast-relay.js';
 import { createExternalOutput } from '../src/output-external.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const a = '11111111-1111-4111-8111-111111111111', b = '22222222-2222-4222-8222-222222222222';
 const token = () => randomBytes(48).toString('hex');
@@ -25,7 +26,7 @@ test('server-provisioned workspace identity scopes Watch and protected Program l
 
 test('two real relay workspaces publish the same stream names without crossing media, credentials or private-link verification', async t => {
   const { createWatchRelay } = await import('../../watch-relay/server.mjs');
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-watch-workspaces-'));
+  const directory = await testTempDir('lumen-watch-workspaces-');
   const tenants = [a, b].map(workspaceId => ({ workspaceId, pushToken: token(), viewerToken: token(), allowedSlugs: ['live', 'program'], privateSlugs: ['program'] }));
   const relay = await createWatchRelay({ dataDir: path.join(directory, 'relay'), tenants, allowInsecureLocalhostForTests: true });
   await new Promise<void>(resolve => relay.server.listen(0, '127.0.0.1', resolve));

@@ -11,9 +11,10 @@ import { broadcastRtmpsArguments, broadcastFailureMessage, broadcastFailureCanRe
 import { createBroadcast } from '../src/broadcast.js';
 import { runClipMedia } from '../src/clip-media.js';
 import { openBroadcastRtmpsTransport } from '../src/broadcast-rtmps.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('private RTMPS bridge verifies trust and hostname, carries bytes both ways and accepts only one local client', { timeout: 15_000 }, async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-rtmps-verified-'));
+  const dir = await testTempDir('lumen-rtmps-verified-');
   const key = path.join(dir, 'fixture.key'), certificate = path.join(dir, 'fixture.crt');
   const openssl = spawn('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-keyout', key, '-out', certificate], { stdio: 'ignore' });
   assert.equal(await new Promise(resolve => openssl.once('close', resolve)), 0);
@@ -59,7 +60,7 @@ test('private RTMPS bridge verifies trust and hostname, carries bytes both ways 
 });
 
 test('RTMPS reaches a loopback TLS endpoint instead of being rejected by a pipe-only output whitelist', { timeout: 20_000 }, async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-broadcast-tls-')), key = path.join(dir, 'fixture.key'), certificate = path.join(dir, 'fixture.crt'), media = path.join(dir, 'fixture.ts');
+  const dir = await testTempDir('lumen-broadcast-tls-'), key = path.join(dir, 'fixture.key'), certificate = path.join(dir, 'fixture.crt'), media = path.join(dir, 'fixture.ts');
   const openssl = spawn('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost', '-keyout', key, '-out', certificate], { stdio: 'ignore' });
   assert.equal(await new Promise(resolve => openssl.once('close', resolve)), 0);
   await runClipMedia(['-hide_banner', '-nostdin', '-y', '-f', 'lavfi', '-i', 'color=c=blue:s=160x90:r=30:d=1', '-f', 'lavfi', '-i', 'sine=f=440:r=48000:d=1', '-c:v', 'libx264', '-threads', '1', '-c:a', 'aac', '-f', 'mpegts', media], 10_000).result;
@@ -108,7 +109,7 @@ test('hardware selection requires a real probe and never enables implicit softwa
 });
 
 test('confirmed publish rejection stops only an unusable broadcast and exposes no credentials', { timeout: 10_000 }, async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-broadcast-rejection-')), keys = 'fixture-private-key?private-query=secret'; let captureStopped = '';
+  const dir = await testTempDir('lumen-broadcast-rejection-'), keys = 'fixture-private-key?private-query=secret'; let captureStopped = '';
   const service = await createBroadcast({ dir, onFatal: id => { captureStopped = id; },
     spawn(file, args, options) {
       if (args.includes('-rtmp_tcurl')) return spawn(process.execPath, ['-e', `process.stderr.write('NetStream.Publish.BadName rtmps://fixture.invalid/${keys}'); process.exit(1);`], options);
@@ -130,7 +131,7 @@ test('confirmed publish rejection stops only an unusable broadcast and exposes n
 });
 
 test('one rejected destination never terminates another still-connected destination', { timeout: 10_000 }, async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-broadcast-sink-isolation-')); let fatal = 0;
+  const dir = await testTempDir('lumen-broadcast-sink-isolation-'); let fatal = 0;
   const service = await createBroadcast({ dir, onFatal: () => { fatal++; },
     spawn(_file, args, options) {
       const rejected = args.includes('-rtmp_tcurl') && args[args.indexOf('-rtmp_tcurl') + 1]?.includes('youtube.com');
@@ -146,7 +147,7 @@ test('one rejected destination never terminates another still-connected destinat
 });
 
 test('repeated first-frame connection drops cannot reset the finite retry budget forever', { timeout: 23_000 }, async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-broadcast-flapping-')); let attempts = 0, fatal = 0;
+  const dir = await testTempDir('lumen-broadcast-flapping-'); let attempts = 0, fatal = 0;
   const service = await createBroadcast({ dir, onFatal: () => { fatal++; }, spawn(_file, args, options) {
     const sink = args.includes('-rtmp_tcurl'); if (sink) attempts++;
     return spawn(process.execPath, ['-e', sink ? "require('node:fs').writeSync(3,'out_time_us=1000\\nprogress=continue\\n');setTimeout(()=>{process.stderr.write('Connection reset');process.exit(1)},40);process.stdin.resume()" : "process.stdin.resume();process.stdin.on('end',()=>process.exit(0))"], options);

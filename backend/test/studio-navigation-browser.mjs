@@ -11,10 +11,11 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { withStationNotes } from './station-notes.mjs';
 import ffmpeg from 'ffmpeg-static';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-studio-navigation-'));
-const artifacts = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-studio-navigation-report-'));
+const dir = await testTempDir('lumen-studio-navigation-');
+const artifacts = await testTempDir('lumen-studio-navigation-report-');
 const performanceProfile = process.env.LUMEN_OUTPUT_PERFORMANCE_PROFILE ?? 'continuity';
 assert.ok(['continuity', '1080p30'].includes(performanceProfile), 'LUMEN_OUTPUT_PERFORMANCE_PROFILE must be continuity or 1080p30.');
 const report = { artifacts, performanceProfile, ok: false, cameraNavigation: null, worship: null };

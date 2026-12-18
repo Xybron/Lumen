@@ -26,6 +26,7 @@ import {
   sampleMorphFrame,
   sharedMorphSourceIds,
 } from '../../frontend/src/lib/studio/morph.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 function makeLayer(id: string, patch: Partial<SceneLayer> = {}): SceneLayer {
   return {
@@ -65,7 +66,7 @@ test('crop, mediaFrame, and morphOnFade schema validation and store persistence'
   assert.equal(LayerMediaFrameSchema.safeParse({ x: 0.5, y: 0.5, zoom: 4 }).success, false, 'zoom > 3 rejected');
   assert.equal(CommandSchema.safeParse({ type: 'set-transition-settings', morphOnFade: false }).success, true);
 
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-morph-schema-'));
+  const dir = await testTempDir('lumen-morph-schema-');
   try {
     const store = new ProductionStore(dir);
     await store.init();

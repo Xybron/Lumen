@@ -4,9 +4,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {assemblyKey} from '../src/assemblyai-stream.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('AssemblyAI key honors process, project and persistent station precedence',async t=>{
-  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-assemblyai-key-'));
+  const directory=await testTempDir('lumen-assemblyai-key-');
   t.after(()=>fs.rm(directory,{recursive:true,force:true}));
   const project=path.join(directory,'project.env'),station=path.join(directory,'station.env');
   const unrelatedBefore=process.env.UNRELATED_SECRET;
@@ -24,7 +25,7 @@ test('AssemblyAI key honors process, project and persistent station precedence',
 });
 
 test('AssemblyAI config errors and missing keys do not log file contents or secrets',async t=>{
-  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-assemblyai-key-'));
+  const directory=await testTempDir('lumen-assemblyai-key-');
   t.after(()=>fs.rm(directory,{recursive:true,force:true}));
   const unrelated=path.join(directory,'unrelated.env');
   await fs.writeFile(unrelated,'UNRELATED_SECRET=fake-private-value\n',{mode:0o600});

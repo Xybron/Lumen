@@ -6,9 +6,10 @@ import os from 'node:os';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('document imports require authorship, keep previews private, recheck grants and never publish content', async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-documents-http-')), previous = process.env.LUMEN_DATA_DIR; process.env.LUMEN_DATA_DIR = directory;
+  const directory = await testTempDir('lumen-documents-http-'), previous = process.env.LUMEN_DATA_DIR; process.env.LUMEN_DATA_DIR = directory;
   let server: http.Server | undefined, documents: ReturnType<typeof import('../src/presentation-document-routes.js')['createPresentationDocuments']> | undefined, identity: { close(): void } | undefined;
   t.after(async () => {
     server?.closeAllConnections(); if (server) await new Promise<void>(resolve => server!.close(() => resolve()));

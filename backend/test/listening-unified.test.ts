@@ -6,9 +6,10 @@ import os from 'node:os';
 import http from 'node:http';
 import express from 'express';
 import type {RelayHandle} from '../src/ws.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('Local shares recognition across channels; Notes publishing is opt-in and disarms on manual control',async t=>{
- const dir=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-unified-listen-'));process.env.LUMEN_DATA_DIR=dir;
+ const dir=await testTempDir('lumen-unified-listen-');process.env.LUMEN_DATA_DIR=dir;
  const {CONTENT_FILE}=await import('../src/paths.js');const {initDb}=await import('../src/db.js');const db=initDb();
  const {login}=await import('../src/auth.js');const headers={'Content-Type':'application/json',Cookie:`lumen_session=${login('admin','admin')!.sessionId}`};
  await fs.writeFile(CONTENT_FILE,JSON.stringify({version:2,channels:[{id:'scripture',kind:'scripture'},{id:'lyrics',kind:'lyrics'},{id:'notes',kind:'notes',playlistId:'notes-deck'}],playlists:[{id:'notes-deck',items:[{id:'note',type:'notes',title:'Sunday',body:'Operator draft',layout:'statement'}]}]}));

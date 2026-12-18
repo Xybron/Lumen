@@ -7,10 +7,11 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { skipNotesMigration } from './station-notes.mjs';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
-const dir=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-authoring-data-'));
+const dir=await testTempDir('lumen-authoring-data-');
 await skipNotesMigration(dir);
-const artifacts=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-authoring-report-'));
+const artifacts=await testTempDir('lumen-authoring-report-');
 const port=3521,base=`http://127.0.0.1:${port}`;
 let server,browser,page,logs=''; const checks=[],errors=[],cleanupRequests=[],searchRequests=[],webRequests=[],linkRequests=[],outputActions=[];
 async function until(fn,label){const end=Date.now()+15000;while(Date.now()<end){try{if(await fn())return;}catch{}await new Promise(r=>setTimeout(r,60));}throw new Error(`Timed out: ${label}`);}

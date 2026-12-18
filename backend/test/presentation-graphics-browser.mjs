@@ -10,14 +10,15 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { withStationNotes } from './station-notes.mjs';
 import esbuild from '../../frontend/node_modules/esbuild/lib/main.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = process.env.LUMEN_GRAPHICS_TEST_ROOT
   ? path.resolve(process.env.LUMEN_GRAPHICS_TEST_ROOT)
   : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-graphics-data-'));
+const dir = await testTempDir('lumen-graphics-data-');
 const artifacts = process.env.LUMEN_GRAPHICS_ARTIFACTS
   ? path.resolve(process.env.LUMEN_GRAPHICS_ARTIFACTS)
-  : await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-graphics-report-'));
+  : await testTempDir('lumen-graphics-report-');
 const port = Number(process.env.LUMEN_GRAPHICS_TEST_PORT ?? 3493), base = `http://127.0.0.1:${port}`;
 const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
   !/^(LUMEN_|VPS_|MEDIA_ENGINE_|SUPABASE_|POWERSYNC_|VITE_|NODE_OPTIONS$|NODE_PATH$|ELECTRON_RUN_AS_NODE$)/i.test(name)));

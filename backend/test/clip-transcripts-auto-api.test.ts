@@ -11,6 +11,7 @@ import express from 'express';
 import ffmpeg from 'ffmpeg-static';
 import type { ClipTranscriptStatus } from '../../shared/clips.js';
 import type { RecordingStore } from '../src/production-recordings.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 // Station modules are imported only after LUMEN_DATA_DIR points at a scratch station.
 const execute = promisify(execFile);
@@ -25,7 +26,7 @@ async function until(check: () => boolean | Promise<boolean>, timeoutMs = 20_000
 }
 
 test('an idle station transcribes finished recordings itself and steps aside for the team', { timeout: 60_000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-clip-speech-api-'));
+  const directory = await testTempDir('lumen-clip-speech-api-');
   const previous = { data: process.env.LUMEN_DATA_DIR, server: process.env.LUMEN_WHISPER_SERVER, model: process.env.LUMEN_WHISPER_MODEL };
   process.env.LUMEN_DATA_DIR = directory; process.env.LUMEN_WHISPER_SERVER = engine; delete process.env.LUMEN_WHISPER_MODEL;
   await fs.chmod(engine, 0o755);

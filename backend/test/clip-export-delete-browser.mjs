@@ -7,9 +7,10 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-export-delete-'));
+const dir = await testTempDir('lumen-export-delete-');
 const port = Number(process.env.LUMEN_EXPORT_DELETE_TEST_PORT ?? 3492), base = `http://127.0.0.1:${port}`;
 await new Promise((resolve, reject) => { const probe = net.createServer(); probe.once('error', reject); probe.listen(port, '127.0.0.1', () => probe.close(resolve)); });
 let server, browser, admin, owner, teammate, page, logs = '';

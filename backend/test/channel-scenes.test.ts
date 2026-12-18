@@ -7,6 +7,7 @@ import { ProductionStore, ProductionError } from '../src/production-store.js';
 import { initialProduction } from '../src/production-schema.js';
 import { channelProgramScene, channelScenes } from '../../shared/channel-scenes.js';
 import type { ProductionState, SceneLayer, StudioScene, StudioSource } from '../../shared/production.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const scripture = { id: 'scripture', name: 'Scripture' };
 function source(id = 'bible', channelId = scripture.id): StudioSource {
@@ -24,7 +25,7 @@ function base(): ProductionState {
   return state;
 }
 async function fixture(t: { after: (fn: () => Promise<void>) => void }, state = base()) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-channel-scenes-'));
+  const dir = await testTempDir('lumen-channel-scenes-');
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   await fs.writeFile(path.join(dir, 'production.json'), JSON.stringify(state));
   const store = new ProductionStore(dir, () => {});

@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { prepareSourceSmokeRuntime } from './source-smoke-runtime.mjs';
 import { outputDiagnosticSummary } from './output-diagnostic-summary.mjs';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const run = promisify(execFile);
@@ -227,7 +228,7 @@ async function probeListening() {
   }
 }
 async function launch(name) {
-  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-desktop-smoke-')));
+  const dir = await fs.realpath(await testTempDir('lumen-desktop-smoke-'));
   stations.push(dir);
   application = await _electron.launch({ executablePath, args: [...(sourceMode ? [path.join(root, 'desktop')] : []), '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'], env: { ...environment, LUMEN_DESKTOP_SMOKE_DIR: dir, ...(sourceMode ? { LUMEN_DESKTOP_RESOURCES: resources } : {}) }, timeout: 90000 });
   application.process().stdout?.on('data', chunk => { log += chunk; });

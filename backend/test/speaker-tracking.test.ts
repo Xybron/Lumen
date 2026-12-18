@@ -14,6 +14,7 @@ import { HOLD_AFTER_LOSS_MS, VirtualCamera } from '../../frontend/src/lib/studio
 import { detailFrame, estimateShift, type DetailFrame } from '../../frontend/src/lib/studio/speaker-tracking/motion-estimator.js';
 import { observePose, selectSubject, type PosePoint, type SubjectObservation } from '../../frontend/src/lib/studio/speaker-tracking/subject.js';
 import { detectionCrop, fromCrop, SEARCH_SWEEP } from '../../frontend/src/lib/studio/speaker-tracking/speaker-tracker.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 function cameraLayer(patch: Partial<SceneLayer> = {}): SceneLayer {
   // The "Camera Portrait + Scripture" split: a 787 × 929 portrait frame.
@@ -198,7 +199,7 @@ test('while the speaker goes unseen the match gate widens across the stage, neve
 });
 
 test('speaker tracking changes apply live to Program and pinned copies; inspector saves reach only the pinned copy', async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-tracking-'));
+  const dir = await testTempDir('lumen-tracking-');
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const state = initialProduction();
   state.sources.push({ id: 'camera_main', name: 'Camera', kind: 'camera', loop: false, audio: { volume: 1, muted: false, mode: 'follow', delayMs: 0 } });

@@ -9,9 +9,10 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { withStationNotes } from './station-notes.mjs';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-scripture-ranges-'));
+const dir = await testTempDir('lumen-scripture-ranges-');
 process.env.LUMEN_DATA_DIR = dir;
 const { WorshipLibrary } = await import('../dist/worship-library.js');
 const joined = 'Silver lanterns illuminate the courtyard while curious travelers gather beside the ancient fountain.';

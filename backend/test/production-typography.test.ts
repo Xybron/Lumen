@@ -6,6 +6,7 @@ import path from 'node:path';
 import { ProductionStore } from '../src/production-store.js';
 import { LayerSchema, initialProduction } from '../src/production-schema.js';
 import type { SceneLayer } from '../../shared/production.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const style = {
   fontFamily: 'georgia', italic: true, underline: true, lineHeight: 1.5, letterSpacing: 3,
@@ -37,7 +38,7 @@ test('rich typography is optional for existing scenes and rejects invalid or uns
 });
 
 test('typography changes remain in Preview, survive restart, and preserve independent Program/output snapshots', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-typography-'));
+  const dir = await testTempDir('lumen-typography-');
   try {
     const store = new ProductionStore(dir); await store.init();
     let state = store.get();

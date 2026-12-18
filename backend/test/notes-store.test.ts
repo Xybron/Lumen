@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { NotesStore,NotesDraftSchema,novelNotesText } from '../src/notes-store.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('rolling transcript removes only matching boundary context',()=>{
   assert.equal(novelNotesText('Let us pray for our community.','for our community. We stand together.'),'We stand together.');
@@ -13,7 +14,7 @@ test('rolling transcript removes only matching boundary context',()=>{
 });
 
 test('Notes private drafts retain styling and split mode across restart without changing legacy documents',async()=>{
-  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-notes-style-')),file=path.join(directory,'notes.db');
+  const directory=await testTempDir('lumen-notes-style-'),file=path.join(directory,'notes.db');
   let store=new NotesStore(file);
   try {
     const legacy={title:'Existing',body:'An earlier private thought',reference:'Speaker',layout:'quote' as const};
@@ -35,7 +36,7 @@ test('Notes private drafts retain styling and split mode across restart without 
 });
 
 test('frequent private autosaves do not reread a long transcript and still enforce revisions',async()=>{
-  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-notes-autosave-'));
+  const directory=await testTempDir('lumen-notes-autosave-');
   const store=new NotesStore(path.join(directory,'notes.db'));
   try{
     const initial=store.get('channel','note');
@@ -51,7 +52,7 @@ test('frequent private autosaves do not reread a long transcript and still enfor
   }finally{store.close();await fs.rm(directory,{recursive:true,force:true});}
 });
 test('private notes persist ordered idempotent segments separately from reviewed drafts',async()=>{
-  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-notes-store-')),file=path.join(directory,'notes.db');
+  const directory=await testTempDir('lumen-notes-store-'),file=path.join(directory,'notes.db');
   let store=new NotesStore(file);
   try {
     const initial=store.get('prayer','notes',{title:'Reviewed title',body:'Approved slide',layout:'statement'});

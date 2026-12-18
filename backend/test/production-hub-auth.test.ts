@@ -8,6 +8,7 @@ import type { IncomingMessage } from 'node:http';
 import { WebSocket } from 'ws';
 import { initialProduction, ProductionSchema } from '../src/production-schema.js';
 import { PROGRAM_MONITOR_OUTPUT_ID } from '../../shared/program-monitor.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 // Exercise the actual Hub frame/permission paths without opening a server or
 // touching a real station. Identity lives in this test's temporary database.
@@ -22,7 +23,7 @@ class Socket extends EventEmitter {
 }
 
 test('authenticated channel authors can watch Program without gaining private Preview/Multiview, publishing or arbitrary signaling authority',async t=>{
-  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-hub-auth-'));
+  const dir=await testTempDir('lumen-hub-auth-');
   const originalDir=process.env.LUMEN_DATA_DIR;
   process.env.LUMEN_DATA_DIR=dir;
   const {initDb}=await import('../src/db.js');

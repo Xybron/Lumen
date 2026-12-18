@@ -7,9 +7,10 @@ import type { AddressInfo } from 'node:net';
 import express from 'express';
 import type { ClipShortsAnalysis, ClipTranscriptStatus, ClipWorkspace } from '../../shared/clips.js';
 import type { RecordingStore } from '../src/production-recordings.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('transcripts wait for live production, report a missing speech engine, and gate shorts', { timeout: 60_000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-transcripts-api-')), previous = { data: process.env.LUMEN_DATA_DIR, server: process.env.LUMEN_WHISPER_SERVER };
+  const directory = await testTempDir('lumen-transcripts-api-'), previous = { data: process.env.LUMEN_DATA_DIR, server: process.env.LUMEN_WHISPER_SERVER };
   process.env.LUMEN_DATA_DIR = directory;
   process.env.LUMEN_WHISPER_SERVER = path.join(directory, 'missing-whisper-server');
   const { initDb } = await import('../src/db.js'); const database = initDb();

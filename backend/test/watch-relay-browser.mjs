@@ -10,8 +10,9 @@ import { chromium } from 'playwright-core';
 import ffmpeg from 'ffmpeg-static';
 import { createWatchRelay } from '../../watch-relay/server.mjs';
 import { createBroadcastRelay } from '../src/broadcast-relay.ts';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-watch-browser-'));
+const directory = await testTempDir('lumen-watch-browser-');
 const hlsDirectory = path.join(directory, 'station-private-hls'); await fs.mkdir(hlsDirectory);
 const token = randomBytes(48).toString('hex'), errors = [], remoteRequests = [], writeRoutes = [], checks = [];
 let relay, browser, time = Date.now();

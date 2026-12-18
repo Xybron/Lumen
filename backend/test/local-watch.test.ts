@@ -11,11 +11,12 @@ import { validateLocalWatchConfig, assertLocalWatchPortsAvailable, loopbackPortI
 import { acquireStationLock } from '../src/station-lock.js';
 import { createBroadcastRelay, createWatchRelayFromEnv } from '../src/broadcast-relay.js';
 import { createBroadcast } from '../src/broadcast.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const settings = () => ({ version: 1, profile: '720p', recordOnStart: false,
   destinations: [{ id: 'youtube', enabled: false }, { id: 'facebook', enabled: false }], watch: { enabled: true } });
 async function temporaryConfig() {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-local-watch-')), broadcastDirectory = path.join(directory, 'broadcast');
+  const directory = await testTempDir('lumen-local-watch-'), broadcastDirectory = path.join(directory, 'broadcast');
   await fs.mkdir(broadcastDirectory, { mode: 0o700 });
   return { directory, config: { t: 'local-watch-config' as const, relayUrl: 'http://127.0.0.1:3480', token: randomBytes(48).toString('hex'), broadcastDirectory, backendPort: 3479, frontendUrl: 'http://127.0.0.1:5179' } };
 }
@@ -121,7 +122,7 @@ test('constructor misuse cannot select saved settings as the writable local work
 });
 
 test('station lock is exclusive across aliases, conservative for malformed locks, and releases only its owner', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-station-lock-')), alias = path.join(directory, 'alias'), station = path.join(directory, 'station');
+  const directory = await testTempDir('lumen-station-lock-'), alias = path.join(directory, 'alias'), station = path.join(directory, 'station');
   await fs.mkdir(station); await fs.symlink(station, alias); const filename = path.join(station, '.lumen-runtime.lock');
   try {
     const owner = await acquireStationLock(station); assert.equal((await fs.stat(filename)).mode & 0o777, 0o600);

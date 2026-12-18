@@ -8,10 +8,11 @@ import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright-core';
 import {withStationNotes} from './station-notes.mjs';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 if(process.env.LUMEN_RUN_ASSEMBLYAI_SMOKE!=='1')throw new Error('Set LUMEN_RUN_ASSEMBLYAI_SMOKE=1 to run the reviewed-clip shared listening test.');
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
-const temporary=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-shared-listening-'));
+const temporary=await testTempDir('lumen-shared-listening-');
 const output=path.join(root,'data/ai/corpus/shared-listening-2026-11-18/scripture-start');await fs.mkdir(output,{recursive:true});
 const port=Number(process.env.LUMEN_SHARED_TEST_PORT||3469),base=`http://127.0.0.1:${port}`;
 const environment=Object.fromEntries(Object.entries(process.env).filter(([name])=>!/^(LUMEN_|VPS_|MEDIA_ENGINE_|SUPABASE_|POWERSYNC_|VITE_|NODE_OPTIONS$|NODE_PATH$|ELECTRON_RUN_AS_NODE$)/i.test(name)));

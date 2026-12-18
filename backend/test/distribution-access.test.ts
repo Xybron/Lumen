@@ -7,9 +7,10 @@ import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { distribution } from '../../shared/distribution.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('managed onboarding, approval, offline restart, update gate and production continuity', async t => {
-  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-access-test-'));
+  const directory=await testTempDir('lumen-access-test-');
   process.env.LUMEN_DATA_DIR=directory; process.env.LUMEN_DISTRIBUTION='1';
   const {initDb,getDb}=await import('../src/db.js'); const {DistributionAccess}=await import('../src/distribution-access.js');
   const {identityRouter}=await import('../src/identity-routes.js');

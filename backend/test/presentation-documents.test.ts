@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import sharp from 'sharp';
 import { documentKind, PresentationDocuments } from '../src/presentation-documents.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 function pdfFixture() {
   const contents = ['q 0.15 0.45 0.8 rg 0 0 640 360 re f Q BT /F1 32 Tf 1 1 1 rg 50 180 Td (First slide) Tj ET', 'q 0.2 0.7 0.4 rg 0 0 360 640 re f Q BT /F1 24 Tf 1 1 1 rg 30 320 Td (Second page) Tj ET'];
@@ -21,7 +22,7 @@ function pdfFixture() {
   return document + `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
 }
 async function fixture() {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-document-test-'));
+  const directory = await testTempDir('lumen-document-test-');
   const service = new PresentationDocuments({ dataDir: directory, mediaDir: path.join(directory, 'media'), converter: async () => null });
   return { directory, service, async close() { await service.close(); await fs.rm(directory, { recursive: true, force: true }); } };
 }

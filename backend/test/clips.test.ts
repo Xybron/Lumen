@@ -6,6 +6,7 @@ import os from 'node:os';
 import { clipDraftInputSchema, createClips } from '../src/clips.js';
 import type { RecordingStore } from '../src/production-recordings.js';
 import { clipVideoFilter, exportArguments, MAX_CLIP_MS, MAX_EXPORT_BYTES, parseMediaInfo } from '../src/clip-media.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const settings = { inMs: 0, outMs: 15_000, format: '9:16' as const, fit: 'cover' as const, positionX: .75, positionY: .5 };
 
@@ -81,7 +82,7 @@ const savedExport = {
 };
 
 test('restart marks unfinished exports interrupted and preserves independent draft/snapshot revisions', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-clips-unit-'));
+  const directory = await testTempDir('lumen-clips-unit-');
   let clips: Awaited<ReturnType<typeof createClips>> | undefined;
   try {
     await fs.mkdir(path.join(directory, 'exports'));
@@ -102,7 +103,7 @@ test('restart marks unfinished exports interrupted and preserves independent dra
 });
 
 test('an unreadable or invalid index is preserved rather than replaced with an empty workspace', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-clips-unit-'));
+  const directory = await testTempDir('lumen-clips-unit-');
   try {
     for (const source of ['{broken', JSON.stringify({ version: 1, drafts: [{ ...savedDraft, positionX: 5 }], exports: [], media: {} })]) {
       await fs.writeFile(path.join(directory, 'clips.json'), source);
@@ -113,7 +114,7 @@ test('an unreadable or invalid index is preserved rather than replaced with an e
 });
 
 test('a clean Clips workspace has its own durable index and closes without touching production files', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-clips-unit-'));
+  const directory = await testTempDir('lumen-clips-unit-');
   let clips: Awaited<ReturnType<typeof createClips>> | undefined;
   try {
     await fs.writeFile(path.join(directory, 'production.json'), 'operator-owned fixture');
@@ -125,7 +126,7 @@ test('a clean Clips workspace has its own durable index and closes without touch
 });
 
 test('Clips storage failure after the worker stops cannot block live engine startup', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-clips-unit-'));
+  const directory = await testTempDir('lumen-clips-unit-');
   let clips: Awaited<ReturnType<typeof createClips>> | undefined;
   try {
     clips = await createClips({ dir: directory, recordings: noRecordings, isLive: () => true });

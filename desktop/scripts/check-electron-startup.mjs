@@ -7,12 +7,13 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const require = createRequire(path.join(root, 'backend/package.json'));
 const { _electron } = require('playwright-core');
 const executablePath = createRequire(path.join(root, 'desktop/package.json'))('electron');
-const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-desktop-smoke-startup-')));
+const directory = await fs.realpath(await testTempDir('lumen-desktop-smoke-startup-'));
 const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
   !/^(LUMEN_|VPS_|MEDIA_ENGINE_|NODE_OPTIONS$|NODE_PATH$|ELECTRON_RUN_AS_NODE$|path$)/i.test(key)));
 environment.PATH = process.platform === 'win32'

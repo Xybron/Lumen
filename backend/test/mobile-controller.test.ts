@@ -19,6 +19,7 @@ import type { RelayHandle } from '../src/ws.js';
 import type { MobileAction, MobileSnapshot, MobilePermissions } from '../../shared/mobile-controller.js';
 import type { StudioStatus } from '../../shared/production.js';
 import type { WorshipWorkspace } from '../../shared/worship.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const all: MobilePermissions = { studio: true, channels: true, audio: true };
 const teamId = '11111111-1111-4111-8111-111111111111';
@@ -56,7 +57,7 @@ async function fixture(options: { gateway?: boolean; occupied?: boolean; backgro
   const server = http.createServer(app);
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-mobile-unit-'));
+  const directory = await testTempDir('lumen-mobile-unit-');
   let reservedServer: http.Server | undefined;
   let gateway: { origin: string; key: Buffer; cert: Buffer; host: string; port: number } | undefined;
   if (options.gateway) {
@@ -363,7 +364,7 @@ test('TLS phone gateway exposes only the controller surface and exact static ass
 });
 
 test('actual revisioned store restricts mobile controls to Preview and current Main audio without changing other settings', async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-mobile-store-')); t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const directory = await testTempDir('lumen-mobile-store-'); t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const store = new ProductionStore(directory); await store.init(); let state = store.get();
   state.sources.push({ id: 'main', name: 'Main input', kind: 'microphone', loop: false, audio: { volume: .8, muted: true, mode: 'follow', delayMs: 80 } }, { id: 'other', name: 'Other input', kind: 'microphone', loop: false, audio: { volume: .4, muted: true, mode: 'always', delayMs: 0 } });
   state.masterMuted = true; state.masterVolume = .65; state = await store.save(state);
@@ -416,7 +417,7 @@ test('an occupied remote HTTPS port leaves the local station and pairing manager
 });
 
 test('optional station LAN settings validate credentials and tolerate missing or disconnected configuration', async t => {
-  const station = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-remote-config-')); t.after(() => fs.rm(station, { recursive: true, force: true }));
+  const station = await testTempDir('lumen-remote-config-'); t.after(() => fs.rm(station, { recursive: true, force: true }));
   assert.equal(await stationMobileGateway(station), undefined);
   const { setupMobile, mobileAddresses } = await import('../../scripts/mobile-local.mjs');
   const address = mobileAddresses()[0]; if (!address) { t.skip('No private LAN interface'); return; }

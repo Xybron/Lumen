@@ -7,9 +7,10 @@ import express from 'express';
 import type { AddressInfo } from 'node:net';
 import type { LocalListener } from '../src/local-listener.js';
 import { defaultRecapDesign } from '../../shared/recap.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('recaps enforce channel access, recheck access after AI, and keep source and draft private',async t=>{
-  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-recap-route-'));process.env.LUMEN_DATA_DIR=directory;
+  const directory=await testTempDir('lumen-recap-route-');process.env.LUMEN_DATA_DIR=directory;
   const {initDb}=await import('../src/db.js'),identity=initDb();const {login,createUser,setGrant}=await import('../src/auth.js');
   const admin={Cookie:`lumen_session=${login('admin','admin')!.sessionId}`},author=createUser('recap-author','Author','test-password')!;setGrant(author.id,'channel','author');const authorHeaders={Cookie:`lumen_session=${login('recap-author','test-password')!.sessionId}`};
   const {CONTENT_FILE}=await import('../src/paths.js');const content={version:2,channels:[{id:'channel',kind:'notes',playlistId:'deck'}],playlists:[{id:'deck',items:[{id:'note',type:'notes',title:'Faith',body:'Published words',layout:'statement'}]}]};await fs.writeFile(CONTENT_FILE,JSON.stringify(content));

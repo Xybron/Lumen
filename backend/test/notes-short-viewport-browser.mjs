@@ -9,11 +9,12 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { skipNotesMigration } from './station-notes.mjs';
 import { NotesStore } from '../dist/notes-store.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-notes-short-data-'));
+const directory = await testTempDir('lumen-notes-short-data-');
 await skipNotesMigration(directory);
-const artifacts = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-notes-short-report-'));
+const artifacts = await testTempDir('lumen-notes-short-report-');
 const port = await new Promise((resolve, reject) => {
   const probe = net.createServer(); probe.once('error', reject);
   probe.listen(0, '127.0.0.1', () => { const port = probe.address().port; probe.close(() => resolve(port)); });

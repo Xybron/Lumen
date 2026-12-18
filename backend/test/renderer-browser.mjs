@@ -5,9 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-renderer-startup-'));
+const dataDir = await testTempDir('lumen-renderer-startup-');
 const reserve = http.createServer();
 await new Promise(resolve => reserve.listen(0, '127.0.0.1', resolve));
 const port = reserve.address().port;

@@ -11,9 +11,10 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import ffmpeg from 'ffmpeg-static';
 import { initialProduction } from '../dist/production-schema.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-local-watch-browser-'));
+const directory = await testTempDir('lumen-local-watch-browser-');
 const savedKey = 'fixture-youtube-key-loopback-only', facebookKey = 'fixture-facebook-key-loopback-only';
 const checks = [], errors = [], viewerRequests = [];
 let launcher, browser, combinedFixture, combinedDirectory, logs = '', combinedLogs = '', studioUrl, watchUrl;
@@ -80,7 +81,7 @@ async function combinedLocalFlow(savedProduction) {
   // This phase does NOT use the real launcher for social publishing. Its only
   // backend is an explicitly guarded test fixture whose constructor routes
   // every provider connection to the existing local TLS/RTMP receivers.
-  combinedDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-broadcast-browser-local-watch-'));
+  combinedDirectory = await testTempDir('lumen-broadcast-browser-local-watch-');
   await fs.mkdir(path.join(combinedDirectory, 'media', 'music'), { recursive: true });
   await fs.mkdir(path.join(combinedDirectory, 'broadcast'), { mode: 0o700 });
   await fs.copyFile(path.join(directory, 'media', 'music', 'main.wav'), path.join(combinedDirectory, 'media', 'music', 'main.wav'));

@@ -10,9 +10,10 @@ import sharp from 'sharp';
 import type { ClipExport, ClipWorkspace } from '../../shared/clips.js';
 import type { RecordingStore } from '../src/production-recordings.js';
 import { runClipMedia } from '../src/clip-media.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('destination delivery uses private temporary exports, actual posters and safe acknowledged cleanup', { timeout: 90_000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-export-delivery-')), previous = process.env.LUMEN_DATA_DIR;
+  const directory = await testTempDir('lumen-export-delivery-'), previous = process.env.LUMEN_DATA_DIR;
   process.env.LUMEN_DATA_DIR = directory;
   const { initDb } = await import('../src/db.js'); const database = initDb();
   const { createUser, login } = await import('../src/auth.js');

@@ -9,6 +9,7 @@ import { PassThrough, Writable } from 'node:stream';
 import { createBroadcast, broadcastDestinationUrl, BroadcastError, type BroadcastWatchRelay } from '../src/broadcast.js';
 import { BROADCAST_SINK_LIMIT, BROADCAST_CHUNK_LIMIT, broadcastEncoderArguments, broadcastHlsArguments, spawnBroadcastProcess, writeBroadcastSink } from '../src/broadcast-process.js';
 import { runClipMedia } from '../src/clip-media.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('broadcast destinations keep fixed RTMPS authorities and bounded codec arguments', () => {
   assert.equal(new URL(broadcastDestinationUrl('youtube', 'opaque-key')).hostname, 'a.rtmps.youtube.com');
@@ -30,7 +31,7 @@ test('a blocked destination cannot grow beyond its independent queue or backpres
 
 test('large writes that drain between frames never trip the stalled-destination watchdog', { timeout: 5000 }, async t => {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() });
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-broadcast-drain-'));
+  const dir = await testTempDir('lumen-broadcast-drain-');
   let encoderOutput!: PassThrough, watchInput!: Writable, stall = false;
   const service = await createBroadcast({ dir,
     watchRelay: { configured: true, async begin() {}, async publish() {}, async finish() {} },
@@ -63,7 +64,7 @@ test('large writes that drain between frames never trip the stalled-destination 
   } finally { await service.close(); await fs.rm(dir, { recursive: true, force: true }); }
 });
 test('broadcast configuration is private, secret-free in public snapshots, strict and crash safe', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-broadcast-config-'));
+  const dir = await testTempDir('lumen-broadcast-config-');
   const sentinel = path.join(dir, 'operator-notes.txt'); await fs.writeFile(sentinel, 'Preserve unrelated files.');
   const service = await createBroadcast({ dir });
   try {
@@ -81,13 +82,13 @@ test('broadcast configuration is private, secret-free in public snapshots, stric
   } finally { await service.close(); await fs.rm(dir, { recursive: true, force: true }); }
 });
 test('a corrupt private config is preserved, never reset or exposed in an exception', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-broadcast-corrupt-')), source = '{private-secret-corrupt';
+  const dir = await testTempDir('lumen-broadcast-corrupt-'), source = '{private-secret-corrupt';
   try { await fs.writeFile(path.join(dir, 'broadcast-private.json'), source); await assert.rejects(createBroadcast({ dir }), error => error instanceof BroadcastError && error.status === 503 && !error.message.includes('private-secret')); assert.equal(await fs.readFile(path.join(dir, 'broadcast-private.json'), 'utf8'), source); }
   finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 
 test('real shared encode fans out to FLV and independent HLS while a failed destination retries privately', { timeout: 60_000 }, async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-broadcast-media-')), source = path.join(dir, 'fixture.webm'), publicDir = path.join(dir, 'relay-copy'), stateDir = path.join(dir, 'broadcast');
+  const dir = await testTempDir('lumen-broadcast-media-'), source = path.join(dir, 'fixture.webm'), publicDir = path.join(dir, 'relay-copy'), stateDir = path.join(dir, 'broadcast');
   await fs.mkdir(publicDir);
   await runClipMedia(['-hide_banner', '-nostdin', '-y', '-f', 'lavfi', '-i', 'color=c=blue:s=160x90:r=30:d=8', '-f', 'lavfi', '-i', 'sine=f=440:r=48000:d=8', '-map', '0:v', '-map', '1:a', '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8', '-threads', '1', '-c:a', 'libopus', source], 15_000).result;
   const bytes = await fs.readFile(source), sentinel = Buffer.from('Existing Program, scene drafts and persistent Main audio are unchanged.');
@@ -146,7 +147,7 @@ test('real shared encode fans out to FLV and independent HLS while a failed dest
 });
 
 test('real 1080p encoder produces high-profile H264 and stereo AAC with a single bounded process', { timeout: 30_000 }, async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-broadcast-1080-')), source = path.join(dir, 'source.webm'), output = path.join(dir, 'encoded.ts');
+  const dir = await testTempDir('lumen-broadcast-1080-'), source = path.join(dir, 'source.webm'), output = path.join(dir, 'encoded.ts');
   let encoder: ReturnType<typeof spawnBroadcastProcess> | undefined;
   try {
     await runClipMedia(['-hide_banner', '-nostdin', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=160x90:r=30:d=2', '-f', 'lavfi', '-i', 'sine=f=330:r=48000:d=2', '-c:v', 'libvpx', '-deadline', 'realtime', '-threads', '1', '-c:a', 'libopus', source], 15_000).result;
@@ -158,7 +159,7 @@ test('real 1080p encoder produces high-profile H264 and stereo AAC with a single
 });
 
 test('Watch packaging restart uses unique media names and a discontinuity while retaining one encoder', { timeout: 45_000 }, async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-broadcast-retry-')), stateDir = path.join(dir, 'broadcast'), source = path.join(dir, 'source.webm');
+  const dir = await testTempDir('lumen-broadcast-retry-'), stateDir = path.join(dir, 'broadcast'), source = path.join(dir, 'source.webm');
   await runClipMedia(['-hide_banner', '-nostdin', '-y', '-f', 'lavfi', '-i', 'color=c=navy:s=160x90:r=30:d=16', '-f', 'lavfi', '-i', 'sine=f=330:r=48000:d=16', '-c:v', 'libvpx', '-deadline', 'realtime', '-threads', '1', '-c:a', 'libopus', source], 15_000).result;
   const bytes = await fs.readFile(source), playlists: string[] = []; let encodeCount = 0;
   const service = await createBroadcast({ dir: stateDir,
@@ -180,7 +181,7 @@ test('Watch packaging restart uses unique media names and a discontinuity while 
 });
 
 test('renderer failure stops only the broadcast, redacts details and clears media children', { timeout: 15_000 }, async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-broadcast-failure-')); let stoppedId = '';
+  const dir = await testTempDir('lumen-broadcast-failure-'); let stoppedId = '';
   const service = await createBroadcast({ dir, watchRelay: { configured: true, async begin() {}, async publish() {}, async finish() {} }, onFatal: id => { stoppedId = id; } });
   try {
     await service.configure({ watch: { enabled: true } }); const session = await service.start();
@@ -192,7 +193,7 @@ test('renderer failure stops only the broadcast, redacts details and clears medi
 });
 
 test('a late Watch publish cannot resurrect a destination after stop, even if an adapter ignores cancellation', { timeout: 15_000 }, async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-broadcast-watch-stop-'));
+  const dir = await testTempDir('lumen-broadcast-watch-stop-');
   let started = false, resolvePublish: () => void = () => {}, wasAborted = false;
   const publication = new Promise<void>(resolve => { resolvePublish = resolve; });
   const service = await createBroadcast({ dir, watchRelay: { configured: true, async begin() {}, async finish() {},
@@ -210,7 +211,7 @@ test('a late Watch publish cannot resurrect a destination after stop, even if an
 });
 
 test('an unknown Watch begin outcome retries the same epoch instead of creating a second public session', { timeout: 10_000 }, async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-broadcast-epoch-retry-')), epochs: string[] = []; let published = false;
+  const dir = await testTempDir('lumen-broadcast-epoch-retry-'), epochs: string[] = []; let published = false;
   const service = await createBroadcast({ dir, watchRelay: { configured: true,
     async begin({ epoch }) { epochs.push(epoch); if (epochs.length === 1) throw new Error('Fixture connection lost after a possible remote commit.'); },
     async publish() { published = true; }, async finish() {} },

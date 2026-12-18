@@ -5,9 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('Broadcast routes protect stream keys and never mutate production on configuration or rejected starts', { timeout: 30000 }, async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-broadcast-routes-'));
+  const dir = await testTempDir('lumen-broadcast-routes-');
   const previous = process.env.LUMEN_DATA_DIR; process.env.LUMEN_DATA_DIR = dir;
   const { initDb } = await import('../src/db.js'); const db = initDb();
   const { createUser, login, setGrant } = await import('../src/auth.js');

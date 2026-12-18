@@ -6,6 +6,7 @@ import path from 'node:path';
 import { ProductionStore } from '../src/production-store.js';
 import { AnimationPresetSchema, CommandSchema, initialProduction, ProductionSchema } from '../src/production-schema.js';
 import type { LayerAnimation, ProductionState, StudioAnimationPreset } from '../../shared/production.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 function animation(): LayerAnimation {
   return {
@@ -19,7 +20,7 @@ function animation(): LayerAnimation {
 }
 
 async function fixture(t: { after: (fn: () => Promise<void>) => void }, state?: ProductionState) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-animation-presets-test-'));
+  const dir = await testTempDir('lumen-animation-presets-test-');
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   if (state) await fs.writeFile(path.join(dir, 'production.json'), JSON.stringify(state));
   const store = new ProductionStore(dir);

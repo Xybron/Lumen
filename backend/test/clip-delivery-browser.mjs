@@ -12,9 +12,10 @@ import { chromium } from 'playwright-core';
 import { withStationNotes } from './station-notes.mjs';
 import ffmpeg from 'ffmpeg-static';
 import sharp from 'sharp';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-clip-delivery-'));
+const directory = await testTempDir('lumen-clip-delivery-');
 const port = Number(process.env.LUMEN_CLIP_DELIVERY_TEST_PORT ?? 3466), base = `http://127.0.0.1:${port}`;
 const recordingId = 'rec_delivery_fixture', recordingName = 'Service camera delivery fixture';
 const original = path.join(directory, 'recordings', recordingId, 'recording.webm'), tone = path.join(directory, 'stereo-tone.wav');

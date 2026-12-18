@@ -12,11 +12,12 @@ import { chromium } from 'playwright-core';
 import { skipNotesMigration } from './station-notes.mjs';
 import ffmpeg from 'ffmpeg-static';
 import sharp from 'sharp';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-dialog-keyboard-data-'));
+const directory = await testTempDir('lumen-dialog-keyboard-data-');
 await skipNotesMigration(directory);
-const artifacts = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-dialog-keyboard-report-'));
+const artifacts = await testTempDir('lumen-dialog-keyboard-report-');
 const port = Number(process.env.LUMEN_DIALOG_KEYBOARD_TEST_PORT || 3521), base = `http://127.0.0.1:${port}`;
 const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(LUMEN_|VPS_|MEDIA_ENGINE_|ASSEMBLYAI_|OPENAI_|SUPABASE_|POWERSYNC_|VITE_|NODE_OPTIONS$|NODE_PATH$|ELECTRON_RUN_AS_NODE$)/i.test(name)));
 const checks = [], errors = [], outputActions = [], focusIssues = [], dismissalIssues = [];

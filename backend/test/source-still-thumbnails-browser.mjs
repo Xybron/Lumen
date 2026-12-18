@@ -9,9 +9,10 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { withStationNotes } from './station-notes.mjs';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-source-stills-'));
+const directory = await testTempDir('lumen-source-stills-');
 const port = await new Promise((resolve, reject) => {
   const socket = net.createServer(); socket.once('error', reject);
   socket.listen(0, '127.0.0.1', () => { const port = socket.address().port; socket.close(() => resolve(port)); });

@@ -6,11 +6,12 @@ import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { configuredWorkspaceId, resolveStationWorkspace, WorkspaceIdentityError } from '../src/workspace.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const ALPHA = '11111111-1111-4111-8111-111111111111', BETA = '22222222-2222-4222-8222-222222222222';
 const createdAt = '2026-10-20T12:00:00.000Z';
 async function fixture() {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-workspace-test-'));
+  const directory = await testTempDir('lumen-workspace-test-');
   const sentinels = new Map([
     ['content.json', Buffer.from('{"channels":["unchanged scripture"]}')],
     ['production.json', Buffer.from('{"scenes":["original camera"],"mainAudioSourceId":"preacher","masterMuted":false}')],

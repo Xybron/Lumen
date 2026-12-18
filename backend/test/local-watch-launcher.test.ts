@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { assertLocalPortAvailable, localWatchEnvironment, parseLocalWatchArgs } from '../../scripts/dev-watch.mjs';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('local Watch launcher uses explicit default ports and supports help without starting services', () => {
   assert.deepEqual(parseLocalWatchArgs([]), { backendPort: 3000, studioPort: 5173, watchPort: 3480, help: false });
@@ -92,7 +93,7 @@ test('occupied local ports fail without interrupting their existing service', as
 });
 
 test('production CLI refuses local Watch before initializing station data or child services', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-local-watch-cli-'));
+  const directory = await testTempDir('lumen-local-watch-cli-');
   const stationData = path.join(directory, 'must-not-be-created');
   const launcher = fileURLToPath(new URL('../../scripts/dev-watch.mjs', import.meta.url));
   try {

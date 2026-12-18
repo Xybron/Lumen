@@ -10,9 +10,10 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import ffmpeg from 'ffmpeg-static';
 import { setupMobile, mobileAddresses } from '../../scripts/mobile-local.mjs';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const owned = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-mobile-browser-'));
+const owned = await testTempDir('lumen-mobile-browser-');
 const data = path.join(owned, 'station'), tls = path.join(owned, 'tls-settings');
 async function port() { const server = net.createServer(); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); const value = server.address().port; await new Promise(resolve => server.close(resolve)); return value; }
 const backendPort = await port(), mobilePort = await port(), base = `http://127.0.0.1:${backendPort}`, mobile = `https://127.0.0.1:${mobilePort}`;

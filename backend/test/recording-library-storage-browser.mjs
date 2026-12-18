@@ -7,9 +7,10 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-recording-library-'));
+const dir = await testTempDir('lumen-recording-library-');
 await fs.writeFile(path.join(dir, 'content.json'), JSON.stringify({
   version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 300, fontFamily: 'Inter' },
   music: { mode: 'off' }, playlists: [], channels: [], sources: [], destinations: [], routes: [],

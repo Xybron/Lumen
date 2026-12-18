@@ -11,9 +11,10 @@ import { chromium } from 'playwright-core';
 import { withStationNotes } from './station-notes.mjs';
 import sharp from 'sharp';
 import WebSocket from 'ws';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-scene-sidebar-'));
+const dir = await testTempDir('lumen-scene-sidebar-');
 const port = await new Promise((resolve, reject) => {
   const listener = net.createServer(); listener.once('error', reject);
   listener.listen(0, '127.0.0.1', () => { const port = listener.address().port; listener.close(() => resolve(port)); });

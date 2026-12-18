@@ -10,9 +10,10 @@ import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import ffmpeg from 'ffmpeg-static';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-output-delivery-browser-'));
+const directory = await testTempDir('lumen-output-delivery-browser-');
 const tracked = ['data/content.json', 'data/production.json', 'data/broadcast/broadcast-private.json'];
 async function hashes() {
   return Object.fromEntries(await Promise.all(tracked.map(async filename => {

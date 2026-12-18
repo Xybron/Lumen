@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { mobileAddresses, parseMobileArgs, readMobileSettings, setupMobile } from '../../scripts/mobile-local.mjs';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('mobile launcher is opt-in with explicit private LAN address and separate port', () => {
   assert.deepEqual(parseMobileArgs([]), { mode: 'start', address: null, port: 4433, help: false });
@@ -17,7 +18,7 @@ test('mobile launcher is opt-in with explicit private LAN address and separate p
 });
 
 test('mobile CLI help and production refusal do not create private settings or start listeners', async () => {
-  const owned = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-mobile-cli-'));
+  const owned = await testTempDir('lumen-mobile-cli-');
   try {
     const script = fileURLToPath(new URL('../../scripts/mobile-local.mjs', import.meta.url));
     const help = spawnSync(process.execPath, [script, '--help'], { cwd: owned, encoding: 'utf8', timeout: 10000 });
@@ -33,7 +34,7 @@ test('mobile TLS setup makes a scoped certificate, protects keys and never overw
   if (!address) { t.skip('No private LAN interface is connected.'); return; }
   const tool = process.env.LUMEN_OPENSSL_PATH ?? 'openssl';
   if (spawnSync(tool, ['version'], { timeout: 3000 }).status !== 0) { t.skip('OpenSSL is required for local certificate generation.'); return; }
-  const owned = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-mobile-tls-'));
+  const owned = await testTempDir('lumen-mobile-tls-');
   try {
     const settings = await setupMobile({ address, port: 4433 }, owned);
     const loaded = await readMobileSettings(owned);
@@ -52,7 +53,7 @@ test('mobile TLS setup makes a scoped certificate, protects keys and never overw
 });
 
 test('mobile setup refuses disconnected/public IPs before creating files', async () => {
-  const owned = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-mobile-refuse-'));
+  const owned = await testTempDir('lumen-mobile-refuse-');
   try {
     const absent = path.join(owned, 'not-created');
     await assert.rejects(setupMobile({ address: '8.8.8.8', port: 4433 }, absent), /private address/);

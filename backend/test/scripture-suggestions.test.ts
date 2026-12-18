@@ -6,9 +6,10 @@ import path from 'node:path';
 import { WorshipLibrary } from '../src/worship-library.js';
 import { ListeningSessions } from '../src/listening-session.js';
 import { StreamingEvidenceGate } from '../src/streaming-scripture.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 async function createMultiEditionLibrary() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-suggestions-'));
+  const dir = await testTempDir('lumen-suggestions-');
   const library = new WorshipLibrary(path.join(dir, 'worship.db'));
 
   const kjvVerses = [

@@ -7,10 +7,11 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const data = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-pairing-layout-station-'));
-const artifacts = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-pairing-layout-report-'));
+const data = await testTempDir('lumen-pairing-layout-station-');
+const artifacts = await testTempDir('lumen-pairing-layout-report-');
 const port = await new Promise((resolve, reject) => { const s = net.createServer(); s.once('error', reject); s.listen(0, '127.0.0.1', () => { const port = s.address().port; s.close(() => resolve(port)); }); });
 const base = `http://127.0.0.1:${port}`;
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(LUMEN_|VITE_|SUPABASE_|POWERSYNC_|NODE_OPTIONS$)/.test(key)));

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { WorshipLibrary } from '../src/worship-library.js';
 import { getScriptureLexicon } from '../src/scripture-lexicon.js';
+import { testTempDirSync } from '../../scripts/test-temp.mjs';
 
 function add(library: WorshipLibrary, id: string, texts: string[], replace = false) {
   library.importBible({ version: { id, name: id, attribution: 'Synthetic fixture' }, replace,
@@ -43,7 +44,7 @@ test('retained lexicon objects invalidate cached hits and misses after edition r
 });
 
 test('lexicon cache notices edition replacement through another database connection', () => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lumen-lexicon-'));
+  const directory = testTempDirSync('lumen-lexicon-');
   const filename = path.join(directory, 'worship.db');
   const first = new WorshipLibrary(filename), second = new WorshipLibrary(filename);
   try {

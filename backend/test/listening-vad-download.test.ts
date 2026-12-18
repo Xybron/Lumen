@@ -5,9 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import {LISTENING_VAD_MODEL as model} from '../../shared/listening-vad.js';
 import {installListeningVad,verifyListeningVad} from '../../scripts/listening-vad-download.mjs';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 async function directory(t:TestContext){
-  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-vad-download-'));
+  const dir=await testTempDir('lumen-vad-download-');
   t.after(()=>fs.rm(dir,{recursive:true,force:true}));return dir;
 }
 

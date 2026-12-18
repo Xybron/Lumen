@@ -9,9 +9,10 @@ import { randomUUID } from 'node:crypto';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { distribution } from '../../shared/distribution.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('email confirmation and password recovery protect station ownership and sessions', async t => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-recovery-'));
+  const root = await testTempDir('lumen-recovery-');
   process.env.LUMEN_DATA_DIR = root; process.env.LUMEN_DISTRIBUTION = '1';
   const { initDb, getDb } = await import('../src/db.js'); initDb();
   const { DistributionAccess } = await import('../src/distribution-access.js');

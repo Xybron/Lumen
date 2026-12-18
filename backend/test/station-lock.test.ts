@@ -6,13 +6,14 @@ import os from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { acquireStationLock, StationInUseError } from '../src/station-lock.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const nonce = () => randomBytes(24).toString('hex');
 function privateMode(stat: { mode: number }) {
   if (process.platform !== 'win32') assert.equal(stat.mode & 0o777, 0o600);
 }
 async function fixture() {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-station-lease-test-'));
+  const directory = await testTempDir('lumen-station-lease-test-');
   const sentinels = new Map([
     ['production.json', Buffer.from(JSON.stringify({ scenes: ['unchanged'], program: 'camera', mainAudioSourceId: 'preacher', masterMuted: false }))],
     ['broadcast-private.json', Buffer.from(JSON.stringify({ key: 'fixture-not-a-real-key', enabled: false }))],

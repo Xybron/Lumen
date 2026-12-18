@@ -6,6 +6,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { WorshipLibrary } from '../src/worship-library.js';
 import { ensureLyricsSearchIndex, invalidateLyricsSearch, searchLyrics, suggestSongQuery, updateLyricsSearchIndex } from '../src/lyrics-search.js';
+import { testTempDirSync } from '../../scripts/test-temp.mjs';
 
 function library(filename = ':memory:') {
   const library = new WorshipLibrary(filename);
@@ -157,7 +158,7 @@ test('song edits/imports invalidate correction vocabulary and fetch current sect
 });
 
 test('external commits refresh vocabulary while cue changes do not rebuild the cached word index', () => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lumen-lyrics-search-'));
+  const directory = testTempDirSync('lumen-lyrics-search-');
   const filename = path.join(directory, 'worship.db');
   const { library: db } = library(filename);
   let second: WorshipLibrary | undefined;

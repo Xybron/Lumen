@@ -7,9 +7,10 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import type { LocalListener } from '../src/local-listener.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('Notes keeps speech private, checks authorship, deduplicates windows and rejects late stopped results',async t=>{
-  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-notes-http-')),previous=process.env.LUMEN_DATA_DIR;process.env.LUMEN_DATA_DIR=directory;
+  const directory=await testTempDir('lumen-notes-http-'),previous=process.env.LUMEN_DATA_DIR;process.env.LUMEN_DATA_DIR=directory;
   let server:http.Server|undefined,notes:ReturnType<typeof import('../src/notes.js')['createNotes']>|undefined,identity:{close():void}|undefined;
   t.after(async()=>{server?.closeAllConnections();if(server)await new Promise<void>(resolve=>server!.close(()=>resolve()));notes?.close();identity?.close();if(previous===undefined)delete process.env.LUMEN_DATA_DIR;else process.env.LUMEN_DATA_DIR=previous;await fs.rm(directory,{recursive:true,force:true});});
   const {DATA_DIR,CONTENT_FILE}=await import('../src/paths.js');assert.equal(DATA_DIR,directory);

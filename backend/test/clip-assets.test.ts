@@ -9,11 +9,12 @@ import sharp from 'sharp';
 import type { ClipDraft, ClipExport, ClipTimelineItem, ClipWorkspace } from '../../shared/clips.js';
 import type { RecordingStore } from '../src/production-recordings.js';
 import { runClipMedia } from '../src/clip-media.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 // Every identity, original, imported asset, draft and export belongs to this
 // disposable station. The listener uses an OS-assigned local-only port.
 test('private editing imports and timeline drafts retain authentication, revision and live-production boundaries', { timeout: 90_000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-clip-assets-api-'));
+  const directory = await testTempDir('lumen-clip-assets-api-');
   const previousDir = process.env.LUMEN_DATA_DIR;
   process.env.LUMEN_DATA_DIR = directory;
   const { initDb } = await import('../src/db.js');

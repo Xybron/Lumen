@@ -8,9 +8,10 @@ import ffmpeg from 'ffmpeg-static';
 import { ProductionStore } from '../src/production-store.js';
 import { CommandSchema, ProductionSchema } from '../src/production-schema.js';
 import { RecordingStore } from '../src/production-recordings.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 async function fixture() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-production-test-'));
+  const dir = await testTempDir('lumen-production-test-');
   const store = new ProductionStore(dir); await store.init(); return { dir, store };
 }
 
@@ -196,7 +197,7 @@ test('invalid source references, duplicate IDs and arbitrary media paths are rej
 });
 
 test('recording chunks are ordered, retry-idempotent, and marked recoverable after restart', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-recording-test-'));
+  const dir = await testTempDir('lumen-recording-test-');
   const records = new RecordingStore(dir, () => {}); await records.init();
   const recording = await records.create('Sunday service');
   await assert.rejects(records.create('Second writer'), { status: 409 });
@@ -213,7 +214,7 @@ test('recording chunks are ordered, retry-idempotent, and marked recoverable aft
 });
 
 test('finalization reads saved chunks directly and retains them for a retry after a read failure', async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-remux-test-'));
+  const dir = await testTempDir('lumen-remux-test-');
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const source = execFileSync(ffmpeg!, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=160x90:r=5',
     '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '1', '-threads', '1',

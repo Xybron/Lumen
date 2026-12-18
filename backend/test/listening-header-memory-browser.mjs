@@ -11,9 +11,10 @@ import { chromium } from 'playwright-core';
 import { withStationNotes } from './station-notes.mjs';
 import ffmpeg from 'ffmpeg-static';
 import sharp from 'sharp';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-header-memory-'));
+const directory = await testTempDir('lumen-header-memory-');
 const output = path.join(root, 'artifacts/listening-header-memory'); await fs.mkdir(output, { recursive: true });
 const baseline = process.env.LUMEN_BASELINE_FRONTEND;
 const port = await new Promise(resolve => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); }); });

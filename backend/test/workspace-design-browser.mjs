@@ -8,9 +8,10 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-workspace-design-'));
+const dir = await testTempDir('lumen-workspace-design-');
 const port = Number(process.env.LUMEN_DESIGN_TEST_PORT ?? 3421), base = `http://127.0.0.1:${port}`;
 const executablePath = process.env.LUMEN_CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 await new Promise((resolve, reject) => {

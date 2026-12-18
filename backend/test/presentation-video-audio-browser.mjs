@@ -10,9 +10,10 @@ import { chromium } from 'playwright-core';
 import { withStationNotes } from './station-notes.mjs';
 import ffmpeg from 'ffmpeg-static';
 import WebSocket from 'ws';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-slide-audio-'));
+const dir = await testTempDir('lumen-slide-audio-');
 const port = Number(process.env.LUMEN_SLIDE_AUDIO_TEST_PORT ?? 3431);
 const base = `http://127.0.0.1:${port}`;
 await new Promise((resolve, reject) => {

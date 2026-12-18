@@ -8,6 +8,7 @@ import Database from 'better-sqlite3';
 import {WorshipLibrary} from '../src/worship-library.js';
 import {TranscriptReplaySchema,loadReplayLibrary,replayTranscripts,repeatTranscriptReplay,matchesReplayReference,summarizeReplayTimings,type ReplayReference} from '../src/listening-transcript-replay.js';
 import {main as replayCommand} from '../scripts/listening-transcript-replay.js';
+import { testTempDirSync } from '../../scripts/test-temp.mjs';
 
 const verse=(book:number,chapter:number,verse:number,extra:Partial<ReplayReference>={}):ReplayReference=>({book,chapter,verse,accept:'exact',...extra});
 const verses=[{book:43,chapter:3,verse:16,text:'For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.'},{book:43,chapter:3,verse:17,text:'For God sent not his Son into the world to condemn the world; but that the world through him might be saved.'}];
@@ -16,7 +17,7 @@ function fixture(cases:unknown[]){return TranscriptReplaySchema.parse({schemaVer
 const options={version:'KJV',mode:'automatic' as const,followReading:true};
 
 test('database loading copies only canonical text and leaves station data byte-for-byte untouched',t=>{
-  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'lumen-transcript-replay-'));t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+  const directory=testTempDirSync('lumen-transcript-replay-');t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
   const filename=path.join(directory,'station.db'),station=new WorshipLibrary(filename);
   bible(station);bible(station,'OTHER');
   station.command('operator-channel',0,{type:'take',selection:{kind:'scripture',versionId:'KJV',book:43,chapter:3,verse:17}});
@@ -33,7 +34,7 @@ test('database loading copies only canonical text and leaves station data byte-f
 });
 
 test('replay refuses file-backed libraries even when a caller bypasses the snapshot loader',t=>{
-  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'lumen-transcript-replay-'));t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+  const directory=testTempDirSync('lumen-transcript-replay-');t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
   const library=new WorshipLibrary(path.join(directory,'station.db'));t.after(()=>library.close());bible(library);
   assert.throws(()=>replayTranscripts(library,fixture([{id:'no-write',category:'reference',expected:[verse(43,3,16)],turns:[{text:'John 3:16'}]}]),options),/in-memory/);
   assert.equal(library.db.prepare('SELECT count(*) AS count FROM worship_workspaces').get()?.count,0);
@@ -95,7 +96,7 @@ test('invalid corpus IDs, empty scoring, and backwards clocks cannot produce mis
 });
 
 test('CLI preserves existing reports and rejects altered source excerpts before opening a database',async t=>{
-  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'lumen-transcript-replay-'));t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+  const directory=testTempDirSync('lumen-transcript-replay-');t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
   const input=path.join(directory,'cases.json'),database=path.join(directory,'missing-database.db'),out=path.join(directory,'report.json'),source=path.join(directory,'source.txt');
   fs.writeFileSync(out,'frozen earlier evidence');
   await assert.rejects(replayCommand(['--input',input,'--database',database,'--out',out]),/Report exists/);

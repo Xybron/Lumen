@@ -6,9 +6,10 @@ import path from 'node:path';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { WebSocket as Client } from 'ws';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('cue barrier echoes its nonce after caching and forwarding the preceding channel cue', async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-cue-barrier-'));
+  const directory = await testTempDir('lumen-cue-barrier-');
   const previous = process.env.LUMEN_DATA_DIR; process.env.LUMEN_DATA_DIR = directory;
   const { initDb } = await import('../src/db.js'); const db = initDb();
   const { login } = await import('../src/auth.js');

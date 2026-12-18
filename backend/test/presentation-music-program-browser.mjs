@@ -7,8 +7,9 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { withStationNotes } from './station-notes.mjs';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-program-music-'));
+const directory = await testTempDir('lumen-program-music-');
 const port = Number(process.env.LUMEN_MUSIC_TEST_PORT || 3497), base = `http://127.0.0.1:${port}`;
 let server, browser, page, logs = '';
 async function until(fn, label, timeout = 30000) {

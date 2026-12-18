@@ -14,6 +14,7 @@ import {
   prepareTimelineText, timelineDuration, timelineSchema, timelineSourceKey,
   validateTimelineSources, VOICE_FILTER, type ResolvedTimelineSource,
 } from '../src/clip-timeline.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const execute = promisify(execFile);
 const baseItem = (patch: Partial<ClipTimelineItem> = {}): ClipTimelineItem => ({
@@ -128,7 +129,7 @@ test('clean voice touches only the sermon recording, and even loudness replaces 
 });
 
 test('text preparation escapes markup, wraps text and writes only worker-private bounded PNGs', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-timeline-text-'));
+  const directory = await testTempDir('lumen-timeline-text-');
   try {
     const textItem = baseItem({ id: 'text_safe', name: 'Text', kind: 'text', source: undefined, text: '<span>Do not execute & render this</span>\nSecond line', width: .5, height: .2 });
     const document: ClipTimeline = { version: 1, background: '#000000', tracks: [{ id: 'track_text', name: 'Text', kind: 'text', hidden: false, muted: false, locked: false, items: [textItem] }] };
@@ -146,7 +147,7 @@ test('text preparation escapes markup, wraps text and writes only worker-private
 });
 
 test('real FFmpeg exports a text-only portrait project and delayed colour framing without a media audio stream', { timeout: 60_000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-timeline-title-'));
+  const directory = await testTempDir('lumen-timeline-title-');
   try {
     const title = baseItem({ id: 'title_text', kind: 'text', name: 'Title', source: undefined, text: 'Lumen < & >', durationMs: 500, startMs: 250, width: .5, height: .25, x: .25, y: .25, background: '#ff00ff', fontSize: 60 });
     const document: ClipTimeline = { version: 1, background: '#002200', tracks: [{ id: 'track_title', name: 'Titles', kind: 'text', muted: false, hidden: false, locked: false, items: [title] }] };
@@ -166,7 +167,7 @@ test('real FFmpeg exports a text-only portrait project and delayed colour framin
 
 test('real FFmpeg timeline render preserves reordered cuts, alpha overlays, silent gaps and separately mixed audio', { timeout: 90_000 }, async () => {
   assert.ok(ffmpeg);
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-timeline-render-'));
+  const directory = await testTempDir('lumen-timeline-render-');
   try {
     const red = path.join(directory, 'red.mp4'), blue = path.join(directory, 'blue.mp4'), image = path.join(directory, 'overlay.png'), output = path.join(directory, 'edited.mp4');
     await runClipMedia(['-hide_banner', '-nostdin', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=160x90:r=30:d=2', '-f', 'lavfi', '-i', 'sine=f=440:r=48000:d=2', '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-threads', '1', '-c:a', 'aac', red], 15_000).result;

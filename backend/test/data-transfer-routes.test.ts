@@ -7,10 +7,11 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import express from 'express';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('aborted binary archive uploads release the transfer gate and leave the station unchanged', { timeout: 20_000 }, async t => {
   // Load every station-path consumer only after redirecting it to this fixture.
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-transfer-routes-'));
+  const dir = await testTempDir('lumen-transfer-routes-');
   const previous = process.env.LUMEN_DATA_DIR;
   process.env.LUMEN_DATA_DIR = dir;
   let server: http.Server | undefined;

@@ -7,6 +7,7 @@ import { ProductionStore } from '../src/production-store.js';
 import { initialProduction, ProductionSchema } from '../src/production-schema.js';
 import { programChannelLayer, programChannelVisible } from '../../shared/program-channel.js';
 import type { ProductionState, SceneLayer, StudioSource } from '../../shared/production.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const channel={id:'scripture',name:'Scripture'};
 const allowed=()=>{};
@@ -24,7 +25,7 @@ function base():ProductionState {
   return state;
 }
 async function fixture(t:{after:(fn:()=>Promise<void>)=>void},state=base()) {
-  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-channel-program-'));
+  const dir=await testTempDir('lumen-channel-program-');
   t.after(()=>fs.rm(dir,{recursive:true,force:true}));
   await fs.writeFile(path.join(dir,'production.json'),JSON.stringify(state));
   const broadcasts:ProductionState[]=[];

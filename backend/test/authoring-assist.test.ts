@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { AuthoringAssist, cleanLyrics, textAIKey } from '../src/authoring-assist.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const response = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
 const completion = (value: unknown, finish_reason = 'stop') => response({ choices: [{ finish_reason, message: { content: JSON.stringify(value) } }] });
@@ -153,7 +154,7 @@ test('OpenAI credentials remain on the server and use non-stored JSON completion
   await service.cleanup('notes', 'note', 'clean'); assert.equal(sent.store, false); assert.equal(sent.response_format.type, 'json_object');
 });
 test('text credential lookup honors environment and station config without loading unrelated variables', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-authoring-key-'));
+  const dir = await testTempDir('lumen-authoring-key-');
   try { const file = path.join(dir, '.env'); await fs.writeFile(file, 'OPENAI_API_KEY=synthetic-file-key\nUNRELATED_KEY=not-loaded');
     assert.equal(await textAIKey({}, [file]), 'synthetic-file-key');
     assert.equal(await textAIKey({ OPENAI_API_KEY: 'synthetic-env-key' }, [file]), 'synthetic-env-key');

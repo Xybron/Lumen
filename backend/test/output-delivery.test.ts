@@ -12,6 +12,7 @@ import { WebSocket } from 'ws';
 import { ProductionHub } from '../src/production-hub.js';
 import { createOutputDelivery, type OutputDeliveryStatus } from '../src/output-delivery.js';
 import { initialProduction } from '../src/production-schema.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 class Engine extends EventEmitter {
   readyState = WebSocket.OPEN;
@@ -37,7 +38,7 @@ async function socket(url: string, auth?: unknown, origin?: string) {
 }
 
 test('output gateway provides capability-scoped media signaling without exposing station APIs or metadata', { timeout: 20000 }, async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-output-delivery-'));
+  const dir = await testTempDir('lumen-output-delivery-');
   const production = initialProduction();
   production.sources.push({ id: 'private-camera', name: 'Private camera name', kind: 'camera', loop: false, audio: { volume: 1, muted: false, mode: 'always', delayMs: 0 } });
   const productionFile = path.join(dir, 'production.json'), keysFile = path.join(dir, 'saved-keys.json');

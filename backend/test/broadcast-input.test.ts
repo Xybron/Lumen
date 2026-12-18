@@ -7,6 +7,7 @@ import path from 'node:path';
 import { writeBroadcastInput } from '../src/broadcast-input.js';
 import { createBroadcastHealth } from '../src/broadcast-health.js';
 import type { BroadcastIncident } from '../../shared/broadcast.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('a busy encoder that is still producing media can finish a write beyond the old eight-second cutoff', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 1000 });
@@ -41,7 +42,7 @@ test('closed encoder pipes and full queues have distinct bounded failures', asyn
 });
 
 test('last stream failure survives restart with bounded, private diagnostics and no arbitrary fields', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-stream-health-'));
+  const directory = await testTempDir('lumen-stream-health-');
   const incident: BroadcastIncident = { at: new Date().toISOString(), reason: 'input-stalled', encoder: 'worker-h264', encoderFailure: 'unknown',
     profile: '720p', destinations: 3, queuedBytes: 4096, pendingInputBytes: 4096, maxInputWaitMs: 8000, inputAgeMs: 8000, outputAgeMs: 8000 };
   try {

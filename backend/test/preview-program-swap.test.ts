@@ -6,9 +6,10 @@ import path from 'node:path';
 import { ProductionStore } from '../src/production-store.js';
 import { CommandSchema } from '../src/production-schema.js';
 import type { ProductionState, StudioSource } from '../../shared/production.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 async function fixture() {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-preview-swap-'));
+  const dir = await testTempDir('lumen-preview-swap-');
   const store = new ProductionStore(dir);
   await store.init();
   return { dir, store };
@@ -145,7 +146,7 @@ test('stale, missing-scene and failed cue snapshots cannot partially exchange Pr
 });
 
 test('a delayed cue snapshot publishes the new Program and outgoing Preview together', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-preview-swap-gates-'));
+  const dir = await testTempDir('lumen-preview-swap-gates-');
   const events: ProductionState[] = [];
   let hold = false;
   let release!: (gates: NonNullable<ProductionState['programCueGates']>) => void;

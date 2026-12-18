@@ -8,9 +8,10 @@ import express from 'express';
 import WebSocket from 'ws';
 import type {AssemblyTurn} from '../src/assemblyai-stream.js';
 import type {RelayHandle} from '../src/ws.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('explicit channel links gate matching, auto publish and source lifetime',async t=>{
- const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lumen-listening-links-'));process.env.LUMEN_DATA_DIR=directory;
+ const directory=await testTempDir('lumen-listening-links-');process.env.LUMEN_DATA_DIR=directory;
  const {CONTENT_FILE}=await import('../src/paths.js');
  const {initDb}=await import('../src/db.js'),db=initDb();
  const {login}=await import('../src/auth.js');

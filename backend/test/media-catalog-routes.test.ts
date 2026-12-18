@@ -6,9 +6,10 @@ import path from 'node:path';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('Media routes enforce author access and legacy deletion cannot bypass presentation usage', async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-media-catalog-http-'));
+  const dir = await testTempDir('lumen-media-catalog-http-');
   const previous = process.env.LUMEN_DATA_DIR; process.env.LUMEN_DATA_DIR = dir;
   let server: http.Server | undefined, identity: { close(): void } | undefined, clips: { close(): Promise<void> } | undefined;
   t.after(async () => {

@@ -6,9 +6,10 @@ import path from 'node:path';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('media deletion preserves referenced background files including a MOV converted companion', async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-media-delete-'));
+  const dir = await testTempDir('lumen-media-delete-');
   const previous = process.env.LUMEN_DATA_DIR;
   process.env.LUMEN_DATA_DIR = dir;
   let server: http.Server | undefined, identity: { close(): void } | undefined;

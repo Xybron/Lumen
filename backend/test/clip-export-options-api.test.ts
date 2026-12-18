@@ -8,9 +8,10 @@ import express from 'express';
 import type { ClipExport, ClipExportOptions, ClipWorkspace } from '../../shared/clips.js';
 import type { RecordingStore } from '../src/production-recordings.js';
 import { clipExportProfile, runClipMedia } from '../src/clip-media.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('export options are validated immutable jobs with private format-correct downloads and legacy defaults', { timeout: 60_000 }, async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-export-options-api-')), previous = process.env.LUMEN_DATA_DIR;
+  const directory = await testTempDir('lumen-export-options-api-'), previous = process.env.LUMEN_DATA_DIR;
   process.env.LUMEN_DATA_DIR = directory;
   const { initDb } = await import('../src/db.js'); const database = initDb();
   const { createUser, login } = await import('../src/auth.js'); const { createClips } = await import('../src/clips.js');

@@ -9,9 +9,10 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { withStationNotes } from './station-notes.mjs';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-documents-browser-'));
+const directory = await testTempDir('lumen-documents-browser-');
 const port = Number(process.env.LUMEN_DOCUMENT_TEST_PORT || 3515), base = `http://127.0.0.1:${port}`;
 const converter = process.env.LUMEN_SOFFICE_PATH || path.join(root, 'desktop/build/resources/documents/LibreOffice.app/Contents/MacOS/soffice');
 await fs.access(converter);

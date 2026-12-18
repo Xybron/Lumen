@@ -18,13 +18,14 @@ import { ProductionStore } from '../src/production-store.js';
 import { RecordingStore } from '../src/production-recordings.js';
 import { ProductionDataTransfer } from '../src/production-data-transfer.js';
 import { defaultRecapDesign } from '../../shared/recap.js';
+import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const none = { bibles: [], songs: [], presentations: [], notes: [], media: [], scenes: [], recordings: [], setlists: [], clips: [], settings: false };
 const selection = { ...none, notes: ['notes-deck'] };
 const image = 'media/backgrounds/private-draft.png';
 const now = '2026-12-03T00:00:00.000Z';
 async function fixture() {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-notes-transfer-'));
+  const root = await testTempDir('lumen-notes-transfer-');
   const library = new WorshipLibrary(path.join(root, 'worship.db')), notes = new NotesStore(path.join(root, 'notes.db'));
   const content = ContentSchema.parse({ version: 2, updatedAt: now, settings: {}, playlists: [], channels: [], sources: [], destinations: [{ id: 'screen', kind: 'screen', label: 'Existing screen' }], routes: [], music: {}, program: {} });
   await fs.writeFile(path.join(root, 'content.json'), JSON.stringify(content));
