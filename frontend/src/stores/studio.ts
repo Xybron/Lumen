@@ -11,6 +11,7 @@ import { animationFromPreset, cloneAnimation } from '@/lib/studio/animation';
 import { textPaddingForLayer, type TextPaddingInsets } from '@/lib/studio/text-padding';
 import { avoidedCameraFormat, openDeviceCapture, type InputSelection } from '@/lib/studio/device-capture';
 import { InputHealthMonitor, type InputHealthSample, type InputHealthWarning } from '@/lib/studio/input-health';
+import { canOpenPrivacySettings, microphoneAccess, openMicrophoneSettings, privacySettingsLabel } from '@/lib/studio/media-access';
 import { inputVideoPolicy } from '@/lib/studio/output-encoding';
 import { arrangeLayers, layerAlignment, layerPreset, nudgeLayerGeometry, reorderLayers, type LayerAlignment, type LayerArrangeAction, type LayerPreset } from '@/lib/studio/layer-layout';
 import { notesLayerPreset } from '@/lib/studio/notes-layout';
@@ -37,19 +38,27 @@ export const useStudioStore = defineStore('studio', () => {
   const connectedSources = ref<string[]>([]);
   const captures = new Map<string, { stream: MediaStream; peer: StudioPeer | null; preferredCodecFailed?: boolean }>();
   const signal = new StudioSignal();
-  // Frame-rate health of the cameras this window captures (see input-health.ts).
+  // Frame-rate and sound health of the inputs this window captures (see input-health.ts).
   const inputHealth = shallowRef<Record<string, InputHealthSample>>({});
   const inputWarnings = shallowRef<Record<string, InputHealthWarning>>({});
   const inputMonitor = new InputHealthMonitor({
     inputs: () => [...captures].map(([id, capture]) => ({ id, stream: capture.stream, peer: capture.peer,
       avoided: avoidedCameraFormat(capture.stream.getVideoTracks()[0]) })),
     cameraName: id => { const source = state.value?.sources.find(item => item.id === id); return source?.kind === 'camera' ? source.name : undefined; },
+    // Presentation music is silent whenever it is paused; screens may share no sound.
+    soundName: id => {
+      const source = state.value?.sources.find(item => item.id === id);
+      return source && id !== presentationMusicId && ['camera', 'microphone'].includes(source.kind) ? source.name : undefined;
+    },
+    microphoneAccess,
     onUpdate: (samples, warnings) => {
       inputHealth.value = samples;
       // The source list re-renders only when a warning actually changes.
       if (JSON.stringify(warnings) !== JSON.stringify(inputWarnings.value)) inputWarnings.value = warnings;
     },
-    onNewWarning: (id, warning) => toast.warning(warning.label, { id: `input-health-${id}`, description: warning.message, duration: 20_000 }),
+    onNewWarning: (id, warning) => toast.warning(warning.label, { id: `input-health-${id}`, description: warning.message, duration: 20_000,
+      ...(warning.action === 'microphone-settings' && canOpenPrivacySettings()
+        ? { action: { label: privacySettingsLabel(navigator.platform), onClick: () => { void openMicrophoneSettings(); } } } : {}) }),
   });
   const identity = useIdentityStore();
   // Socket permissions are captured at connection time. Refresh them when the

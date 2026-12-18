@@ -47,3 +47,11 @@ test('a report still copies when the engine cannot be reached', () => {
   assert.deepEqual(report.cameras, [{ name: 'Camera' }]);
   assert.deepEqual(report.screens, []);
 });
+
+test('measured microphones appear with the sound this computer sent; unmeasured music does not', () => {
+  const report = buildHealthReport({ renderer: null, lastStreamFailure: null, outputs: [], destinations: [],
+    sources: [{ id: 'mic', name: 'RODECaster audio', kind: 'microphone' }, { id: 'lumen_presentation_music', name: 'Presentation music', kind: 'microphone' }],
+    local: { mic: { audioLevel: 0, microphoneAccess: 'denied' } },
+    warnings: { mic: { kind: 'microphone-blocked', label: 'Windows is blocking the microphone', hint: '', message: 'Blocked.', action: 'microphone-settings' } } });
+  assert.deepEqual(report.microphones, [{ name: 'RODECaster audio', warning: 'Blocked.', thisComputer: { audioLevel: 0, microphoneAccess: 'denied' } }]);
+});

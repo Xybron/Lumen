@@ -15,6 +15,7 @@ import { mediaAccept, mediaAssetUrl, mediaDisplayName, mediaFileLabel, mediaExte
 import { cloneSlideshowConfig, createDefaultSlideshowConfig } from '@/lib/studio/slideshow';
 import { avoidedCameraFormat, inputCaptureError, openDeviceCapture, type InputSelection } from '@/lib/studio/device-capture';
 import { inputHealthWarning } from '@/lib/studio/input-health';
+import { accessBlocked, canOpenPrivacySettings, microphoneAccess, microphoneSettingsSteps, openMicrophoneSettings, privacySettingsLabel } from '@/lib/studio/media-access';
 import { CameraPreviewCapture } from '@/lib/studio/camera-preview';
 import { useContentStore } from '@/stores/content';
 import { useStudioStore } from '@/stores/studio';
@@ -173,6 +174,24 @@ watch(videoDevice, () => {
 watch([videoDevice, audioDevice, withAudio, resolution, frameRate], () => {
   if (!initializing.value && open.value && kind.value === 'camera' && !adding.value && (videoDevice.value || cameraWanted.value)) void startCameraPreview();
 }, { flush: 'post' });
+// macOS asks before the first recording; Windows asks nothing and, with its
+// switch off, hands Lumen silence. Say so while the operator chooses the input.
+const platform = navigator.platform;
+const wantsMicrophone = computed(() => open.value && (kind.value === 'microphone' || (kind.value === 'camera' && withAudio.value)));
+const microphoneBlocked = ref(false);
+async function checkMicrophoneAccess() {
+  const blocked = accessBlocked(await microphoneAccess());
+  microphoneBlocked.value = wantsMicrophone.value && blocked;
+}
+watch(wantsMicrophone, (wanted, _previous, cleanup) => {
+  microphoneBlocked.value = false;
+  if (!wanted) return;
+  void checkMicrophoneAccess();
+  // The operator may turn the switch on in Settings and come straight back.
+  window.addEventListener('focus', checkMicrophoneAccess);
+  cleanup(() => window.removeEventListener('focus', checkMicrophoneAccess));
+}, { immediate: true });
+const microphoneBlockedMessage = computed(() => `${/Win/i.test(platform) ? 'Windows' : 'macOS'} is blocking microphone access, so this input would be silent. ${microphoneSettingsSteps(platform)}.`);
 watch([videoMissing, audioMissing], ([video, audio]) => {
   if (initializing.value || !cameraWanted.value || kind.value !== 'camera') return;
   if (video || audio) stopCameraPreview(false);
@@ -702,6 +721,7 @@ async function saveProperties() {
                 <label v-if="kind === 'microphone' || (kind === 'camera' && withAudio)" class="studio-field">Audio device<select v-model="audioDevice" aria-label="Audio device" :disabled="adding || accessingDevices"><option value="">Default audio input</option><option v-if="audioDevice && !audioInputs.some(device => device.deviceId === audioDevice)" :value="audioDevice" disabled>{{ audioMissing ? 'Audio device disconnected' : 'Saved audio input' }}</option><option v-for="(device, i) in audioInputs" :key="device.deviceId" :value="device.deviceId">{{ device.label || 'Audio input ' + (i + 1) }}</option></select></label>
                 <div v-if="kind === 'microphone'" class="source-device-actions"><button type="button" class="s-button" :disabled="adding || accessingDevices" @click="enableDevices"><SkeletonIndicator v-if="accessingDevices" />{{ accessingDevices ? 'Requesting access…' : 'Enable device access' }}</button><button type="button" class="source-small-icon" aria-label="Refresh devices" title="Refresh devices" :disabled="adding || accessingDevices || refreshingDevices" @click="refreshDevices"><SkeletonIndicator v-if="refreshingDevices" /><RefreshCw v-else :size="13" /></button></div>
                 <Notice v-if="videoMissing || audioMissing || deviceAccessError || deviceError" class="source-form-error" :message="videoMissing || audioMissing ? 'Device disconnected. Reconnect it or choose another.' : deviceAccessError || deviceError" />
+                <Notice v-if="wantsMicrophone && microphoneBlocked" tone="warning" class="source-form-error" data-testid="source-microphone-blocked" :message="microphoneBlockedMessage"><template v-if="canOpenPrivacySettings()" #actions><button type="button" class="lumen-notice-link" @click="openMicrophoneSettings()">{{ privacySettingsLabel(platform) }}</button></template></Notice>
                 <details class="source-connection-help">
                   <summary><CircleHelp :size="13" />{{ kind === 'channel' ? 'About channel sources' : 'Connection help' }}</summary>
                   <div v-if="kind === 'camera'"><p>Camera HDMI → capture card → USB.</p><p>Auto prefers 1080p at 30 fps. The preview shows the delivered format; available resolution and frame-rate combinations depend on the device.</p><p>Allow camera access in browser and system settings. Install the card’s driver if it is missing.</p><p>Unexpected background on Mac? In the menu bar’s Video menu, turn off Background for your browser.</p><p>For HDMI audio, choose the card’s audio input. Keep this tab open during your production.</p></div>

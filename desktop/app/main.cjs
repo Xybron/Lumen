@@ -13,6 +13,7 @@ const { registerProductionTelemetry } = require('./production-telemetry.cjs');
 const { validateSmokeDirectory } = require('./smoke-directory.cjs');
 const { createScreenPicker } = require('./screen-picker.cjs');
 const { createMacScreenSources } = require('./mac-screen-sources.cjs');
+const { createMediaAccess } = require('./media-access.cjs');
 
 app.setName('Lumen');
 // A minimized operator window must not lower the process priority of live
@@ -143,8 +144,14 @@ function configurePermissions(desktopSession) {
   screenPicker = createScreenPicker({ BrowserWindow, desktopCapturer: captureSources, ipcMain, systemPreferences, shell, log });
   desktopSession.setPermissionCheckHandler((contents, permission, requestingOrigin, details) =>
     !!contents && canGrantPermission(permission, details.requestingUrl || requestingOrigin, contents.getURL(), origin));
+  const mediaAccess = createMediaAccess({ systemPreferences, shell, ipcMain, trustedSender, log });
   desktopSession.setPermissionRequestHandler((contents, permission, callback, details) => {
     if (!canGrantPermission(permission, details.requestingUrl, contents.getURL(), origin)) return callback(false);
+    // Windows never asks; with its switch off the input opens but stays silent.
+    // The operator windows explain that; this line keeps it in desktop.log.
+    if (permission === 'media' && process.platform === 'win32' && details.mediaTypes?.includes('audio') && mediaAccess.blocked('microphone')) {
+      log('[desktop] Windows privacy settings block microphone access for desktop apps; audio inputs will be silent.\n');
+    }
     if (permission !== 'media' || process.platform !== 'darwin' || smokeDirectory) return callback(true);
     const kinds = (details.mediaTypes || []).filter(kind => kind === 'audio' || kind === 'video');
     void Promise.all(kinds.map(kind => systemPreferences.askForMediaAccess(kind === 'video' ? 'camera' : 'microphone')))

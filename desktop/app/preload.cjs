@@ -27,6 +27,12 @@ contextBridge.exposeInMainWorld('lumenProduction', {
   memory: () => ipcRenderer.invoke('lumen:production:memory'),
 });
 
+// The operating system's camera/microphone privacy switch, and its settings page.
+contextBridge.exposeInMainWorld('lumenMediaAccess', {
+  status: kind => ipcRenderer.invoke('lumen:media-access', { kind }),
+  openSettings: kind => ipcRenderer.invoke('lumen:media-access', { kind, action: 'open-settings' }),
+});
+
 // Only trusted clicks open external links; programmatic navigation is denied.
 function externalClick(event) {
   if (!event.isTrusted || event.defaultPrevented || event.button > 1) return;

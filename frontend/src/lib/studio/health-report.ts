@@ -61,6 +61,12 @@ export function buildHealthReport(input: HealthReportInput) {
     thisComputer: input.local[source.id] && compact({ ...input.local[source.id] }),
     engineReceived: received(peers.find(peer => peer.key === `in:${source.id}`)),
   }));
+  // Microphones this window measures; presentation music is never sampled.
+  const microphones = input.sources.filter(source => source.kind === 'microphone' && input.local[source.id]).map(source => compact({
+    name: source.name,
+    warning: input.warnings[source.id]?.message,
+    thisComputer: compact({ ...input.local[source.id] }),
+  }));
   const outputName = (id: string) => input.outputs.find(output => output.id === id)?.name ?? id;
   const screens = peers.filter(peer => peer.key.startsWith('out:')).map(peer => ({ screen: outputName(peer.key.slice(4)), ...sent(peer) }));
   return {
@@ -71,6 +77,7 @@ export function buildHealthReport(input: HealthReportInput) {
       lastPauseAt: when(timing.lastPauseAt), longestDrawMs: timing.longestDrawMs, slowDraws: timing.slowDraws, lastSlowDrawAt: when(timing.lastSlowDrawAt) }),
     engineReachable: !!renderer,
     cameras,
+    microphones,
     screens,
     pinnedScreens: input.outputs.map(output => compact({ name: output.name, mode: output.mode, blanked: output.blanked })),
     renderedOutputs: renderer?.renderedOutputs,

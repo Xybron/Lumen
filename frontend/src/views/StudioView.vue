@@ -51,6 +51,7 @@ import { animationTotalMs } from '@/lib/studio/animation';
 import { sceneShortcutSurfaceBlocked } from '@/lib/studio/scene-shortcuts';
 import { describeMainAudioStatus } from '@/lib/studio/main-audio-status';
 import { audioMeterPercent } from '@/lib/studio/audio-meter';
+import { canOpenPrivacySettings, openMicrophoneSettings, privacySettingsLabel } from '@/lib/studio/media-access';
 import { mediaReturnPath } from '@/lib/media-navigation';
 import type { StudioSource, StudioScene } from '../../../shared/production';
 import '@/styles/studio.css';
@@ -58,6 +59,7 @@ import '@/styles/workspaces.css';
 import { Notice } from '@/components/ui/notice';
 
 const studio = useStudioStore(), identity = useIdentityStore(), content = useContentStore(), router = useRouter();
+const platform = navigator.platform;
 const programLinks = computed(() => sceneProgramLinks(studio.state, content.channels));
 const pinnedScreens = computed(() => sceneScreens(studio.state, !!studio.saving));
 async function linkScene(scene: StudioScene, channelId: string, link: boolean) {
@@ -558,7 +560,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
               <button v-if="source.id !== 'lumen_presentation_music' && ['camera', 'screen', 'microphone'].includes(source.kind)" class="source-connect" @click="studio.connectedSources.includes(source.id) ? studio.disconnectSource(source.id) : connect(source)">{{ studio.connectedSources.includes(source.id) ? 'Disconnect' : 'Connect' }}</button>
               <button class="s-icon" :aria-label="'Properties for ' + source.name" title="Source properties" @click="editSourceDialog(source)"><Settings2 :size="14" /></button>
               <button class="s-icon" title="Remove source" :aria-label="'Remove ' + source.name" @click="deleteSource(source)"><Trash2 :size="12" /></button>
-              <div v-if="studio.inputWarnings[source.id]" class="audio-main-warning source-health-warning" data-testid="source-frame-rate-warning" role="status" :title="studio.inputWarnings[source.id].message"><AlertCircle :size="12" /><span>{{ studio.inputWarnings[source.id].hint }}</span><button @click="editSourceDialog(source)">Source settings</button></div>
+              <div v-if="studio.inputWarnings[source.id]" class="audio-main-warning source-health-warning" data-testid="source-frame-rate-warning" role="status" :title="studio.inputWarnings[source.id].message"><AlertCircle :size="12" /><span>{{ studio.inputWarnings[source.id].hint }}</span><button v-if="studio.inputWarnings[source.id].action === 'microphone-settings' && canOpenPrivacySettings()" data-testid="source-microphone-settings" @click="openMicrophoneSettings()">{{ privacySettingsLabel(platform) }}</button><button @click="editSourceDialog(source)">Source settings</button></div>
             </div>
           </div>
         </section>

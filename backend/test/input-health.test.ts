@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { InputHealthMonitor, InputHealthTracker, inputHealthWarning, readPublisherVideoStats, type InputHealthSample, type InputHealthWarning } from '../../frontend/src/lib/studio/input-health.js';
+import { InputHealthMonitor, InputHealthTracker, inputHealthWarning, publisherAudioTotals, readPublisherVideoStats, soundHealthWarning, type InputHealthSample, type InputHealthWarning } from '../../frontend/src/lib/studio/input-health.js';
 
 test('a slow camera names its frame rate and size and asks for a direct USB 3 connection', () => {
   const warning = inputHealthWarning('RODECaster', { width: 1920, height: 1080, formatFps: 5, cameraFps: 4.6 });
@@ -86,5 +86,98 @@ test('the monitor samples only cameras, announces each problem once and stops wi
     monitor.ensureRunning();
     await monitor.sample();
     assert.deepEqual(last, { samples: {}, warnings: {} });
+  } finally { monitor.stop(); }
+});
+
+test('a silent input names the likely Windows causes, and a blocked switch names the exact setting', () => {
+  const silent = soundHealthWarning('RODECaster', { audioLevel: 0 }, 'Win32');
+  assert.equal(silent?.kind, 'silent');
+  assert.equal(silent?.label, 'No sound from this input');
+  assert.match(silent!.message, /RODECaster is connected, but Lumen receives complete silence from it/);
+  assert.match(silent!.message, /Stereo, Multitrack or Chat, choose another one in Source settings/);
+  assert.match(silent!.message, /Windows Sound settings/);
+  assert.equal(silent?.action, undefined);
+  const blocked = soundHealthWarning('RODECaster', { audioLevel: 0, microphoneAccess: 'denied' }, 'Win32');
+  assert.equal(blocked?.kind, 'microphone-blocked');
+  assert.equal(blocked?.label, 'Windows is blocking the microphone');
+  assert.equal(blocked?.action, 'microphone-settings');
+  assert.match(blocked!.message, /Privacy & security › Microphone, turn on Microphone access and Let desktop apps access your microphone/);
+  assert.equal(soundHealthWarning('Mic', { audioLevel: 0, microphoneAccess: 'restricted' }, 'Win32')?.kind, 'microphone-blocked', 'A computer-wide block counts');
+  assert.match(soundHealthWarning('Mic', { audioLevel: 0, microphoneAccess: 'denied' }, 'MacIntel')!.message, /System Settings › Privacy & Security › Microphone, turn on Lumen/);
+  assert.match(soundHealthWarning('Mic', { audioLevel: 0 }, 'MacIntel')!.message, /System Settings › Sound › Input/);
+  assert.equal(soundHealthWarning('Mic', { audioLevel: 0, microphoneAccess: 'granted' }, 'Win32')?.kind, 'silent');
+  assert.equal(soundHealthWarning('Mic', { audioLevel: 0.0001 }, 'Win32'), null, 'A noise floor is sound');
+  assert.equal(soundHealthWarning('Mic', {}, 'Win32'), null, 'An unmeasured input is not silent');
+});
+
+test('pauses never warn, a blocked switch warns at once, sound clears at once and outranks a slow camera', () => {
+  const tracker = new InputHealthTracker('Win32');
+  for (let i = 0; i < 3; i++) assert.equal(tracker.update('m', 'Mic', { audioLevel: 0 }), null, `silent sample ${i + 1} is a pause`);
+  assert.equal(tracker.update('m', 'Mic', { audioLevel: 0 })?.kind, 'silent');
+  assert.equal(tracker.update('m', 'Mic', {})?.kind, 'silent', 'A sample without a measurement keeps the verdict');
+  assert.equal(tracker.update('m', 'Mic', { audioLevel: 0.2 }), null, 'The first sound clears it');
+  assert.equal(tracker.update('b', 'Mic', { audioLevel: 0, microphoneAccess: 'denied' })?.kind, 'microphone-blocked');
+  tracker.forgetSound('b');
+  assert.equal(tracker.update('b', 'Mic', {}), null, 'An input with no sound to measure carries no verdict');
+  const slowAndSilent: InputHealthSample = { formatFps: 5, audioLevel: 0, microphoneAccess: 'denied' };
+  assert.equal(tracker.update('c', 'Cam', slowAndSilent)?.kind, 'microphone-blocked');
+  assert.equal(tracker.update('c', 'Cam', { formatFps: 5, audioLevel: 0.3 })?.kind, 'camera', 'The camera warning remains once sound returns');
+  assert.equal(inputHealthWarning('Cam', { formatFps: 5, audioLevel: 0 }, 'Win32')?.kind, 'silent');
+});
+
+test('audio sender statistics give running sound totals and stay undefined without them', () => {
+  const report = new Map<string, Record<string, unknown>>([
+    ['video', { type: 'media-source', kind: 'video', framesPerSecond: 30 }],
+    ['audio', { type: 'media-source', kind: 'audio', audioLevel: 0.1, totalAudioEnergy: 0.25, totalSamplesDuration: 12.5 }],
+  ]) as unknown as RTCStatsReport;
+  assert.deepEqual(publisherAudioTotals(report), { energy: 0.25, duration: 12.5 });
+  assert.equal(publisherAudioTotals(new Map([['audio', { type: 'media-source', kind: 'audio' }]]) as unknown as RTCStatsReport), undefined);
+});
+
+function fakeSoundInput(totals: () => { energy: number; duration: number }) {
+  const track = { readyState: 'live' };
+  const stream = { getVideoTracks: () => [], getAudioTracks: () => [track] } as unknown as MediaStream;
+  const pc = { connectionState: 'connected', getStats: async () => {
+    const { energy, duration } = totals();
+    return new Map([['a', { type: 'media-source', kind: 'audio', totalAudioEnergy: energy, totalSamplesDuration: duration }]]);
+  } } as unknown as RTCPeerConnection;
+  return { stream, pc };
+}
+
+test('the monitor hears silence from published inputs, reads the microphone switch only then, and skips music', async () => {
+  let energy = 0, duration = 0, accessReads = 0, access: 'granted' | 'denied' = 'granted';
+  const mic = fakeSoundInput(() => ({ energy, duration: duration += 2 }));
+  const music = fakeSoundInput(() => ({ energy: 0, duration: duration }));
+  const inputs = [{ id: 'mic', stream: mic.stream, peer: { pc: mic.pc } }, { id: 'music', stream: music.stream, peer: { pc: music.pc } }];
+  const announced: string[] = [];
+  let last: { samples: Record<string, InputHealthSample>; warnings: Record<string, InputHealthWarning> } | undefined;
+  const monitor = new InputHealthMonitor({ inputs: () => inputs, cameraName: () => undefined, platform: 'Win32',
+    soundName: id => id === 'mic' ? 'RODECaster' : undefined,
+    microphoneAccess: async () => { accessReads++; return access; },
+    onUpdate: (samples, warnings) => { last = { samples, warnings }; }, onNewWarning: (id, warning) => announced.push(`${id}:${warning.kind}`), intervalMs: 60_000 });
+  try {
+    await monitor.sample();
+    assert.deepEqual(last!.samples, { mic: {} }, 'The first reading is only a baseline; music is not checked');
+    assert.equal(accessReads, 0);
+    for (let i = 0; i < 4; i++) await monitor.sample();
+    assert.equal(last!.samples.mic.audioLevel, 0);
+    assert.equal(last!.samples.mic.microphoneAccess, 'granted');
+    assert.deepEqual(announced, ['mic:silent']);
+    energy += 2 * 0.04; // RMS 0.2 over two seconds
+    await monitor.sample();
+    assert.equal(last!.samples.mic.audioLevel, 0.2);
+    assert.deepEqual(last!.warnings, {});
+    const reads = accessReads;
+    await monitor.sample();
+    assert.equal(accessReads, reads + 1, 'Silence reads the switch again');
+    energy += 2 * 0.04; await monitor.sample();
+    assert.equal(accessReads, reads + 1, 'Sound does not read the switch');
+    access = 'denied';
+    await monitor.sample();
+    assert.equal(last!.warnings.mic.kind, 'microphone-blocked', 'A blocked switch is reported at the first silent sample');
+    assert.deepEqual(announced, ['mic:silent', 'mic:microphone-blocked']);
+    inputs[0] = { id: 'mic', stream: mic.stream, peer: null };
+    await monitor.sample();
+    assert.deepEqual(last!.warnings, {}, 'Nothing is claimed while the input cannot reach the engine');
   } finally { monitor.stop(); }
 });
