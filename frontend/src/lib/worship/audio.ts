@@ -141,6 +141,11 @@ export function monitorListeningInput(deviceId:string,onEnded:()=>void,options:L
   return openListeningInput(deviceId,()=>{},onEnded,options);
 }
 
+/** Ten seconds of 16 kHz 16-bit mono PCM. A busy station or a brief network
+ * stall queues audio rather than ending listening; the provider accepts the
+ * backlog at about 1.25x real time, so recognition lags and then catches up. */
+export const STREAMING_BACKLOG_LIMIT_BYTES=320000;
+
 /** Continuous, non-overlapping 100 ms PCM packets for cloud streaming. */
 export function captureStreaming(deviceId:string,onPacket:(pcm:ArrayBuffer)=>void,onEnded:()=>void,options:ListeningCaptureOptions={}){
   let pending=new Float32Array(0),used=0,rate=0;

@@ -3,7 +3,7 @@ import { defineStore } from 'pinia';
 import { toast } from 'vue-sonner';
 import { subscribeTopics, subscribeWs, useConnection } from '@/lib/ws';
 import { worshipRequest } from '@/lib/worship/api';
-import { captureListening,captureStreaming,listeningInputError,type ListeningInputInfo,type SwitchListeningInput,type ListeningProcessing } from '@/lib/worship/audio';
+import { STREAMING_BACKLOG_LIMIT_BYTES,captureListening,captureStreaming,listeningInputError,type ListeningInputInfo,type SwitchListeningInput,type ListeningProcessing } from '@/lib/worship/audio';
 import { useConnectivityStore } from './connectivity';
 import { useIdentityStore } from './identity';
 import { usePresenceStore } from './presence';
@@ -356,7 +356,10 @@ export const useWorshipStore=defineStore('worship',()=>{
     try {
       stopInput=await captureStreaming(deviceId,pcm=>{
         const socket=cloudSockets.get(id);if(!ready||abort.signal.aborted||!socket)return;
-        if(socket.readyState!==WebSocket.OPEN||socket.bufferedAmount>64000){fail('The network cannot keep up with microphone audio. Listening stopped.');return;}socket.send(pcm);
+        // A closing socket is reported by onclose; only a sustained backlog stops here.
+        if(socket.readyState!==WebSocket.OPEN)return;
+        if(socket.bufferedAmount>STREAMING_BACKLOG_LIMIT_BYTES){fail('Microphone audio fell more than 10 seconds behind on its way to the station. Listening stopped. This computer may be overloaded; close other heavy apps, then start listening again.');return;}
+        socket.send(pcm);
       },()=>fail('The microphone disconnected. Reconnect it and start listening again.'),{
         processing,signal:abort.signal,onInputControl:change=>{changeInput=change;},onInfo:info=>view.inputInfo=info,onLevels:levels=>{view.level=levels.rms;view.peak=levels.peak;view.clipping=levels.clipping;},
       });

@@ -6,6 +6,10 @@ import {ROOT,DATA_DIR} from './paths.js';
 import {BOOK_NAMES} from './scripture-reference.js';
 
 export const ASSEMBLYAI_MODEL='assemblyai-stt-3-7-realtime-agent';
+/** Ten seconds of 16 kHz 16-bit mono PCM. The provider accepts a backlog at
+ * about 1.25x real time, so a short upload stall delays recognition instead of
+ * ending a live session. Beyond this the connection is not recovering. */
+export const UPLOAD_BACKLOG_LIMIT_BYTES=320000;
 export async function assemblyKey(environment:NodeJS.ProcessEnv=process.env,files:readonly string[]=[path.join(ROOT,'.env'),path.join(DATA_DIR,'.env')]){
   const configured=environment.ASSEMBLYAI_API_KEY?.trim();if(configured)return configured;
   // Desktop updates replace application resources, while station settings stay
@@ -53,7 +57,7 @@ export class AssemblyStream {
   }
   send(pcm:Buffer){
     if(this.stopped||!this.ready||this.socket.readyState!==WebSocket.OPEN)throw new Error('Lumen Listen is not connected.');
-    if(this.socket.bufferedAmount>64000)throw new Error('The network cannot keep up with microphone audio. Listening stopped.');
+    if(this.socket.bufferedAmount>UPLOAD_BACKLOG_LIMIT_BYTES)throw new Error('This station’s internet upload fell more than 10 seconds behind. Listening stopped. Check the station’s internet connection, then start listening again.');
     this.socket.send(pcm);
   }
   finish(){

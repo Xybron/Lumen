@@ -4,7 +4,7 @@ import { useConnectivityStore } from './connectivity';
 import { useIdentityStore } from './identity';
 import { usePresenceStore } from './presence';
 import { useSharedListeningStore } from './shared-listening';
-import { captureStreaming,captureListening,listeningInputError,type ListeningInputInfo,type SwitchListeningInput,type ListeningProcessing } from '@/lib/worship/audio';
+import { STREAMING_BACKLOG_LIMIT_BYTES,captureStreaming,captureListening,listeningInputError,type ListeningInputInfo,type SwitchListeningInput,type ListeningProcessing } from '@/lib/worship/audio';
 import { openNotesProgramAudio } from '@/lib/notes-program-audio';
 import type { NotesListeningSession } from '../../../shared/notes';
 
@@ -78,7 +78,9 @@ export const useNotesListeningStore=defineStore('notes-listening',()=>{
       }
       const release=await captureStreaming(options.deviceId,pcm=>{
         if(!valid()||!ready)return;
-        if(socket?.readyState!==WebSocket.OPEN||socket.bufferedAmount>64000){fail('The network cannot keep up with the audio. Shared listening stopped.');return;}
+        // A closing socket is reported by onclose; only a sustained backlog stops here.
+        if(socket?.readyState!==WebSocket.OPEN)return;
+        if(socket.bufferedAmount>STREAMING_BACKLOG_LIMIT_BYTES){fail('Audio fell more than 10 seconds behind on its way to the station. Shared listening stopped. This device or its connection to the station may be overloaded.');return;}
         try{socket.send(pcm);}catch{fail('The audio connection failed. Start listening again when the connection is ready.');}
       },ended,{signal:controller.signal,stream,onInputControl:inputControl,processing:stream?'mixer':options.processing,onInfo:info=>{if(valid())inputInfo.value=info;},onLevels:levels=>{if(valid())level.value=levels.rms;}});
       if(!valid()){release();return;}stopCapture=release;
