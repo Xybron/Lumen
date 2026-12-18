@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import dns from 'node:dns/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -15,6 +17,10 @@ test('email confirmation and password recovery protect station ownership and ses
   const { DistributionAccess } = await import('../src/distribution-access.js');
   const { login, sessionUser } = await import('../src/auth.js');
   const nativeFetch = globalThis.fetch;
+  // internetFetch looks up the cloud host before it calls fetch. Answer the lookup
+  // here as well, so the test never depends on DNS or a network connection.
+  const systemLookup = dns.lookup;
+  dns.lookup = (async () => [{address:'192.0.2.1',family:4}]) as unknown as typeof dns.lookup; syncBuiltinESMExports();
   const owner = randomUUID(), email = 'operator@example.invalid';
   let verifiedOwner = owner, verifiedEmail = email, invalidCode = false, failUpdate = false;
   const calls: Array<{endpoint:string; body:any; method:string|undefined; headers:any}> = [];
@@ -37,6 +43,11 @@ test('email confirmation and password recovery protect station ownership and ses
     const app=express();app.use(express.json());app.use('/api',access.router);
     const server=app.listen(0,'127.0.0.1');await new Promise<void>(resolve=>server.once('listening',resolve));
     const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    // A new station checks for updates in the background, and that request goes out
+    // only after its host lookup. Let the check finish first, so each subtest counts
+    // only the requests its own actions send. Fail rather than hang if it never ends.
+    const settled=Date.now()+5000;
+    while((await (await nativeFetch(`${base}/api/access/status`)).json()).checking){assert.ok(Date.now()<settled,'the background update check never finished');await new Promise(resolve=>setTimeout(resolve,5));}
     const post=async(action:string,body:unknown,origin?:string,cookie?:string)=>{const res=await nativeFetch(`${base}/api/access/${action}`,{method:'POST',headers:{'Content-Type':'application/json',...(origin?{Origin:origin}:{}),...(cookie?{Cookie:cookie}:{})},body:JSON.stringify(body)});return {status:res.status,headers:res.headers,body:await res.json()};};
     const close=async()=>{access.close();await new Promise<void>(resolve=>server.close(()=>resolve()));};
     return {access,directory,post,close};
@@ -139,5 +150,5 @@ test('email confirmation and password recovery protect station ownership and ses
         const before=calls.length;assert.equal((await f.post('recover',{email})).status,429);assert.equal(calls.length,before);
       } finally {failUpdate=false;invalidCode=false;await f.close();}
     });
-  } finally { globalThis.fetch=nativeFetch; await fs.rm(root,{recursive:true,force:true}); }
+  } finally { globalThis.fetch=nativeFetch; dns.lookup=systemLookup; syncBuiltinESMExports(); await fs.rm(root,{recursive:true,force:true}); }
 });
