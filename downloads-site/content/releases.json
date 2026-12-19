@@ -1,19 +1,23 @@
 {
   "siteUrl": "https://lumenlive.app",
   "supportEmail": null,
-  "version": "1.1.4",
-  "releaseDate": "2026-12-05",
+  "version": "1.1.14",
+  "releaseDate": "2026-12-19",
   "channel": "Early access",
-  "releaseTitle": "A clearer start. More room to grow.",
-  "releaseSummary": "Start with Lumen Free, discover Pro tools and get back to your service with a refreshed account experience.",
+  "releaseTitle": "Try every Pro tool, free for 24 hours.",
+  "releaseSummary": "Lumen Free now includes 24 hours of Pro time for Lumen Listen, Remote Control, Create & Share and AI writing, with the time left always shown in the top bar.",
   "changes": [
     {
-      "title": "Start with Free. Grow with Pro.",
-      "description": "Core production tools are included with Free. Lumen Listen, Remote Control, Create & Share and AI writing assistance are available with Pro. Request an upgrade in Account & billing."
+      "title": "24 hours of Pro time on Free.",
+      "description": "Try Lumen Listen, Remote Control, Create & Share and AI writing on the Free plan. Pro time only runs down while Listen or Remote Control is working, and a service already running is never cut off. The top bar shows how much is left."
     },
     {
-      "title": "A smoother return to your studio.",
-      "description": "Refreshed sign-in and signup, email confirmation codes and password recovery help you get started. Studio opens by default, with fixes for blank previews and dialogs that resized with the control dock."
+      "title": "Shorts from every sermon.",
+      "description": "Make shorts from a recording with AI picks, word-timed captions and speaker framing. Edit by text: select words in the transcript and delete them to cut."
+    },
+    {
+      "title": "A steadier Studio.",
+      "description": "Undo and redo for scene edits, Send to Program from every channel page, pinned screens that update as you edit, short book names in scripture lower thirds, and Cloud listening that rides through brief internet freezes."
     }
   ],
   "downloads": [
@@ -25,11 +29,11 @@
       "chip": "Apple M-series",
       "requirements": "macOS 13 or later",
       "extension": "dmg",
-      "version": "1.1.4",
-      "url": null,
-      "sha256": null,
-      "sizeBytes": null,
-      "publishedAt": null
+      "version": "1.1.14",
+      "url": "https://lumenlive.app/downloads/v1.1.14/Lumen-1.1.14-mac-arm64.dmg",
+      "sha256": "d970658c7eb53663a5bd006e752fc70e12814551d5f018db0d737def2733616d",
+      "sizeBytes": 874175472,
+      "publishedAt": "2026-12-19"
     },
     {
       "id": "mac-x64",
