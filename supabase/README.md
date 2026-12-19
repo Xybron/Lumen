@@ -98,3 +98,75 @@ Postgres: create an empty database, add the `anon`, `authenticated` and
 `decrypted_secret`) tables, apply `20261020133159_*` and every `202612*`
 migration in order, then run `psql -v ON_ERROR_STOP=1 -f
 backend/test/pro-time-policy.sql`. Every check prints `ok`.
+
+## Operator alerts (Telegram)
+
+`20261219190000_lumen_operator_alerts.sql` and the `lumen-alerts` function send
+the people running Lumen a Telegram message when:
+
+- a church signs up, activates a computer, or asks to upgrade;
+- a church moves to Pro, back to Free, or its Pro end date changes;
+- a Free church has used 75% or 90% of its free Pro time, or all of it;
+- Pro ends within 7 days, or has ended by date;
+- a Pro church reaches the Cloud listening fair-use limit;
+- the Free budget reaches 80% or 100% for the month.
+
+A daily summary goes out at 07:00 UTC. Alerts name the church and its plan,
+never an account email.
+
+Database triggers queue each alert in `lumen_ops.alerts` and wake the function
+at once through pg_net; the function sends to Telegram and marks each alert
+sent. `lumen-alerts-sweep` (pg_cron, every 10 minutes) adds the time-based
+alerts and retries failed sends, backing off up to an hour and stopping after
+10 attempts. A failure anywhere in this path never blocks sign-up, activation
+or metering. Only the database can make the function send: it generates
+`alert_settings.wake_secret` itself and the function needs it to claim alerts.
+
+### Set up a project
+
+1. In Telegram, create a bot with @BotFather (`/newbot`) and copy its token.
+   Send the bot any message, then open
+   `https://api.telegram.org/bot<token>/getUpdates` and note `message.chat.id`.
+   For a group, add the bot to the group and send a message there; group IDs
+   are negative.
+2. In the SQL Editor, add both to Vault. The secret comes **first**, the name
+   second:
+   ```sql
+   select vault.create_secret('<bot token>', 'lumen_telegram_alert_bot');
+   select vault.create_secret('<chat id>', 'lumen_telegram_bot_chat_key');
+   ```
+3. Apply the migration like the other production migrations. It enables
+   pg_net and pg_cron and schedules both jobs.
+4. Deploy from the repository root:
+   `supabase functions deploy lumen-alerts --project-ref <ref> --use-api`.
+5. Point the database at the function, then send a test message:
+   ```sql
+   update lumen_ops.alert_settings set function_url = 'https://<ref>.supabase.co/functions/v1/lumen-alerts';
+   select lumen_ops.queue('test', null, '✅ Lumen alerts are connected.');
+   ```
+
+Until steps 2 and 5 are done, alerts wait in the queue and are sent once
+Telegram is configured (within 10 minutes).
+
+### Operate
+
+- Delivery problems: `select * from lumen_ops.alerts where sent_at is null;`
+  (`last_error` says why).
+- Pause all sending: `update lumen_ops.alert_settings set enabled = false;`
+  Alerts keep queuing.
+- Turn the daily summary off: `update lumen_ops.alert_settings set daily_summary = false;`
+- Move the summary: `select cron.schedule('lumen-alerts-daily', '0 6 * * *', 'select lumen_ops.daily_summary()');`
+- Change the bot or chat: `select vault.update_secret(id, '<new value>') from vault.secrets where name = '<name>';`
+
+### Test on a local Postgres
+
+`backend/test/operator-alerts.sql` checks every alert, the wake call, claiming
+and settling, back-off, privileges, and that failures never block the change
+that raised them. It needs recording stand-ins for pg_net and pg_cron, so run
+it only on a throwaway local database: create an empty database, apply
+`backend/test/operator-alerts-fixture.sql`, then `20261020133159_*` and every
+`202612*` migration in order, then
+`psql -v ON_ERROR_STOP=1 -f backend/test/operator-alerts.sql`. Every check
+prints `ok` and everything is rolled back. **Never run either file on a real
+project.** The function itself is covered by
+`backend/test/operator-alerts-function.test.ts` in the normal test suite.

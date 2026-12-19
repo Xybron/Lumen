@@ -16,3 +16,10 @@ entrypoint = "./functions/lumen-listening/index.ts"
 [functions.lumen-authoring]
 # Uses the signed-in installation proof, checked server-side on every request.
 verify_jwt = false
+
+[functions.lumen-alerts]
+enabled = true
+# Called only by the database (pg_net). The handler requires the wake secret the
+# database generated, and the same secret claims and settles alerts.
+verify_jwt = false
+entrypoint = "./functions/lumen-alerts/index.ts"
