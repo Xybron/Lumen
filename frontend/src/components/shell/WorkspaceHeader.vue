@@ -11,6 +11,7 @@ import { useEnginesStore } from '@/stores/engines';
 import { Maximize2, Minimize2 } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 import AccountMenu from './AccountMenu.vue';
+import ProTimeBadge from '@/components/licensing/ProTimeBadge.vue';
 import { useAppFullscreen } from '@/composables/useAppFullscreen';
 const route = useRoute(), identity = useIdentityStore(), content = useContentStore();
 const active = ref(true);
@@ -33,7 +34,7 @@ async function toggleFullscreen() {
 
 <template>
   <header class="lumen-header" :class="{ 'has-program-controls': programControls }">
-    <div class="lumen-header-identity"><RouterLink to="/studio" class="lumen-brand" aria-label="Lumen home"><FacetMark />lumen</RouterLink><span v-if="workspace" class="lumen-workspace-label">{{ workspace }}</span></div>
+    <div class="lumen-header-identity"><RouterLink to="/studio" class="lumen-brand" aria-label="Lumen home"><FacetMark />lumen</RouterLink><span v-if="workspace" class="lumen-workspace-label">{{ workspace }}</span><ProTimeBadge v-if="identity.ready && identity.isAuthenticated" /></div>
     <SharedListeningBar v-if="active && identity.ready && identity.isAuthenticated" />
     <div class="lumen-header-detail"><slot /></div>
     <ProgramControls v-if="programControls" />
