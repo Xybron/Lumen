@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { LUMEN_HELP_URL, LUMEN_PRIVACY_URL, LUMEN_TERMS_URL } from '@/lib/lumen-links';
 import { computed, onDeactivated, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { ChevronDown, Circle, FolderOpen, Info, Keyboard, Maximize2, Minimize2, MonitorUp, MoreHorizontal, Power, Smartphone } from 'lucide-vue-next';
@@ -78,7 +79,7 @@ function openMobile() { menu.value = false; mobile.value?.show(); }
       <button type="button" @click="menu = false; about = true"><Info :size="15" />About Lumen</button>
     </PopoverContent></Popover>
     <MobileControlButton ref="mobile" hide-trigger />
-    <Dialog v-model:open="about"><DialogContent class="sm:max-w-sm"><DialogHeader><DialogTitle>Lumen <span class="about-credit">by Xybron</span></DialogTitle><DialogDescription>One workspace for presentations, worship, production and live output.</DialogDescription></DialogHeader></DialogContent></Dialog>
+    <Dialog v-model:open="about"><DialogContent class="sm:max-w-sm"><DialogHeader><DialogTitle>Lumen <span class="about-credit">by Xybron</span></DialogTitle><DialogDescription>One workspace for presentations, worship, production and live output.</DialogDescription></DialogHeader><nav class="about-links" aria-label="Lumen information"><a :href="LUMEN_HELP_URL">Help &amp; setup</a><a :href="LUMEN_PRIVACY_URL">Privacy</a><a :href="LUMEN_TERMS_URL">Terms</a></nav></DialogContent></Dialog>
   </div>
 </template>
 
@@ -95,7 +96,7 @@ function openMobile() { menu.value = false; mobile.value?.show(); }
 .record-dot{width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:currentColor}
 .program-controls :deep(.broadcast-trigger.is-compact){min-height:35px;padding:7px 12px;gap:8px;border-radius:7px;font-size:12px;font-weight:500;line-height:1.4}
 
-.program-menu{background:var(--surface-2);border-color:var(--border-hair)}.program-menu button,.program-menu :deep(.team-header-button){display:flex;align-items:center;gap:9px;padding:9px;width:100%;font-size:12px;text-align:left;border:0;border-radius:5px;color:var(--text-primary);justify-content:flex-start;min-height:35px;background:transparent}.program-menu button:hover:not(:disabled),.program-menu :deep(.team-header-button:hover){background:var(--bg-hover)}.program-menu button:disabled{opacity:.4}.program-menu kbd{margin-left:auto;font-size:10px;color:var(--text-muted)}.program-menu-label{display:block;padding:8px 9px 5px;color:var(--text-muted);font-size:10px;letter-spacing:.8px;text-transform:uppercase}.program-menu-divider{height:1px;background:var(--border-hair);margin:5px 8px}.about-credit{font-size:12px;color:var(--text-muted);font-weight:400;margin-left:8px}
+.program-menu{background:var(--surface-2);border-color:var(--border-hair)}.program-menu button,.program-menu :deep(.team-header-button){display:flex;align-items:center;gap:9px;padding:9px;width:100%;font-size:12px;text-align:left;border:0;border-radius:5px;color:var(--text-primary);justify-content:flex-start;min-height:35px;background:transparent}.program-menu button:hover:not(:disabled),.program-menu :deep(.team-header-button:hover){background:var(--bg-hover)}.program-menu button:disabled{opacity:.4}.program-menu kbd{margin-left:auto;font-size:10px;color:var(--text-muted)}.program-menu-label{display:block;padding:8px 9px 5px;color:var(--text-muted);font-size:10px;letter-spacing:.8px;text-transform:uppercase}.program-menu-divider{height:1px;background:var(--border-hair);margin:5px 8px}.about-credit{font-size:12px;color:var(--text-muted);font-weight:400;margin-left:8px}.about-links{display:flex;gap:16px;font-size:12px}.about-links a{color:var(--text-primary);text-decoration:underline;text-decoration-color:var(--border-glow);text-underline-offset:4px}.about-links a:hover{color:var(--accent)}
 @media(max-width:600px){.engine-button span{display:none}.engine-button{width:35px;padding-inline:0!important;justify-content:center}.program-controls{gap:6px}.program-button,.program-controls :deep(.broadcast-trigger.is-compact){font-size:12px;padding:7px 10px}.record-button{min-width:72px}}
 @media(max-width:380px){.program-controls{gap:4px}.program-button,.program-controls :deep(.broadcast-trigger.is-compact){padding-inline:8px;gap:6px}.program-more{width:28px}.program-actions-divider{margin-inline:1px}.outputs-button>svg:first-child{display:none}}
 @media(max-width:360px){.program-button,.program-controls :deep(.broadcast-trigger.is-compact){font-size:11px;padding-inline:6px}.program-actions-divider{display:none}.program-more{width:26px}}

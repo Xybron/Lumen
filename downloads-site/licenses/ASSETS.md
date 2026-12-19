@@ -100,3 +100,13 @@ third parties to reuse Lumen's brand assets in unrelated products.
 - Exact prompt and cleanup edit: `message-keeps-moving-header-prompt.txt`.
   Responsive 16:9 WebP assets, quality 86. The image contains no headline or logo;
   website copy remains accessible HTML. Earlier header artwork is retained.
+
+## Account email artwork
+
+- `public/images/email/lumen-email-glass.jpg`: a 1120 × 360 crop of the existing
+  original glass artwork (`public/images/lumen-glass.webp`), JPEG quality 72, for
+  the Supabase confirmation and password-reset emails. No new generation.
+- `public/images/email/lumen-icon-96.png`: the Lumen app icon
+  (`desktop/assets/icon.png`) resized to 96 × 96.
+- Both are loaded by `supabase/templates/*.html` from `https://lumenlive.app`; keep
+  their paths stable once emails have been sent.

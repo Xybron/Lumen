@@ -170,8 +170,9 @@ test("static build works without JavaScript and never invents download links", a
       await fs.readFile(path.join(output, "releases.json"), "utf8"),
     );
     assert.equal(manifest.downloads[0].sha256, "a".repeat(64));
+    // Cloudflare Pages serves /privacy from privacy.html.
     for (const match of html.matchAll(/(?:src|href)="(\/[^"#?]+)"/g)) {
-      await fs.access(path.join(output, match[1]));
+      await fs.access(path.join(output, path.extname(match[1]) ? match[1] : match[1] + ".html"));
     }
     assert.ok(
       (await fs.readFile(path.join(output, "_headers"), "utf8")).includes(
@@ -180,5 +181,58 @@ test("static build works without JavaScript and never invents download links", a
     );
   } finally {
     await fs.rm(temporary, { recursive: true, force: true });
+  }
+});
+test("privacy, terms and not-found pages share the site shell and footer links", async () => {
+  const temporary = await fs.mkdtemp(
+    path.join(os.tmpdir(), "lumen-download-test-"),
+  );
+  try {
+    const configPath = path.join(temporary, "config.json");
+    const output = path.join(temporary, "dist");
+    const config = ready();
+    config.supportEmail = null;
+    await fs.writeFile(configPath, JSON.stringify(config));
+    await build({ output, configPath });
+    for (const file of ["index.html", "privacy.html", "terms.html", "404.html"]) {
+      const html = await fs.readFile(path.join(output, file), "utf8");
+      assert.ok(!html.includes("mailto:") && !/\{\{|SUPPORT/.test(html), `${file} hides support without an address`);
+    }
+    assert.ok(!(await fs.readFile(path.join(output, "index.html"), "utf8")).includes("How do I get help"));
+    config.supportEmail = "help@lumen.test";
+    await fs.writeFile(configPath, JSON.stringify(config));
+    await build({ output, configPath });
+    const home = await fs.readFile(path.join(output, "index.html"), "utf8");
+    for (const href of ["/privacy", "/terms", "mailto:help@lumen.test"])
+      assert.ok(home.includes(`href="${href}"`), `Home footer links to ${href}`);
+    assert.ok(home.includes("How do I get help"));
+    for (const [file, canonical] of [
+      ["privacy.html", "https://lumen.test/privacy"],
+      ["terms.html", "https://lumen.test/terms"],
+      ["404.html", null],
+    ]) {
+      const html = await fs.readFile(path.join(output, file), "utf8");
+      assert.ok(!/\{\{[A-Z_]/.test(html), `${file} fills every field`);
+      assert.equal((html.match(/<h1[ >]/g) || []).length, 1, `${file} has one heading`);
+      assert.ok(html.includes('href="/#downloads"'), `${file} links back to downloads`);
+      assert.ok(!html.includes("app.js"), `${file} keeps a solid header`);
+      if (canonical) {
+        assert.ok(html.includes(`<link rel="canonical" href="${canonical}" />`));
+        assert.ok(html.includes('href="mailto:help@lumen.test"'));
+        assert.ok(html.includes("Xybron Labs"));
+      } else assert.ok(html.includes('<meta name="robots" content="noindex" />'));
+      for (const match of html.matchAll(/(?:src|href)="(\/[^"#?]+)"/g))
+        await fs.access(path.join(output, path.extname(match[1]) ? match[1] : match[1] + ".html"));
+    }
+  } finally {
+    await fs.rm(temporary, { recursive: true, force: true });
+  }
+});
+test("the support address is null or real", () => {
+  assert.doesNotThrow(() => validateRelease({ ...ready(), supportEmail: null }));
+  for (const supportEmail of [undefined, "", "support", "help@example.com", 'a"b@lumen.test']) {
+    const config = ready();
+    config.supportEmail = supportEmail;
+    assert.throws(() => validateRelease(config), /supportEmail/, String(supportEmail));
   }
 });

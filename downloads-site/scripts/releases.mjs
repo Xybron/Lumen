@@ -37,6 +37,14 @@ export function validateRelease(config) {
     "releaseDate must be a valid YYYY-MM-DD date.",
   );
   if (config.siteUrl !== null) https(config.siteUrl, "siteUrl");
+  // Optional until a monitored mailbox exists; null hides every support link.
+  check(
+    config.supportEmail === null ||
+      (typeof config.supportEmail === "string" &&
+      /^[^\s@<>"'&]+@[^\s@<>"'&]+\.[a-z]{2,}$/i.test(config.supportEmail) &&
+        !/@(example\.(com|org|net)|[^@]*\.invalid)$/i.test(config.supportEmail)),
+    "supportEmail must be null or a real email address.",
+  );
   for (const key of ["channel", "releaseTitle", "releaseSummary"])
     check(
       typeof config[key] === "string" && config[key].length > 0,

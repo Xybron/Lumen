@@ -28,10 +28,9 @@ const server = http.createServer(async (request, response) => {
     const pathname = decodeURIComponent(
       new URL(request.url, "http://localhost").pathname,
     );
-    const file = path.resolve(
-      output,
-      "." + (pathname === "/" ? "/index.html" : pathname),
-    );
+    // Cloudflare Pages serves /privacy from privacy.html; mirror that locally.
+    const clean = pathname === "/" ? "/index.html" : path.extname(pathname) ? pathname : pathname + ".html";
+    const file = path.resolve(output, "." + clean);
     if (
       !file.startsWith(output + path.sep) ||
       pathname.split("/").some((part) => part.startsWith("."))
@@ -49,12 +48,13 @@ const server = http.createServer(async (request, response) => {
     });
     response.end(request.method === "HEAD" ? undefined : data);
   } catch (error) {
+    const missing = error.code === "ENOENT" || error.code === "EISDIR";
+    const page = missing ? await fs.readFile(path.join(output, "404.html")).catch(() => null) : null;
     response
-      .writeHead(
-        error.code === "ENOENT" || error.code === "EISDIR" ? 404 : 400,
-        { "Content-Type": "text/plain; charset=utf-8" },
-      )
-      .end("Page not found. Return to / for Lumen downloads.");
+      .writeHead(missing ? 404 : 400, {
+        "Content-Type": page ? "text/html; charset=utf-8" : "text/plain; charset=utf-8",
+      })
+      .end(page ?? "Page not found. Return to / for Lumen downloads.");
   }
 });
 server.listen(port, "127.0.0.1", () =>

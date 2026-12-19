@@ -965,10 +965,16 @@ h2 {
 }
 .footer-links {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: 28px;
+  gap: 12px 28px;
   font-size: 14px;
   color: var(--muted);
+}
+.footer-links a,
+.footer-links span {
+  white-space: nowrap;
 }
 .footer-links a:hover {
   color: var(--ink);
@@ -2613,5 +2619,155 @@ html.lenis body {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+}
+/* Privacy, terms and not-found pages: one calm reading column. The header stays
+   solid because app.js (and its transparent-at-top header) is not loaded here. */
+.text-page-main {
+  padding-top: calc(72px + clamp(56px, 9vw, 120px));
+  padding-bottom: clamp(72px, 10vw, 140px);
+}
+.text-page-hero,
+.legal {
+  max-width: 760px;
+}
+.text-page-hero h1 {
+  margin: 0 0 20px;
+  font-size: clamp(40px, 6vw, 72px);
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+  font-weight: 600;
+}
+.text-page-lede {
+  margin: 0;
+  font-size: 18px;
+  color: #d4d5da;
+}
+.text-page-updated {
+  margin: 18px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.text-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 36px;
+}
+.not-found {
+  min-height: 46vh;
+}
+.legal-summary {
+  margin: 44px 0 8px;
+  padding: 26px 30px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.legal .legal-summary h2 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  color: var(--citron);
+}
+.legal-summary ul {
+  margin: 0;
+}
+.legal h2 {
+  margin: 60px 0 14px;
+  font-size: 26px;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+  scroll-margin-top: 104px;
+}
+.legal h3 {
+  margin: 30px 0 8px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.legal p,
+.legal li {
+  font-size: 16.5px;
+  color: #d4d5da;
+}
+.legal p {
+  margin: 0 0 16px;
+}
+.legal ul {
+  margin: 0 0 16px;
+  padding-left: 22px;
+}
+.legal li {
+  margin-bottom: 8px;
+}
+.legal li::marker {
+  color: var(--citron);
+}
+.legal strong {
+  color: var(--ink);
+  font-weight: 560;
+}
+.legal a {
+  color: var(--citron);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.legal a:hover {
+  color: #e9ffa6;
+}
+.legal-table {
+  width: 100%;
+  margin: 8px 0 20px;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+.legal-table th,
+.legal-table td {
+  padding: 12px 14px 12px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  color: #d4d5da;
+}
+.legal-table th {
+  font-size: 12px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  font-weight: 550;
+  color: var(--muted);
+}
+.legal-table td:first-child {
+  color: var(--ink);
+  font-weight: 520;
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .legal-summary {
+    padding: 22px 20px;
+  }
+  .legal h2 {
+    font-size: 22px;
+    margin-top: 48px;
+  }
+  .legal-table,
+  .legal-table tbody,
+  .legal-table tr,
+  .legal-table td {
+    display: block;
+  }
+  .legal-table thead {
+    display: none;
+  }
+  .legal-table tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .legal-table td {
+    padding: 2px 0;
+    border: 0;
+    white-space: normal;
   }
 }

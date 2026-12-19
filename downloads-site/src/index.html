@@ -789,16 +789,56 @@
             </summary>
             <div class="faq-answer">
               <p>
-                The current Mac early-access build is not Developer ID signed
-                or notarized by Apple yet, so macOS may show a security warning.
-                Apple signing and notarization are planned for a later release.
+                Early-access builds aren’t signed by Apple or Microsoft yet, so
+                your computer may say it can’t check Lumen. Download Lumen only
+                from this page, then open it once like this:
               </p>
               <p>
-                Download Lumen from this page and keep your computer’s security
-                settings enabled.
+                <strong>Mac:</strong> open Lumen from Applications. If macOS
+                stops it, choose <strong>Done</strong>, then open
+                <strong>System Settings → Privacy &amp; Security</strong>,
+                scroll down and choose <strong>Open Anyway</strong>.
+              </p>
+              <p>
+                <strong>Windows:</strong> if SmartScreen appears, choose
+                <strong>More info → Run anyway</strong>.
+              </p>
+              <p>
+                You only need to do this once. Keep your computer’s other
+                security settings turned on.
               </p>
             </div>
           </details>
+          <details id="privacy-help">
+            <summary>
+              What happens to our church’s data?{{ICON:alt-arrow-down-linear}}
+            </summary>
+            <div class="faq-answer">
+              <p>
+                Your notes, songs, media and recordings stay on your computer.
+                Lumen’s online services keep only what they need for your
+                account and license. Pro’s live transcription and writing help
+                send audio or text to their providers while you use them.
+              </p>
+              <p>
+                Read the <a class="text-link" href="/privacy">Privacy Policy</a>
+                for the full details.
+              </p>
+            </div>
+          </details>
+{{IF_SUPPORT}}          <details id="support-help">
+            <summary>
+              How do I get help?{{ICON:alt-arrow-down-linear}}
+            </summary>
+            <div class="faq-answer">
+              <p>
+                Email <a class="text-link" href="mailto:{{SUPPORT_EMAIL}}">{{SUPPORT_EMAIL}}</a>
+                with what you were doing and what you saw. Include your
+                computer type and the Lumen version from
+                <strong>Settings → Account &amp; billing</strong>.
+              </p>
+            </div>
+          </details>{{END_SUPPORT}}
         </div>
       </section>
       <section class="closing section wrap" aria-labelledby="closing-title">
@@ -823,18 +863,6 @@
         />
       </section>
     </main>
-    <footer class="site-footer wrap">
-      <div>
-        <a class="wordmark" href="#top" aria-label="Lumen, back to top"
-          >{{MARK}}<span>lumen</span></a
-        >
-        <p>Made for the people behind the service.</p>
-      </div>
-      <div class="footer-links">
-        <a href="#downloads">Downloads</a
-        ><a href="#questions">Help &amp; setup</a
-        ><a href="/credits.txt">Credits</a><span>© {{YEAR}} Lumen</span>
-      </div>
-    </footer>
+    {{FOOTER}}
   </body>
 </html>

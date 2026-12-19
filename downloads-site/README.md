@@ -36,7 +36,12 @@ Control-C. Set `PORT` if 4175 is already in use.
 - `src/index.html` — accessible page structure and product copy.
 - `src/styles.css` — responsive layout, typography and visual design.
 - `src/app.js` — service walkthrough, platform tabs, checksum copy, FAQ links and optional motion.
-- `content/releases.json` — the only file needed for routine release updates.
+- `content/releases.json` — the only file needed for routine release updates. It
+  also holds `siteUrl` and the public `supportEmail` (null hides support links).
+- `content/pages/` — Privacy Policy, Terms of Use and the 404 page, rendered into
+  `src/page.html` and served at `/privacy`, `/terms` and for missing pages.
+- `public/images/email/` — logo and banner loaded by the Supabase auth emails;
+  keep these paths stable.
 - `public/` — original Lumen art, font, favicon, credits and Cloudflare headers.
 - `dist/` — generated website; do not commit it or `node_modules/`.
 

@@ -1,5 +1,6 @@
 {
-  "siteUrl": "https://lumen.xybron.com",
+  "siteUrl": "https://lumenlive.app",
+  "supportEmail": null,
   "version": "1.1.4",
   "releaseDate": "2026-12-05",
   "channel": "Early access",
@@ -25,10 +26,10 @@
       "requirements": "macOS 13 or later",
       "extension": "dmg",
       "version": "1.1.4",
-      "url": "https://lumen.xybron.com/downloads/v1.1.4/Lumen-1.1.4-mac-arm64.dmg",
-      "sha256": "5d54911f3f0330ee944e05e700b9bb2395673759496c878a0d2db23c158ca5f3",
-      "sizeBytes": 862850459,
-      "publishedAt": "2026-12-05"
+      "url": null,
+      "sha256": null,
+      "sizeBytes": null,
+      "publishedAt": null
     },
     {
       "id": "mac-x64",

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { LUMEN_PRIVACY_URL, LUMEN_TERMS_URL } from '@/lib/lumen-links';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { ArrowLeft, ArrowRight, Monitor, WifiOff, ShieldCheck, Check, Circle, MailCheck, LoaderCircle, Download, Eye, EyeOff, PanelsTopLeft, Radio, BookOpen } from 'lucide-vue-next';
 import FacetMark from '@/components/shell/FacetMark.vue';
@@ -153,6 +154,7 @@ async function enter() { await run(async () => { await access.action('enter'); a
                 </form>
                 <p v-if="mode==='signup'" class="welcome-free"><Check :size="14" aria-hidden="true"/>Start on Lumen Free. No card needed.</p>
                 <p class="welcome-footnote">{{ mode==='signup' ? 'One account for your church. Pro is there when you need it.' : 'Your notes, scenes and media stay on this computer.' }}</p>
+                <p v-if="mode==='signup'" class="welcome-legal" data-testid="welcome-legal">By creating an account, you agree to the <a :href="LUMEN_TERMS_URL">Terms of Use</a> and <a :href="LUMEN_PRIVACY_URL">Privacy Policy</a>.</p>
                 <p v-if="state?.released" class="welcome-muted">This computer was released. Sign in online with your account to activate it again.</p>
                 <p v-if="state?.issue" class="welcome-muted">{{ state.issue }}</p>
               </template>

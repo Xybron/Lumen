@@ -8,6 +8,31 @@ import {
   fileSize,
 } from "./releases.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+export const TEXT_PAGES = [
+  {
+    source: "privacy.html",
+    output: "privacy.html",
+    path: "/privacy",
+    title: "Privacy Policy — Lumen",
+    description:
+      "What Lumen keeps on your computer, what its online services store, and the choices you have.",
+  },
+  {
+    source: "terms.html",
+    output: "terms.html",
+    path: "/terms",
+    title: "Terms of Use — Lumen",
+    description:
+      "The terms for downloading Lumen, creating an account and using its Free and Pro plans.",
+  },
+  {
+    source: "not-found.html",
+    output: "404.html",
+    path: null,
+    title: "Page not found — Lumen",
+    description: "This page isn’t here. Find Lumen downloads and help on the home page.",
+  },
+];
 export async function build({
   output = path.join(root, "dist"),
   configPath = path.join(root, "content/releases.json"),
@@ -60,8 +85,20 @@ export async function build({
   const socialImageUrl = config.siteUrl
     ? new URL("/images/lumen-social-card-v4.jpg", config.siteUrl).href
     : "";
+  const year = String(new Date().getUTCFullYear());
+  const footer = (home) => `<footer class="site-footer wrap">
+      <div>
+        <a class="wordmark" href="${home ? "#top" : "/"}" aria-label="${home ? "Lumen, back to top" : "Lumen home"}">${mark}<span>lumen</span></a>
+        <p>Made for the people behind the service.</p>
+      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="${home ? "" : "/"}#downloads">Downloads</a><a href="${home ? "" : "/"}#questions">Help &amp; setup</a>${config.supportEmail ? `<a href="mailto:${e(config.supportEmail)}">Support</a>` : ""}<a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/credits.txt">Credits</a><span>© ${year} Lumen</span>
+      </nav>
+    </footer>`;
   const replacements = {
     MARK: mark,
+    FOOTER: footer(true),
+    SUPPORT_EMAIL: e(config.supportEmail ?? ""),
     SOCIAL_TITLE: e(socialTitle),
     SOCIAL_DESCRIPTION: e(socialDescription),
     CHANNEL: e(config.channel),
@@ -72,7 +109,7 @@ export async function build({
           .join(" · ")
       : "Installers coming soon",
     VERSION: e(config.version),
-    YEAR: String(new Date().getUTCFullYear()),
+    YEAR: year,
     RELEASE_TITLE: e(config.releaseTitle),
     RELEASE_SUMMARY: e(config.releaseSummary),
     RELEASE_DATE: new Date(
@@ -115,18 +152,48 @@ export async function build({
         ].join("\n    ")
       : "",
   };
-  let html = await fs.readFile(path.join(root, "src/index.html"), "utf8");
-  html = html
-    .replace(/\{\{BRAND:([a-z-]+)\}\}/g, (_match, name) => brand(name))
-    .replace(/\{\{ICON:([a-z-]+)\}\}/g, (_match, name) => icon(name))
-    .replace(/\{\{([A-Z_]+)\}\}/g, (_match, name) => {
-      if (!(name in replacements))
-        throw Error(`Unknown template field: ${name}`);
-      return replacements[name];
-    });
+  // {{IF_SUPPORT}}…{{END_SUPPORT}} appears only when a support address is set.
+  const fill = (template, fields) =>
+    template
+      .replace(/\{\{IF_SUPPORT\}\}([\s\S]*?)\{\{END_SUPPORT\}\}/g, (_match, text) =>
+        config.supportEmail ? text : "",
+      )
+      .replace(/\{\{BRAND:([a-z-]+)\}\}/g, (_match, name) => brand(name))
+      .replace(/\{\{ICON:([a-z-]+)\}\}/g, (_match, name) => icon(name))
+      .replace(/\{\{([A-Z_]+)\}\}/g, (_match, name) => {
+        if (!(name in fields)) throw Error(`Unknown template field: ${name}`);
+        return fields[name];
+      });
+  const html = fill(
+    await fs.readFile(path.join(root, "src/index.html"), "utf8"),
+    replacements,
+  );
   await fs.mkdir(output, { recursive: true });
   await fs.cp(path.join(root, "public"), output, { recursive: true });
   await fs.writeFile(path.join(output, "index.html"), html);
+  // Privacy, terms and the not-found page share one text-page shell. Their
+  // copy lives in content/pages as trusted HTML; fields are filled the same way.
+  const shell = await fs.readFile(path.join(root, "src/page.html"), "utf8");
+  for (const page of TEXT_PAGES) {
+    const body = fill(
+      await fs.readFile(path.join(root, "content/pages", page.source), "utf8"),
+      { SUPPORT_EMAIL: e(config.supportEmail ?? "") },
+    );
+    const url = config.siteUrl && page.path ? new URL(page.path, config.siteUrl).href : "";
+    await fs.writeFile(
+      path.join(output, page.output),
+      fill(shell, {
+        MARK: mark,
+        FOOTER: footer(false),
+        PAGE_TITLE: e(page.title),
+        PAGE_DESCRIPTION: e(page.description),
+        PAGE_META: page.path
+          ? url ? `<link rel="canonical" href="${e(url)}" />` : ""
+          : '<meta name="robots" content="noindex" />',
+        PAGE_BODY: body,
+      }),
+    );
+  }
   for (const file of ["styles.css", "app.js"])
     await fs.copyFile(path.join(root, "src", file), path.join(output, file));
   await fs.mkdir(path.join(output, "vendor"), { recursive: true });
