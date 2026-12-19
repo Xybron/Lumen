@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { RECAP_PROMPT, recapOutputSchema, type CloudAuthoring } from '../../shared/authoring-cloud.js';
+import { AUTHORING_MODEL, RECAP_PROMPT, openAIChatSettings, recapOutputSchema, type CloudAuthoring } from '../../shared/authoring-cloud.js';
 export { RECAP_PROMPT } from '../../shared/authoring-cloud.js';
 import { createHash } from 'node:crypto';
 import { textAIKey } from './authoring-assist.js';
@@ -27,10 +27,10 @@ export async function generateRecap(source:string,metadata:Record<string,string>
     return {content:parsed.data,model:result.model,hash:createHash('sha256').update(source).digest('hex')};
   }
   if(!key)throw new ProductionError(503,'Recap generation is not configured on this station. Ask your administrator to set up intelligent recaps.');
-  const model=options.model??process.env.LUMEN_RECAP_MODEL??process.env.LUMEN_TEXT_MODEL??'gpt-4.1-mini';
+  const model=options.model??process.env.LUMEN_RECAP_MODEL??process.env.LUMEN_TEXT_MODEL??AUTHORING_MODEL;
   const signal=AbortSignal.any([AbortSignal.timeout(120000),...(options.signal?[options.signal]:[])]);
   let response:Response;
-  try { response=await(options.fetch??internetFetch)('https://api.openai.com/v1/chat/completions',{method:'POST',redirect:'error',signal,headers:{authorization:`Bearer ${key}`,'content-type':'application/json'},body:JSON.stringify({model,store:false,max_tokens:10000,response_format:{type:'json_schema',json_schema:{name:'sermon_recap',strict:true,schema:recapOutputSchema}},messages:[{role:'system',content:RECAP_PROMPT},{role:'user',content:JSON.stringify({metadata,transcript:source})}]})}); }
+  try { response=await(options.fetch??internetFetch)('https://api.openai.com/v1/chat/completions',{method:'POST',redirect:'error',signal,headers:{authorization:`Bearer ${key}`,'content-type':'application/json'},body:JSON.stringify({...openAIChatSettings(10000,'low'),model,response_format:{type:'json_schema',json_schema:{name:'sermon_recap',strict:true,schema:recapOutputSchema}},messages:[{role:'system',content:RECAP_PROMPT},{role:'user',content:JSON.stringify({metadata,transcript:source})}]})}); }
   catch {if(options.signal?.aborted)throw new ProductionError(499,'Recap generation cancelled.');throw new ProductionError(503,'The recap service could not finish this recap. Check your connection and try again. Your saved recap is unchanged.');}
   if(!response.ok){await response.body?.cancel();throw new ProductionError(response.status===429?429:503,response.status===429?'The recap service is busy or the station has reached its usage limit. Try again later.':'The recap could not be generated. Ask your administrator to check the station’s recap configuration.');}
   const reader=response.body?.getReader();if(!reader)throw new ProductionError(502,'The recap service returned an empty recap.');

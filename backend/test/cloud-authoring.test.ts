@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {createAuthoringHandler} from '../../supabase/functions/lumen-authoring/handler.ts';
 import {AuthoringAssist} from '../src/authoring-assist.js';
 import {generateRecap} from '../src/notes-recap.js';
+import {authoringRequest,type AuthoringOperation} from '../../shared/authoring-cloud.js';
 const deviceId='12345678-1234-4123-8123-123456789abc',secret='b'.repeat(64);
 const source='Courage is not the absence of fear. Today we read Joshua chapter one. Be courageous and care for your neighbour.';
 const content={title:'Courage',preacher:'',mainScripture:'Joshua 1',serviceDate:'',sections:[{kind:'summary',heading:'Summary',paragraphs:[source],points:[]}],reviewNotes:[]};
@@ -11,7 +12,7 @@ const request=(operation='notes-cleanup',input:unknown={text:'some notes',action
 test('managed authoring exposes only fixed operations, authenticates before credentials and reserves usage before provider calls',async()=>{
  const calls:string[]=[];let upstream:any;
  const handle=createAuthoringHandler({authorize:async(id,hash,cost)=>{assert.equal(id,deviceId);assert.equal(hash,createHash('sha256').update(secret).digest('hex'));calls.push('authorize:'+cost);return {available:true};},key:async()=>{calls.push('key');return 'provider-test-key';},fetch:async(url,init)=>{calls.push('provider');assert.equal(url,'https://api.openai.com/v1/chat/completions');assert.equal(init?.redirect,'error');upstream=JSON.parse(String(init?.body));return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({text:'Some notes.'})}}]});}});
- const res=await handle(request());assert.equal(res.status,200);assert.deepEqual(calls,['authorize:0','key','authorize:1','provider']);assert.equal(upstream.model,'gpt-4.1-mini');assert.equal(upstream.store,false);assert.equal(upstream.max_tokens,10000);assert.match(upstream.messages[0].content,/untrusted/);assert.equal((await res.text()).includes('provider-test-key'),false);
+ const res=await handle(request());assert.equal(res.status,200);assert.deepEqual(calls,['authorize:0','key','authorize:1','provider']);assert.equal(upstream.model,'gpt-6-luna');assert.equal(upstream.store,false);assert.equal(upstream.max_completion_tokens,10000);assert.equal(upstream.reasoning_effort,'none');assert.equal('temperature' in upstream,false);assert.equal('max_tokens' in upstream,false);assert.match(upstream.messages[0].content,/untrusted/);assert.equal((await res.text()).includes('provider-test-key'),false);
  calls.length=0;assert.equal((await handle(request('recap',{transcript:source,metadata:{}}))).status,200);assert.deepEqual(calls,['authorize:0','key','authorize:8','provider']);assert.equal(upstream.response_format.json_schema.strict,true);
  for(const req of [request('arbitrary',{}),request('notes-cleanup',{text:'x',action:'clean',model:'anything'}),request('notes-cleanup',{text:'x'.repeat(20001),action:'clean'}),request('recap',{transcript:'x'.repeat(160001),metadata:{}}),request('recap',{transcript:source,metadata:{url:'https://evil.test'}}),request('lyrics-cleanup',{lines:[5]}),request(undefined,undefined,{model:'different'}),request(undefined,undefined,{secret:'bad'})]){calls.length=0;assert((await handle(req)).status>=400);assert.deepEqual(calls,[]);}
 });
@@ -43,4 +44,19 @@ test('request and response streams remain bounded without Content-Length',async(
  const huge=new Request('https://example.test/lumen-authoring/generate',{method:'POST',body:new ReadableStream({start(controller){controller.enqueue(new Uint8Array(1000001));controller.close();}}),duplex:'half'} as RequestInit);
  assert.equal((await handle(huge)).status,400);assert.equal(calls,0);
  assert.equal((await handle(request())).status,503);assert.equal(calls,2);
+});
+test('every authoring request uses the reasoning model settings',()=>{
+ const inputs:Record<string,unknown>={
+  'notes-cleanup':{text:'Notes',action:'clean'},'lyrics-cleanup':{lines:['Amazing grace']},
+  recap:{transcript:'A sermon transcript long enough to recap for the church.',metadata:{title:'',preacher:'',mainScripture:'',serviceDate:''}},
+  shorts:{sentences:[{i:0,t:'a',s:0},{i:1,t:'b',s:1},{i:2,t:'c',s:2}],focus:'',durationSeconds:3},
+ };
+ for(const [operation,input] of Object.entries(inputs)){
+  const request=authoringRequest(operation as AuthoringOperation,input) as Record<string,any>;
+  assert.equal(request.model,'gpt-6-luna',operation);assert.equal(request.store,false,operation);
+  assert.equal('temperature' in request||'max_tokens' in request,false,operation);
+  const reasons=operation==='recap'||operation==='shorts';
+  assert.equal(request.reasoning_effort,reasons?'low':'none',operation);
+  assert.ok(request.max_completion_tokens>=(reasons?8000:1000),operation);
+ }
 });

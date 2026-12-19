@@ -1,6 +1,8 @@
 export type AuthoringOperation = 'notes-cleanup'|'lyrics-cleanup'|'recap'|'shorts';
 export type CloudAuthoring = (operation:AuthoringOperation,input:unknown,signal?:AbortSignal)=>Promise<{result:unknown;model:string}>;
 export const AUTHORING_MODEL:string;
+export const REASONING_HEADROOM:number;
+export function openAIChatSettings(tokens:number,effort?:'none'|'low'|'medium'|'high'):{model:string;store:false;reasoning_effort:string;max_completion_tokens:number};
 export const RECAP_PROMPT:string;
 export const LYRICS_PROMPT:string;
 export const recapOutputSchema:Record<string,unknown>;

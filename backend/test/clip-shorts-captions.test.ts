@@ -189,7 +189,7 @@ test('AI shorts use sentence indexes, fall back when unavailable, and never trus
   await assert.rejects(aiShorts(transcript, '', { key: async () => '', remote: async () => { remoteCalled = true; throw new Error('400'); } }));
   assert.ok(remoteCalled);
   assert.throws(() => authoringRequest('shorts', { sentences: [], focus: '', durationSeconds: 1 }));
-  assert.equal((authoringRequest('shorts', { sentences: [{ i: 0, t: 'a', s: 0 }, { i: 1, t: 'b', s: 1 }, { i: 2, t: 'c', s: 2 }], focus: '', durationSeconds: 3 }) as { max_tokens: number }).max_tokens, 6000);
+  assert.equal((authoringRequest('shorts', { sentences: [{ i: 0, t: 'a', s: 0 }, { i: 1, t: 'b', s: 1 }, { i: 2, t: 'c', s: 2 }], focus: '', durationSeconds: 3 }) as { max_completion_tokens: number }).max_completion_tokens, 6000 + 8000);
 });
 
 test('finding more keeps earlier shorts and adds only new moments', () => {
