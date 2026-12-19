@@ -33,7 +33,10 @@ const label = computed(() => {
   if (tone.value === 'out') return 'Free Pro time used. Show plan details';
   return `${formatProTime(t.remainingSeconds)} of Pro time left${t.inUse ? ', counting now' : ''}. Show plan details`;
 });
-async function openPlan() {
+async function openPlan(event: MouseEvent) {
+  // A click leaves focus on the badge, and focus keeps a hover card open, so the
+  // card would stay over Account & billing until the next click elsewhere.
+  (event.currentTarget as HTMLElement | null)?.blur();
   open.value = false;
   await navigateWorkspace(() => router.push({ name: 'settings', query: { section: 'license' } }));
 }
