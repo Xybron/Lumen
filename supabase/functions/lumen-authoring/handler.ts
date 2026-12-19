@@ -27,20 +27,24 @@ export function createAuthoringHandler(deps:Dependencies){
       const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(body.secret))),x=>x.toString(16).padStart(2,'0')).join('');
       const access=await deps.authorize(body.deviceId,hash,0);
       if(!access.available)return json({error:access.error||'Activate this computer to use intelligent authoring.'},access.status||403);
-      const key=(await deps.key())?.trim();if(!key)return unavailable();
+      const key=(await deps.key())?.trim();if(!key){console.error('lumen-authoring: provider key is not configured');return unavailable();}
       const reservation=await deps.authorize(body.deviceId,hash,body.operation==='recap'||body.operation==='shorts'?8:1);
       if(!reservation.available)return json({error:reservation.error||'Intelligent authoring is temporarily unavailable.'},reservation.status||403);
       const response=await(deps.fetch??fetch)('https://api.openai.com/v1/chat/completions',{
         method:'POST',redirect:'error',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify(request),
         signal:AbortSignal.any([req.signal,AbortSignal.timeout(115000)]),
       });
-      if(!response.ok){await response.body?.cancel();return response.status===429?json({error:'Intelligent authoring is busy. Please try again later.'},429):unavailable();}
+      if(!response.ok){await response.body?.cancel();console.error('lumen-authoring: provider request failed',response.status);return response.status===429?json({error:'Intelligent authoring is busy. Please try again later.'},429):unavailable();}
       const result=await boundedJSON(response.body,1000000),choice=result.choices?.[0];
       if(choice?.finish_reason!=='stop'||choice.message?.refusal||typeof choice.message?.content!=='string')return json({error:'The generated text was incomplete. Your original content is unchanged. Please try again.'},502);
       const content=JSON.parse(choice.message.content);
-      if(!content||typeof content!=='object'||Array.isArray(content))return unavailable();
+      if(!content||typeof content!=='object'||Array.isArray(content)){console.error('lumen-authoring: provider result was not an object');return unavailable();}
       // Source text and provider responses are never persisted or logged here.
       return json({result:content,model:AUTHORING_MODEL});
-    }catch{return unavailable();}
+    }catch(e){
+      // Only our own error text or the error type: a parse error can quote provider output.
+      console.error('lumen-authoring: request failed',e instanceof SyntaxError?'SyntaxError':e instanceof Error?`${e.name}: ${e.message.slice(0,120)}`:'Unknown');
+      return unavailable();
+    }
   };
 }

@@ -1,6 +1,10 @@
-# LAB distribution and first-run setup
+# Lumen distribution and first-run setup
 
-The desktop release uses LAB (`xfppsgiothkvhndmbixx`). One confirmed email
+Builds from `shared/distribution.js` at or after 19 December 2026 use the
+production project **Lumen App** (`fccuggjjzvcmnxjimnto`, Frankfurt), which
+started empty; no LAB accounts were moved. Earlier installers (1.1.11 and
+older) still use the test project LAB (`xfppsgiothkvhndmbixx`). Notes below that
+name LAB describe that test history. See "Production project" below. One confirmed email
 account owns one church workspace. Confirmed accounts receive an approved Free
 workspace by default, with one active production installation. Pro is a manual
 commercial upgrade. Pairing a remote helper does not consume another license.
@@ -32,7 +36,7 @@ in Supabase Vault; only its public verifier ships in shared/distribution.js.
 
 ## Manage Free and Pro in Supabase
 
-Use the [LAB Table Editor](https://supabase.com/dashboard/project/xfppsgiothkvhndmbixx/editor)
+Use the [production Table Editor](https://supabase.com/dashboard/project/fccuggjjzvcmnxjimnto/editor)
 to edit `public.lumen_workspaces`. Find the reviewed workspace by its ID from
 **Settings → Account & billing**, or join its `owner_id` to `auth.users` in SQL.
 
@@ -296,6 +300,43 @@ operator's live account. Remove their licenses and credentials after validation.
 The generated test does not open physical camera/microphone inputs or broadcast
 to an external service. Follow it with a supervised check of the actual display,
 audio/camera devices and intended test stream before a broad release.
+
+## Production project
+
+Set up on 19 December 2026 in **Lumen App** (`fccuggjjzvcmnxjimnto`):
+
+- Migrations `20261020133159` and `20261201164036` to `20261205174715` were
+  applied. The LAB-only team rehearsal migrations `20261020133013` and
+  `20261020133523` were **recorded as applied without running** (`supabase
+  migration repair --status applied`). Production has no team tables,
+  invitation RPCs, team Realtime policies or `powersync` publication. Those RPCs
+  would let any confirmed account store about 2.5 GB of drafts, and the
+  shipped app never calls them. Do not run those files on production; a
+  future team launch needs its own reviewed migration.
+- All three functions are deployed from the repository root with `--use-api`.
+  `verify_jwt=false` comes from `supabase/config.toml`.
+- Vault has a new `lumen_license_ed25519_v1`. Its public key is in
+  `shared/distribution.js`; LAB leases and release documents do not verify
+  against it. `lumen_listening_api_key_v1` and `lumen_authoring_api_key_v1`
+  must be added by the credential owner in the SQL Editor.
+- The four `backend/test/*-policy.sql` checks pass on production and roll back.
+  Never run `supabase/tests/team-schema-*.sql` on a real project.
+- Do not run `supabase config push`: `config.toml` has no `[auth]` section and
+  would replace the dashboard Auth settings with CLI defaults.
+- Auth emails: paste `supabase/templates/confirmation.html` into **Confirm sign up**
+  (subject **Confirm your Lumen email**) and `recovery.html` into **Reset password**
+  (subject **Reset your Lumen password**). Both show only the eight-digit
+  `{{ .Token }}`; production has no legacy link clients. Their logo and banner load
+  from `https://lumenlive.app/images/email/`, so deploy the website first. The copy
+  says codes expire in one hour: keep the OTP expiry at 3600 seconds or edit both.
+  Send from a Resend-verified `lumenlive.app` address with sender name **Lumen**.
+- Public pages: `https://lumenlive.app/privacy` and `/terms`, generated from
+  `downloads-site/content/pages/` (operator: Xybron Labs). No support address is
+  published yet: set `supportEmail` in `downloads-site/content/releases.json` once a
+  monitored mailbox exists, which restores the site's Support link, help answer and
+  the policies' contact sections. The policies need a contact before wide sharing.
+- Functions log only a step name, error type, provider HTTP status or database
+  error code, never request bodies, secrets or provider output.
 
 ## Moving to a dedicated Supabase project
 

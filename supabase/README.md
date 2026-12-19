@@ -65,7 +65,8 @@ private invitations, operation receipts, station credentials or audio settings.
 ## Applying and verifying
 
 The migration filename was generated with `supabase migration new` (CLI 2.90.0).
-Apply the migration to **LAB only**, review advisors, and verify table grants, RLS,
+Apply the migration to **LAB only**. The production project records it as applied
+without running it; see "Production project" in `docs/DISTRIBUTION.md`. Review advisors, and verify table grants, RLS,
 RPC rejection for anonymous requests and actual account login. Do not reset LAB or
 change Auth email-confirmation settings as part of this migration.
 

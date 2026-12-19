@@ -6,9 +6,9 @@ export function licensePlan(grant, now = Date.now()) {
 // Public deployment configuration. Never put service or signing secrets here.
 export const distribution = {
   "issuer": "lumen-lab",
-  "url": "https://xfppsgiothkvhndmbixx.supabase.co",
-  "publishableKey": "sb_publishable_4jSgOWLWJviBajnzSGg_OA_LxsZXa9a",
-  "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAFnTDIlNy1En6rmUkGqqt0sp5sth12c5yn3pGdqu80IA=\n-----END PUBLIC KEY-----\n",
+  "url": "https://fccuggjjzvcmnxjimnto.supabase.co",
+  "publishableKey": "sb_publishable_FKVHu50EtrqeyRKidmdF2g_Ev3nkjx8",
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAT/WitUHUTo62n7CYNANj6YFbosnFf647mpLDyeAn+4c=\n-----END PUBLIC KEY-----\n",
   "version": "1.1.4",
   "channel": "stable"
 };

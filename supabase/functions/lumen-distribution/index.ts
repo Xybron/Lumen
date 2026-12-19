@@ -9,7 +9,10 @@ let signingKey: Promise<CryptoKey> | undefined;
 async function signed(payload: unknown) {
   signingKey ??= (async () => {
     const { data, error } = await db.rpc('lumen_signing_key');
-    if (error || !data) throw new Error('Licensing is not configured. Contact Lumen.');
+    if (error || !data) {
+      console.error('lumen-distribution: signing key unavailable', error?.code ?? 'missing');
+      throw new Error('Licensing is not configured. Contact Lumen.');
+    }
     return crypto.subtle.importKey('jwk', JSON.parse(data), { name: 'Ed25519' }, false, ['sign']);
   })();
   const encoded = b64(encoder.encode(JSON.stringify(payload)));
@@ -44,6 +47,7 @@ Deno.serve(async req => {
     const raw = await req.text();
     if (raw.length > 4096) fail('Request is too large.', 413);
     const body = JSON.parse(raw);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail('Invalid request.');
     if (action === 'activate' || action === 'renew') {
       if (!/^\d+\.\d+\.\d+$/.test(body.appVersion) || !['darwin','win32'].includes(body.platform) || !['arm64','x64'].includes(body.arch)) fail('Update Lumen before activating this computer.', 426);
       const { data: release, error: releaseError } = await db.from('lumen_releases').select('minimum_version').eq('platform',body.platform).eq('arch',body.arch).eq('channel','stable').maybeSingle();
@@ -113,6 +117,8 @@ Deno.serve(async req => {
     fail('Not found.', 404);
   } catch (e) {
     const status = e instanceof SyntaxError ? 400 : (e as any).status || 503;
+    // Request bodies and secrets are never logged; our own error text says which step failed.
+    if (status >= 500) console.error('lumen-distribution:', new URL(req.url).pathname.split('/').pop(), e instanceof Error ? `${e.name}: ${e.message.slice(0, 120)}` : 'Unknown');
     return new Response(JSON.stringify({ error: status === 503 ? 'The licensing service is temporarily unavailable. Please try again.' : (e as Error).message }), { status, headers });
   }
 });

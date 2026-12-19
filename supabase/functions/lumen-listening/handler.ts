@@ -7,6 +7,8 @@ interface Dependencies {
 const headers={'Content-Type':'application/json','Cache-Control':'no-store'};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers});
 const unavailable=()=>json({error:'Cloud listening is temporarily unavailable. Please try again.'},503);
+// Log only our own error text or the error type; a parse error can quote an upstream body.
+export const failureReason=(e:unknown)=>e instanceof SyntaxError?'SyntaxError':e instanceof Error?`${e.name}: ${e.message.slice(0,120)}`:'Unknown';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const tokenPolicy={
   product:'streaming', expires_in_seconds:15, max_session_duration_seconds:10800,
@@ -28,7 +30,7 @@ export function createListeningHandler(deps:Dependencies){
       const access=await deps.authorize(body.deviceId,hash,false);
       if(!access.available)return json({error:access.error||'Activate this computer to use cloud listening.'},access.status||403);
       const key=(await deps.key())?.trim();
-      if(!key)return unavailable();
+      if(!key){console.error('lumen-listening: provider key is not configured');return unavailable();}
       if(action==='status')return json({available:true});
       const reservation=await deps.authorize(body.deviceId,hash,true);
       if(!reservation.available)return json({error:reservation.error||'Cloud listening could not start.'},reservation.status||403);
@@ -36,10 +38,10 @@ export function createListeningHandler(deps:Dependencies){
         method:'POST',headers:{Authorization:key,'Content-Type':'application/json'},
         body:JSON.stringify(tokenPolicy),signal:AbortSignal.timeout(10000),
       });
-      if(!upstream.ok){await upstream.body?.cancel();return unavailable();}
+      if(!upstream.ok){await upstream.body?.cancel();console.error('lumen-listening: token request failed',upstream.status);return unavailable();}
       const result=await upstream.json();
-      if(typeof result.token!=='string'||!result.token||result.token.length>16000)return unavailable();
+      if(typeof result.token!=='string'||!result.token||result.token.length>16000){console.error('lumen-listening: token response was unusable');return unavailable();}
       return json({token:result.token,expiresInSeconds:15,maxSessionSeconds:10800});
-    }catch{return unavailable();} // Never return or log upstream bodies/credentials.
+    }catch(e){console.error('lumen-listening: request failed',failureReason(e));return unavailable();} // Never return or log upstream bodies/credentials.
   };
 }

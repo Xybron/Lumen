@@ -5,12 +5,12 @@ const db=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVI
 Deno.serve(createListeningHandler({
   key:async()=>{
     const {data,error}=await db.rpc('lumen_listening_key');
-    if(error)throw new Error('Listening configuration unavailable');
+    if(error)throw new Error('Listening configuration unavailable '+(error.code??''));
     return data||undefined;
   },
   authorize:async(deviceId,hash,mint)=>{
     const {data,error}=await db.rpc('lumen_listening_access',{p_device:deviceId,p_hash:hash,p_mint:mint});
-    if(error||!data)throw new Error('Listening access unavailable');
+    if(error||!data)throw new Error('Listening access unavailable '+(error?.code??'empty'));
     return data;
   },
 }));
