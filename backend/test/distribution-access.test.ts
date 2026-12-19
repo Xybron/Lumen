@@ -19,7 +19,7 @@ test('managed onboarding, approval, offline restart, update gate and production 
   const keys=generateKeyPairSync('ed25519'), originalKey=distribution.publicKey; distribution.publicKey=keys.publicKey.export({type:'spki',format:'pem'}) as string;
   const owner=randomUUID(), workspace={id:randomUUID(),name:'Test Church',location:'Accra',owner_id:owner,license_status:'pending'};
   const signed=(data:unknown)=>{const payload=Buffer.from(JSON.stringify(data)).toString('base64url');return {payload,signature:sign(null,Buffer.from(payload),keys.privateKey).toString('base64url')}};
-  let plan: 'free'|'pro' = 'pro', proExpiresAt: number|null = null, upgradeCalls=0;
+  let plan: 'free'|'pro' = 'pro', proExpiresAt: number|null = null, upgradeCalls=0, proTime: any = undefined, lastRenew: any = null, lastListening: any = null;
   let dropReleaseReply=false, releaseStarted: (()=>void)|undefined, releaseReplyGate: Promise<void>|undefined;
   const nativeFetch=globalThis.fetch; let cloudStarts=0, online=true, revoked=false, releaseCalls=0, releasedId='', activeId='', cloudWorkspace:any=null, currentRelease:any=null, cookie='';
   globalThis.fetch=async (input,init) => {
@@ -33,7 +33,7 @@ test('managed onboarding, approval, offline restart, update gate and production 
       return json({result:{text:'A clean note.'},model:'gpt-4.1-mini'});
     }
     if(url.includes('/lumen-listening/')) {
-      assert.equal(body.deviceId,activeId);assert.match(body.secret,/^[a-f0-9]{64}$/);
+      assert.equal(body.deviceId,activeId);assert.match(body.secret,/^[a-f0-9]{64}$/);lastListening=body;
       if(revoked)return json({error:'Cloud listening requires an active workspace.'},403);
       if(url.endsWith('/token')){cloudStarts++;return json({token:'ephemeral-listening-token'});}
       return json({available:true});
@@ -50,10 +50,10 @@ test('managed onboarding, approval, offline restart, update gate and production 
     if(url.endsWith('/activate')||url.endsWith('/renew')) {
       if(body.deviceId===releasedId)return json({error:'Released'},403);
       if(activeId && activeId!==body.deviceId)return json({error:'Release the previous computer first'},409);
-      activeId=body.deviceId;
+      activeId=body.deviceId;if(url.endsWith('/renew'))lastRenew=body;
       if(revoked) return json({error:'Activation revoked'},403);
       if(cloudWorkspace?.license_status!=='approved') return json({error:'Pending approval'},409);
-      return json({lease:signed({kind:'license',issuer:distribution.issuer,version:1,plan,proExpiresAt,workspaceId:workspace.id,ownerId:owner,deviceId:body.deviceId,name:workspace.name,location:workspace.location,issuedAt:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+30*86400})});
+      return json({lease:signed({kind:'license',issuer:distribution.issuer,version:1,plan,proExpiresAt,...(proTime!==undefined?{proTime}:{}),workspaceId:workspace.id,ownerId:owner,deviceId:body.deviceId,name:workspace.name,location:workspace.location,issuedAt:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+30*86400})});
     }
     return json({verifyEmail:true});
   };
@@ -100,6 +100,29 @@ test('managed onboarding, approval, offline restart, update gate and production 
   assert.equal((await request('notes/channels/test/items/test/listening/heartbeat',{})).status,200,'an admitted listener can finish');
   await assert.rejects(access.listeningToken(),/Lumen Pro/);
   await assert.rejects(access.authoring('notes-cleanup',{text:'note',action:'clean'}),/Lumen Pro/);
+  // Free with Pro time: Pro works while time is left and locks at zero.
+  const now=Math.floor(Date.now()/1000);
+  proTime={allowanceSeconds:86400,usedSeconds:3600,graceSeconds:10800,graceUntil:null,aiQuickSeconds:60,aiLongSeconds:300,cloudPaused:false,resetsAt:now+86400};
+  await request('access/check',{});
+  assert.deepEqual(lastRenew.usage,{proSeconds:0,cloudListenSeconds:0},'renewal reports the Pro time counters');
+  let status=(await request('access/status')).body;
+  assert.equal(status.plan,'free');assert.equal(status.proTime.remainingSeconds,82800);assert.equal(status.proTime.aiLongMinutes,5);assert.equal(status.fairUse,null);
+  assert.equal(access.hasFeature('remote'),true,'Pro time unlocks Pro on Free');
+  assert.notEqual((await request('worship/channels/test/listening',{})).status,402,'Listen starts with Pro time');
+  assert.equal(await access.listeningToken(),'ephemeral-listening-token');assert.equal(lastListening.continue,undefined);
+  await access.listeningToken(true);assert.equal(lastListening.continue,true,'a reconnect says so, so limits never cut it off');
+  proTime={...proTime,usedSeconds:86400};await request('access/check',{});
+  status=(await request('access/status')).body;
+  assert.equal(status.proTime.remainingSeconds,0);assert.equal(access.hasFeature('listen'),false,'nothing running: no grace');
+  const locked=await request('worship/channels/test/listening',{});
+  assert.equal(locked.status,402);assert.match(locked.body.error,/free Pro time has been used/);
+  access.setProTimeProbes({listening:()=>true,cloudStreams:()=>0});
+  assert.equal(access.hasFeature('listen'),true,'a session running when time ran out may finish');
+  assert.ok((await request('access/status')).body.proTime.graceEndsAt,'grace end is shown');
+  access.setProTimeProbes({listening:()=>false,cloudStreams:()=>0});
+  proTime={...proTime,usedSeconds:0,cloudPaused:true};await request('access/check',{});
+  assert.equal((await request('access/status')).body.proTime.cloudPaused,true,'the budget pause is shown');
+  proTime=undefined;
   plan='pro';proExpiresAt=Math.floor(Date.now()/1000)-1;await request('access/check',{});
   assert.equal((await request('access/status')).body.plan,'free','expired Pro falls back to Free');
   assert.equal((await request('production')).status,200);

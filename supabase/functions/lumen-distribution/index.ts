@@ -28,9 +28,14 @@ async function grant(w: any, deviceId: string) {
   if (w.license_status !== 'approved' || exp <= now) fail('Your license is not active. Contact Lumen.', 403);
   const proExpiresAt = w.pro_expires_at ? Math.floor(Date.parse(w.pro_expires_at) / 1000) : null;
   const plan = w.plan === 'pro' && (proExpiresAt === null || proExpiresAt > now) ? 'pro' : 'free';
+  // Free workspaces carry their Pro time; Pro workspaces their Cloud listening
+  // fair use. Without it the app cannot meter Pro, so keep the previous lease.
+  const { data: usage, error } = await db.rpc('lumen_pro_time_state', { p_workspace: w.id });
+  if (error || !usage) fail('Licensing is temporarily unavailable.', 503);
   // Plan expiry is independent of the installation's offline allowance. An
   // expired paid plan must still renew a Free license for core production.
-  return signed({ kind: 'license', issuer: 'lumen-lab', version: 1, workspaceId: w.id, ownerId: w.owner_id, deviceId, name: w.name, location: w.location, issuedAt: now, expiresAt: exp, plan, proExpiresAt });
+  return signed({ kind: 'license', issuer: 'lumen-lab', version: 1, workspaceId: w.id, ownerId: w.owner_id, deviceId, name: w.name, location: w.location, issuedAt: now, expiresAt: exp, plan, proExpiresAt,
+    ...(plan === 'pro' ? { fairUse: 'cloudListenLimitSeconds' in usage ? usage : null } : { proTime: 'allowanceSeconds' in usage ? usage : null }) });
 }
 Deno.serve(async req => {
   try {
@@ -79,6 +84,14 @@ Deno.serve(async req => {
       const { data: d, error } = await db.from('lumen_installations').select('workspace_id').eq('id', body.deviceId).eq('secret_hash', await hash(body.secret)).is('revoked_at', null).maybeSingle();
       if (error) fail('Licensing is temporarily unavailable.', 503);
       if (!d) fail('This computer activation is no longer valid. Sign in to continue.', 403);
+      // Cumulative Pro time counters from the app. Only increases count, so a
+      // retried renewal adds nothing. A failed report is sent again next time.
+      const usage = body.usage;
+      if (usage !== undefined) {
+        if (!usage || typeof usage !== 'object' || !Number.isSafeInteger(usage.proSeconds) || !Number.isSafeInteger(usage.cloudListenSeconds) || usage.proSeconds < 0 || usage.cloudListenSeconds < 0) fail('Invalid usage report.');
+        const { error: reportError } = await db.rpc('lumen_report_usage', { p_device: body.deviceId, p_hash: await hash(body.secret), p_pro: usage.proSeconds, p_cloud: usage.cloudListenSeconds });
+        if (reportError) console.error('lumen-distribution: usage report failed', reportError.code ?? 'unknown');
+      }
       const { data: w, error: lookup } = await db.from('lumen_workspaces').select('*').eq('id', d.workspace_id).single();
       if (lookup) fail('Licensing is temporarily unavailable.', 503);
       const lease = await grant(w, body.deviceId);

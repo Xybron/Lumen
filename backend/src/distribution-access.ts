@@ -6,6 +6,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { z } from 'zod';
 import { distribution, licensePlan, proFeatures, type ProFeature, type AccessStatus, type LicenseGrant, type SignedDocument } from '../../shared/distribution.js';
+import { ProTimeMeter, TICK_MS, type ProTimeProbes } from './pro-time.js';
 import { readSigned, releasePolicy, verifyLicense } from './distribution-policy.js';
 import { createUser, login, readSession, parseCookie, SESSION_COOKIE, SESSION_TTL_MS, updatePassword } from './auth.js';
 import { WorkspaceSettingsStore } from './workspace-settings.js';
@@ -34,21 +35,37 @@ export class DistributionAccess {
   private productionAdmitted = false;
   private operations = 0;
   private timer?: NodeJS.Timeout;
+  private meterTimer?: NodeJS.Timeout;
+  private syncTimer?: NodeJS.Timeout;
+  private readonly meter: ProTimeMeter;
   private activity: () => string | null = () => null;
   private released: () => void = () => {};
   setStationGuards(activity: () => string | null, released: () => void) { this.activity = activity; this.released = released; }
   get releasing() { return !!this.state?.releasePending; }
   get productionAllowed() { return !this.managed || (this.admitted && this.productionAdmitted && !this.state?.releasePending); }
   get plan() { return this.managed ? licensePlan(this.grant()) : 'pro' as const; }
-  hasFeature(_feature: ProFeature) { return !this.managed || (this.productionAllowed && this.plan === 'pro'); }
+  // Free plans use Pro while they have Pro time left; see pro-time.ts.
+  hasFeature(feature: ProFeature) {
+    if (!this.managed) return true;
+    if (!this.productionAllowed) return false;
+    const grant = this.grant();
+    return licensePlan(grant) === 'pro' || this.meter.allows(feature, grant?.proTime);
+  }
+  lockedMessage(feature: ProFeature) {
+    const name = ({ listen: 'Lumen Listen', remote: 'Remote Control', 'create-share': 'Create & Share', 'ai-writing': 'AI writing assistance' })[feature];
+    return this.grant()?.proTime ? `Your free Pro time has been used. Upgrade to Lumen Pro to keep using ${name}. View your plan in Settings → Account & billing.`
+      : `${name} requires Lumen Pro. View your plan in Settings → Account & billing.`;
+  }
   assertFeature = (feature: ProFeature) => {
-    if (!this.hasFeature(feature)) throw new AccessError(`${({ listen: 'Lumen Listen', remote: 'Remote Control', 'create-share': 'Create & Share', 'ai-writing': 'AI writing assistance' })[feature]} requires Lumen Pro. View your plan in Settings → Account & billing.`, 402);
+    if (!this.hasFeature(feature)) throw new AccessError(this.lockedMessage(feature), 402);
   };
+  setProTimeProbes(probes: ProTimeProbes) { this.meter.setProbes(probes); }
+  remoteUsed() { this.meter.remoteUsed(); }
   assertProduction = () => { if (!this.productionAllowed) throw new AccessError(this.state?.releasePending ? 'Finish releasing this computer before starting production.' : 'Install the required update before starting production.', 402); };
   private canRelease() { return !!this.state && !this.state.released && !!(this.state.complete || this.state.lease || this.state.releasePending); }
   private releaseReason() { return this.activity() || (this.operations ? 'Wait for the current operation to finish.' : null); }
   private admit() { this.admitted = true; if (this.ready()) this.productionAdmitted = true; }
-  close() { clearInterval(this.timer); this.clearRecovery(); }
+  close() { clearInterval(this.timer); clearInterval(this.meterTimer); clearTimeout(this.syncTimer); this.clearRecovery(); }
   private state!: Saved;
   private issue: string | null = null;
   private updateError: string | null = null;
@@ -73,6 +90,7 @@ export class DistributionAccess {
   private readonly target = { ...distribution, version: this.version, platform: process.platform, arch: process.arch };
   constructor(private directory: string, private workspace: StationWorkspace) {
     this.filename = path.join(directory, 'activation.json');
+    this.meter = new ProTimeMeter(path.join(directory, 'pro-time.json'));
     this.router.use('/access', (req, res, next) => {
       res.set('Cache-Control', 'no-store');
       const host = req.headers.host || '';
@@ -103,12 +121,33 @@ export class DistributionAccess {
       this.state = { deviceId: randomUUID(), secret: randomBytes(32).toString('hex'), complete: false, lastSeen: 0 };
       await this.save();
     }
+    await this.meter.load(this.state.deviceId);
     this.timer = setInterval(() => {
       const task = this.queue.then(async () => { await this.checking; if (!this.state.releasePending) await this.check(); });
       this.queue = task.catch(() => {});
     }, 10 * 60 * 1000);
     this.timer.unref();
+    // Count Pro use; report soon after it stops so the meter stays current.
+    this.meterTimer = setInterval(() => { if (this.meter.tick(this.grant()?.proTime)) this.syncSoon(); }, TICK_MS);
+    this.meterTimer.unref();
     this.checking = this.check().catch(() => { this.denied = true; this.issue = 'Could not save activation on this computer. Check available disk space and restart Lumen.'; }).finally(() => { this.checking = null; });
+  }
+  /** Renew shortly, e.g. after an AI job or when Pro use stops, so the server count and meter catch up. */
+  private syncSoon() {
+    clearTimeout(this.syncTimer);
+    this.syncTimer = setTimeout(() => {
+      const task = this.queue.then(async () => { await this.checking; if (!this.state.releasePending) await this.renew(); });
+      this.queue = task.catch(() => {});
+    }, 3000);
+    this.syncTimer.unref();
+  }
+  private proTimeStatus(grant: LicenseGrant | null): AccessStatus['proTime'] {
+    const t = grant?.proTime;
+    if (!this.managed || !grant || licensePlan(grant) === 'pro' || !t) return null;
+    const remaining = Math.max(0, this.meter.remainingSeconds(t)), ends = this.meter.graceEndsAt(t), now = Date.now(), inUse = this.meter.active();
+    return { allowanceSeconds: t.allowanceSeconds, remainingSeconds: remaining, inUse, overtime: remaining <= 0 && inUse && ends !== null && now < ends,
+      graceEndsAt: ends !== null && now < ends ? new Date(ends).toISOString() : null, aiQuickMinutes: Math.round(t.aiQuickSeconds / 60), aiLongMinutes: Math.round(t.aiLongSeconds / 60),
+      cloudPaused: t.cloudPaused, cloudResumesAt: new Date(t.resetsAt * 1000).toISOString() };
   }
   private save() {
     const next = this.writes.then(() => this.write());
@@ -137,6 +176,8 @@ export class DistributionAccess {
       managed: this.managed, checking: !!this.checking, admitted: this.admitted, ready: this.ready(), complete: this.state?.complete ?? false,
       plan: this.plan, proExpiresAt: grant?.proExpiresAt ? new Date(grant.proExpiresAt * 1000).toISOString() : null,
       features: Object.fromEntries(proFeatures.map(feature => [feature, this.hasFeature(feature)])) as AccessStatus['features'],
+      proTime: this.proTimeStatus(grant),
+      fairUse: grant && licensePlan(grant) === 'pro' && grant.fairUse ? { cloudListenSeconds: grant.fairUse.cloudListenSeconds, cloudListenLimitSeconds: grant.fairUse.cloudListenLimitSeconds, resetsAt: new Date(grant.fairUse.resetsAt * 1000).toISOString() } : null,
       account: this.state?.email ? { email: this.state.email, signedIn: !!user && user.id === this.state.localUserId } : null,
       workspace: this.pendingWorkspace ?? (grant ? { id: grant.workspaceId, name: grant.name, location: grant.location, license_status: 'approved' } : null),
       offlineUntil: grant ? new Date(grant.expiresAt * 1000).toISOString() : null, issue: this.issue,
@@ -152,7 +193,7 @@ export class DistributionAccess {
     const feature: ProFeature | null = req.method === 'POST' && routePath === '/worship/cleanup' ? 'ai-writing'
       : req.method === 'POST' && /^\/notes\/.*\/recap\/generate$/.test(routePath) ? 'create-share'
       : ['POST', 'PATCH'].includes(req.method) && (/^\/(worship\/channels\/[^/]+|notes\/.*)\/listening(?:\/link)?$/.test(routePath) || routePath === '/listening/shared/input' || routePath === '/worship/listening/model') ? 'listen' : null;
-    if (feature && !this.hasFeature(feature)) return res.status(402).json({ error: 'This feature requires Lumen Pro. View your plan in Settings → Account & billing.', code: 'PRO_REQUIRED', feature });
+    if (feature && !this.hasFeature(feature)) return res.status(402).json({ error: this.lockedMessage(feature), code: 'PRO_REQUIRED', feature });
     if (this.managed && mutation) {
       if (this.state.releasePending) return res.status(409).json({ error: 'This computer is being released. Finish the release before making changes.' });
       // Preparation, notes and file export remain available. These endpoints drive
@@ -176,7 +217,7 @@ export class DistributionAccess {
     if (!response.ok) throw new AccessError(result.error_description || result.msg || result.message || result.error || 'The service is temporarily unavailable.', response.status, result.error_code || result.code);
     return result;
   }
-  private async listeningRequest(action:'status'|'token') {
+  private async listeningRequest(action:'status'|'token',continuing=false) {
     if (!this.managed || !this.productionAllowed || !this.state?.complete || this.state.released)
       throw new AccessError('Activate this computer to use cloud listening.', 403);
     this.assertFeature('listen');
@@ -184,7 +225,7 @@ export class DistributionAccess {
     try {
       response = await internetFetch(`${distribution.url}/functions/v1/lumen-listening/${action}`, {
         method:'POST', headers:{apikey:distribution.publishableKey,'Content-Type':'application/json'},
-        body:JSON.stringify({deviceId:this.state.deviceId,secret:this.state.secret}),
+        body:JSON.stringify({deviceId:this.state.deviceId,secret:this.state.secret,...(continuing?{continue:true}:{})}),
         signal:AbortSignal.timeout(action==='token'?15000:6000),
       });
     } catch { throw new AccessError('Cloud listening could not connect. Check your internet connection and try again.',503); }
@@ -200,8 +241,9 @@ export class DistributionAccess {
       return result.available===true?{available:true}:{available:false,reason:'Cloud listening is temporarily unavailable. Please try again.'};
     } catch (e) { return {available:false,reason:e instanceof AccessError?e.message:'Cloud listening is temporarily unavailable. Please try again.'}; }
   }
-  async listeningToken():Promise<string> {
-    const result=await this.listeningRequest('token');
+  /** continuing: reconnecting a session that is already running, which limits never cut off. */
+  async listeningToken(continuing=false):Promise<string> {
+    const result=await this.listeningRequest('token',continuing);
     if(typeof result.token!=='string'||!result.token||result.token.length>16000)
       throw new AccessError('Cloud listening could not start. Please try again.',503);
     // Keep the credential in the backend connection only. Never save it or
@@ -230,6 +272,7 @@ export class DistributionAccess {
     if(!response.ok)throw new AccessError(typeof result.error==='string'?result.error:'Intelligent authoring is temporarily unavailable.',response.status);
     if(!this.productionAllowed||this.state.released)throw new AccessError('Activate this computer to use intelligent authoring.',403);
     if(!result.result||typeof result.model!=='string'||result.model.length>100)throw new AccessError('The cloud response was incomplete. Please try again.',502);
+    this.syncSoon(); // The server charged this job's Pro time.
     return {result:result.result,model:result.model};
   }
   private async check() {
@@ -249,8 +292,10 @@ export class DistributionAccess {
   private async renew() {
     if (!this.state.lease) return;
     try {
-      const { lease } = await this.remote('renew', { deviceId: this.state.deviceId, secret: this.state.secret, appVersion: this.version, platform: this.target.platform, arch: this.target.arch });
+      const usage = this.meter.usage();
+      const { lease } = await this.remote('renew', { deviceId: this.state.deviceId, secret: this.state.secret, appVersion: this.version, platform: this.target.platform, arch: this.target.arch, usage });
       verifyLicense(lease, distribution.publicKey, { issuer: distribution.issuer, deviceId: this.state.deviceId, ownerId: this.state.ownerId! });
+      await this.meter.reported(usage.proSeconds).catch(() => {});
       this.state.released = false; this.otherComputer = null;
       this.state.lease = lease; this.state.lastSeen = Date.now(); this.denied = false; this.issue = null; await this.save();
     } catch (e) {
@@ -276,6 +321,7 @@ export class DistributionAccess {
     this.state = { ...previous, deviceId: randomUUID(), secret: randomBytes(32).toString('hex'),
       lease: undefined, releasePending: false, released: true, complete: false };
     try { await this.save(); } catch (error) { this.state = previous; throw error; }
+    await this.meter.reset(this.state.deviceId).catch(() => {});
     getDb().prepare('DELETE FROM sessions WHERE user_id = ?').run(this.state.localUserId);
     this.clearRecovery(res); this.tokens.clear(); this.admitted = false; this.productionAdmitted = false; this.denied = false; this.issue = null;
     this.released();

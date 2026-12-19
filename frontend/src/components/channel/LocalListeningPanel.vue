@@ -19,6 +19,7 @@ import ListeningExampleReview from './ListeningExampleReview.vue';
 import { useConfirmation } from '@/composables/useConfirmation';
 import type { ListeningDecision, ListeningRecognition } from '../../../../shared/worship';
 import { Notice } from '@/components/ui/notice';
+import ProTimeHint from '@/components/licensing/ProTimeHint.vue';
 
 const props=defineProps<{channelId:string;kind:string;canOperate:boolean;compact?:boolean;popover?:boolean}>(),store=useWorshipStore(),identity=useIdentityStore();
 const shared=useSharedListeningStore(),connectivity=useConnectivityStore();
@@ -196,6 +197,7 @@ async function checkModels(){
     <label v-if="kind==='scripture'&&cloud" class="w-follow-reading" :class="{'is-active':active}"><span><b>Follow reading</b><small>{{followReading?'Verses & spoken directions':'Advance verses as the speaker reads'}}</small></span><input :checked="followReading" @change="changeFollowReading" aria-label="Follow reading" type="checkbox" :disabled="active&&!linked||linking||!canOperate||sharedSession?.state==='finishing'" /><span class="listen-switch" aria-hidden="true"><Check v-if="followReading" :size="11" /></span></label>
       <button class="w-button w-listener-start" :class="{primary:!active&&(available||!!sharedSession)}" :disabled="linking&&!ownView?.starting||shared.busy||sharedSession?.state==='finishing'||!canOperate||!active&&!sharedSession&&(!canUse||!available)" @click="toggle"><SkeletonIndicator v-if="linking||view?.starting" /><Unlink v-else-if="linked" :size="14" /><Square v-else-if="active" :size="12" /><Link2 v-else-if="sharedSession" :size="14" /><Mic v-else :size="14" />{{sharedSession?.state==='finishing'?'Finishing…':view?.starting?'Cancel start':linked?'Unlink channel':active?'Stop listening':sharedSession?'Link channel':checkingStatus?'Checking…':'Start listening'}}</button>
     </div>
+    <ProTimeHint/>
     <p v-if="sharedSession" class="w-listener-note listen-link-note" role="status">{{linked?sharedSession.linkedChannels.length===1?'Last linked channel · unlinking stops listening.':'Other channels keep listening when you unlink.':'Link to receive updates from this input.'}}</p>
     <label v-if="mode==='automatic'&&!cloud" class="w-check"><input v-model="commands" type="checkbox" :disabled="active" />Enable “Lumen next / previous” voice commands</label>
     <div v-if="active||testing||missing||permission==='denied'" class="w-listener-signal"><SegmentedMeter data-testid="listening-level-meter" label="Listening input level" :percent="meterPercent" /><span :class="{'w-error':missing||clipping||permission==='denied'}">{{signalLabel}}</span><button v-if="!active&&!popover" class="w-text-button" @click="settingsOpen=true">Configure</button></div>

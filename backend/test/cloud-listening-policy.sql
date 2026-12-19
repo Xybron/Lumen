@@ -7,8 +7,8 @@ declare
   device uuid := gen_random_uuid();
   result jsonb;
 begin
-  if has_function_privilege('anon','public.lumen_listening_access(uuid,text,boolean)','EXECUTE')
-     or has_function_privilege('authenticated','public.lumen_listening_access(uuid,text,boolean)','EXECUTE')
+  if has_function_privilege('anon','public.lumen_listening_access(uuid,text,boolean,boolean)','EXECUTE')
+     or has_function_privilege('authenticated','public.lumen_listening_access(uuid,text,boolean,boolean)','EXECUTE')
      or has_function_privilege('anon','public.lumen_listening_key()','EXECUTE')
      or has_function_privilege('authenticated','public.lumen_listening_key()','EXECUTE')
      or has_table_privilege('authenticated','public.lumen_listening_limits','SELECT')

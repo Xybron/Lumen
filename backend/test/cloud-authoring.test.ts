@@ -60,3 +60,13 @@ test('every authoring request uses the reasoning model settings',()=>{
   assert.ok(request.max_completion_tokens>=(reasons?8000:1000),operation);
  }
 });
+test('a job the provider fails gives its Pro time back; a delivered job keeps it',async()=>{
+ const refunds:number[]=[];
+ const handle=(fetcher:typeof fetch)=>createAuthoringHandler({authorize:async()=>({available:true}),key:async()=>'test',fetch:fetcher,refund:async(_d,_h,cost)=>{refunds.push(cost);}});
+ assert.equal((await handle(async()=>new Response('{}',{status:500}))(request('recap',{transcript:source,metadata:{title:'',preacher:'',mainScripture:'',serviceDate:''}}))).status,503);
+ assert.deepEqual(refunds,[8],'a failed recap returns its 5 minutes');
+ assert.equal((await handle(async()=>Response.json({choices:[{finish_reason:'length',message:{content:'{}'}}]}))(request())).status,502);
+ assert.deepEqual(refunds,[8,1],'an incomplete edit returns its minute');
+ assert.equal((await handle(async()=>Response.json({choices:[{finish_reason:'stop',message:{content:'{"text":"ok"}'}}]}))(request())).status,200);
+ assert.deepEqual(refunds,[8,1],'a delivered job is not refunded');
+});

@@ -3,6 +3,7 @@ import ReleaseComputer from './ReleaseComputer.vue';
 import { computed, ref } from 'vue';
 import { AudioLines, Smartphone, Share2, Sparkles, Check, RefreshCw, Download, ShieldCheck } from 'lucide-vue-next';
 import ProUpgradeRequest from '@/components/licensing/ProUpgradeRequest.vue';
+import ProTimeMeter from '@/components/licensing/ProTimeMeter.vue';
 import EarlyAccessBadge from '@/components/shell/EarlyAccessBadge.vue';
 import { toast } from 'vue-sonner';
 import { useAccessStore } from '@/stores/access';
@@ -24,6 +25,7 @@ async function check() {
 }
 </script>
 <template>
+  <ProTimeMeter v-if="access.status?.managed"/>
   <div class="license-plan-grid">
     <section class="license-plan-card">
       <div class="license-card-top"><span>CURRENT PLAN</span><span class="license-active"><i/>{{ access.status?.managed === false ? 'Development' : access.status?.offlineUntil ? 'Active' : 'Renewal needed' }}</span></div>

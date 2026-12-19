@@ -2,6 +2,8 @@ import {authoringRequest, AUTHORING_MODEL, type AuthoringOperation} from '../../
 interface Access {available?:boolean;status?:number;error?:string}
 interface Dependencies {
   authorize:(deviceId:string,hash:string,cost:number)=>Promise<Access>;
+  // Returns the Pro time a job reserved when the provider could not finish it.
+  refund?:(deviceId:string,hash:string,cost:number)=>Promise<void>;
   key:()=>Promise<string|undefined>;
   fetch?:typeof fetch;
 }
@@ -28,19 +30,24 @@ export function createAuthoringHandler(deps:Dependencies){
       const access=await deps.authorize(body.deviceId,hash,0);
       if(!access.available)return json({error:access.error||'Activate this computer to use intelligent authoring.'},access.status||403);
       const key=(await deps.key())?.trim();if(!key){console.error('lumen-authoring: provider key is not configured');return unavailable();}
-      const reservation=await deps.authorize(body.deviceId,hash,body.operation==='recap'||body.operation==='shorts'?8:1);
+      const cost=body.operation==='recap'||body.operation==='shorts'?8:1;
+      const reservation=await deps.authorize(body.deviceId,hash,cost);
       if(!reservation.available)return json({error:reservation.error||'Intelligent authoring is temporarily unavailable.'},reservation.status||403);
-      const response=await(deps.fetch??fetch)('https://api.openai.com/v1/chat/completions',{
-        method:'POST',redirect:'error',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify(request),
-        signal:AbortSignal.any([req.signal,AbortSignal.timeout(115000)]),
-      });
-      if(!response.ok){await response.body?.cancel();console.error('lumen-authoring: provider request failed',response.status);return response.status===429?json({error:'Intelligent authoring is busy. Please try again later.'},429):unavailable();}
-      const result=await boundedJSON(response.body,1000000),choice=result.choices?.[0];
-      if(choice?.finish_reason!=='stop'||choice.message?.refusal||typeof choice.message?.content!=='string')return json({error:'The generated text was incomplete. Your original content is unchanged. Please try again.'},502);
-      const content=JSON.parse(choice.message.content);
-      if(!content||typeof content!=='object'||Array.isArray(content)){console.error('lumen-authoring: provider result was not an object');return unavailable();}
-      // Source text and provider responses are never persisted or logged here.
-      return json({result:content,model:AUTHORING_MODEL});
+      let delivered=false;
+      try{
+        const response=await(deps.fetch??fetch)('https://api.openai.com/v1/chat/completions',{
+          method:'POST',redirect:'error',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify(request),
+          signal:AbortSignal.any([req.signal,AbortSignal.timeout(115000)]),
+        });
+        if(!response.ok){await response.body?.cancel();console.error('lumen-authoring: provider request failed',response.status);return response.status===429?json({error:'Intelligent authoring is busy. Please try again later.'},429):unavailable();}
+        const result=await boundedJSON(response.body,1000000),choice=result.choices?.[0];
+        if(choice?.finish_reason!=='stop'||choice.message?.refusal||typeof choice.message?.content!=='string')return json({error:'The generated text was incomplete. Your original content is unchanged. Please try again.'},502);
+        const content=JSON.parse(choice.message.content);
+        if(!content||typeof content!=='object'||Array.isArray(content)){console.error('lumen-authoring: provider result was not an object');return unavailable();}
+        // Source text and provider responses are never persisted or logged here.
+        delivered=true;
+        return json({result:content,model:AUTHORING_MODEL});
+      }finally{if(!delivered)await deps.refund?.(body.deviceId,hash,cost).catch(()=>console.error('lumen-authoring: refund failed'));}
     }catch(e){
       // Only our own error text or the error type: a parse error can quote provider output.
       console.error('lumen-authoring: request failed',e instanceof SyntaxError?'SyntaxError':e instanceof Error?`${e.name}: ${e.message.slice(0,120)}`:'Unknown');

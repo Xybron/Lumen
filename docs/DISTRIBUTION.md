@@ -70,6 +70,50 @@ cannot change plans, and neither service-role keys nor signing secrets ship in
 Lumen. No payment collection or automatic billing is configured yet. The upgrade
 button opens a confirmation and saves a concierge request; it does not collect payment or grant Pro.
 
+### Pro time, the free budget and Pro fair use
+
+Free workspaces get a one-time allowance of Pro time (24 hours by default). It
+runs down only while Pro is working: Lumen Listen (Local or Cloud) and Remote
+Control by the minute, counted by the app and sent with each licence renewal
+(every 10 minutes and shortly after Pro use stops); AI jobs a fixed amount each,
+charged by `lumen-authoring` (a failed job is refunded). At zero, new Listen
+sessions, phone control and AI lock. A session that was running when time ran
+out may reconnect for the grace period (3 hours) and is never cut off by the app.
+
+Two limits protect what free use can cost:
+
+- **Free budget**: estimated Cloud listening and AI spend by all Free workspaces
+  per calendar month (UTC). At the budget, new free Cloud listening and AI pause
+  until the 1st; Local listening and Remote Control keep working and Pro time is
+  untouched. Running sessions continue.
+- **Pro fair use**: Cloud listening hours per Pro workspace per month. Over the
+  limit, new Cloud sessions are refused; Local listening has no limit.
+
+Change the numbers in `public.lumen_pro_time_settings` (one row). Apps pick
+them up within 10 minutes; no build is needed. If you change the allowance,
+also change the "24 hours" wording on the website and in the terms.
+
+```sql
+update public.lumen_pro_time_settings
+set free_allowance_minutes = 1440,    -- Pro time for each Free workspace
+    free_monthly_budget_usd = 50,     -- monthly cap on free Cloud listening + AI
+    pro_cloud_listen_hours = 40,      -- Pro fair use per workspace per month
+    grace_minutes = 180, updated_at = now();
+
+-- This month's usage and estimated cost, per workspace.
+select * from public.lumen_usage_this_month order by estimated_usd desc;
+
+-- Give a church more Pro time (or reset it).
+update public.lumen_pro_time set used_seconds = 0, exhausted_at = null
+where workspace_id = '<reviewed-workspace-uuid>';
+```
+
+`listen_usd_per_hour` (0.45, AssemblyAI) and `ai_usd_per_job` (0.01, a
+conservative estimate) are only used for the budget; keep them in line with
+provider prices. Counters hold numbers only, never audio or text. The rules are
+tested by `backend/test/pro-time-policy.sql` on a throwaway local Postgres (see
+`supabase/README.md`); never run it on a real project.
+
 ### Concierge upgrade queue
 
 In the Table Editor, open `lumen_upgrade_requests` and filter `status = pending`.

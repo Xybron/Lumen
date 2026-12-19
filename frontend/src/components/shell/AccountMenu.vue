@@ -7,6 +7,7 @@ import { useAccessStore } from '@/stores/access';
 import { useIdentityStore } from '@/stores/identity';
 import { useConfirmation } from '@/composables/useConfirmation';
 import { navigateWorkspace } from '@/composables/useWorkspaceDock';
+import { formatProTime } from '@/lib/pro-time';
 
 withDefaults(defineProps<{ placement?: 'dock' | 'header' }>(), { placement: 'dock' });
 const identity = useIdentityStore(), access = useAccessStore();
@@ -59,7 +60,7 @@ async function signOut() {
       </DropdownMenuItem>
       <DropdownMenuItem v-if="access.status?.managed" class="account-menu-item" aria-label="Account &amp; billing" :aria-describedby="`${descriptionId}-license`" text-value="Account &amp; billing" @select="openSettings('license')">
         <KeyRound :size="16" aria-hidden="true" />
-        <span class="account-menu-copy"><span>Account &amp; billing</span><small :id="`${descriptionId}-license`">Plan, activation &amp; computer transfer</small></span>
+        <span class="account-menu-copy"><span>Account &amp; billing</span><small :id="`${descriptionId}-license`">{{ access.plan !== 'pro' && access.status?.proTime ? (access.status.proTime.remainingSeconds > 0 ? `Pro time: ${formatProTime(access.status.proTime.remainingSeconds)} left` : 'Pro time used · Upgrade to Pro') : 'Plan, activation & computer transfer' }}</small></span>
         <ChevronRight :size="12" class="account-menu-arrow" aria-hidden="true" />
       </DropdownMenuItem>
       <DropdownMenuSeparator class="account-menu-divider" />

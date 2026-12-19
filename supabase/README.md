@@ -86,3 +86,15 @@ only that owned test container. The files in `supabase/tests/` contain tiny fake
 Auth/Realtime schemas solely for exercising SQL privileges, tenant isolation,
 roles, invitation redemption, compare-and-swap, idempotency and revocation.
 **Never run these fixture or assertion files on LAB or any real Supabase project.**
+
+## Pro time rules on a local Postgres
+
+`backend/test/pro-time-policy.sql` checks the Pro time meter, the free budget,
+Pro fair use and AI refunds. It changes shared settings and monthly totals, so
+run it only on a throwaway local database (it rolls back). With Homebrew
+Postgres: create an empty database, add the `anon`, `authenticated` and
+`service_role` roles and minimal `auth.users` (`id`, `email`,
+`email_confirmed_at`) and `vault.decrypted_secrets` (`name`,
+`decrypted_secret`) tables, apply `20261020133159_*` and every `202612*`
+migration in order, then run `psql -v ON_ERROR_STOP=1 -f
+backend/test/pro-time-policy.sql`. Every check prints `ok`.

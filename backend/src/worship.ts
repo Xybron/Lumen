@@ -22,7 +22,7 @@ import type { SharedListeningHub } from './shared-listening.js';
 import type { WorshipWorkspace, ListeningSession, ListeningResult } from '../../shared/worship.js';
 
 const route=(fn:(req:Request,res:Response)=>Promise<unknown>|unknown)=>(req:Request,res:Response,next:NextFunction)=>{Promise.resolve().then(()=>fn(req,res)).catch(next);};
-export async function createWorship(relay:RelayHandle,shared?:SharedListeningHub,cloudOptions:Pick<AssemblyBridgeOptions,'key'|'createStream'|'availability'>={}) {
+export async function createWorship(relay:RelayHandle,shared?:SharedListeningHub,cloudOptions:Pick<AssemblyBridgeOptions,'key'|'createStream'|'availability'|'streamOpened'>={}) {
   const library=new WorshipLibrary(path.join(DATA_DIR,'worship.db'));
   if (!library.versions().find(v=>v.id==='KJV')?.installed && !library.db.prepare("SELECT 1 FROM worship_preferences WHERE key='suppress_default_kjv' AND value='1'").get()) {
     try {

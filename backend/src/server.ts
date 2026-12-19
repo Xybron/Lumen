@@ -35,7 +35,7 @@ import { migrateNotesChannel } from './notes-channel-migration.js';
 import { CONTENT_FILE } from './paths.js';
 import { ConnectivityMonitor, createConnectivityRouter } from './connectivity.js';
 import { DistributionAccess } from './distribution-access.js';
-import { cloudListeningOptions } from './cloud-listening.js';
+import { cloudListeningOptions, createStreamCounter } from './cloud-listening.js';
 
 async function ensureDirs() {
   await fs.mkdir(DATA_DIR, { recursive: true });
@@ -98,12 +98,15 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   cleanup.push(() => { for (const client of relay.wss.clients) client.terminate(); relay.wss.close(); });
   const sharedListening = new SharedListeningHub();
   cleanup.push(() => sharedListening.close());
-  const cloudOptions = cloudListeningOptions(access);
+  const cloudStreams = createStreamCounter();
+  const cloudOptions = cloudListeningOptions(access, undefined, cloudStreams);
   const authoringRemote = access.managed ? access.authoring.bind(access) : undefined;
   const worship = await createWorship(relay, sharedListening, cloudOptions);
   cleanup.push(() => worship.close());
   const notes = createNotes({ cloudOptions, recapOptions:{remote:authoringRemote}, workspace, relay, listener: worship.listener, library: worship.library, shared: sharedListening, otherListeningActive: worship.hasActiveListening });
   worship.setExternalListeningGuard(notes.hasActive);
+  // Pro time counts while any listening runs; Cloud streams also count toward fair use.
+  access.setProTimeProbes({ listening: () => worship.hasActiveListening() || notes.hasActive(), cloudStreams: cloudStreams.count });
   cleanup.push(() => notes.close());
   const presentationDocuments = createPresentationDocuments();
   cleanup.push(() => presentationDocuments.close());
@@ -164,6 +167,7 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   }
   const mobile = await createMobileController({
     assertRemote: () => access.assertFeature('remote'),
+    onActivity: () => access.remoteUsed(),
     assertProduction: access.assertProduction, workspaceId: workspace.id, production: production.mobile, worship: worship.mobile, relay,
     content: mobileContent,
     frontendDir: FRONTEND_DIST, allowedLocalOrigins: localOrigins, gateway: mobileGateway,

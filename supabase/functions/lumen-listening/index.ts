@@ -8,8 +8,8 @@ Deno.serve(createListeningHandler({
     if(error)throw new Error('Listening configuration unavailable '+(error.code??''));
     return data||undefined;
   },
-  authorize:async(deviceId,hash,mint)=>{
-    const {data,error}=await db.rpc('lumen_listening_access',{p_device:deviceId,p_hash:hash,p_mint:mint});
+  authorize:async(deviceId,hash,mint,continuing)=>{
+    const {data,error}=await db.rpc('lumen_listening_access',{p_device:deviceId,p_hash:hash,p_mint:mint,p_continue:continuing});
     if(error||!data)throw new Error('Listening access unavailable '+(error?.code??'empty'));
     return data;
   },

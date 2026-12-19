@@ -49,6 +49,8 @@ interface WorshipAdapter {
 export interface MobileGatewayOptions { origin: string; host: string; port: number; key: Buffer; cert: Buffer }
 export interface MobileControllerOptions {
   assertRemote?: () => void;
+  /** A paired phone used the station: Remote Control is in use (Pro time). */
+  onActivity?: () => void;
   assertProduction?: () => void;
   workspaceId: string; production: ProductionAdapter; worship: WorshipAdapter; relay: RelayHandle;
   content(): Promise<Content>; frontendDir: string; allowedLocalOrigins: string[];
@@ -132,7 +134,7 @@ export async function createMobileController(options: MobileControllerOptions) {
     prune(); const token = cookieValue(req.headers.cookie, gateway ? '__Host-lumen_mobile' : 'lumen_mobile_local');
     const device = token ? devices.get(digest(token)) : undefined;
     if (!device) throw new ProductionError(401, 'Pair this phone from Studio to continue.');
-    issuer(device); return device;
+    issuer(device); options.onActivity?.(); return device;
   }
   const cookie = (res: Response, token: string, gateway: boolean) => res.cookie(gateway ? '__Host-lumen_mobile' : 'lumen_mobile_local', token, { httpOnly: true, sameSite: 'strict', secure: gateway, path: '/', maxAge: 8 * 3600000 });
   function release(id: string) { if (lease?.deviceId === id) lease = null; }

@@ -31,7 +31,7 @@ import { SharedListeningHub } from './shared-listening.js';
 const route=(fn:(req:Request,res:Response)=>Promise<unknown>|unknown)=>(req:Request,res:Response,next:NextFunction)=>{Promise.resolve().then(()=>fn(req,res)).catch(next);};
 interface Lease extends NotesListeningSession { provider:'local'|'assemblyai';userId:string;lastSequence:number;previousText:string;busy:boolean;origin:string;starting:boolean }
 interface TranscriptLink { mode:'assisted'|'automatic';channelId:string;itemId:string;sessionId:string;userId:string;cookie:string|undefined;afterTurn:number;lastFinalTurn:number;previousText?:string;lastSegment?:NotesSegment }
-export function createNotes(options:{recapOptions?:Parameters<typeof generateRecap>[2];workspace?:StationWorkspace;relay?:RelayHandle;listener:LocalListener;otherListeningActive:()=>boolean;library?:WorshipLibrary;shared?:SharedListeningHub;cloudOptions?:Pick<AssemblyBridgeOptions,'key'|'createStream'|'availability'>}) {
+export function createNotes(options:{recapOptions?:Parameters<typeof generateRecap>[2];workspace?:StationWorkspace;relay?:RelayHandle;listener:LocalListener;otherListeningActive:()=>boolean;library?:WorshipLibrary;shared?:SharedListeningHub;cloudOptions?:Pick<AssemblyBridgeOptions,'key'|'createStream'|'availability'|'streamOpened'>}) {
   const store=new NotesStore(path.join(DATA_DIR,'notes.db')),router=Router();
   // A content tombstone is the durable commit point; finish any interrupted
   // private-data cleanup before accepting requests. Never purge legacy Trash.

@@ -12,6 +12,7 @@ import '@/styles/notes-recap.css';
 import RecapDesignPreview from './RecapDesignPreview.vue';
 import LumenCredit from '@/components/shell/LumenCredit.vue';
 import ProBadge from '@/components/licensing/ProBadge.vue';
+import ProTimeHint from '@/components/licensing/ProTimeHint.vue';
 import { useAccessStore } from '@/stores/access';
 import { Notice } from '@/components/ui/notice';
 const access=useAccessStore();
@@ -175,7 +176,7 @@ onBeforeUnmount(()=>{disposed=true;generation.value++;operation?.abort();clearTi
                 <summary>Service details<span>Optional</span><ChevronDown :size="15" /></summary>
                 <div class="recap-meta-fields"><label>Sermon title<input v-model="metadata.title" maxlength="180" :disabled="busy" placeholder="Let the transcript guide the title" /></label><label>Preacher<input v-model="metadata.preacher" maxlength="180" :disabled="busy" placeholder="Name of the speaker" /></label><label>Main Scripture<input v-model="metadata.mainScripture" maxlength="180" :disabled="busy" placeholder="e.g. Joshua 1" /></label><label>Service date<input v-model="metadata.serviceDate" type="date" :disabled="busy" /></label></div>
               </details>
-              <div class="recap-create recap-entry-footer"><p class="recap-help">Your transcript is processed <br/>when you create.</p><div class="recap-generate-row"><button class="recap-primary" :disabled="!canGenerate" @click="generate"><LoaderCircle v-if="busy" class="recap-spin" :size="17" /><Sparkles v-else :size="17" />{{busy?'Preparing your recap…':recap?'Create new set':'Create recap'}}<ProBadge feature="create-share"/><ArrowRight v-if="!busy" :size="17" /></button><button v-if="busy" @click="cancel">Cancel</button></div></div>
+              <div class="recap-create recap-entry-footer"><div><p class="recap-help">Your transcript is processed <br/>when you create.</p><ProTimeHint uses="long"/></div><div class="recap-generate-row"><button class="recap-primary" :disabled="!canGenerate" @click="generate"><LoaderCircle v-if="busy" class="recap-spin" :size="17" /><Sparkles v-else :size="17" />{{busy?'Preparing your recap…':recap?'Create new set':'Create recap'}}<ProBadge feature="create-share"/><ArrowRight v-if="!busy" :size="17" /></button><button v-if="busy" @click="cancel">Cancel</button></div></div>
             </div>
           </section>
           <template v-if="recap&&view==='recap'">

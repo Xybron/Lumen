@@ -19,8 +19,11 @@ export interface AssemblyBridgeOptions {
   drainOnStop?:boolean;
   matchEnabled?:(channel:string,session:string)=>boolean;
   kind?:(channel:string)=>'scripture'|'lyrics';
-  key?:()=>Promise<string>;
+  /** session: the listening session the stream belongs to, so a reconnect can be told apart from a new start. */
+  key?:(session?:string)=>Promise<string>;
   availability?:()=>Promise<{available:boolean;reason?:string}>;
+  /** Called when a paid provider stream opens; the returned function when it closes. */
+  streamOpened?:()=>()=>void;
   createStream?:(key:string,onTurn:(turn:AssemblyTurn)=>void,onError:(message:string)=>void)=>Pick<AssemblyStream,'connected'|'send'|'finish'|'close'>;
 }
 
@@ -36,13 +39,13 @@ export function createAssemblyBridge(options:AssemblyBridgeOptions){
   wss.on('connection',(ws,request)=>{
     let registered=false;let upstream:Pick<AssemblyStream,'connected'|'send'|'finish'|'close'>|undefined,closed=false,draining=false,pendingTurn=false,channel='',session='',user='',timer:ReturnType<typeof setInterval>|undefined;
     let drainDeadline:ReturnType<typeof setTimeout>|undefined,drainQuiet:ReturnType<typeof setTimeout>|undefined;
-    let pcm=Buffer.alloc(0),totalBytes=0,sequence=0,lastAudio=Date.now(),lastSave=0,saving=false;
+    let pcm=Buffer.alloc(0),totalBytes=0,sequence=0,lastAudio=Date.now(),lastSave=0,saving=false,streamClosed:(()=>void)|undefined;
     let finalizedTurn=-1,lastTurn=-1,lastInterim='',lastInterimAt=-Infinity;
     const started=Date.now(),gate=new StreamingEvidenceGate(),quoteContext=new StreamingQuoteContext(options.library);let result:ListeningResult|null=null;
     let events:{atMs:number;audioSeconds:number;result:ListeningResult;final:boolean}[]=[];
     const send=(value:unknown)=>{if(ws.readyState===WebSocket.OPEN){if(ws.bufferedAmount>256*1024){close();return;}ws.send(JSON.stringify(value));}};
     const close=()=>{
-      if(closed)return;closed=true;clearInterval(timer);clearTimeout(drainDeadline);clearTimeout(drainQuiet);upstream?.close();pcm=Buffer.alloc(0);events=[];
+      if(closed)return;closed=true;clearInterval(timer);clearTimeout(drainDeadline);clearTimeout(drainQuiet);upstream?.close();streamClosed?.();streamClosed=undefined;pcm=Buffer.alloc(0);events=[];
       if(registered&&clients.get(channel)?.session===session){clients.delete(channel);try{options.sessions.check(channel,session,user);options.sessions.stop(channel);}catch{}options.onClose?.(channel,session);}
       ws.close();setTimeout(()=>ws.terminate(),1000).unref();
     };
@@ -61,11 +64,12 @@ export function createAssemblyBridge(options:AssemblyBridgeOptions){
       user=options.authorize(request,channel,session);
       if(clients.has(channel))throw new Error('This channel already has a streaming connection.');
       clients.set(channel,{session,close,finish});registered=true;
-      const key=await (options.key??assemblyKey)();if(!key)throw new Error('Lumen Listen is not configured. Contact your station administrator.');
+      const key=await (options.key?options.key(session):assemblyKey());if(!key)throw new Error('Lumen Listen is not configured. Contact your station administrator.');
       if(closed)return;
       // Recheck after asynchronous key loading; a stopped or revoked lease
       // must not open a paid provider connection.
       options.authorize(request,channel,session);
+      streamClosed=options.streamOpened?.();
       upstream=(options.createStream??((key,onTurn,onError)=>new AssemblyStream(key,onTurn,onError)))(key,turn=>{
         if(closed)return;
         try {

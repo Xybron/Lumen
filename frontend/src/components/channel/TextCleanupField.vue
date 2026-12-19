@@ -14,6 +14,7 @@ import { Notice } from '@/components/ui/notice';
 const props = defineProps<{ kind: 'notes' | 'lyrics'; label: string; target: HTMLTextAreaElement | null; active: boolean; scopeKey: string; channelId?: string; disabled?: boolean }>();
 const connectivity = useConnectivityStore();
 const access = useAccessStore();
+const proTimeNote = computed(() => access.plan !== 'pro' && access.status?.proTime ? ` Uses ${access.status.proTime.aiQuickMinutes} min of Pro time.` : '');
 const text = defineModel<string>({ required: true });
 const busy = ref(false), error = ref(''), notice = ref('');
 const undo = ref<{ before: string; after: string } | null>(null);
@@ -90,7 +91,7 @@ async function clipboard(action: 'copy' | 'cut' | 'paste') {
         <button v-if="undo && text === undo.after" type="button" class="cleanup-action" aria-label="Undo intelligent cleanup" title="Restore text before cleanup" @click="undoEdit"><Undo2 :size="13" />Undo</button>
         <button v-if="busy" type="button" class="cleanup-action" @click="cancel"><LoaderCircle :size="13" class="cleanup-spinner" />Cleaning…<X :size="12" /></button>
         <template v-else>
-          <button type="button" class="cleanup-action" :disabled="disabled || (access.allows('ai-writing') && (!text.trim() || connectivity.internetUnavailable))" :title="!access.allows('ai-writing') ? 'AI writing assistance is included with Pro' : connectivity.internetUnavailable ? 'Intelligent cleanup requires internet' : cleanupHelp" @pointerdown="capture" @click="cleanup()"><Sparkles :size="13" />Clean up<ProBadge feature="ai-writing"/></button>
+          <button type="button" class="cleanup-action" :disabled="disabled || (access.allows('ai-writing') && (!text.trim() || connectivity.internetUnavailable))" :title="!access.allows('ai-writing') ? 'AI writing assistance is included with Pro' : connectivity.internetUnavailable ? 'Intelligent cleanup requires internet' : cleanupHelp + proTimeNote" @pointerdown="capture" @click="cleanup()"><Sparkles :size="13" />Clean up<ProBadge feature="ai-writing"/></button>
           <DropdownMenu v-if="kind === 'notes'">
             <DropdownMenuTrigger as-child><button type="button" class="cleanup-action cleanup-more" aria-label="More intelligent cleanup actions" :disabled="disabled || !text.trim() || connectivity.internetUnavailable" @pointerdown="capture"><ChevronDown :size="13" /></button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" class="!w-44"><DropdownMenuItem @select="cleanup('points')">Turn into key points</DropdownMenuItem><DropdownMenuItem @select="cleanup('concise')">Make concise</DropdownMenuItem></DropdownMenuContent>

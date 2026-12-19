@@ -1,6 +1,8 @@
 interface Access {available?:boolean;status?:number;error?:string}
 interface Dependencies {
-  authorize:(deviceId:string,secretHash:string,mint:boolean)=>Promise<Access>;
+  // continuing: reconnecting a session that is already running. Limits on
+  // Pro time, the free budget and fair use stop new sessions, never a running one.
+  authorize:(deviceId:string,secretHash:string,mint:boolean,continuing:boolean)=>Promise<Access>;
   key:()=>string|undefined|Promise<string|undefined>;
   fetch?:typeof fetch;
 }
@@ -27,12 +29,14 @@ export function createListeningHandler(deps:Dependencies){
       let body:any;try{body=JSON.parse(raw);}catch{return json({error:'Invalid activation.'},401);}
       if(!body||typeof body.deviceId!=='string'||!uuid.test(body.deviceId)||typeof body.secret!=='string'||!/^[a-f0-9]{64}$/.test(body.secret))return json({error:'Invalid activation.'},401);
       const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(body.secret))),x=>x.toString(16).padStart(2,'0')).join('');
-      const access=await deps.authorize(body.deviceId,hash,false);
+      if(body.continue!==undefined&&typeof body.continue!=='boolean')return json({error:'Invalid request.'},400);
+      const continuing=body.continue===true;
+      const access=await deps.authorize(body.deviceId,hash,false,continuing);
       if(!access.available)return json({error:access.error||'Activate this computer to use cloud listening.'},access.status||403);
       const key=(await deps.key())?.trim();
       if(!key){console.error('lumen-listening: provider key is not configured');return unavailable();}
       if(action==='status')return json({available:true});
-      const reservation=await deps.authorize(body.deviceId,hash,true);
+      const reservation=await deps.authorize(body.deviceId,hash,true,continuing);
       if(!reservation.available)return json({error:reservation.error||'Cloud listening could not start.'},reservation.status||403);
       const upstream=await(deps.fetch??fetch)('https://token.assemblyai.com/v1/token',{
         method:'POST',headers:{Authorization:key,'Content-Type':'application/json'},

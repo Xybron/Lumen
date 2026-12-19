@@ -25,10 +25,12 @@ const WelcomeFlow = defineAsyncComponent(() => import('@/components/onboarding/W
 import UpdateBanner from '@/components/shell/UpdateBanner.vue';
 import ProUpgradeDialog from '@/components/licensing/ProUpgradeDialog.vue';
 import { useAccessStore } from '@/stores/access';
+import { useProTimeAlerts } from '@/composables/useProTimeAlerts';
 import { useMultiview } from '@/composables/useMultiview';
 const route = useRoute(), router = useRouter(), identity = useIdentityStore();
 const connectivity = useConnectivityStore();
 const access = useAccessStore(), updateHeight = ref(0);
+useProTimeAlerts();
 const multiview = useMultiview();
 const operatorSurface = computed(() => ['dashboard', 'studio', 'media', 'recordings', 'clip-editor', 'shorts-studio', 'short-editor', 'team', 'settings', 'switch', 'studio-multiview'].includes(String(route.name)));
 watch(operatorSurface, active => { if (active) access.start(); else access.stop(); }, { immediate: true });

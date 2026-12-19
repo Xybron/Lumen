@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {createListeningHandler,tokenPolicy} from '../../supabase/functions/lumen-listening/handler.ts';
 import {cloudAvailability} from '../src/assemblyai-bridge.js';
-import {cloudListeningOptions} from '../src/cloud-listening.js';
+import {cloudListeningOptions,createStreamCounter} from '../src/cloud-listening.js';
 
 const proof={deviceId:randomUUID(),secret:'a'.repeat(64)};
 const request=(action='status',body:unknown=proof)=>new Request(`https://service.example/lumen-listening/${action}`,{method:'POST',body:JSON.stringify(body)});
@@ -55,4 +55,21 @@ test('fresh Macs use workspace access; existing explicit credentials and develop
   assert.deepEqual(await cloudAvailability(existing),{available:true});assert.equal(await existing.key!(),'existing-station-key');
   assert.equal(checks,1);assert.equal(tokens,1);
   assert.deepEqual(cloudListeningOptions({...access,managed:false}),{});
+});
+test('a reconnect of a running session is marked as continuing, and open Cloud streams are counted',async()=>{
+  const continued:boolean[]=[],streams=createStreamCounter();
+  const options=cloudListeningOptions({managed:true,listeningStatus:async()=>({available:true}),listeningToken:async(continuing=false)=>{continued.push(continuing);return 'temporary';}},async()=>'',streams);
+  await options.key!('session-a');await options.key!('session-a');await options.key!('session-b');await options.key!();
+  assert.deepEqual(continued,[false,true,false,false],'only a second token for the same session continues it');
+  const first=options.streamOpened!(),second=options.streamOpened!();
+  assert.equal(streams.count(),2);first();first();assert.equal(streams.count(),1,'closing twice counts once');second();assert.equal(streams.count(),0);
+});
+test('the server is told when a token continues a running session',async()=>{
+  const seen:[boolean,boolean][]=[];
+  const handler=createListeningHandler({key:()=> 'k',authorize:async(_d,_h,mint,continuing)=>{seen.push([mint,continuing]);return {available:true};},fetch:async()=>Response.json({token:'t'})});
+  const post=(body:unknown)=>handler(new Request('https://example.test/lumen-listening/token',{method:'POST',body:JSON.stringify(body)}));
+  assert.equal((await post({...proof,continue:true})).status,200);
+  assert.deepEqual(seen,[[false,true],[true,true]]);
+  assert.equal((await post({...proof,continue:'yes'})).status,400,'only a true/false flag is accepted');
+  seen.length=0;assert.equal((await post(proof)).status,200);assert.deepEqual(seen,[[false,false],[true,false]]);
 });

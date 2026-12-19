@@ -13,7 +13,10 @@ const features = {
   'create-share': { name: 'Create & Share', title: 'Let the message travel further.', icon: Share2, description: 'Turn sermon notes into thoughtful recaps and designs your community can share.' },
   'ai-writing': { name: 'AI writing assistance', title: 'Give your words a little clarity.', icon: Sparkles, description: 'Refine notes and organize lyrics while keeping your meaning and original draft.' },
 };
-const feature = computed(() => features[access.proPrompt ?? 'listen']);
+const base = computed(() => features[access.proPrompt ?? 'listen']);
+// Free plans that have used their Pro time are told so, not offered Pro as if new.
+const feature = computed(() => access.status?.proTime && access.status.proTime.remainingSeconds <= 0
+  ? { ...base.value, title: 'Your free Pro time is used.', description: `${base.value.name} is part of Lumen Pro. Upgrade to keep using it and every other Pro tool.` } : base.value);
 async function settings() {
   if (await navigateWorkspace(() => router.push({ name: 'settings', query: { section: 'license' } }))) access.proPrompt = null;
 }
