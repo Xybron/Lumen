@@ -66,7 +66,11 @@ passwords before normal use.
 phone, enable the dedicated HTTPS listener below. Do **not** expose the backend
 port or Vite dev server on `0.0.0.0` to work around this.
 
-## Actual phone on the church Wi-Fi
+## Actual phone on the church Wi-Fi (development)
+
+The installed app needs none of this: use **Turn on phone access** (see
+[Installed desktop station](#installed-desktop-station)). For a development
+checkout:
 
 1. Find the station's connected private IPv4 address:
 
@@ -131,41 +135,68 @@ for the new address, then replace/remove old device trust as appropriate.
 
 ## Installed desktop station
 
-The desktop backend can also load an optional private
-`<station>/remote-control/settings.json` created by `setupMobile(options, directory)`
-from `scripts/mobile-local.mjs`, where `directory` is that exact `remote-control`
-folder. On macOS the default station is
-`~/Library/Application Support/Lumen/station`. Generate this once with the
-station's currently connected private address. Keep TLS files in the generated
-`tls` subdirectory; the loader verifies file permissions, key/certificate match,
-issuer signature, expiry and address. Explicit `LUMEN_MOBILE_*` environment
-configuration takes precedence.
+Open **Studio → More Program controls → Remote control** and choose **Turn on
+phone access**. This one step makes a private certificate authority for this
+computer in `<station>/remote-control/` (on macOS
+`~/Library/Application Support/Lumen/station`) and a 90-day server certificate
+for every private network the computer is on: wired LAN, Wi-Fi and its own
+hotspot (macOS Internet Sharing, usually 192.168.2.1; Windows Mobile hotspot,
+192.168.137.1). It needs no OpenSSL or restart and changes no firewall, router
+or OS trust setting. VPN, virtual-machine and container adapters are left out.
 
-Restart Lumen after setup. The manager shows the secure LAN link and a QR code
-for each one-time pairing. Devices must trust the generated public CA before
-opening the link. QR pairing does not install certificate trust. Never share the
-private keys. Only the dedicated limited controller listener is exposed.
+The station re-issues the server certificate from the same authority whenever
+the computer's addresses change (a new network, the hotspot turned on) or the
+certificate nears expiry, so a phone that trusts the authority keeps working. It
+listens on port 4433 of each private address only while Remote control is open,
+a pairing code is waiting or a phone is paired, and stops after ten idle
+minutes. When phones can't connect, the dialog says why: not set up, no network,
+set up for another network (an older one-address setup), expired, needs repair,
+port 4433 in use, or port 4433 reserved by Windows. Turning it on again reuses a
+working authority; anything it replaces is renamed, never deleted. The authority
+lasts a year; after that each phone trusts the new one once.
 
-Missing, invalid, disconnected or expired station configuration disables LAN
-access while allowing local production to start. An occupied remote port does
-not stop Studio. Address changes require deliberate setup maintenance; the app
-does not change firewall rules, OS trust or router configuration automatically.
+The dialog shows one pairing link per network (**Network** or **Computer
+hotspot**) and a QR code for the chosen one. **Connection help** offers **Save the
+certificate** (the public authority only) and the one-time phone steps below.
+Never share `ca-key.pem` or `server-key.pem`. Only the dedicated limited
+controller listener is exposed. Explicit `LUMEN_MOBILE_*` configuration takes
+precedence and keeps its single fixed listener. A `settings.json` made by
+`setupMobile()` in `scripts/mobile-local.mjs` (version 1, one address) still
+loads as before; turning phone access on upgrades it and keeps its authority.
+
+Missing, invalid, disconnected or expired configuration disables LAN access
+while local production starts normally. An occupied port does not stop Studio.
+On a Mac with its firewall on, allow Lumen or “node” when asked.
+
+On Windows, Lumen's engine is its bundled Node.js, so Windows Firewall asks
+about **Node.js JavaScript Runtime** the first time phones can connect, right
+after **Turn on phone access**. Tick **Private** and **Public** networks, then
+choose **Allow access**: Windows often treats a new network, and its own Mobile
+hotspot, as Public. The dialog says this before and after the step. If phones
+still can't connect, use **Windows Security › Firewall & network protection ›
+Allow an app through firewall › Change settings** and tick both for Node.js
+JavaScript Runtime. Windows has no AirDrop, so send the saved certificate by
+email or another trusted way. If Hyper-V or WSL reserved port 4433, the dialog
+says so; restarting the computer usually frees it. The Windows installer runs
+without administrator rights, so Lumen never adds firewall rules itself.
 
 ### First connection from iPhone or iPad
 
-Transfer only the public `lumen-mobile-ca.crt` to the intended device (for
-example, using AirDrop). Open it and install the downloaded certificate profile
-in Settings. Then use **Settings → General → About → Certificate Trust Settings**
-to enable trust for **Lumen Local Mobile CA**. Verify its fingerprint with the
+In **Remote control → Connection help**, choose **Save the certificate** (or use
+the public `lumen-mobile-ca.crt` of a script setup) and transfer only that file
+to the intended device (for example, using AirDrop). Open it and install the
+downloaded certificate profile in Settings. Then use **Settings → General →
+About → Certificate Trust Settings** to enable trust for **Lumen Local Mobile
+CA** (an app setup adds the computer's name). Verify its fingerprint with the
 station operator; do not bypass Safari certificate warnings.
 
 Apple documents [profile installation](https://support.apple.com/en-gb/102400)
 and the separate [certificate trust step](https://support.apple.com/en-ie/102390).
-After this one-time setup, join the station's network, create a fresh pairing in
-**Studio → More Program controls → Remote control**, scan its QR code, open Safari,
-and choose **Pair this device**, then **Take control**. Start the engine from
-Studio before testing scene switches. This setup has no device-management,
-VPN or additional account payload.
+After this one-time setup, join the station's network or its hotspot, create a
+fresh pairing in **Studio → More Program controls → Remote control**, scan its
+QR code, open Safari, and choose **Pair this device**, then **Take control**.
+Start the engine from Studio before testing scene switches. This setup has no
+device-management, VPN or additional account payload.
 
 ## Use as a Home Screen app
 

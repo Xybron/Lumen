@@ -11,6 +11,9 @@ import { useConfirmation } from '@/composables/useConfirmation';
 import { mobileRequest } from '@/lib/mobile/controller';
 import type { MobileManagement, MobilePairing, MobilePermissions } from '../../../../shared/mobile-controller';
 import { Notice } from '@/components/ui/notice';
+import { toast } from 'vue-sonner';
+import { networkLabel, remoteAccessStatus, remoteHelp } from '@/lib/mobile/remote-access';
+import RemoteConnectionHelp from './RemoteConnectionHelp.vue';
 defineProps<{ hideTrigger?: boolean }>();
 const route = useRoute();
 const access = useAccessStore();
@@ -20,19 +23,28 @@ const open = ref(false), management = ref<MobileManagement | null>(null), pairin
 defineExpose({ show });
 watch(() => route.fullPath, () => { open.value = false; });
 onDeactivated(() => { open.value = false; });
-const qr = ref(''), clock = ref(Date.now());
+const qr = ref(''), clock = ref(Date.now()), settingUp = ref(false), selectedAddress = ref(''), firewallHint = ref(false);
+// Studio only runs on the station itself, so this is the station's platform and its firewall's words.
+const platform = navigator.platform, help = remoteHelp(platform);
 const expired = computed(() => !!pairing.value && pairing.value.expiresAt <= clock.value);
-watch(pairing, async value => {
+// One link per network this computer is on (LAN, Wi-Fi, its own hotspot); the QR shows the chosen one.
+const pairingLinks = computed(() => pairing.value?.links ?? (pairing.value?.url ? [{ address: '', hotspot: false, url: pairing.value.url }] : []));
+const pairingLink = computed(() => pairingLinks.value.find(link => link.address === selectedAddress.value) ?? pairingLinks.value[0]);
+watch(() => pairingLink.value?.url, async url => {
   qr.value = '';
-  if (!value?.url) return;
-  try { const image = await QRCode.toDataURL(value.url, { width: 224, margin: 4, errorCorrectionLevel: 'M' }); if (pairing.value === value) qr.value = image; } catch { /* The copyable link remains available. */ }
+  if (!url) return;
+  try { const image = await QRCode.toDataURL(url, { width: 224, margin: 4, errorCorrectionLevel: 'M' }); if (pairingLink.value?.url === url) qr.value = image; } catch { /* The copyable link remains available. */ }
 });
 const name = ref('Device operator'), permissions = ref<MobilePermissions>({ studio: true, channels: false, audio: false });
 const helpOpen = ref(false), manualOpen = ref(false), deviceInput = ref<HTMLInputElement | null>(null), backButton = ref<HTMLButtonElement | null>(null);
 const helpId = useId(), permissionId = useId();
 const hasPermissions = computed(() => Object.values(permissions.value).some(Boolean));
-const networkReady = computed(() => !!management.value?.enabled);
+const status = computed(() => remoteAccessStatus(management.value, platform));
+const networkReady = computed(() => status.value.ready);
 const canPair = computed(() => networkReady.value && !!name.value.trim() && hasPermissions.value && !busy.value);
+const canSubmit = computed(() => networkReady.value ? canPair.value : status.value.canSetUp && !busy.value);
+const submitLabel = computed(() => busy.value ? settingUp.value ? 'Turning on phone access…' : 'Creating pairing code…' : !management.value ? 'Checking connection…' : networkReady.value ? 'Create pairing code' : status.value.canSetUp ? 'Turn on phone access' : 'Phone access unavailable');
+const submitHint = computed(() => !management.value ? 'Waiting for this station’s connection status.' : status.value.canSetUp ? help.setup : !networkReady.value ? status.value.detail : !name.value.trim() ? 'Enter a name so your team can identify this device.' : 'A private, single-use code. Valid for 2 minutes.');
 const permissionOptions = [
   { key: 'studio' as const, label: 'Scenes', description: 'Preview and switch scenes', icon: Clapperboard },
   { key: 'channels' as const, label: 'Channels', description: 'Scripture, lyrics and presentations', icon: PanelsTopLeft },
@@ -54,7 +66,7 @@ async function refresh() {
   finally { if (requestGeneration === generation) loading.value = false; }
 }
 watch(open, value => {
-  generation++; clearInterval(timer); error.value = ''; pairing.value = null; copied.value = ''; helpOpen.value = false; manualOpen.value = false; busy.value = false; loading.value = false;
+  generation++; clearInterval(timer); error.value = ''; pairing.value = null; copied.value = ''; helpOpen.value = false; manualOpen.value = false; busy.value = false; settingUp.value = false; loading.value = false; selectedAddress.value = ''; firewallHint.value = false;
   if (value) {
     management.value = null; void refresh(); let tick = 0;
     timer = setInterval(() => { clock.value = Date.now(); if (++tick % 5 === 0) void refresh(); }, 1000);
@@ -72,6 +84,24 @@ async function createPairing() {
   catch (cause) { if (!disposed && open.value && requestGeneration === generation) error.value = cause instanceof Error ? cause.message : 'Could not create pairing.'; }
   finally { if (requestGeneration === generation) busy.value = false; }
 }
+/** One step on this computer: makes its private certificate and starts listening for phones. */
+async function setUp() {
+  if (!status.value.canSetUp || busy.value) return;
+  busy.value = true; settingUp.value = true; error.value = '';
+  const requestGeneration = generation;
+  try {
+    const value = await mobileRequest<MobileManagement>('/manage/setup', { method: 'POST', signal: AbortSignal.timeout(15000) });
+    if (!disposed && open.value && requestGeneration === generation) {
+      management.value = value;
+      // The firewall asks now, as phones can first reach this computer.
+      if (value.enabled) { firewallHint.value = true; toast.success('Phone access is on', { description: 'Pair a phone or tablet to control this station.' }); }
+      await nextTick(); deviceInput.value?.focus();
+    }
+  }
+  catch (cause) { if (!disposed && open.value && requestGeneration === generation) error.value = cause instanceof Error ? cause.message : 'Could not turn on phone access.'; }
+  finally { if (requestGeneration === generation) { busy.value = false; settingUp.value = false; } }
+}
+async function showTrustHelp() { helpOpen.value = true; await nextTick(); document.getElementById(helpId)?.scrollIntoView({ block: 'nearest' }); }
 async function copy(value: string, label: string) {
   try { await navigator.clipboard.writeText(value); copied.value = label; }
   catch { manualOpen.value = true; error.value = 'Clipboard access is unavailable. Select and copy the value under Pair manually.'; }
@@ -105,15 +135,16 @@ function editAccess() { pairing.value = null; copied.value = ''; manualOpen.valu
           <div class="remote-network" :class="{ 'is-ready': networkReady }">
             <div v-if="loading && !management" class="remote-pair-loading" role="status" aria-label="Checking network access"><Skeleton width="75%" :height="12" /><Skeleton width="90%" :height="10" /></div>
             <template v-else>
-              <b><span class="remote-network-dot" />{{ networkReady ? 'Ready on your network' : management ? 'This computer only' : 'Connection unavailable' }}</b>
-              <p>{{ networkReady ? 'Keep both devices on the same Wi-Fi or local network.' : management ? 'Set up secure network access to connect a phone or tablet.' : 'Check the connection and try again.' }}</p>
+              <b><span class="remote-network-dot" />{{ status.title }}</b>
+              <p>{{ status.detail }}</p>
+              <p v-if="firewallHint && networkReady">{{ help.firewall }}</p>
               <a v-if="management?.url" class="remote-inline-link" :href="management.url" target="_blank" rel="noopener noreferrer">Open controller<ExternalLink :size="12" /></a>
               <RouterLink v-else-if="management" class="remote-inline-link" to="/remote" target="_blank" rel="noopener noreferrer">Open local controller<ExternalLink :size="12" /></RouterLink>
               <button v-else class="remote-inline-link" type="button" :disabled="loading" @click="refresh"><RefreshCw :size="12" />Try again</button>
             </template>
           </div>
         </aside>
-        <form v-if="!pairing" class="remote-pair-main remote-pair-setup" @submit.prevent="createPairing">
+        <form v-if="!pairing" class="remote-pair-main remote-pair-setup" @submit.prevent="networkReady ? createPairing() : setUp()">
           <div class="remote-section-heading"><h3>Pair a device</h3><p>Name your device and choose its controls.</p></div>
           <label class="remote-device-field"><span>Device name</span><input ref="deviceInput" v-model="name" maxlength="60" placeholder="e.g. Stage iPad" autocomplete="off" :disabled="busy" /></label>
           <fieldset class="remote-permissions" :disabled="busy">
@@ -128,8 +159,8 @@ function editAccess() { pairing.value = null; copied.value = ''; manualOpen.valu
           </fieldset>
           <p v-if="!hasPermissions" class="remote-validation" role="status">Choose at least one control to continue.</p>
           <div class="remote-pair-actions">
-            <button type="submit" class="remote-pair-primary" :disabled="!canPair"><SkeletonIndicator v-if="busy" />{{ busy ? 'Creating pairing code…' : !management ? 'Checking connection…' : networkReady ? 'Create pairing code' : 'Network setup needed' }}<ArrowRight v-if="!busy" :size="15" /></button>
-            <p>{{ !management ? 'Waiting for this station’s connection status.' : !networkReady ? 'Open Connection help below to get started.' : !name.trim() ? 'Enter a name so your team can identify this device.' : 'A private, single-use code. Valid for 2 minutes.' }}</p>
+            <button type="submit" class="remote-pair-primary" :disabled="!canSubmit"><SkeletonIndicator v-if="busy" />{{ submitLabel }}<ArrowRight v-if="!busy" :size="15" /></button>
+            <p>{{ submitHint }}</p>
           </div>
         </form>
         <section v-else class="remote-pair-main remote-pair-step" data-mobile-private>
@@ -138,18 +169,22 @@ function editAccess() { pairing.value = null; copied.value = ''; manualOpen.valu
             <div class="remote-section-heading"><h3>{{ expired ? 'Pairing expired' : qr ? 'Scan to connect' : 'Connect your device' }}</h3><p>{{ expired ? 'Create a new code when your device is ready.' : qr ? 'Open the camera on your device.' : 'Use the pairing link or code below.' }}</p></div>
           </div>
           <p class="remote-access-summary"><b>{{ name.trim() }}</b><span aria-hidden="true">·</span>{{ accessSummary }}</p>
+          <div v-if="pairingLinks.length > 1 && !expired" class="remote-network-choice" role="group" aria-label="Network your device is on">
+            <button v-for="link in pairingLinks" :key="link.address" type="button" :aria-pressed="link === pairingLink" @click="selectedAddress = link.address">{{ networkLabel(link) }}<small>{{ link.address }}</small></button>
+          </div>
           <div class="remote-qr-panel">
             <img v-if="qr && !expired" :src="qr" alt="Scan to pair this device with Lumen" class="remote-pair-qr" />
             <div v-else class="remote-qr-empty"><component :is="expired ? RefreshCw : Smartphone" :size="27" /><b>{{ expired ? 'This code has expired' : 'Pair without scanning' }}</b><span>{{ expired ? 'Your device access choices are saved.' : 'Open the controller on your device and enter the pairing code.' }}</span></div>
             <p class="remote-expiry" :class="{ expired }" role="status">{{ expired ? 'This code can no longer be used' : `Single use · expires ${expiry(pairing.expiresAt)}` }}</p>
           </div>
-          <ol v-if="!expired" class="remote-pair-instructions"><li><span>1</span><p>Join <b>this computer’s network.</b></p></li><li><span>2</span><p>{{ qr ? 'Scan the code' : 'Open the controller link' }} and tap <b>Pair this device.</b></p></li><li><span>3</span><p>Choose <b>Take control</b> when you’re ready.</p></li></ol>
+          <ol v-if="!expired" class="remote-pair-instructions"><li><span>1</span><p>Join <b>{{ pairingLink?.hotspot ? 'this computer’s hotspot.' : 'this computer’s network.' }}</b></p></li><li><span>2</span><p>{{ qr ? 'Scan the code' : 'Open the controller link' }} and tap <b>Pair this device.</b></p></li><li><span>3</span><p>Choose <b>Take control</b> when you’re ready.</p></li></ol>
+          <p v-if="!expired && management?.fingerprint" class="remote-trust-note">First time on this device? <button type="button" @click="showTrustHelp">Trust this computer once</button></p>
           <div class="remote-pair-actions">
             <button v-if="expired" type="button" class="remote-pair-primary" :disabled="!canPair" @click="createPairing"><SkeletonIndicator v-if="busy" /><RefreshCw v-else :size="15" />{{ busy ? 'Creating pairing code…' : 'Create fresh pairing' }}</button>
-            <button v-else-if="pairing.url" type="button" class="remote-pair-secondary" @click="copy(pairing.url, 'link')"><Check v-if="copied === 'link'" :size="15" /><Copy v-else :size="15" />{{ copied === 'link' ? 'Link copied' : 'Copy pairing link' }}</button>
+            <button v-else-if="pairingLink" type="button" class="remote-pair-secondary" @click="copy(pairingLink.url, 'link')"><Check v-if="copied === 'link'" :size="15" /><Copy v-else :size="15" />{{ copied === 'link' ? 'Link copied' : 'Copy pairing link' }}</button>
             <p v-if="expired && !networkReady">Network access is unavailable. Open Connection help below.</p>
           </div>
-          <details v-if="!expired" class="remote-manual-pair" :open="manualOpen" @toggle="manualOpen = ($event.target as HTMLDetailsElement).open"><summary>Pair manually<ChevronDown :size="13" /></summary><label>Pairing code<input readonly :value="pairing.code" aria-label="Pairing code" data-team-private /></label><label v-if="pairing.url">Private pairing link<input readonly :value="pairing.url" aria-label="Private pairing link" data-team-private /></label></details>
+          <details v-if="!expired" class="remote-manual-pair" :open="manualOpen" @toggle="manualOpen = ($event.target as HTMLDetailsElement).open"><summary>Pair manually<ChevronDown :size="13" /></summary><label>Pairing code<input readonly :value="pairing.code" aria-label="Pairing code" data-team-private /></label><label v-if="pairingLink">Private pairing link<input readonly :value="pairingLink.url" aria-label="Private pairing link" data-team-private /></label></details>
         </section>
       </div>
       <section v-if="management?.devices.length" class="remote-paired-list" aria-label="Connected devices">
@@ -158,7 +193,7 @@ function editAccess() { pairing.value = null; copied.value = ''; manualOpen.valu
       </section>
       <Notice v-if="error" class="remote-error" :message="error" />
       <footer class="remote-pair-footer"><button type="button" class="remote-help-toggle" :aria-expanded="helpOpen" :aria-controls="helpId" @click="helpOpen = !helpOpen"><CircleHelp :size="14" />Connection help</button><span><ShieldCheck :size="13" />Your desktop stays in control</span></footer>
-      <section v-if="helpOpen" :id="helpId" class="remote-connection-help"><h3>Connecting for the first time?</h3><p v-if="!networkReady">Secure local-network access must be configured on this station before a phone or tablet can connect. Until then, use the local controller on this computer.</p><p>Join the same network as this computer. Your device may need to trust this station’s certificate before opening its secure link. Once connected, add Lumen Remote to your Home Screen for easy access.</p><p>You can disconnect a paired device here at any time. This does not change your scenes, stream or Main audio.</p></section>
+      <RemoteConnectionHelp v-if="helpOpen" :id="helpId" :management="management" />
     </DialogContent>
   </Dialog>
 </template>
@@ -214,6 +249,12 @@ function editAccess() { pairing.value = null; copied.value = ''; manualOpen.valu
 .remote-pair-back{width:30px;height:30px;display:grid;place-items:center;flex-shrink:0;padding:0;border:1px solid var(--border-glow);border-radius:6px;background:transparent;color:var(--text-muted)}
 .remote-access-summary{display:flex;align-items:baseline;justify-content:center;flex-wrap:wrap;gap:7px;margin:15px 0 0;font-size:11px;color:var(--text-muted);overflow-wrap:anywhere}
 .remote-access-summary b{color:var(--text-primary);font-weight:500;max-width:100%}
+.remote-network-choice{display:flex;gap:2px;margin:15px 0 0;padding:2px;border:1px solid var(--border-hair);border-radius:var(--radius-control);background:var(--surface-2)}
+.remote-network-choice button{display:grid;flex:1 1 0;min-width:0;gap:1px;min-height:38px;padding:5px 8px;border:0;border-radius:calc(var(--radius-control) - 2px);background:transparent;color:var(--text-muted);font-size:11px;font-weight:500}
+.remote-network-choice button:hover{color:var(--text-primary)}
+.remote-network-choice small{font-family:ui-monospace,monospace;font-size:10px;font-weight:400;opacity:.8;overflow-wrap:anywhere}
+.remote-trust-note{margin:12px 0 0;font-size:11px;color:var(--text-muted)}
+.remote-trust-note button{padding:0;border:0;background:none;color:var(--text-primary);font:inherit;text-decoration:underline;text-underline-offset:2px}
 .remote-qr-panel{display:grid;justify-items:center;gap:10px;margin:18px 0 20px}
 .remote-pair-qr{width:180px;height:180px;max-width:100%;object-fit:contain;border-radius:10px;background:#fff}
 .remote-expiry{margin:0;font-size:11px;color:var(--text-muted);text-align:center}
@@ -238,8 +279,6 @@ function editAccess() { pairing.value = null; copied.value = ''; manualOpen.valu
 .remote-help-toggle{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0;background:none;border:0;color:var(--text-muted);font-size:11px}
 .remote-help-toggle:hover{color:var(--text-primary)}
 .remote-pair-footer>span{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-muted)}
-.remote-connection-help{flex-shrink:0;padding:18px 23px;border-top:1px solid var(--border-hair);background:var(--bg-base)}
-.remote-connection-help h3{margin:0;font-size:12px;font-weight:500}.remote-connection-help p{margin:7px 0 0;font-size:12px;line-height:1.7;color:var(--text-muted)}
 .remote-error{margin:0;padding:12px 23px;font-size:12px;line-height:1.6;color:var(--status-live);border-top:1px solid var(--border-hair);overflow-wrap:anywhere;flex-shrink:0}
 @media(max-width:620px){
   .remote-pair-layout{grid-template-columns:1fr}.remote-pair-intro{display:grid;grid-template-columns:minmax(0,1fr) 100px;column-gap:16px;padding:18px 23px;border-right:0;border-bottom:1px solid var(--border-hair)}
@@ -249,6 +288,6 @@ function editAccess() { pairing.value = null; copied.value = ''; manualOpen.valu
 }
 @media(max-width:380px){.remote-pair-intro{grid-template-columns:minmax(0,1fr) 78px;padding:16px 18px;gap:12px}.remote-pair-art{width:78px;height:96px}.remote-pair-main{padding:21px 18px}.remote-pair-header{padding-left:18px}.remote-pair-footer,.remote-paired-list{padding-left:18px;padding-right:18px}}
 @media(max-height:600px) and (min-width:621px){.remote-pair-art{height:150px;margin-bottom:18px}.remote-pair-intro,.remote-pair-main{padding-top:18px;padding-bottom:18px}.remote-pair-header{padding-top:15px;padding-bottom:15px}}
-@media(pointer:coarse){.remote-pair-back,.remote-paired-device button{min-width:44px;min-height:44px}.remote-help-toggle,.remote-inline-link{min-height:44px}.remote-device-field>input{font-size:16px}}
+@media(pointer:coarse){.remote-network-choice button{min-height:44px}.remote-pair-back,.remote-paired-device button{min-width:44px;min-height:44px}.remote-help-toggle,.remote-inline-link{min-height:44px}.remote-device-field>input{font-size:16px}}
 @media(prefers-reduced-motion:reduce){.remote-permission-switch,.remote-permission-switch:after{transition:none}}
 </style>

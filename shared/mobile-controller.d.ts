@@ -31,6 +31,16 @@ export type MobileAction =
   | { type: 'channel-step'; channelId: string; direction: 1 | -1 }
   | { type: 'channel-blank'; channelId: string; blanked: boolean };
 export interface MobileSessionStatus { paired: boolean; workspaceId: string; device?: MobileDevice }
-export interface MobileManagement { enabled: boolean; workspaceId: string; url?: string; devices: MobileDevice[]; lease: MobileLease | null }
-export interface MobilePairing { code: string; expiresAt: number; url?: string }
+/** Why phones can't connect yet. Network problems are never guessed from the phone's side. */
+export type MobileAccessIssue = 'not-set-up' | 'no-network' | 'address-changed' | 'expired' | 'damaged' | 'port-busy' | 'port-reserved';
+/** One of this computer's local networks a phone can join: LAN, Wi-Fi or its own hotspot. */
+export interface MobileNetworkLink { address: string; hotspot: boolean; url: string }
+export interface MobileManagement {
+  enabled: boolean; workspaceId: string; url?: string; networks?: MobileNetworkLink[];
+  /** Present when phone access is off. */ issue?: MobileAccessIssue;
+  /** The station can turn phone access on (or repair it) in one step. */ canSetUp?: boolean;
+  /** SHA-256 of the certificate a phone trusts once. */ fingerprint?: string;
+  devices: MobileDevice[]; lease: MobileLease | null;
+}
+export interface MobilePairing { code: string; expiresAt: number; url?: string; links?: MobileNetworkLink[] }
 export interface MobileSearchResults { results: { title: string; text: string; selection: MobileSelection }[] }

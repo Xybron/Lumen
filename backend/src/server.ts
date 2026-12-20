@@ -28,7 +28,8 @@ import { DATA_DIR, FRONTEND_DIST, INCOMING_DIR, MEDIA_DIR, MEDIA_KINDS } from '.
 import { acquireStationLock } from './station-lock.js';
 import { createTeamConfigRouter } from './team-config.js';
 import { resolveStationWorkspace } from './workspace.js';
-import { createMobileController, mobileGatewayFromEnv } from './mobile-controller.js';
+import { createMobileController, explicitMobileGateway, mobileGatewayFromEnv } from './mobile-controller.js';
+import { stationRemoteAccess } from './station-remote.js';
 import { ContentSchema, type Content } from './schema.js';
 import { ensureChannels } from './migrate-content.js';
 import { migrateNotesChannel } from './notes-channel-migration.js';
@@ -69,7 +70,10 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   // Refuse a tenant mismatch before opening any auth, content or live stores.
   // The station lease supplies the canonical directory and startup authority.
   const workspace = await resolveStationWorkspace(lease.canonical);
-  const mobileGateway = await mobileGatewayFromEnv();
+  // An administrator's LUMEN_MOBILE_* listener wins; otherwise an installed station
+  // (LUMEN_DATA_DIR) lets the operator turn phone access on from Remote control.
+  const mobileGateway = explicitMobileGateway() ? await mobileGatewayFromEnv() : undefined;
+  const mobileStation = !explicitMobileGateway() && process.env.LUMEN_DATA_DIR ? stationRemoteAccess(DATA_DIR) : undefined;
   await ensureDirs();
   await migrateNotesChannel(DATA_DIR);
   initDb(); // identity/ops store (SQLite at DATA_DIR/lumen.db) + seed admin
@@ -170,7 +174,7 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
     onActivity: () => access.remoteUsed(),
     assertProduction: access.assertProduction, workspaceId: workspace.id, production: production.mobile, worship: worship.mobile, relay,
     content: mobileContent,
-    frontendDir: FRONTEND_DIST, allowedLocalOrigins: localOrigins, gateway: mobileGateway,
+    frontendDir: FRONTEND_DIST, allowedLocalOrigins: localOrigins, gateway: mobileGateway, station: mobileStation,
     attachProgramViewer: production.mobile.attachProgramViewer,
     attachSceneViewer: production.mobile.attachSceneViewer,
   });

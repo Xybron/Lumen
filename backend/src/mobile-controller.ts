@@ -5,8 +5,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { AddressInfo } from 'node:net';
-import { createHash, randomBytes, randomUUID, X509Certificate, createPrivateKey } from 'node:crypto';
-import os from 'node:os';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
@@ -19,7 +18,8 @@ import type { Content } from './schema.js';
 import type { RelayHandle } from './ws.js';
 import type { ProductionState, StudioScene, StudioStatus } from '../../shared/production.js';
 import type { WorshipWorkspace, WorshipCommand, ScriptureSearchResult, LyricsSearchHit } from '../../shared/worship.js';
-import type { MobileAction, MobileChannel, MobileDevice, MobileLease, MobilePermissions, MobileScene, MobileSnapshot, MobileSearchResults } from '../../shared/mobile-controller.js';
+import type { MobileAccessIssue, MobileAction, MobileChannel, MobileDevice, MobileLease, MobileManagement, MobileNetworkLink, MobilePermissions, MobileScene, MobileSnapshot, MobileSearchResults } from '../../shared/mobile-controller.js';
+import { loadStationRemote, type StationRemote } from './station-remote.js';
 
 const opaque = () => randomBytes(24).toString('base64url');
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -47,6 +47,8 @@ interface WorshipAdapter {
   command(id: string, revision: number, command: WorshipCommand, authorize: () => void): unknown;
 }
 export interface MobileGatewayOptions { origin: string; host: string; port: number; key: Buffer; cert: Buffer }
+/** Phone access an operator turns on from the app (installed station). */
+export interface MobileStationAccess { load(): Promise<StationRemote>; setup(): Promise<StationRemote>; certificate(): Promise<Buffer | null> }
 export interface MobileControllerOptions {
   assertRemote?: () => void;
   /** A paired phone used the station: Remote Control is in use (Pro time). */
@@ -54,7 +56,7 @@ export interface MobileControllerOptions {
   assertProduction?: () => void;
   workspaceId: string; production: ProductionAdapter; worship: WorshipAdapter; relay: RelayHandle;
   content(): Promise<Content>; frontendDir: string; allowedLocalOrigins: string[];
-  gateway?: MobileGatewayOptions; now?: () => number;
+  gateway?: MobileGatewayOptions; station?: MobileStationAccess; now?: () => number;
   attachProgramViewer?: (ws: WebSocket) => void;
   attachSceneViewer?: (ws: WebSocket) => void;
   resolveOperator?: (cookie: string | undefined) => { sessionId: string; user: SessionUser } | null;
@@ -97,7 +99,16 @@ export async function createMobileController(options: MobileControllerOptions) {
   const contentDigests = new WeakMap<Content, string>();
   const viewers = new Map<string, { deviceId: string; ws: WebSocket }>();
   const viewerServer = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 });
-  let lease: MobileLease | null = null, closing = false, gatewayAvailable = false;
+  let lease: MobileLease | null = null, closing = false;
+  // Phone listeners, one per local address. An administrator's gateway is one fixed
+  // address. Phone access turned on in the app follows this computer's networks
+  // (LAN, Wi-Fi, its own hotspot) and listens only while Remote control is open
+  // or a phone is paired or pairing.
+  const listeners = new Map<string, https.Server>(), warned = new Set<string>();
+  let binds: { host: string; origin: string; hotspot: boolean }[] = [], gatewayPort = 0, secure: { key: Buffer; cert: Buffer } | null = null;
+  let accessIssue: MobileAccessIssue | undefined, fingerprint: string | undefined, lastManaged = -Infinity, listenError: string | undefined;
+  const live = () => binds.filter(bind => listeners.has(bind.host));
+  const links = (suffix = ''): MobileNetworkLink[] => live().map(bind => ({ address: new URL(bind.origin).hostname, hotspot: bind.hotspot, url: `${bind.origin}/remote${suffix}` }));
   function prune() {
     const timestamp = now();
     for (const [id, pair] of pairs) if (pair.expiresAt <= timestamp) pairs.delete(id);
@@ -117,7 +128,7 @@ export async function createMobileController(options: MobileControllerOptions) {
   function boundary(req: Request, gateway: boolean, mutation = false) {
     if (req.method !== 'DELETE') options.assertRemote?.();
     if (closing) throw new ProductionError(503, 'The station is shutting down.');
-    const allowed = gateway ? new Set([gatewayOrigin!.origin]) : localOrigins;
+    const allowed = gateway ? new Set(live().map(bind => bind.origin)) : localOrigins;
     if (!gateway && !loopback(req.socket.remoteAddress)) throw new ProductionError(403, 'Use the dedicated secure phone address.');
     if (![...allowed].some(value => new URL(value).host === req.headers.host)) throw new ProductionError(421, 'Unrecognized station address.');
     if (req.headers.origin !== undefined && !allowed.has(req.headers.origin)) throw new ProductionError(403, 'This page is not authorized to control the station.');
@@ -292,14 +303,40 @@ export async function createMobileController(options: MobileControllerOptions) {
     res.set('Cache-Control', 'private, no-store');
     try { boundary(req, false, !['GET', 'HEAD'].includes(req.method)); const operator = resolveOperator(req.headers.cookie); if (!operator) throw new ProductionError(401, 'Sign in as a station-wide operator to manage phones.'); if (!can(operator.user, '*')) throw new ProductionError(403, 'Station-wide author permission is required to manage phones.'); (req as Request & { mobileOperator?: typeof operator }).mobileOperator = operator; next(); } catch (error) { next(error); }
   });
-  router.get('/mobile/manage', asyncRoute((_req, res) => { prune(); res.json({ enabled: gatewayAvailable, workspaceId: options.workspaceId, ...(gatewayAvailable && gatewayOrigin ? { url: `${gatewayOrigin.origin}/remote` } : {}), devices: [...devices.values()].map(publicDevice), lease }); }));
-  router.post('/mobile/manage/pair', asyncRoute((req, res) => {
+  const fixable = new Set<MobileAccessIssue>(['not-set-up', 'address-changed', 'expired', 'damaged']);
+  function management(): MobileManagement {
+    prune(); const networks = links();
+    return { enabled: networks.length > 0, workspaceId: options.workspaceId,
+      ...(networks.length ? { url: networks[0].url, networks, ...(fingerprint ? { fingerprint } : {}) } : accessIssue ? { issue: accessIssue } : {}),
+      ...(options.station ? { canSetUp: !networks.length && !!accessIssue && fixable.has(accessIssue) } : {}),
+      devices: [...devices.values()].map(publicDevice), lease };
+  }
+  router.get('/mobile/manage', asyncRoute(async (_req, res) => { lastManaged = now(); await reconcile().catch(() => {}); res.json(management()); }));
+  router.post('/mobile/manage/setup', asyncRoute(async (req, res) => {
+    if (!options.station) throw new ProductionError(409, 'Phone access on this station is set up by its administrator.');
+    rate(req, 'setup', 10); lastManaged = now();
+    try { await reconcile(true); }
+    catch (error) {
+      if (error instanceof ProductionError) throw error;
+      console.warn('[remote] Phone access setup failed; local production remains available.');
+      throw new ProductionError(503, 'Lumen couldn’t turn on phone access. Check that this computer’s Lumen data folder can be saved to, then try again.');
+    }
+    res.json(management());
+  }));
+  router.get('/mobile/manage/certificate', asyncRoute(async (_req, res) => {
+    const certificate = await options.station?.certificate();
+    if (!certificate) throw new ProductionError(404, 'Turn on phone access first.');
+    res.set({ 'Content-Type': 'application/x-x509-ca-cert', 'Content-Disposition': 'attachment; filename="Lumen phone access.crt"' }).send(certificate);
+  }));
+  router.post('/mobile/manage/pair', asyncRoute(async (req, res) => {
     rate(req, 'issue', 20); const input = z.object({ name: z.string().trim().max(60).optional(), permissions: Permissions }).strict().parse(req.body);
     if (!Object.values(input.permissions).some(Boolean)) throw new ProductionError(422, 'Choose at least one phone permission.');
     prune(); if (pairs.size >= 16) throw new ProductionError(409, 'Wait for unused pairing codes to expire before creating more.');
     const operator = (req as Request & { mobileOperator: { sessionId: string; user: SessionUser } }).mobileOperator;
     const code = opaque(), pair = { codeHash: digest(code), issuer: operator.sessionId, userId: operator.user.id, name: input.name ?? 'Phone', permissions: input.permissions, expiresAt: now() + 120000 };
-    pairs.set(pair.codeHash, pair); res.json({ code, expiresAt: pair.expiresAt, ...(gatewayAvailable && gatewayOrigin ? { url: `${gatewayOrigin.origin}/remote#pair=${encodeURIComponent(code)}` } : {}) });
+    pairs.set(pair.codeHash, pair); lastManaged = now(); await reconcile().catch(() => {});
+    const available = links(`#pair=${encodeURIComponent(code)}`);
+    res.json({ code, expiresAt: pair.expiresAt, ...(available.length ? { url: available[0].url, links: available } : {}) });
   }));
   router.delete('/mobile/manage/devices/:id', asyncRoute((req, res) => { revoke(String(req.params.id)); res.json({ ok: true }); }));
   router.use(phoneRouter(false));
@@ -331,39 +368,84 @@ export async function createMobileController(options: MobileControllerOptions) {
       catch { ws.terminate(); viewers.delete(id); }
     }
   }, 2000); viewerTimer.unref();
-  let gateway: https.Server | undefined;
-  if (options.gateway) {
-    const app = express(); app.disable('x-powered-by');
-    app.use((req, res, next) => {
-      res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://${gatewayOrigin!.host}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`, 'Permissions-Policy': 'camera=(), microphone=(), display-capture=()' });
-      try { boundary(req, true); next(); } catch (error) { res.status(error instanceof ProductionError ? error.status : 403).end(); }
-    });
-    app.use(express.json({ limit: '8kb', type: 'application/json' }));
-    app.use('/api', phoneRouter(true));
-    app.use('/api/mobile', errors);
-    app.get('/remote', (_req, res) => res.sendFile(path.join(options.frontendDir, 'index.html')));
-    for (const file of ['remote.webmanifest', 'remote-icon.png', 'favicon.svg']) app.get(`/${file}`, (_req, res) => res.sendFile(path.join(options.frontendDir, file)));
-    app.get('/fonts/InterVariable.woff2', (_req, res) => res.sendFile(path.join(options.frontendDir, 'fonts/InterVariable.woff2')));
-    app.get(/^\/assets\/[A-Za-z0-9_.-]+\.(?:js|css|woff2?|svg|png)$/, (req, res) => res.sendFile(path.join(options.frontendDir, req.path)));
-    app.use((_req, res) => res.status(404).end());
-    app.use(errors);
-    gateway = https.createServer({ key: options.gateway.key, cert: options.gateway.cert, minVersion: 'TLSv1.2' }, app);
-    gateway.on('upgrade', (req, socket, head) => handleUpgrade(req, socket, head, true));
+  const app = express(); app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Permissions-Policy': 'camera=(), microphone=(), display-capture=()' });
+    try { boundary(req, true); } catch (error) { res.status(error instanceof ProductionError ? error.status : 403).end(); return; }
+    // boundary() accepted this Host as one of the station's own phone addresses.
+    res.set('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://${req.headers.host}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`);
+    next();
+  });
+  app.use(express.json({ limit: '8kb', type: 'application/json' }));
+  app.use('/api', phoneRouter(true));
+  app.use('/api/mobile', errors);
+  app.get('/remote', (_req, res) => res.sendFile(path.join(options.frontendDir, 'index.html')));
+  for (const file of ['remote.webmanifest', 'remote-icon.png', 'favicon.svg']) app.get(`/${file}`, (_req, res) => res.sendFile(path.join(options.frontendDir, file)));
+  app.get('/fonts/InterVariable.woff2', (_req, res) => res.sendFile(path.join(options.frontendDir, 'fonts/InterVariable.woff2')));
+  app.get(/^\/assets\/[A-Za-z0-9_.-]+\.(?:js|css|woff2?|svg|png)$/, (req, res) => res.sendFile(path.join(options.frontendDir, req.path)));
+  app.use((_req, res) => res.status(404).end());
+  app.use(errors);
+  const closeServer = (server: https.Server) => new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
+  async function listen(host: string) {
+    const server = https.createServer({ key: secure!.key, cert: secure!.cert, minVersion: 'TLSv1.2' }, app);
+    server.on('upgrade', (req, socket, head) => handleUpgrade(req, socket, head, true));
     try {
-      await new Promise<void>((resolve, reject) => { gateway!.once('error', reject); gateway!.listen(options.gateway!.port, options.gateway!.host, () => { gateway!.off('error', reject); resolve(); }); });
-      gatewayAvailable = true;
-    } catch {
-      console.warn('[remote] Secure listener unavailable; local production remains available.');
-      gateway = undefined;
+      await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(gatewayPort, host, () => { server.off('error', reject); resolve(); }); });
+      warned.delete(host); return server;
+    } catch (error) {
+      // A vanished address (hotspot just turned off) never hides a busy or reserved port.
+      const code = (error as NodeJS.ErrnoException).code; listenError = listenError && code === 'EADDRNOTAVAIL' ? listenError : code;
+      if (!warned.has(host)) { warned.add(host); console.warn('[remote] Secure listener unavailable; local production remains available.'); }
+      return undefined;
     }
   }
-  return { router, gateway, handleUpgrade, address: () => gateway?.address() as AddressInfo | null, async close() { closing = true; clearInterval(viewerTimer); pairs.clear(); devices.clear(); lease = null; for (const { ws } of viewers.values()) ws.terminate(); viewers.clear(); viewerServer.close(); if (gateway?.listening) await new Promise<void>(resolve => { gateway!.close(() => resolve()); gateway!.closeAllConnections(); }); } };
+  async function applyGateway(next: typeof binds, port: number, nextSecure: typeof secure) {
+    listenError = undefined;
+    for (const [host, server] of [...listeners]) if (port !== gatewayPort || !next.some(bind => bind.host === host)) { listeners.delete(host); await closeServer(server); }
+    // A re-issued certificate (new address) applies to new connections; phones trust its authority.
+    if (nextSecure && secure && (!nextSecure.key.equals(secure.key) || !nextSecure.cert.equals(secure.cert))) for (const server of listeners.values()) server.setSecureContext({ key: nextSecure.key, cert: nextSecure.cert, minVersion: 'TLSv1.2' });
+    if (nextSecure) secure = nextSecure;
+    gatewayPort = port; binds = next;
+    for (const bind of next) if (!listeners.has(bind.host) && secure && !closing) { const server = await listen(bind.host); if (server) listeners.set(bind.host, server); }
+  }
+  let reconciling: Promise<void> = Promise.resolve();
+  /** Bring phone listeners in line with the station's phone access and networks. */
+  function reconcile(setup = false) {
+    const run = reconciling.then(async () => {
+      const station = options.station;
+      if (closing || !station) return;
+      const remote = setup ? await station.setup() : await station.load();
+      prune();
+      const wanted = devices.size > 0 || pairs.size > 0 || now() - lastManaged < 10 * 60000;
+      if (remote.status === 'off') { accessIssue = remote.reason; fingerprint = undefined; await applyGateway([], gatewayPort, null); return; }
+      fingerprint = remote.fingerprint;
+      await applyGateway(wanted ? remote.networks.map(network => ({ host: network.address, origin: `https://${network.address}:${remote.port}`, hotspot: network.hotspot })) : [], remote.port, { key: remote.key, cert: remote.cert });
+      accessIssue = wanted && !listeners.size ? listenIssue(listenError) : undefined;
+    });
+    reconciling = run.catch(() => {});
+    return run;
+  }
+  if (options.gateway) {
+    secure = { key: options.gateway.key, cert: options.gateway.cert };
+    await applyGateway([{ host: options.gateway.host, origin: gatewayOrigin!.origin, hotspot: false }], options.gateway.port, secure);
+    if (!listeners.size) accessIssue = listenIssue(listenError);
+  } else if (options.station) await reconcile().catch(() => {});
+  // Follows address changes (hotspot on or off, a new network) and stops listening when idle.
+  const accessTimer = options.station ? setInterval(() => { void reconcile().catch(() => {}); }, 15000) : undefined; accessTimer?.unref();
+  const first = () => [...listeners.values()][0] as https.Server | undefined;
+  return { router, get gateway() { return first(); }, handleUpgrade, address: () => (first()?.address() ?? null) as AddressInfo | null, refreshAccess: () => reconcile(),
+    async close() { closing = true; clearInterval(viewerTimer); clearInterval(accessTimer); pairs.clear(); devices.clear(); lease = null; for (const { ws } of viewers.values()) ws.terminate(); viewers.clear(); viewerServer.close(); await reconciling; await Promise.all([...listeners.values()].map(closeServer)); listeners.clear(); } };
 }
 
+/** Why no phone listener could start. Windows refuses ports it reserved (Hyper-V, WSL) with EACCES. */
+export function listenIssue(code?: string): MobileAccessIssue {
+  return code === 'EACCES' || code === 'EPERM' ? 'port-reserved' : code === 'EADDRNOTAVAIL' ? 'no-network' : 'port-busy';
+}
+
+const MOBILE_ENVIRONMENT = ['LUMEN_MOBILE_ORIGIN', 'LUMEN_MOBILE_PORT', 'LUMEN_MOBILE_HOST', 'LUMEN_MOBILE_TLS_KEY', 'LUMEN_MOBILE_TLS_CERT'];
 /** Explicitly configured HTTPS only; never silently bind an HTTP phone service. */
 export async function mobileGatewayFromEnv(env: NodeJS.ProcessEnv = process.env): Promise<MobileGatewayOptions | undefined> {
-  const names = ['LUMEN_MOBILE_ORIGIN', 'LUMEN_MOBILE_PORT', 'LUMEN_MOBILE_HOST', 'LUMEN_MOBILE_TLS_KEY', 'LUMEN_MOBILE_TLS_CERT'];
-  if (!names.some(name => env[name] !== undefined)) return env.LUMEN_DATA_DIR ? stationMobileGateway(env.LUMEN_DATA_DIR) : undefined;
+  if (!explicitMobileGateway(env)) return env.LUMEN_DATA_DIR ? stationMobileGateway(env.LUMEN_DATA_DIR) : undefined;
   if (!env.LUMEN_MOBILE_ORIGIN || !env.LUMEN_MOBILE_TLS_KEY || !env.LUMEN_MOBILE_TLS_CERT) throw new Error('Mobile access needs an HTTPS origin, private TLS key and certificate. No insecure phone listener was started.');
   const port = Number(env.LUMEN_MOBILE_PORT ?? '4433');
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Choose a valid mobile HTTPS port.');
@@ -372,29 +454,16 @@ export async function mobileGatewayFromEnv(env: NodeJS.ProcessEnv = process.env)
   return { origin: env.LUMEN_MOBILE_ORIGIN, host: env.LUMEN_MOBILE_HOST ?? '0.0.0.0', port, key: await fs.readFile(keyPath), cert: await fs.readFile(certPath) };
 }
 
-/** Optional desktop LAN setup. An unplugged network or expired certificate must
- * never prevent the local production station from starting. */
+/** Fixed-address view of the station's phone access, for an administrator's
+ * single listener. The app itself uses stationRemoteAccess(), which follows every
+ * local network. An unplugged network or expired certificate never prevents the
+ * local production station from starting. */
 export async function stationMobileGateway(station: string): Promise<MobileGatewayOptions | undefined> {
-  const directory = path.join(station, 'remote-control');
-  async function readPrivate(file: string) {
-    const info = await fs.lstat(file);
-    if (!info.isFile() || info.isSymbolicLink() || info.size > 65536 || process.platform !== 'win32' && (info.mode & 0o077)) throw new Error('Invalid remote configuration');
-    return fs.readFile(file);
-  }
-  try {
-    for (const folder of [directory, path.join(directory, 'tls')]) {
-      const info = await fs.lstat(folder);
-      if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Invalid remote directory');
-    }
-    const config = JSON.parse((await readPrivate(path.join(directory, 'settings.json'))).toString());
-    const connected = Object.values(os.networkInterfaces()).flatMap(entries => entries ?? []).some(entry => !entry.internal && entry.family === 'IPv4' && entry.address === config.address);
-    if (!connected || !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(config.address) || config.version !== 1 || !Number.isInteger(config.port) || config.port < 1024 || config.port > 65535 || config.origin !== `https://${config.address}:${config.port}`) return undefined;
-    for (const [field, filename] of [['key', 'server-key.pem'], ['cert', 'server-cert.pem'], ['ca', 'lumen-mobile-ca.crt']]) if (config[field] !== path.join(directory, 'tls', filename)) throw new Error('Invalid remote file location');
-    const key = await readPrivate(config.key), cert = await readPrivate(config.cert), ca = new X509Certificate(await readPrivate(config.ca)), certificate = new X509Certificate(cert);
-    if (!certificate.checkPrivateKey(createPrivateKey(key)) || !certificate.verify(ca.publicKey) || !certificate.checkIP(config.address) || Date.parse(certificate.validTo) <= Date.now() || Date.parse(ca.validTo) <= Date.now()) return undefined;
-    return { origin: config.origin, host: config.address, port: config.port, key, cert };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[remote] Local-network access is unavailable; local production remains available.');
-    return undefined;
-  }
+  const remote = await loadStationRemote(station);
+  if (remote.status !== 'ready') return undefined;
+  const { address } = remote.networks[0];
+  return { origin: `https://${address}:${remote.port}`, host: address, port: remote.port, key: remote.key, cert: remote.cert };
 }
+
+/** True when an administrator configured the phone listener in the environment. */
+export const explicitMobileGateway = (env: NodeJS.ProcessEnv = process.env) => MOBILE_ENVIRONMENT.some(name => env[name] !== undefined);

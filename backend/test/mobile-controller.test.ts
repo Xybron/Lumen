@@ -6,17 +6,20 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { createPrivateKey, X509Certificate } from 'node:crypto';
 import { checkServerIdentity } from 'node:tls';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { WebSocket } from 'ws';
-import { createMobileController, mobileGatewayFromEnv, stationMobileGateway } from '../src/mobile-controller.js';
+import { createMobileController, listenIssue, mobileGatewayFromEnv, stationMobileGateway, type MobileStationAccess } from '../src/mobile-controller.js';
 import { initialProduction } from '../src/production-schema.js';
+import { issueAuthority, issueServerCertificate } from '../src/local-certificates.js';
+import type { StationRemote } from '../src/station-remote.js';
 import { ProductionError, ProductionStore } from '../src/production-store.js';
 import { ContentSchema } from '../src/schema.js';
 import type { SessionUser } from '../src/auth.js';
 import type { RelayHandle } from '../src/ws.js';
-import type { MobileAction, MobileSnapshot, MobilePermissions } from '../../shared/mobile-controller.js';
+import type { MobileAction, MobileManagement, MobilePairing, MobileSnapshot, MobilePermissions } from '../../shared/mobile-controller.js';
 import type { StudioStatus } from '../../shared/production.js';
 import type { WorshipWorkspace } from '../../shared/worship.js';
 import { testTempDir } from '../../scripts/test-temp.mjs';
@@ -26,7 +29,7 @@ const teamId = '11111111-1111-4111-8111-111111111111';
 const user: SessionUser = { id: 'operator', username: 'qa', displayName: 'QA operator', isAdmin: true };
 const parseCookie = (response: Response) => response.headers.get('set-cookie')?.split(';')[0] ?? '';
 
-async function fixture(options: { gateway?: boolean; occupied?: boolean; backgroundGradient?: string } = {}) {
+async function fixture(options: { gateway?: boolean; occupied?: boolean; backgroundGradient?: string; station?: MobileStationAccess } = {}) {
   let now = Date.now(), authorized = true, sourceOwned = true, pro = true;
   const channelOwners: Record<string, string> = {};
   let state = initialProduction();
@@ -77,7 +80,7 @@ async function fixture(options: { gateway?: boolean; occupied?: boolean; backgro
   await fs.writeFile(path.join(frontend, 'secret.json'), '{"private":"not-served"}');
   const controller = await createMobileController({
     assertRemote: () => { if (!pro) throw new ProductionError(402, 'Remote Control requires Lumen Pro'); },
-    workspaceId: teamId, now: () => now, allowedLocalOrigins: [origin], frontendDir: frontend, gateway, owners: () => channelOwners,
+    workspaceId: teamId, now: () => now, allowedLocalOrigins: [origin], frontendDir: frontend, gateway, station: options.station, owners: () => channelOwners,
     attachSceneViewer: ws => { viewerConnections.push(ws); ws.send(JSON.stringify({ t: 'atlas-ready' })); },
     attachProgramViewer: ws => { viewerConnections.push(ws); ws.send(JSON.stringify({ t: 'program-ready' })); },
     resolveOperator: header => header?.includes('lumen_session=operator-session') && authorized ? { sessionId: 'operator-session', user } : null,
@@ -414,6 +417,64 @@ test('an occupied remote HTTPS port leaves the local station and pairing manager
   const paired = await f.pair(); assert.equal(paired.pairing.url, undefined);
   assert.equal((await f.lease(paired.cookie)).status, 200);
   assert.equal((await f.action(paired.cookie, { type: 'scene-take', sceneId: f.state.scenes[0].id, transition: 'cut' })).status, 200);
+});
+
+test('Remote control turns phone access on in one step and listens only while it is in use', async t => {
+  const authority = issueAuthority({ name: 'Lumen Local Mobile CA (QA)' });
+  const leaf = issueServerCertificate({ authority: { certPem: authority.certPem, key: createPrivateKey(authority.keyPem) }, addresses: ['127.0.0.1'] });
+  const reserved = http.createServer(); await new Promise<void>(resolve => reserved.listen(0, '127.0.0.1', resolve));
+  const port = (reserved.address() as AddressInfo).port; await new Promise<void>(resolve => reserved.close(() => resolve()));
+  const on: StationRemote = { status: 'ready', port, networks: [{ address: '127.0.0.1', hotspot: false }], key: Buffer.from(leaf.keyPem), cert: Buffer.from(leaf.certPem), fingerprint: new X509Certificate(authority.certPem).fingerprint256 };
+  let current: StationRemote = { status: 'off', reason: 'not-set-up' }, setups = 0;
+  const f = await fixture({ station: { load: async () => current, setup: async () => { setups++; current = on; return on; }, certificate: async () => current.status === 'ready' ? Buffer.from(authority.certPem) : null } });
+  t.after(f.close);
+  const operator = 'lumen_session=operator-session';
+  const manage = async () => await (await f.request('/manage', 'GET', undefined, operator)).json() as MobileManagement;
+  const phone = (endpoint: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) => new Promise<{ status: number; body: string }>((resolve, reject) => {
+    const request = https.request(`https://127.0.0.1:${port}${endpoint}`, { ca: authority.certPem, agent: false, method: init.method ?? 'GET', headers: init.headers }, response => { let data = ''; response.on('data', chunk => { data += chunk; }); response.once('end', () => resolve({ status: response.statusCode!, body: data })); });
+    request.once('error', reject); if (init.body) request.write(init.body); request.end();
+  });
+
+  assert.deepEqual(await manage(), { enabled: false, workspaceId: teamId, issue: 'not-set-up', canSetUp: true, devices: [], lease: null });
+  await assert.rejects(phone('/remote'), { code: 'ECONNREFUSED' }, 'Nothing listens before phone access is on.');
+  assert.equal((await f.request('/manage/setup', 'POST', {})).status, 401, 'Only a signed-in operator can turn it on.');
+  const enabled = await (await f.request('/manage/setup', 'POST', {}, operator)).json() as MobileManagement;
+  assert.equal(setups, 1); assert.equal(enabled.enabled, true); assert.equal(enabled.canSetUp, false); assert.equal(enabled.fingerprint, on.fingerprint);
+  assert.deepEqual(enabled.networks, [{ address: '127.0.0.1', hotspot: false, url: `https://127.0.0.1:${port}/remote` }]);
+  assert.equal((await phone('/remote')).status, 200, 'The phone page opens over the station’s own certificate.');
+  const pairing = await (await f.request('/manage/pair', 'POST', { permissions: all }, operator)).json() as MobilePairing;
+  assert.deepEqual(pairing.links?.map(link => link.url), [`https://127.0.0.1:${port}/remote#pair=${encodeURIComponent(pairing.code)}`]);
+  const paired = await phone('/api/mobile/session', { method: 'POST', headers: { Origin: `https://127.0.0.1:${port}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ code: pairing.code, name: 'Hotspot phone' }) });
+  assert.equal(paired.status, 200);
+  const certificate = await f.request('/manage/certificate', 'GET', undefined, operator);
+  assert.equal(certificate.status, 200); assert.match(String(certificate.headers.get('content-disposition')), /attachment/);
+  const text = await certificate.text(); assert.equal(text, authority.certPem); assert.doesNotMatch(text, /PRIVATE KEY/);
+  assert.equal((await f.request('/manage/certificate')).status, 401);
+
+  current = { status: 'off', reason: 'no-network' };
+  const offline = await manage(); assert.deepEqual([offline.enabled, offline.issue, offline.canSetUp], [false, 'no-network', false]);
+  await assert.rejects(phone('/remote'), { code: 'ECONNREFUSED' }, 'No network: the phone listener stops.');
+  current = on; assert.equal((await manage()).enabled, true);
+  const device = (await manage()).devices[0]; assert.equal((await f.request(`/manage/devices/${device.id}`, 'DELETE', undefined, operator)).status, 200);
+  f.advance(11 * 60000); await f.controller.refreshAccess();
+  await assert.rejects(phone('/remote'), { code: 'ECONNREFUSED' }, 'No phone, no pairing code and Remote control closed: nothing listens.');
+  assert.equal((await manage()).enabled, true, 'Opening Remote control listens again.');
+  f.advance(11 * 60000); await f.controller.refreshAccess();
+  const blocker = http.createServer(); await new Promise<void>(resolve => blocker.listen(port, '127.0.0.1', resolve)); t.after(() => new Promise<void>(resolve => blocker.close(() => resolve())));
+  const busy = await manage(); assert.deepEqual([busy.enabled, busy.issue, busy.canSetUp], [false, 'port-busy', false]);
+  // 192.0.2.1 is on no computer: like a hotspot that just turned off. It never hides the busy port.
+  current = { ...on, networks: [...on.networks, { address: '192.0.2.1', hotspot: true }] };
+  assert.equal((await manage()).issue, 'port-busy');
+  current = { ...on, networks: [{ address: '192.0.2.1', hotspot: true }] };
+  const vanished = await manage(); assert.deepEqual([vanished.enabled, vanished.issue], [false, 'no-network']);
+});
+
+test('a phone listener that cannot start says why, including ports Windows reserves for Hyper-V and WSL', () => {
+  assert.equal(listenIssue('EADDRINUSE'), 'port-busy');
+  assert.equal(listenIssue('EACCES'), 'port-reserved', 'Windows refuses its excluded port ranges with EACCES.');
+  assert.equal(listenIssue('EPERM'), 'port-reserved');
+  assert.equal(listenIssue('EADDRNOTAVAIL'), 'no-network');
+  assert.equal(listenIssue(undefined), 'port-busy');
 });
 
 test('optional station LAN settings validate credentials and tolerate missing or disconnected configuration', async t => {
