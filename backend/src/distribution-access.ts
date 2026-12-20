@@ -191,7 +191,7 @@ export class DistributionAccess {
     // Gate new paid work, including stations with their own provider key. Stops,
     // heartbeats and saved creative reads/exports remain available after expiry.
     const feature: ProFeature | null = req.method === 'POST' && routePath === '/worship/cleanup' ? 'ai-writing'
-      : req.method === 'POST' && /^\/notes\/.*\/recap\/generate$/.test(routePath) ? 'create-share'
+      : req.method === 'POST' && /^\/notes\/.*\/recap\/(generate|social)$/.test(routePath) ? 'create-share'
       : ['POST', 'PATCH'].includes(req.method) && (/^\/(worship\/channels\/[^/]+|notes\/.*)\/listening(?:\/link)?$/.test(routePath) || routePath === '/listening/shared/input' || routePath === '/worship/listening/model') ? 'listen' : null;
     if (feature && !this.hasFeature(feature)) return res.status(402).json({ error: this.lockedMessage(feature), code: 'PRO_REQUIRED', feature });
     if (this.managed && mutation) {
@@ -253,7 +253,7 @@ export class DistributionAccess {
   async authoring(operation:AuthoringOperation,input:unknown,signal?:AbortSignal):Promise<{result:unknown;model:string}> {
     if (!this.managed || !this.productionAllowed || !this.state?.complete || this.state.released)
       throw new AccessError('Activate this computer to use intelligent authoring.',403);
-    this.assertFeature(operation === 'recap' ? 'create-share' : 'ai-writing');
+    this.assertFeature(operation === 'recap' || operation === 'social' ? 'create-share' : 'ai-writing');
     // Validate locally too. No caller-controlled URLs, prompts, models or keys.
     authoringRequest(operation,input);
     let response:globalThis.Response;

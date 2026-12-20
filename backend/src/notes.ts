@@ -4,6 +4,7 @@ import { atomicWriteJson, backupContent } from './atomic.js';
 import type { Content } from './schema.js';
 import { RecapSaveSchema, RecapGenerateSchema, generateRecap } from './notes-recap.js';
 import { exportRecap } from './recap-export.js';
+import { DEFAULT_SOCIAL_CTA, draftSocial, finishSocial, generateSocial } from './notes-social.js';
 import { defaultRecapDesign } from '../../shared/recap.js';
 import { WorkspaceSettingsStore } from './workspace-settings.js';
 import type { StationWorkspace } from '../../shared/workspace.js';
@@ -238,7 +239,7 @@ export function createNotes(options:{recapOptions?:Parameters<typeof generateRec
   router.get(`${prefix}/recap`,requireSession,route(async(req,res)=>{const a=await authorize(req);res.json({recap:store.getRecap(a.channelId,a.itemId,recapId(req))});}));
   router.put(`${prefix}/recap`,requireSession,route(async(req,res)=>{
     const a=await authorize(req,true),input=RecapSaveSchema.parse(req.body);
-    res.json({recap:store.saveRecap(a.channelId,a.itemId,input.revision,{content:input.content,design:input.design},recapId(req))});
+    res.json({recap:store.saveRecap(a.channelId,a.itemId,input.revision,{content:input.content,design:input.design,...(input.social!==undefined?{social:input.social}:{})},recapId(req))});
   }));
   router.post(`${prefix}/recap/generate`,requireSession,route(async(req,res)=>{
     const a=await authorize(req,true),input=RecapGenerateSchema.parse(req.body),key=JSON.stringify([a.channelId,a.itemId]);
@@ -261,8 +262,35 @@ export function createNotes(options:{recapOptions?:Parameters<typeof generateRec
       res.json(store.saveGeneratedRecap(a.channelId,a.itemId,{content:result.content,design:previous?.design??{...defaultRecapDesign},generatedAt:new Date().toISOString(),model:result.model,source:{text:source,hash:result.hash,phrases:input.source==='transcript'?segments.length:0}}));
     }finally{recapControllers.delete(abort);recapJobs.delete(key);res.removeListener('close',cancel);}
   }));
+  // The Social set: AI writes it when it can; otherwise it is drafted from the
+  // recap, so the operator always gets cards to edit.
+  const socialJobs=new Set<string>(),socialUsage=new Map<string,number[]>();
+  router.post(`${prefix}/recap/social`,requireSession,route(async(req,res)=>{
+    const a=await authorize(req,true),input=z.object({revision:z.number().int().positive().safe(),mode:z.enum(['ai','draft']).default('ai')}).strict().parse(req.body);
+    const recap=store.getRecap(a.channelId,a.itemId,recapId(req));
+    if(!recap||recap.revision!==input.revision)throw new ProductionError(409,'This creative set changed. Reload it before writing the Social set.');
+    const key=JSON.stringify([a.channelId,a.itemId,recap.id]);
+    if(socialJobs.has(key))throw new ProductionError(409,'This Social set is already being written.');
+    const cta=recap.social?.cta??store.lastSocialCta(a.channelId)??DEFAULT_SOCIAL_CTA;
+    if(input.mode==='draft'){res.json({recap:store.saveSocial(a.channelId,a.itemId,recap.id!,draftSocial(recap.content,cta))});return;}
+    const now=Date.now();for(const [id,times] of socialUsage)if(!times.some(time=>now-time<3600000))socialUsage.delete(id);
+    const usage=(socialUsage.get(a.user.id)??[]).filter(time=>now-time<3600000);
+    if(usage.length>=30)throw new ProductionError(429,'This operator has written 30 Social sets this hour. Please try again later.');
+    const abort=new AbortController(),cancel=()=>{if(!res.writableEnded)abort.abort();};res.on('close',cancel);recapControllers.add(abort);socialJobs.add(key);socialUsage.set(a.user.id,[...usage,now]);
+    try{
+      let social:ReturnType<typeof draftSocial>,notice:string|undefined;
+      try{const result=await generateSocial(recap.content,{...options.recapOptions,signal:abort.signal});social=finishSocial(result.draft,recap.content,cta);}
+      catch(error){
+        if(abort.signal.aborted)return;
+        if(error instanceof ProductionError&&error.status===403)throw error;
+        social=draftSocial(recap.content,cta);notice='AI writing was not available, so this Social set was drafted from your recap. Edit any card, or try AI again later.';
+      }
+      await authorize(req,true);if(abort.signal.aborted)return;
+      res.json({recap:store.saveSocial(a.channelId,a.itemId,recap.id!,social),...(notice?{notice}:{})});
+    }finally{recapControllers.delete(abort);socialJobs.delete(key);res.removeListener('close',cancel);}
+  }));
   router.post(`${prefix}/recap/export`,requireSession,route(async(req,res)=>{
-    const a=await authorize(req),input=z.object({revision:z.number().int().positive(),format:z.enum(['images','pdf'])}).strict().parse(req.body),recap=store.getRecap(a.channelId,a.itemId,recapId(req));
+    const a=await authorize(req),input=z.object({revision:z.number().int().positive(),format:z.enum(['images','pdf','social'])}).strict().parse(req.body),recap=store.getRecap(a.channelId,a.itemId,recapId(req));
     if(!recap||recap.revision!==input.revision)throw new ProductionError(409,'Save or reload the latest recap before exporting.');
     const branding=brandStore?(await brandStore.read()).workspace:null;
     const abort=new AbortController(),cancel=()=>{if(!res.writableEnded)abort.abort();};res.on('close',cancel);recapControllers.add(abort);

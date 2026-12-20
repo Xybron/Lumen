@@ -2,11 +2,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { LoaderCircle } from 'lucide-vue-next';
 import { recapHTML } from '../../../../shared/recap.js';
-import type { RecapBrand, RecapContent, RecapDesign } from '../../../../shared/recap.js';
+import { socialHTML } from '../../../../shared/social.js';
+import type { RecapBrand, RecapContent, RecapDesign, SocialContent } from '../../../../shared/recap.js';
+import { renderFonts } from '@/lib/render-fonts';
 
-const props = defineProps<{content:RecapContent;design:RecapDesign;brand:RecapBrand;format:'images'|'pdf';pageIndex:number}>();
-const emit = defineEmits<{'update:pageIndex':[index:number];ready:[count:number];error:[message:string]}>();
-type Preview = {id:number;html:string;ratio:string;phase:'pending'|'active'|'outgoing';count:number;page:number;ready:boolean};
+const props = defineProps<{content:RecapContent;design:RecapDesign;brand:RecapBrand;format:'social'|'images'|'pdf';pageIndex:number;social?:SocialContent|null}>();
+const emit = defineEmits<{'update:pageIndex':[index:number];ready:[count:number];error:[message:string];overfull:[cards:number[]]}>();
+type Preview = {id:number;html:string;ratio:string;phase:'pending'|'active'|'outgoing';count:number;page:number;ready:boolean;overfull:number[]};
 const previews = ref<Preview[]>([]), updating = ref(true), failed = ref(false);
 const frames = new Map<number,HTMLIFrameElement>();
 const active = computed(() => previews.value.find(preview => preview.phase === 'active'));
@@ -37,7 +39,7 @@ function promote() {
   const previous = active.value;
   if(previous) previous.phase = 'outgoing';
   next.phase = 'active';updating.value=false;
-  emit('update:pageIndex',next.page);emit('ready',next.count);emit('error','');
+  emit('update:pageIndex',next.page);emit('ready',next.count);emit('error','');emit('overfull',next.overfull);
   // Refit after the frame becomes visible too: desktop compositors can defer
   // the hidden document's viewport until its layer is promoted.
   void nextTick(() => { if(!disposed && active.value?.id === next.id) showPage(next); });
@@ -52,14 +54,21 @@ function fail(id:number,message:string) {
   previews.value=previews.value.filter(preview => preview.id !== id);
   updating.value=false;failed.value=true;emit('error',message);
 }
-function prepare() {
+async function prepare() {
   if(disposed) return;
   const id=++sequence;
+  // Isolated previews cannot load app files, so the bundled faces travel inside.
+  const fonts=await renderFonts();
+  if(disposed || id!==sequence) return;
   try {
+    const social=props.format === 'social' ? props.social : null;
+    if(props.format === 'social' && !social) return;
     const ratio=props.format === 'pdf'
       ? props.design.pdfOrientation === 'landscape' ? '1123 / 794' : '794 / 1123'
+      : social ? {portrait:'4 / 5',square:'1 / 1',story:'9 / 16'}[props.design.socialShape ?? 'portrait']
       : {portrait:'4 / 5',square:'1 / 1',story:'9 / 16',landscape:'16 / 9'}[props.design.shape];
-    previews.value.push({id,html:recapHTML(props.content,props.design,props.brand,props.format,true),ratio,phase:'pending',count:0,page:0,ready:false});
+    const html=social ? socialHTML(social,props.content,props.design,props.brand,{preview:true,fonts}) : recapHTML(props.content,props.design,props.brand,props.format as 'images'|'pdf',true,fonts);
+    previews.value.push({id,html,ratio,phase:'pending',count:0,page:0,ready:false,overfull:[]});
     deadline=setTimeout(() => fail(id,'The preview could not be prepared. Choose another style or reopen Design.'),15000);
   } catch(cause) {
     updating.value=false;failed.value=true;emit('error',(cause as Error).message);
@@ -67,18 +76,24 @@ function prepare() {
 }
 function message(event:MessageEvent) {
   const preview=previews.value.find(item => frames.get(item.id)?.contentWindow === event.source);
-  if(!preview || preview.phase !== 'pending') return;
+  if(!preview) return;
+  // A Social preview measures again once it is on screen and reports what still overflows.
+  if((event.data?.type === 'recap-fit' || event.data?.type === 'recap-page-ready') && Array.isArray(event.data.overfull)) {
+    preview.overfull=event.data.overfull.filter(Number.isInteger);
+    if(preview.phase === 'active') emit('overfull',preview.overfull);
+  }
+  if(preview.phase !== 'pending') return;
   if(event.data?.type === 'recap-ready' && Number.isInteger(event.data.count) && event.data.count > 0 && event.data.count <= 100) {
-    preview.count=event.data.count;showPage(preview);
+    preview.count=event.data.count;preview.overfull=Array.isArray(event.data.overfull)?event.data.overfull.filter(Number.isInteger):[];showPage(preview);
   } else if(event.data?.type === 'recap-page-ready' && preview.count && event.data.index === preview.page) {
     preview.ready=true;promote();
   } else if(event.data?.type === 'recap-error') fail(preview.id,String(event.data.message));
 }
-watch(() => [props.content,props.design,props.brand,props.format],() => {
+watch(() => [props.content,props.design,props.brand,props.format,props.social],() => {
   clearTimeout(debounce);clearTimeout(deadline);
   previews.value=previews.value.filter(preview => preview.phase !== 'pending');
   updating.value=true;failed.value=false;emit('error','');
-  debounce=setTimeout(prepare,active.value ? 90 : 0);
+  debounce=setTimeout(() => void prepare(),active.value ? 90 : 0);
 },{deep:true,immediate:true});
 watch(() => props.pageIndex,() => {
   for(const preview of previews.value) if(preview.count && preview.phase !== 'outgoing') showPage(preview);

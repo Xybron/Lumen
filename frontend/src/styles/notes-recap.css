@@ -194,3 +194,33 @@
 @media(max-width:760px){.recap-studio .recap-source.recap-editorial{grid-template-columns:minmax(0,1fr);width:calc(100% - 32px);margin:20px auto 110px;border-radius:13px}.recap-editorial-intro{display:grid;grid-template-columns:104px minmax(0,1fr);align-items:center;min-height:126px;padding:16px;gap:16px}.recap-editorial-art{width:104px;height:108px;margin:0;mask-image:none;border-radius:8px;object-position:center}.recap-editorial-copy{margin:0}.recap-editorial-copy h2{font-size:27px;letter-spacing:-.7px}.recap-editorial-copy p{font-size:11px;margin:9px 0 0}.recap-editorial-copy p br{display:none}.recap-editorial-outputs{display:none}.recap-studio .recap-editorial .recap-source-form{padding:20px;border-left:0;border-top:1px solid var(--rc-line);gap:18px}.recap-editorial .recap-entry-footer{align-items:flex-start;flex-direction:column-reverse;gap:12px}.recap-editorial .recap-entry-footer .recap-help br{display:none}.recap-editorial .recap-meta-fields{grid-template-columns:1fr}.recap-editorial .recap-sources{width:100%}.recap-studio .recap-editorial .recap-sources button{flex:1;padding:7px 6px}}
 
 @media(pointer:coarse){.recap-studio button{min-height:44px}.recap-studio button.recap-icon{width:44px}}
+/* Creative styles beyond the original four. Swatches use the computer's own
+   faces, like the rendered cards; the stacks fall back on Windows. */
+[data-theme=pinboard]{--sample-bg:radial-gradient(circle at 84% 48%,#c5a6f2 0 8%,transparent 9%),linear-gradient(160deg,#7d2fd8,#5410a6);--sample-ink:#fff;--sample-font:'Marker Felt','Ink Free','Segoe Print',cursive;--sample-case:uppercase}
+[data-theme=headline]{--sample-bg:linear-gradient(90deg,#11111114 1px,transparent 1px) 8px 0/26px 100%,#efeadf;--sample-ink:#111;--sample-font:Impact,'Arial Narrow',sans-serif;--sample-case:uppercase}
+[data-theme=glow]{--sample-bg:radial-gradient(circle at 18% 18%,#7c3aed,transparent 58%),radial-gradient(circle at 88% 32%,#ff4fa3,transparent 55%),radial-gradient(circle at 30% 95%,#ff8a3d,transparent 55%),#0d0a26;--sample-ink:#fff}
+[data-theme=riso]{--sample-bg:radial-gradient(circle,#ff4fa3 0 40%,transparent 44%) 0 0/6px 6px,#f3eee2;--sample-ink:#1f4fd8;--sample-font:'Futura','Century Gothic',Impact,sans-serif;--sample-case:uppercase}
+[data-theme=notebook]{--sample-bg:linear-gradient(90deg,transparent 14px,#f3a1a1 14px 15px,transparent 15px),repeating-linear-gradient(180deg,transparent 0 12px,#cfe0f4 12px 13px),#fffdf5;--sample-ink:#1f2a44;--sample-font:'Noteworthy','Segoe Print','Ink Free',cursive}
+[data-theme=luxe]{--sample-bg:radial-gradient(ellipse at 50% 35%,#2a251d,#0c0b09 72%);--sample-ink:#e9cf8f;--sample-font:Didot,'Bodoni MT',Georgia,serif}
+:is(.recap-themes em,.recap-film button>span,.recap-mini-card strong){font-family:var(--sample-font,Georgia,serif);text-transform:var(--sample-case,none)}
+.recap-themes [data-theme=riso] em{text-shadow:2px 2px 0 #ff4fa3aa}
+.recap-themes [data-theme=headline] small{color:#ff3b1a}.recap-themes [data-theme=luxe] small{color:#cfae6a}
+.recap-studio .recap-themes{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.recap-studio .recap-themes button>span{height:82px;padding:9px}
+.recap-studio .recap-themes em{font-size:15px}
+.recap-studio .recap-themes strong{padding:9px 3px 5px;font-size:11px}
+.recap-formats-social{grid-template-columns:repeat(3,minmax(0,1fr))}
+/* The Social set before it is written. */
+.recap-social-empty{flex-direction:column;gap:10px;text-align:center;padding:24px;border:1px dashed var(--rc-line);border-radius:14px;color:var(--rc-muted);font-size:12px;line-height:1.6}
+.recap-social-empty strong{font-size:15px;font-weight:600;color:var(--text-primary)}
+.recap-social-empty span{max-width:300px}
+.recap-social-empty>svg{color:var(--rc-lime)}
+.recap-social-empty button{margin-top:8px}
+.social-fields{display:contents}
+.social-fields .recap-field+.recap-field{margin-top:18px}
+.social-fields-source{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11px;line-height:1.5;color:var(--rc-muted)}
+.social-fields-source button{flex:none;font-size:12px}
+.recap-deliveries{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:1200px){.recap-deliveries{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.recap-deliveries{grid-template-columns:1fr}}
+@media(max-width:440px){.recap-studio .recap-themes{grid-template-columns:repeat(2,minmax(0,1fr))}}

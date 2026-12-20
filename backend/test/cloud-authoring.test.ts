@@ -50,12 +50,13 @@ test('every authoring request uses the reasoning model settings',()=>{
   'notes-cleanup':{text:'Notes',action:'clean'},'lyrics-cleanup':{lines:['Amazing grace']},
   recap:{transcript:'A sermon transcript long enough to recap for the church.',metadata:{title:'',preacher:'',mainScripture:'',serviceDate:''}},
   shorts:{sentences:[{i:0,t:'a',s:0},{i:1,t:'b',s:1},{i:2,t:'c',s:2}],focus:'',durationSeconds:3},
+  social:{recap:{title:'Steady faith',preacher:'',mainScripture:'',serviceDate:'',sections:[{kind:'summary',heading:'Summary',paragraphs:['Faith stays steady.'],points:[]}]}},
  };
  for(const [operation,input] of Object.entries(inputs)){
   const request=authoringRequest(operation as AuthoringOperation,input) as Record<string,any>;
   assert.equal(request.model,'gpt-6-luna',operation);assert.equal(request.store,false,operation);
   assert.equal('temperature' in request||'max_tokens' in request,false,operation);
-  const reasons=operation==='recap'||operation==='shorts';
+  const reasons=operation==='recap'||operation==='shorts'||operation==='social';
   assert.equal(request.reasoning_effort,reasons?'low':'none',operation);
   assert.ok(request.max_completion_tokens>=(reasons?8000:1000),operation);
  }

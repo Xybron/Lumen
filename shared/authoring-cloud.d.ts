@@ -1,4 +1,4 @@
-export type AuthoringOperation = 'notes-cleanup'|'lyrics-cleanup'|'recap'|'shorts';
+export type AuthoringOperation = 'notes-cleanup'|'lyrics-cleanup'|'recap'|'shorts'|'social';
 export type CloudAuthoring = (operation:AuthoringOperation,input:unknown,signal?:AbortSignal)=>Promise<{result:unknown;model:string}>;
 export const AUTHORING_MODEL:string;
 export const REASONING_HEADROOM:number;
@@ -8,5 +8,7 @@ export const LYRICS_PROMPT:string;
 export const recapOutputSchema:Record<string,unknown>;
 export const SHORTS_PROMPT:string;
 export const shortsOutputSchema:Record<string,unknown>;
+export const SOCIAL_PROMPT:string;
+export const socialOutputSchema:Record<string,unknown>;
 export function notesPrompt(action:string):string;
 export function authoringRequest(operation:AuthoringOperation,input:unknown):Record<string,unknown>;

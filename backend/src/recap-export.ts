@@ -2,6 +2,8 @@ import fs from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { ProductionError } from './production-store.js';
 import { recapHTML } from '../../shared/recap.js';
+import { socialCaption, socialHTML } from '../../shared/social.js';
+import { renderFonts } from './render-fonts.js';
 import type { NotesRecap, RecapBrand } from '../../shared/recap.js';
 
 // Stored ZIP entries keep downloads dependency-free and work with Finder and
@@ -15,7 +17,8 @@ export function recapZip(files:{name:string;data:Buffer}[]):Buffer {
   const directory=Buffer.concat(central),end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(files.length,8);end.writeUInt16LE(files.length,10);end.writeUInt32LE(directory.length,12);end.writeUInt32LE(offset,16);return Buffer.concat([...local,directory,end]);
 }
 let exporting=false;
-export async function exportRecap(recap:NotesRecap,brand:RecapBrand,format:'images'|'pdf',signal?:AbortSignal) {
+export async function exportRecap(recap:NotesRecap,brand:RecapBrand,format:'images'|'pdf'|'social',signal?:AbortSignal) {
+  if(format==='social'&&!recap.social)throw new ProductionError(409,'Write the Social set before downloading it.');
   if(exporting)throw new ProductionError(409,'Another recap is exporting. Try again when it finishes.');
   exporting=true;let browser:Awaited<ReturnType<typeof chromium.launch>>|undefined,timer:ReturnType<typeof setTimeout>|undefined;
   const cancel=()=>{void browser?.close().catch(()=>{});};
@@ -29,7 +32,8 @@ export async function exportRecap(recap:NotesRecap,brand:RecapBrand,format:'imag
     if(signal?.aborted)throw Error('Cancelled');
     const page=await browser.newPage({viewport:{width:1920,height:1920},deviceScaleFactor:1});
     await page.route('**/*',route=>route.abort());
-    await page.setContent(recapHTML(recap.content,recap.design,brand,format),{waitUntil:'load'});
+    const fonts=await renderFonts();
+    await page.setContent(format==='social'?socialHTML(recap.social!,recap.content,recap.design,brand,{fonts}):recapHTML(recap.content,recap.design,brand,format,false,fonts),{waitUntil:'load'});
     await page.waitForFunction(()=>!!(window as any).recapReady||!!(window as any).recapError,undefined,{timeout:30000});
     const state=await page.evaluate(()=>({error:(window as any).recapError,ready:(window as any).recapReady}));
     if(state.error)throw new ProductionError(400,state.error);
@@ -37,7 +41,8 @@ export async function exportRecap(recap:NotesRecap,brand:RecapBrand,format:'imag
     if(format==='pdf')return {data:await page.pdf({printBackground:true,preferCSSPageSize:true}),filename:`${filename}.pdf`,type:'application/pdf'};
     const sheets=page.locator('.sheet'),files:{name:string;data:Buffer}[]=[];let bytes=0;
     for(let index=0;index<state.ready.count;index++){if(signal?.aborted)throw Error('Cancelled');const data=await sheets.nth(index).screenshot({type:'png',timeout:15000});bytes+=data.length;if(bytes>120000000)throw new ProductionError(400,'This carousel is too large. Shorten the recap before downloading.');files.push({name:`${String(index+1).padStart(2,'0')}-${filename}.png`,data});}
-    return {data:recapZip(files),filename:`${filename}-images.zip`,type:'application/zip'};
+    if(format==='social'){const caption=socialCaption(recap.social);if(caption)files.push({name:'caption.txt',data:Buffer.from(`${caption}\n`,'utf8')});}
+    return {data:recapZip(files),filename:`${filename}-${format==='social'?'social':'images'}.zip`,type:'application/zip'};
   }catch(error){if(error instanceof ProductionError)throw error;throw new ProductionError(signal?.aborted?499:503,signal?.aborted?'Export cancelled.':'The recap could not be exported. Please try again.');}
   finally{if(timer)clearTimeout(timer);signal?.removeEventListener('abort',cancel);await browser?.close().catch(()=>{});exporting=false;}
 }

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { ProductionError } from './production-store.js';
 import { BackgroundSchema, TypographySchema } from './schema.js';
-import type { NotesRecap, RecapContent, RecapDesign, RecapSummary, NotesLibraryEntry } from '../../shared/recap.js';
+import type { NotesRecap, RecapContent, RecapDesign, RecapSummary, NotesLibraryEntry, SocialContent } from '../../shared/recap.js';
 import type { NotesDocument, NotesDraft, NotesSegment } from '../../shared/notes.js';
 
 export const NotesDraftSchema = z.object({ title:z.string().max(500), body:z.string().max(20000), reference:z.string().max(500), layout:z.enum(['general','statement','quote','key-points']),
@@ -114,7 +114,7 @@ export class NotesStore {
     const row=(id?this.db.prepare('SELECT id,payload FROM notes_creative_sets WHERE channelId=? AND itemId=? AND id=?').get(channelId,itemId,id):this.db.prepare('SELECT id,payload FROM notes_creative_sets WHERE channelId=? AND itemId=? ORDER BY rowid DESC LIMIT 1').get(channelId,itemId)) as {id:string;payload:string}|undefined;
     return row?{...JSON.parse(row.payload),id:row.id}:null;
   }
-  saveRecap(channelId:string,itemId:string,revision:number,change:{content:RecapContent;design:RecapDesign}&Partial<Pick<NotesRecap,'source'|'model'|'generatedAt'>>,id?:string,newSet=false):NotesRecap {
+  saveRecap(channelId:string,itemId:string,revision:number,change:{content:RecapContent;design:RecapDesign}&Partial<Pick<NotesRecap,'source'|'model'|'generatedAt'|'social'>>,id?:string,newSet=false):NotesRecap {
     this.ensure(channelId,itemId);
     return this.db.transaction(()=>{
       const previous=newSet?null:this.getRecap(channelId,itemId,id);
@@ -125,6 +125,22 @@ export class NotesStore {
       this.db.prepare('INSERT INTO notes_creative_sets(channelId,itemId,id,revision,payload) VALUES(?,?,?,?,?) ON CONFLICT(channelId,itemId,id) DO UPDATE SET revision=excluded.revision,payload=excluded.payload').run(channelId,itemId,next.id!,next.revision,JSON.stringify(next));
       return next;
     })();
+  }
+  /** Puts a newly written Social set on the latest revision, keeping edits saved meanwhile. */
+  saveSocial(channelId:string,itemId:string,id:string,social:SocialContent):NotesRecap {
+    return this.db.transaction(()=>{
+      const previous=this.getRecap(channelId,itemId,id);
+      if(!previous)throw new ProductionError(404,'This creative set could not be found.');
+      const next={...previous,social,revision:previous.revision+1,updatedAt:new Date().toISOString()} as NotesRecap;
+      this.db.prepare('UPDATE notes_creative_sets SET revision=?,payload=? WHERE channelId=? AND itemId=? AND id=?').run(next.revision,JSON.stringify(next),channelId,itemId,id);
+      return next;
+    })();
+  }
+  /** The call to action this channel used last, so a new Social set starts with it. */
+  lastSocialCta(channelId:string):SocialContent['cta']|null {
+    const rows=this.db.prepare('SELECT payload FROM notes_creative_sets WHERE channelId=? ORDER BY rowid DESC LIMIT 50').all(channelId) as Array<{payload:string}>;
+    for(const row of rows){const cta=(JSON.parse(row.payload) as NotesRecap).social?.cta;if(cta?.title)return cta;}
+    return null;
   }
   saveGeneratedRecap(channelId:string,itemId:string,change:Parameters<NotesStore['saveRecap']>[3]) {
     return this.db.transaction(()=>{
