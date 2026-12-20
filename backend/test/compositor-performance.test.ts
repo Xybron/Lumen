@@ -61,7 +61,11 @@ test('standby artwork is bounded without reloading source-owned or recently draw
   t.mock.method(performance, 'now', () => ++now);
   const bank = Object.create(SourceBank.prototype);
   bank.images = new Map(); bank.inputs = new Map(); bank.imageSweepAt = 0;
-  const logo = bank.image('logo'); bank.inputs.set('logo', { element: logo });
+  const logo = bank.image('logo'); bank.inputs.set('logo', { source: { kind: 'image' }, element: logo });
+  // A slideshow owns every slide, including ones it has not shown for a while.
+  const show = ['media/backgrounds/a.jpg', 'media/backgrounds/b.jpg'];
+  bank.inputs.set('show', { source: { kind: 'slideshow', slideshow: { slides: show.map(url => ({ url })) } }, element: null });
+  const showSlides = show.map(url => bank.image('/' + url)), owned = 1 + showSlides.length;
   const slides = Array.from({ length: 18 }, (_, i) => bank.image('slide-' + i));
   // Seventeen concurrently visible layers exceed both standby limits.
   const visible = Array.from({ length: 17 }, (_, i) => bank.image('visible-' + i));
@@ -70,8 +74,9 @@ test('standby artwork is bounded without reloading source-owned or recently draw
   now = 20_000;
   visible.forEach((image, i) => assert.equal(image, bank.image('visible-' + i)));
   bank.trimArtwork();
-  assert.equal(bank.images.size, 1 + visible.length + 2, 'Only the two most recently used 4K standby slides fit the pixel budget');
+  assert.equal(bank.images.size, owned + visible.length + 2, 'Only the two most recently used 4K standby slides fit the pixel budget');
   assert.equal(bank.image('logo'), logo);
+  showSlides.forEach((image, i) => assert.equal(bank.image('/' + show[i]), image));
   assert.equal(bank.image('slide-0'), slides[0]); assert.equal(bank.image('slide-17'), slides[17]);
   visible.forEach((image, i) => assert.equal(image, bank.image('visible-' + i)));
   assert.notEqual(bank.image('slide-1'), slides[1], 'Returning to an evicted slide starts a fresh load');
@@ -82,27 +87,32 @@ test('standby artwork is bounded without reloading source-owned or recently draw
   }
   now = 40_000;
   bank.trimArtwork();
-  assert.equal(bank.images.size, 13, 'One owned input plus at most twelve standby entries even when dimensions are unknown');
+  assert.equal(bank.images.size, owned + 12, 'Owned inputs and slides plus at most twelve standby entries even when dimensions are unknown');
   assert.equal(bank.image('logo'), logo);
+  showSlides.forEach((image, i) => assert.equal(bank.image('/' + show[i]), image));
 });
 
-test('lyrics media draws behind dimming and text, while blank cues clear the whole layer', async () => {
+test('lyrics media draws dimmed behind the text, while blank cues clear the whole layer', async () => {
   const { paintScene } = await renderer;
   const scene = initialProduction().scenes[0];
   scene.layers = [{ ...scene.layers[0], kind: 'source', sourceId: 'lyrics', channelStyle: 'overlay',
     mediaBackground: { kind: 'video', url: 'media/backgrounds/worship.mp4', fit: 'contain', dim: .4, loop: true } }];
   let item: Item | undefined = { id: 'cue_lyrics', type: 'lyrics', body: 'Amazing grace', durationMs: 0 };
-  const background = { videoWidth: 640, videoHeight: 360 }, calls: string[] = [];
+  const background = { videoWidth: 640, videoHeight: 360 }, calls: string[] = [], savedFilters: string[] = [];
   const bank = { inputs: new Map([['lyrics', { source: { kind: 'channel' }, element: null }]]),
     channelItem: () => item, isTextChannel: () => true, layerBackground: () => { calls.push('background'); return background; } };
-  const ctx = { font: '', fillStyle: '', globalAlpha: 1, save() {}, restore() {}, setTransform() {}, translate() {}, rotate() {}, scale() {}, clip() {}, beginPath() {}, roundRect() {},
+  const ctx = { font: '', fillStyle: '', filter: 'none', globalAlpha: 1, setTransform() {}, translate() {}, rotate() {}, scale() {}, clip() {}, beginPath() {}, roundRect() {},
+    save() { savedFilters.push(this.filter); }, restore() { this.filter = savedFilters.pop() ?? 'none'; },
     fillRect() { calls.push('fill:' + this.fillStyle); },
     measureText(value: string) { return { width: value.length * Number(/([\d.]+)px/.exec(this.font)?.[1]) * .5 }; },
-    fillText(value: string) { calls.push('text:' + value); }, drawImage(image: unknown) { assert.equal(image, background); calls.push('draw'); } };
+    fillText(value: string) { calls.push(`text:${value}:${this.filter}`); }, drawImage(image: unknown) { assert.equal(image, background); calls.push('draw:' + this.filter); } };
   const paint = () => paintScene({ width: 1920, height: 1080, getContext: () => ctx }, scene, bank);
   paint();
-  assert.ok(calls.indexOf('draw') < calls.indexOf('fill:rgba(0,0,0,0.4)'));
-  assert.ok(calls.indexOf('fill:rgba(0,0,0,0.4)') < calls.indexOf('text:Amazing grace'));
+  // Dimming darkens only the media pixels, so a contained video's letterbox stays clear.
+  const media = calls.indexOf('draw:brightness(0.6)'), text = calls.indexOf('text:Amazing grace:none');
+  assert.ok(media >= 0, `The media draws dimmed: ${calls.join(', ')}`);
+  assert.ok(!calls.some(call => call.startsWith('fill:rgba(0,0,0,')), 'No black dimming rectangle covers the letterbox');
+  assert.ok(text > media, 'The text draws above the media, without its dimming');
   item = undefined; calls.length = 0; paint();
   assert.deepEqual(calls, ['fill:' + scene.background], 'Blanking reveals the scene, including removal of media and dimming');
 });
