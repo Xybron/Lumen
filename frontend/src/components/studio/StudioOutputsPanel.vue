@@ -5,6 +5,7 @@ import StudioPropertyInput from './StudioPropertyInput.vue';
 import SceneThumbnail from './SceneThumbnail.vue';
 import PinnedEditsSetting from './PinnedEditsSetting.vue';
 import { Notice } from '@/components/ui/notice';
+import { toast } from 'vue-sonner';
 import { studioApi, studioRequest } from '@/lib/studio/api';
 import { useStudioStore } from '@/stores/studio';
 import { useOutputsStore } from '@/stores/outputs';
@@ -27,7 +28,7 @@ const canAct = () => !disposed && !!operator && identity.me?.id === operator && 
 const root = ref<HTMLElement | null>(null);
 const { confirmAction } = useConfirmation();
 const open = ref(false), outputId = ref('program'), tab = ref<'display' | 'computer' | 'network' | 'external'>('computer');
-const delivery = ref<DeliveryStatus | null>(null), external = ref<ExternalStatus | null>(null), error = ref(''), notice = ref(''), busy = ref(false), copied = ref(false);
+const delivery = ref<DeliveryStatus | null>(null), external = ref<ExternalStatus | null>(null), error = ref(''), busy = ref(false), copied = ref(false);
 const linkSound = ref(false), shareArea = ref<'computer' | 'network' | 'external'>('computer');
 const setupId = useId();
 const manualWindows = ref(new Set<string>((() => {
@@ -87,13 +88,13 @@ function showScreen(item: StudioOutput) {
 }
 async function action(work: () => Promise<void>) {
   if (busy.value || !canAct()) return;
-  busy.value = true; error.value = ''; notice.value = ''; copied.value = false;
+  busy.value = true; error.value = ''; copied.value = false;
   try { await work(); } catch (cause) { if (canAct()) error.value = cause instanceof Error ? cause.message : 'Output setup could not be completed.'; }
   finally { busy.value = false; }
 }
 async function setup(id: string, area: typeof tab.value) {
   if (busy.value || !canAct() || id !== 'program' && !props.outputs.some(item => item.id === id)) return;
-  outputId.value = id; tab.value = area; shareArea.value = area === 'display' ? 'computer' : area; open.value = true; error.value = ''; notice.value = ''; copied.value = false; linkSound.value = false;
+  outputId.value = id; tab.value = area; shareArea.value = area === 'display' ? 'computer' : area; open.value = true; error.value = ''; copied.value = false; linkSound.value = false;
   await action(async () => {
     if (area === 'display') { if (nativeDisplays) await findDisplays(); }
     else {
@@ -108,7 +109,7 @@ async function setup(id: string, area: typeof tab.value) {
 async function selectTab(area: typeof tab.value) {
   if (busy.value || !canAct()) return;
   tab.value = area; if (area !== 'display') shareArea.value = area;
-  error.value = ''; notice.value = ''; copied.value = false;
+  error.value = ''; copied.value = false;
   if (area === 'display' && nativeDisplays && !displaysRead.value) await action(findDisplays);
 }
 function destinationKey(event: KeyboardEvent) {
@@ -165,7 +166,7 @@ async function openDisplay(id = outputId.value) {
       if (!canAct()) return;
       const result = await nativeDisplays.open({ outputId: id, displayId: selected?.id ?? null });
       if (result.status !== 'opened') throw new Error(result.message);
-      notice.value = result.message;
+      toast.success(result.message);
     });
     return;
   }
@@ -175,8 +176,8 @@ async function openDisplay(id = outputId.value) {
   if (result.status === 'opened') {
     // Open synchronously while the click still carries browser user activation.
     // The output waits for the renderer to become ready in its own window.
-    await action(async () => { await startEngine(); notice.value = result.message; });
-  } else { error.value = result.message; notice.value = ''; }
+    await action(async () => { await startEngine(); toast.success(result.message); });
+  } else { error.value = result.message; }
 }
 async function createLink() { await action(async () => { delivery.value = await studioRequest('/output-delivery/links', { method: 'POST', body: JSON.stringify({ outputId: outputId.value }) }); outputsUi.changed(); }); }
 async function network(host: string) {
@@ -194,7 +195,7 @@ async function copyLink() {
   try { await navigator.clipboard.writeText(value); copied.value = true; clearTimeout(copyTimer); copyTimer = setTimeout(() => { copied.value = false; }, 2000); }
   catch { error.value = 'Clipboard access is unavailable. Select and copy the link below.'; }
 }
-function reset() { open.value = false; error.value = ''; notice.value = ''; copied.value = false; }
+function reset() { open.value = false; error.value = ''; copied.value = false; }
 async function backToScreens() {
   const id = outputId.value; reset(); await nextTick();
   root.value?.querySelector<HTMLElement>(`[data-output-id="${CSS.escape(id)}"] button`)?.focus();
@@ -309,9 +310,8 @@ defineExpose({ setup, reset, focusOutput });
     </div>
     <!-- Messages and the main action sit outside the scrolling area, so a
          failure is never hidden below the fold or under a sticky bar. -->
-    <footer v-if="error || notice || (open && tab === 'display')" class="output-footer">
+    <footer v-if="error || (open && tab === 'display')" class="output-footer">
       <Notice v-if="error" :message="error" />
-      <Notice v-if="notice" tone="success" :message="notice" />
       <div v-if="open && tab === 'display'" class="output-primary-action output-screen-action"><span>{{ pending ? 'Saving changes…' : !hasPicture ? 'Choose content before showing this screen.' : !chosenDisplay && !manualWindows.has(outputId) ? 'Choose a screen to continue.' : chosenDisplay && nativeDisplays ? 'Opens fullscreen · Sound starts muted' : 'Opens in a separate window · Sound starts muted' }}</span><button class="s-button primary" :disabled="busy || !canOpenDisplay" @click="openDisplay()"><ArrowUpRight :size="15" />{{ manualWindows.has(outputId) ? 'Open window' : 'Show on screen' }}</button></div>
     </footer>
   </div>

@@ -11,12 +11,13 @@ import type { BroadcastDestinationId, BroadcastProfile, BroadcastSinkState } fro
 import { PROGRAM_MONITOR_OUTPUT_ID } from '../../../../shared/program-monitor.js';
 import '@/styles/broadcast.css';
 import { Notice } from '@/components/ui/notice';
+import { toast } from 'vue-sonner';
 
 const broadcast = useBroadcastStore(), identity = useIdentityStore();
 const phase = ref<'main' | 'start' | 'stop'>('main');
 const recordWithStream = ref(false), stopRecording = ref(false), title = ref(''), saved = ref(false), readinessExpanded = ref(false);
 const panelBody = ref<HTMLElement | null>(null), stepHeading = ref<HTMLElement | null>(null);
-const formBaseline = ref(''), previewReady = ref(false), copyMessage = ref('');
+const formBaseline = ref(''), previewReady = ref(false);
 const expandedDestination = ref<BroadcastDestinationId | 'watch' | null>(null);
 const socialIds = ['youtube', 'facebook', 'instagram'] as const;
 const socialNames = { youtube: 'YouTube', facebook: 'Facebook', instagram: 'Instagram' };
@@ -51,7 +52,7 @@ function hydrate() {
 }
 const dirty = computed(() => !!formBaseline.value && (formState() !== formBaseline.value || socialIds.some(id => !!form[id].streamKey || form[id].clearKey)));
 watch(() => broadcast.open, open => {
-  phase.value = 'main'; saved.value = false; copyMessage.value = ''; readinessExpanded.value = false; expandedDestination.value = null;
+  phase.value = 'main'; saved.value = false; readinessExpanded.value = false; expandedDestination.value = null;
   if (open) { recordWithStream.value = false; title.value = ''; stopRecording.value = false; hydrate(); void broadcast.refresh(); }
   else { clearSecrets(); previewReady.value = false; }
 });
@@ -98,9 +99,8 @@ const attentionChecks = computed(() => preflight.value?.checks.filter(check => !
 const detailChecks = computed(() => preflight.value?.checks.filter(check => check.ok || check.severity === 'info') ?? []);
 const passedCount = computed(() => preflight.value?.checks.filter(check => check.ok).length ?? 0);
 const readinessLabel = computed(() => broadcast.active ? 'Stream needs attention' : dirty.value ? 'Setup has unsaved changes' : !enabledCount.value ? 'Choose a destination' : preflight.value?.ready ? attentionChecks.value.length ? 'Ready, with a reminder' : 'Ready to go live' : 'Setup needs attention');
-watch(watchUrl, () => { copyMessage.value = ''; });
 watch(() => production.value?.engineState, () => { previewReady.value = false; });
-async function copyWatchLink() { if (!watchUrl.value) return; try { await navigator.clipboard.writeText(watchUrl.value); copyMessage.value = 'Watch link copied.'; } catch { copyMessage.value = 'Copy is unavailable in this browser. Open Watch and copy its address.'; } }
+async function copyWatchLink() { if (!watchUrl.value) return; try { await navigator.clipboard.writeText(watchUrl.value); toast.success('Watch link copied'); } catch { toast.error('Copy is unavailable in this browser. Open Watch and copy its address.'); } }
 async function saveSettings() {
   if (settingsDisabled.value || !dirty.value) return;
   const success = await broadcast.save({ profile: form.profile, watch: { enabled: form.watchEnabled }, destinations: socialIds.map(id => ({ id, enabled: form[id].enabled, ...(id === 'instagram' ? { streamUrl: form.instagram.streamUrl.trim() } : {}), ...(!form[id].clearKey && form[id].streamKey.trim() ? { streamKey: form[id].streamKey.trim() } : {}), ...(form[id].clearKey ? { clearKey: true } : {}) })) });
@@ -195,7 +195,7 @@ function shortcuts(event: KeyboardEvent) { if (event.key === 'Enter' && (event.c
                     </template>
                     <template v-else><p class="broadcast-caption">{{ localWatch ? 'Local Watch is available while this launcher is running.' : config.watch.configured ? 'Watch relay is configured on this station.' : 'Public Watch is not configured on this station.' }}</p><p v-if="!localWatch" class="broadcast-caption">An administrator sets the public domain, relay and access credentials on the server.</p></template>
                   </fieldset>
-                  <div v-if="destination.id === 'watch' && watchUrl && (draftEnabled('watch') || broadcast.active)" class="broadcast-watch"><span :title="watchUrl">{{ watchUrl.replace(/^https?:\/\//, '') }}</span><div class="broadcast-watch-actions"><button type="button" aria-label="Copy Lumen Watch link" @click="copyWatchLink"><Copy :size="12" />Copy link</button><a :href="watchUrl" target="_blank" rel="noopener noreferrer" aria-label="Open Lumen Watch"><ArrowUpRight :size="13" />Open</a></div><p v-if="copyMessage" role="status">{{ copyMessage }}</p></div>
+                  <div v-if="destination.id === 'watch' && watchUrl && (draftEnabled('watch') || broadcast.active)" class="broadcast-watch"><span :title="watchUrl">{{ watchUrl.replace(/^https?:\/\//, '') }}</span><div class="broadcast-watch-actions"><button type="button" aria-label="Copy Lumen Watch link" @click="copyWatchLink"><Copy :size="12" />Copy link</button><a :href="watchUrl" target="_blank" rel="noopener noreferrer" aria-label="Open Lumen Watch"><ArrowUpRight :size="13" />Open</a></div></div>
                 </article>
               </div>
               <p v-if="draftEnabled('instagram')" class="broadcast-caption">Keep Instagram Live Producer open and click Go Live there once the preview appears. End the live video there before stopping its feed in Lumen.</p>

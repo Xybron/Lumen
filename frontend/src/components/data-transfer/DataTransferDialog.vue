@@ -9,6 +9,7 @@ import { useContentStore } from '@/stores/content';
 import { useIdentityStore } from '@/stores/identity';
 import type { ClearPreview, ClearResult, TransferCatalog, TransferCounts, TransferItem, TransferPreview, TransferResult, TransferSelection } from '../../../../shared/data-transfer';
 import { Notice } from '@/components/ui/notice';
+import { toast } from 'vue-sonner';
 
 type Category = 'bibles' | 'songs' | 'presentations' | 'notes' | 'media' | 'scenes' | 'recordings' | 'setlists' | 'clips';
 type Mode = 'export' | 'import' | 'clear';
@@ -29,7 +30,7 @@ const content = useContentStore(), identity = useIdentityStore();
 const mode = ref<Mode>('export'), busy = ref<Busy>(null), active = ref<Category>('bibles');
 const catalog = ref<TransferCatalog | null>(null), preview = ref<TransferPreview | null>(null), result = ref<TransferResult | null>(null);
 const clearReview = ref<ClearPreview | null>(null), clearResult = ref<ClearResult | null>(null), clearText = ref(''), reviewHeading = ref<HTMLElement | null>(null);
-const file = ref<File | null>(null), error = ref(''), success = ref(''), query = ref(''), visibleLimit = ref(100), fileInput = ref<HTMLInputElement | null>(null);
+const file = ref<File | null>(null), error = ref(''), query = ref(''), visibleLimit = ref(100), fileInput = ref<HTMLInputElement | null>(null);
 const emptySelection = (): TransferSelection => ({ bibles: [], songs: [], presentations: [], notes: [], media: [], scenes: [], recordings: [], setlists: [], clips: [], settings: false });
 const selection = ref<TransferSelection>(emptySelection());
 let controller: AbortController | undefined, operation = 0, disposed = false;
@@ -68,7 +69,7 @@ function toggle(category: Category, id: string, checked: boolean) {
   if (busy.value) return;
   const ids = new Set(selection.value[category]);
   if (checked) ids.add(id); else ids.delete(id);
-  selection.value[category] = [...ids]; success.value = '';
+  selection.value[category] = [...ids];
 }
 function selectAll(category: Category) { if (!busy.value) selection.value[category] = available(category).map(item => item.id); }
 function selectEverything() { if (!busy.value) for (const category of groups) selection.value[category.id] = available(category.id).map(item => item.id); }
@@ -84,7 +85,7 @@ function countResult(counts: TransferCounts) {
   return parts.join(' · ') || 'None';
 }
 function failure(cause: unknown) { return cause instanceof Error ? cause.message : 'The action could not be completed. Please try again.'; }
-function start(phase: Busy) { controller?.abort(); controller = new AbortController(); busy.value = phase; error.value = ''; success.value = ''; return ++operation; }
+function start(phase: Busy) { controller?.abort(); controller = new AbortController(); busy.value = phase; error.value = ''; return ++operation; }
 function current(id: number) { return id === operation && !disposed && open.value; }
 async function discardPreview() {
   const token = preview.value?.token; preview.value = null;
@@ -104,13 +105,13 @@ async function loadCatalog() {
 }
 async function changeMode(value: Mode) {
   if (busy.value || mode.value === value || (value === 'clear' && !identity.me?.isAdmin)) return;
-  void discardPreview(); void discardClearReview(); mode.value = value; result.value = null; clearResult.value = null; catalog.value = null; file.value = null; error.value = ''; success.value = ''; query.value = ''; selection.value = emptySelection();
+  void discardPreview(); void discardClearReview(); mode.value = value; result.value = null; clearResult.value = null; catalog.value = null; file.value = null; error.value = ''; query.value = ''; selection.value = emptySelection();
   if (value !== 'import') await loadCatalog();
 }
 function updateOpen(value: boolean) { if (!value && locked.value) return; open.value = value; }
 function chooseFile(event: Event) {
   if (busy.value) return;
-  void discardPreview(); file.value = (event.target as HTMLInputElement).files?.[0] ?? null; result.value = null; error.value = ''; success.value = ''; selection.value = emptySelection();
+  void discardPreview(); file.value = (event.target as HTMLInputElement).files?.[0] ?? null; result.value = null; error.value = ''; selection.value = emptySelection();
   if (file.value && file.value.size > TRANSFER_FILE_LIMIT) error.value = 'Choose a .lumen file no larger than 1 TB.';
   else if (file.value && !file.value.name.toLowerCase().endsWith('.lumen')) error.value = 'Choose a Lumen archive ending in .lumen.';
 }
@@ -133,7 +134,7 @@ async function exportFile() {
     if (!current(id)) return;
     const link = document.createElement('a');
     link.href = value.downloadUrl; link.download = value.filename; document.body.append(link); link.click(); link.remove();
-    success.value = `${value.filename} is ready. Open this file in Data settings on your other Lumen station.`;
+    toast.success(`${value.filename} is ready`, { description: 'Open this file in Data settings on your other Lumen station.' });
   } catch (cause) { if (current(id) && !controller?.signal.aborted) error.value = failure(cause); }
   finally { if (current(id)) busy.value = null; }
 }
@@ -177,7 +178,7 @@ function anotherFile() { result.value = null; file.value = null; error.value = '
 function clearMore() { clearResult.value = null; selection.value = emptySelection(); void loadCatalog(); }
 watch([active, query], () => { visibleLimit.value = 100; });
 watch(open, value => {
-  if (value) { mode.value = 'export'; catalog.value = null; result.value = null; clearResult.value = null; file.value = null; query.value = ''; error.value = ''; success.value = ''; selection.value = emptySelection(); void loadCatalog(); }
+  if (value) { mode.value = 'export'; catalog.value = null; result.value = null; clearResult.value = null; file.value = null; query.value = ''; error.value = ''; selection.value = emptySelection(); void loadCatalog(); }
   else { operation++; controller?.abort(); busy.value = null; void discardPreview(); void discardClearReview(); }
 });
 onBeforeUnmount(() => { disposed = true; operation++; controller?.abort(); if (!locked.value) { void discardPreview(); void discardClearReview(); } });
@@ -268,7 +269,6 @@ onBeforeUnmount(() => { disposed = true; operation++; controller?.abort(); if (!
         <div class="transfer-messages">
           <p v-if="busy" class="transfer-progress" role="status" aria-live="polite"><SkeletonIndicator />{{ progress }}</p>
           <Notice v-if="error" class="transfer-error" data-testid="transfer-error" :message="error"><template #actions><button v-if="mode !== 'import' && !catalog && !busy" type="button" @click="loadCatalog">Try again</button></template></Notice>
-          <p v-if="success" class="transfer-success" role="status"><CheckCircle2 :size="16" />{{ success }}</p>
           <p class="transfer-scope">Accounts, device connections and live output settings stay on this station.</p>
         </div>
       </div>
@@ -310,7 +310,7 @@ onBeforeUnmount(() => { disposed = true; operation++; controller?.abort(); if (!
 .transfer-file-box{display:flex;align-items:center;gap:16px;margin:24px;padding:24px;border:1px dashed var(--border-glow);border-radius:10px;background:var(--surface-2)}.transfer-file-icon{width:44px;height:44px;display:grid;place-items:center;flex-shrink:0;color:var(--text-muted);background:var(--surface-3);border:1px solid var(--border-hair);border-radius:10px}.transfer-file-copy{display:grid;gap:7px;min-width:0;flex:1}.transfer-file-copy h3{margin:0;font-size:14px;font-weight:550;overflow-wrap:anywhere}.transfer-file-copy p{margin:0;font-size:12px;color:var(--text-muted);line-height:1.6}.transfer-file-copy small{font-size:11px;color:var(--text-subtle)}.transfer-file-box.has-preview{padding:16px;border-style:solid}.transfer-file-box>.dialog-action{flex-shrink:0}
 .transfer-clear-intro{display:flex;align-items:flex-start;gap:9px;margin:20px 24px 0;padding:11px 13px;border:1px solid #dcab8f26;border-radius:7px;background:#dcab8f06;color:var(--text-muted);font-size:12px;line-height:1.6}.transfer-clear-intro svg{flex-shrink:0;margin-top:2px;color:#d8af98}
 .transfer-clear-review{display:grid;gap:20px;padding:24px;max-width:660px;margin-inline:auto}.transfer-clear-heading{display:flex;align-items:flex-start;gap:13px}.transfer-clear-heading>span{display:grid;place-items:center;width:34px;height:34px;border:0;border-radius:10px;background:var(--status-live-fill);color:var(--status-live);flex-shrink:0}.transfer-clear-heading h3{margin:0 0 7px;font-size:17px;font-weight:550}.transfer-clear-heading p{margin:0;font-size:12px;color:var(--text-muted);line-height:1.5}.transfer-review-counts{margin:0;border:0;border-radius:10px;overflow:hidden;background:var(--surface-2)}.transfer-review-counts>div{display:flex;justify-content:space-between;gap:14px;padding:12px 15px;border-bottom:1px solid var(--border-hair);font-size:12px}.transfer-review-counts>div:last-child{border-bottom:0}.transfer-review-counts dt{color:var(--text-muted)}.transfer-review-counts dd{margin:0;font-weight:500;text-align:right;overflow-wrap:anywhere}.transfer-backup-notice{display:flex;align-items:flex-start;gap:9px;margin:0;font-size:12px;line-height:1.6;color:var(--text-muted)}.transfer-backup-notice svg{flex-shrink:0;margin-top:3px}.transfer-review-notes h4{margin:0;font-size:12px;font-weight:550}.transfer-clear-blockers{padding:14px;border:1px solid #edb5ae30;background:#edb5ae06;border-radius:8px;font-size:12px;color:#edb5ae;line-height:1.6}.transfer-clear-blockers>p{margin:10px 0 0}.transfer-clear-confirm{display:grid;gap:10px;font-size:12px;line-height:1.6}.transfer-clear-confirm input{width:100%;max-width:280px;background:var(--surface-2);border:1px solid var(--border-glow);border-radius:6px;padding:10px 12px;color:var(--text-primary);font:inherit;letter-spacing:.08em}
-.transfer-messages{display:grid;gap:12px;padding:16px 24px 20px}.transfer-progress,.transfer-success,.transfer-error{display:flex;align-items:flex-start;gap:9px;margin:0;padding:11px 13px;border:1px solid var(--border-hair);border-radius:7px;font-size:12px;line-height:1.6;overflow-wrap:anywhere}.transfer-progress{color:var(--text-muted);background:var(--surface-2)}.transfer-progress :deep(svg),.transfer-success svg{flex-shrink:0;margin-top:2px}.transfer-error{color:#edb5ae;border-color:#edb5ae30;background:#edb5ae06;display:block}.transfer-error button{color:#edb5ae;margin-left:6px}.transfer-success{color:#b6d3bf;border-color:#afd5ba24;background:#afd5ba05}.transfer-scope{margin:0;color:var(--text-subtle);font-size:11px;line-height:1.6}
+.transfer-messages{display:grid;gap:12px;padding:16px 24px 20px}.transfer-progress,.transfer-error{display:flex;align-items:flex-start;gap:9px;margin:0;padding:11px 13px;border:1px solid var(--border-hair);border-radius:7px;font-size:12px;line-height:1.6;overflow-wrap:anywhere}.transfer-progress{color:var(--text-muted);background:var(--surface-2)}.transfer-progress :deep(svg){flex-shrink:0;margin-top:2px}.transfer-error{color:#edb5ae;border-color:#edb5ae30;background:#edb5ae06;display:block}.transfer-error button{color:#edb5ae;margin-left:6px}.transfer-scope{margin:0;color:var(--text-subtle);font-size:11px;line-height:1.6}
 .transfer-warning-notes{margin:20px 24px 0;padding:13px 15px;border:1px solid var(--border-hair);border-radius:7px;background:var(--surface-2);font-size:12px;color:#d9c49e}.transfer-notes{padding-left:18px;margin:10px 0 0;font-size:11px;line-height:1.8;color:var(--text-muted);overflow-wrap:anywhere}.transfer-complete{text-align:center;padding:32px 24px 16px;max-width:620px;margin-inline:auto}.transfer-complete-icon{display:grid;place-items:center;width:54px;height:54px;margin:0 auto 18px;border-radius:14px;border:1px solid #afd5ba26;background:#afd5ba08;color:#afd5ba}.transfer-complete h3{font-size:19px;font-weight:550;margin:0 0 9px}.transfer-complete>p{font-size:12px;color:var(--text-muted);margin:0 0 24px;line-height:1.6}.transfer-complete dl{margin:0 0 18px;padding:16px;text-align:left;background:var(--surface-2);border:1px solid var(--border-hair);border-radius:8px;display:grid;gap:15px}.transfer-complete dt{font-size:11px;color:var(--text-subtle);margin-bottom:6px}.transfer-complete dd{margin:0;font-size:12px;line-height:1.6;overflow-wrap:anywhere}.transfer-complete details{font-size:11px;color:var(--text-muted);margin:16px 0;text-align:left}.transfer-backup{overflow-wrap:anywhere;font-family:ui-monospace,monospace;font-size:10px;line-height:1.7}.transfer-complete .transfer-notes{text-align:left;margin-bottom:18px}
 .transfer-footer{align-items:center}.transfer-footer-buttons{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;min-width:0;margin-left:auto}.transfer-selection-summary{display:grid;gap:4px;min-width:0;flex:1 1 180px;max-width:440px}.transfer-selection-summary b{font-size:12px;font-weight:500;color:var(--text-primary)}.transfer-selection-summary span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--text-subtle);font-size:10px;line-height:1.5;overflow-wrap:anywhere}
 .transfer-dialog button:disabled{opacity:.45;cursor:not-allowed}.transfer-dialog button:not(:disabled),.transfer-dialog summary{cursor:pointer}.transfer-dialog button:focus-visible,.transfer-dialog input:focus-visible,.transfer-dialog summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.transfer-dialog .transfer-search input:focus-visible{outline:none}

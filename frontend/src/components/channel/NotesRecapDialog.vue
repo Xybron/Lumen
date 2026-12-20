@@ -18,6 +18,7 @@ import ProBadge from '@/components/licensing/ProBadge.vue';
 import ProTimeHint from '@/components/licensing/ProTimeHint.vue';
 import { useAccessStore } from '@/stores/access';
 import { Notice } from '@/components/ui/notice';
+import { toast } from 'vue-sonner';
 const access=useAccessStore();
 
 const props=defineProps<{open:boolean;endpoint:string;transcript:string;title:string;reference:string;canEdit:boolean;selection?:{ids:number[];text:string};initialTab?:'notes'|'design'|'share'}>();
@@ -29,7 +30,7 @@ function recapPath(action=''){return `${props.endpoint}/recap${action}${selected
 async function refreshSets(){sets.value=(await request<{recaps:RecapSummary[]}>(`${props.endpoint}/recaps`)).recaps;}
 async function switchSet(id:string){if(busy.value||!await save())return;selectedSet.value=id;await load(false);}
 
-const recap=ref<NotesRecap|null>(null),brand=ref<RecapBrand>({name:''}),loading=ref(false),saving=ref(false),busy=ref(false),exporting=ref<Output|null>(null),error=ref(''),notice=ref('');
+const recap=ref<NotesRecap|null>(null),brand=ref<RecapBrand>({name:''}),loading=ref(false),saving=ref(false),busy=ref(false),exporting=ref<Output|null>(null),error=ref(''),warning=ref('');
 const studioElement=ref<HTMLElement|null>(null);
 type RecapTab='notes'|'design'|'share';
 type Output='social'|'images'|'pdf';
@@ -72,13 +73,13 @@ async function request<T>(path:string,init:RequestInit={}):Promise<T>{
 async function load(reset=true){
   if(reset)selectedSet.value=undefined;
   operation?.abort();const controller=new AbortController();operation=controller;const token=++generation.value;
-  clearTimeout(saveTimer);saved.value='';recap.value=null;loading.value=true;error.value='';notice.value='';view.value='recap';source.value='transcript';pasted.value='';
+  clearTimeout(saveTimer);saved.value='';recap.value=null;loading.value=true;error.value='';warning.value='';view.value='recap';source.value='transcript';pasted.value='';
   metadata.value={title:/^untitled notes?$/i.test(props.title.trim())?'':props.title.slice(0,180),preacher:'',mainScripture:props.reference.slice(0,180),serviceDate:''};serviceDetailsOpen.value=false;sectionIndex.value=0;editing.value=false;tab.value=props.initialTab??'notes';pageIndex.value=0;pageCount.value=0;previewError.value='';overfull.value=[];writingSocial.value=false;
   const results=await Promise.allSettled([request<{recap:NotesRecap|null}>(recapPath(),{signal:controller.signal}),request<WorkspaceSettingsSnapshot>('/api/settings/workspace',{signal:controller.signal}),request<{recaps:RecapSummary[]}>(`${props.endpoint}/recaps`,{signal:controller.signal})]);
   if(disposed||token!==generation.value)return;
   if(results[0].status==='fulfilled'){recap.value=normalized(results[0].value.recap);saved.value=signature.value;if(recap.value){metadata.value={title:recap.value.content.title,preacher:recap.value.content.preacher,mainScripture:recap.value.content.mainScripture,serviceDate:recap.value.content.serviceDate};}}
   else error.value=(results[0].reason as Error).message;
-  if(results[1].status==='fulfilled'){const profile=results[1].value.workspace;brand.value={name:profile.name==='Church workspace'?'':profile.name,logo:profile.logo};}else{brand.value={name:''};notice.value='Workspace branding could not be loaded. Reopen this recap before exporting with a church logo.';}
+  if(results[1].status==='fulfilled'){const profile=results[1].value.workspace;brand.value={name:profile.name==='Church workspace'?'':profile.name,logo:profile.logo};}else{brand.value={name:''};warning.value='Workspace branding could not be loaded. Reopen this recap before exporting with a church logo.';}
   if(results[2].status==='fulfilled')sets.value=results[2].value.recaps;
   selectedSet.value=recap.value?.id;
   if(reset&&props.selection)view.value='new';
@@ -98,31 +99,32 @@ async function generate(){
   if (!access.requirePro('create-share')) return;
   if(!canGenerate.value)return;
   if(!await save())return;
-  const token=generation.value,url=recapPath('/generate'),controller=new AbortController();operation=controller;busy.value=true;error.value='';notice.value='';
+  const token=generation.value,url=recapPath('/generate'),controller=new AbortController();operation=controller;busy.value=true;error.value='';
   try{const result=await request<{recap:NotesRecap;document:NotesDocument}>(url,{method:'POST',signal:controller.signal,body:JSON.stringify({revision:0,newSet:true,source:source.value,...(source.value==='transcript'&&props.selection?{segmentIds:props.selection.ids}:{}),...(source.value==='pasted'?{text:pasted.value}:{}),...metadata.value})});
     if(token!==generation.value||disposed||controller.signal.aborted)return;
     emit('generated',result.document);
-    recap.value=normalized(result.recap);selectedSet.value=result.recap.id;void refreshSets().catch(()=>{});saved.value=signature.value;sectionIndex.value=0;editing.value=false;navigate('notes');notice.value='Your recap is ready. Review the teaching, names and references before sharing.';
+    recap.value=normalized(result.recap);selectedSet.value=result.recap.id;void refreshSets().catch(()=>{});saved.value=signature.value;sectionIndex.value=0;editing.value=false;navigate('notes');toast.success('Your recap is ready',{description:'Review the teaching, names and references before sharing.'});
   }catch(cause){if(token===generation.value&&!controller.signal.aborted)error.value=(cause as Error).message;}
   finally{if(token===generation.value&&operation===controller)busy.value=false;}
 }
 // Writes the Social set with AI, or drafts it from the recap when AI is unavailable.
 async function writeSocial(mode:'ai'|'draft'='ai'){
   if(!recap.value||busy.value||!props.canEdit||!access.requirePro('create-share')||!await save())return;
-  const token=generation.value,controller=new AbortController();operation=controller;busy.value=true;writingSocial.value=true;error.value='';notice.value='';
+  const token=generation.value,controller=new AbortController();operation=controller;busy.value=true;writingSocial.value=true;error.value='';
   try{const result=await request<{recap:NotesRecap;notice?:string}>(recapPath('/social'),{method:'POST',signal:controller.signal,body:JSON.stringify({revision:recap.value.revision,mode})});
     if(token!==generation.value||disposed||controller.signal.aborted||!recap.value)return;
     // Take the new revision and Social set; keep any edit made while it was writing.
     const base=JSON.parse(saved.value||'{}');recap.value.revision=result.recap.revision;recap.value.updatedAt=result.recap.updatedAt;recap.value.social=result.recap.social;saved.value=JSON.stringify({...base,social:result.recap.social});pageIndex.value=0;
-    notice.value=result.notice??'Your Social set is ready. Check the wording and references before posting.';
+    // The station explains a draft made because AI writing was unavailable.
+    if(result.notice)toast.info(result.notice);else toast.success('Your Social set is ready',{description:'Check the wording and references before posting.'});
   }catch(cause){if(token===generation.value&&!controller.signal.aborted)error.value=(cause as Error).message;}
   finally{if(token===generation.value&&operation===controller){busy.value=false;writingSocial.value=false;}}
 }
 function updateSocial(social:SocialContent){if(recap.value&&props.canEdit)recap.value.social=social;}
-function cancel(){operation?.abort();busy.value=false;writingSocial.value=false;exporting.value=null;notice.value='Cancelled. Your saved recap is unchanged.';}
+function cancel(){operation?.abort();busy.value=false;writingSocial.value=false;exporting.value=null;toast('Cancelled',{description:'Your saved recap is unchanged.'});}
 function turn(index:number){pageIndex.value=Math.max(0,Math.min(pageCount.value-1,index));}
 function showView(destination:RecapView){
-  view.value=destination;notice.value='';
+  view.value=destination;
   void nextTick(()=>{
     // A destination replaces the previous view. Never scroll through the source form
     // to reach the recap, and do not animate past unrelated content.
@@ -137,14 +139,15 @@ function navigate(destination:RecapTab){tab.value=destination;showView('recap');
 function chooseFormat(output:Output){if(format.value!==output){format.value=output;pageIndex.value=0;overfull.value=[];}if(output==='social'&&recap.value&&!recap.value.social&&props.canEdit&&!busy.value)void writeSocial();}
 function design(output:Output){navigate('design');chooseFormat(output);}
 function previewText(){tab.value='share';showView('text');}
-async function copy(){if(!await save())return;try{await navigator.clipboard.writeText(fullText.value);notice.value='Full recap copied. Ready to paste into WhatsApp or your social platform.';}catch{error.value='Clipboard access is unavailable. Select and copy the text below.';previewText();}}
-async function copyCaption(){if(!recap.value?.social||!await save())return;try{await navigator.clipboard.writeText(socialCaption(recap.value.social));notice.value='Caption copied. Post it with your Social cards.';}catch{error.value='Clipboard access is unavailable. Copy the caption from its field in Design.';design('social');}}
+async function copy(){if(!await save())return;try{await navigator.clipboard.writeText(fullText.value);toast.success('Full recap copied',{description:'Paste it into WhatsApp or your social platform.'});}catch{error.value='Clipboard access is unavailable. Select and copy the text below.';previewText();}}
+async function copyCaption(){if(!recap.value?.social||!await save())return;try{await navigator.clipboard.writeText(socialCaption(recap.value.social));toast.success('Caption copied',{description:'Post it with your Social cards.'});}catch{error.value='Clipboard access is unavailable. Copy the caption from its field in Design.';design('social');}}
 async function download(output:Output){
   if(exporting.value||!recap.value||!await save())return;
   const token=generation.value,controller=new AbortController();operation=controller;exporting.value=output;error.value='';
   try{const response=await fetch(recapPath('/export'),{method:'POST',signal:controller.signal,headers:{'content-type':'application/json'},body:JSON.stringify({revision:recap.value.revision,format:output})});if(!response.ok){const value=await response.json().catch(()=>null);throw new Error(value?.error||'Export failed. Please try again.');}
     const blob=await response.blob();if(token!==generation.value||controller.signal.aborted||disposed)return;
-    const url=URL.createObjectURL(blob),anchor=document.createElement('a');anchor.href=url;anchor.download=`${recap.value.content.title.replace(/[/\\:*?"<>|]/g,'').slice(0,70)||'Service recap'}${output==='pdf'?'.pdf':output==='social'?'-social.zip':'-images.zip'}`;document.body.append(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);notice.value=output==='pdf'?'Study notes PDF downloaded.':output==='social'?'Social cards downloaded as a ZIP, with the post caption.':'Carousel downloaded as a ZIP of numbered PNG images.';
+    const url=URL.createObjectURL(blob),anchor=document.createElement('a');anchor.href=url;anchor.download=`${recap.value.content.title.replace(/[/\\:*?"<>|]/g,'').slice(0,70)||'Service recap'}${output==='pdf'?'.pdf':output==='social'?'-social.zip':'-images.zip'}`;document.body.append(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+    if(output==='pdf')toast.success('Study notes PDF downloaded');else toast.success(output==='social'?'Social cards downloaded':'Carousel downloaded',{description:output==='social'?'A ZIP of the cards, with the post caption.':'A ZIP of numbered PNG images.'});
   }catch(cause){if(token===generation.value&&!controller.signal.aborted)error.value=(cause as Error).message;}
   finally{if(token===generation.value&&operation===controller)exporting.value=null;}
 }
@@ -172,7 +175,7 @@ onBeforeUnmount(()=>{disposed=true;generation.value++;operation?.abort();clearTi
             <DropdownMenu><DropdownMenuTrigger as-child><button class="recap-icon" aria-label="Creative options" :disabled="busy"><MoreHorizontal :size="19"/></button></DropdownMenuTrigger><DropdownMenuContent align="end" class="w-48" @close-auto-focus="closeCreativeOptions"><DropdownMenuItem v-if="canEdit" @select="selectCreativeOption('new')"><Plus :size="15"/>New creative set<ProBadge feature="create-share"/></DropdownMenuItem><DropdownMenuItem @select="selectCreativeOption('source')"><AudioLines :size="15"/>Transcript source</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
           </header>
           <Notice v-if="error" class="recap-alert" :message="error"><template #actions><button v-if="dirty&&!saving" type="button" @click="save">Retry save</button><button v-if="!dirty&&!busy" type="button" @click="load(false)">Reload</button></template></Notice>
-          <Notice v-if="notice" class="recap-notice" tone="success" :message="notice"><template #actions><button type="button" @click="notice=''">Dismiss</button></template></Notice>
+          <Notice v-if="warning" class="recap-alert" tone="warning" :message="warning" />
           <div v-if="recap" class="recap-toolbar">
             <nav class="recap-segment" aria-label="Recap workspace">
               <button :aria-pressed="view==='recap'&&tab==='notes'" :disabled="busy" @click="navigate('notes')"><FileText :size="15" />Notes</button>

@@ -11,6 +11,7 @@ import { useTeamStore } from '@/stores/team';
 import { useConfirmation } from '@/composables/useConfirmation';
 import '@/styles/team.css';
 import { Notice } from '@/components/ui/notice';
+import { toast } from 'vue-sonner';
 
 type DraftKind = 'scene' | 'presentation' | 'scripture' | 'lyrics';
 type DraftObject = Record<string, unknown>;
@@ -33,7 +34,7 @@ const canSave = computed(() => editing.value && !readonly.value && !!draftName.v
 
 async function run(action: () => unknown | Promise<unknown>, success?: string) {
   actionError.value = ''; notice.value = ''; actionBusy.value = true;
-  try { await action(); if (success) notice.value = success; }
+  try { await action(); if (success) toast.success(success); }
   catch (error) { actionError.value = error instanceof Error ? error.message : 'That action could not be completed. Please try again.'; }
   finally { actionBusy.value = false; }
 }
@@ -96,8 +97,8 @@ async function signOut() {
   if (!await confirmAction({ title: 'Sign out of the team workspace?', description: team.pendingCount ? `${team.pendingCount} change(s) are waiting to sync. Reconnect and finish syncing first, or keep the same account available to recover them. Signing out does not stop live production.` : 'Your local station and live production will stay unchanged.', confirmLabel: 'Sign out' })) return;
   await run(() => team.signOut());
 }
-async function createTeam() { if (actionBusy.value || !await mayDiscard()) return; await run(async () => { await team.createTeam(teamName.value.trim()); teamName.value = ''; workspaceOpen.value = false; }, 'Team workspace created.'); }
-async function joinTeam() { if (actionBusy.value || !await mayDiscard()) return; await run(async () => { await team.joinTeam(invitation.value.trim()); invitation.value = ''; workspaceOpen.value = false; }, 'You have joined the team.'); }
+async function createTeam() { if (actionBusy.value || !await mayDiscard()) return; await run(async () => { await team.createTeam(teamName.value.trim()); teamName.value = ''; workspaceOpen.value = false; }, 'Team workspace created'); }
+async function joinTeam() { if (actionBusy.value || !await mayDiscard()) return; await run(async () => { await team.joinTeam(invitation.value.trim()); invitation.value = ''; workspaceOpen.value = false; }, 'You joined the team'); }
 async function capture() { await run(() => team.captureLocalDrafts(), 'Selected station drafts copied into this workspace. Keys, inputs and Main audio stay on the station.'); }
 async function applyToStation() {
   const resource = selected.value;
@@ -160,7 +161,7 @@ onBeforeRouteLeave(async () => await mayDiscard());
           <div class="team-library-account"><span class="team-account-avatar">{{ (team.profileName || team.user.email || '?')[0].toUpperCase() }}</span><div><b>{{ team.profileName || 'Your account' }}</b><small>{{ team.user.email }}</small></div><button type="button" class="team-icon-button" title="Sign out of team account" aria-label="Sign out of team account" @click="signOut"><LogOut :size="14" /></button></div>
         </aside>
         <section class="team-editor-area">
-          <Notice v-if="actionError || team.error" class="team-banner error" :message="actionError || team.error" /><Notice v-if="notice" class="team-banner" tone="success" :message="notice" />
+          <Notice v-if="actionError || team.error" class="team-banner error" :message="actionError || team.error" />
           <template v-if="editing">
             <div class="team-editor-heading"><div><div class="team-editor-title"><component :is="kindIcon(draftKind)" :size="17" /><input v-model="draftName" :readonly="readonly" maxlength="100" aria-label="Draft name" /><span v-if="dirty" class="team-dirty-dot" title="Unsaved changes" aria-label="Unsaved changes" /></div><p>{{ kindLabel(draftKind) }} · {{ selectedId ? `Revision ${draftRevision}` : 'New draft' }}<span v-if="readonly"> · View only</span></p></div><div class="team-editor-actions"><button v-if="selected" type="button" class="team-button" :disabled="dirty || actionBusy || !!team.pendingCount || !!team.conflicts.length" title="Create a separate draft copy on this station. Does not send it live." @click="applyToStation"><Download :size="14" />Use on this station</button><button type="button" class="team-button primary" :disabled="!canSave" @click="saveDraft"><SkeletonIndicator v-if="actionBusy" /><Save v-else :size="14" />Save draft</button></div></div>
             <div v-if="newerRevision && dirty" class="team-banner warning" role="status"><AlertCircle :size="14" /><span>A teammate saved a newer revision. Your unsaved edits are kept; saving will let you review any conflict.</span></div>

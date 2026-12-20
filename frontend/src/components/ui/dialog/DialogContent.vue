@@ -105,6 +105,13 @@ watch([dockHost, () => context.open.value], ([host, open]) => {
   const layer = host?.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]')
   if (open && layer) dialogReturnTargets.set(layer, returnTargets)
 }, { flush: 'post' })
+// Toasts sit above dialogs and stay clickable. A click on one is not a click
+// outside the dialog, so it never closes the dialog behind it.
+function interactOutside(event: DialogContentEmits['interactOutside'][0]) {
+  const target = event.detail.originalEvent.target
+  if (target instanceof Element && target.closest('[data-sonner-toaster]')) event.preventDefault()
+  emits('interactOutside', event)
+}
 function restoreFocus(event: Event) {
   emits('closeAutoFocus', event)
   if (event.defaultPrevented || !returnTargets.length) return
@@ -132,7 +139,7 @@ const placement = {
   <DialogPortal>
     <DialogOverlay :style="{ zIndex: zIndex - 1 }" />
     <DialogContent
-      v-bind="{ ...forwarded, ...layerAttrs(), onCloseAutoFocus: restoreFocus }"
+      v-bind="{ ...forwarded, ...layerAttrs(), onCloseAutoFocus: restoreFocus, onInteractOutside: interactOutside }"
       :aria-modal="context.modal.value ? true : undefined"
       :inert="covered || coveredByDialog || !context.open.value || undefined"
       :aria-hidden="covered || coveredByDialog || !context.open.value ? true : undefined"

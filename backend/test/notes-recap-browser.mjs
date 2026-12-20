@@ -144,7 +144,7 @@ try{
  assert(!(await recap.getByLabel('Full recap to copy',{exact:true}).inputValue()).includes('📅'));
  await page.screenshot({path:path.join(artifacts,'recap-text.png')});
  await recap.getByRole('button',{name:'All share options',exact:true}).click();
- await recap.getByRole('button',{name:'Preview & design',exact:true}).click();const preview=page.frameLocator('iframe[title="Designed recap preview"]');await preview.locator('.sheet').first().waitFor();await until(()=>recap.locator('.recap-film button').count().then(n=>n>2),'preview pages');await page.screenshot({path:path.join(artifacts,'recap-design.png')});
+ await recap.locator('.recap-delivery').filter({hasText:'Image carousel'}).getByRole('button',{name:'Preview & design',exact:true}).click();const preview=page.frameLocator('iframe[title="Designed recap preview"]');await preview.locator('.sheet').first().waitFor();await until(()=>recap.locator('.recap-film button').count().then(n=>n>2),'preview pages');await page.screenshot({path:path.join(artifacts,'recap-design.png')});
  // Hold readiness briefly to exercise a slow replacement without changing the
  // renderer. Replayed messages retain their actual frame source, including
  // messages from superseded frames that the preview must ignore.
@@ -185,7 +185,7 @@ try{
  await page.emulateMedia({reducedMotion:'no-preference'});
  // Leaving during preparation cancels its work and reopening stays on this page.
  await recap.getByRole('button',{name:'Verdant',exact:true}).click();await stage.locator('.recap-preview-pending').waitFor({state:'attached'});
- await workspace.getByRole('button',{name:'Share',exact:true}).click();await recap.getByRole('button',{name:'Preview & design',exact:true}).click();await settled();
+ await workspace.getByRole('button',{name:'Share',exact:true}).click();await recap.locator('.recap-delivery').filter({hasText:'Image carousel'}).getByRole('button',{name:'Preview & design',exact:true}).click();await settled();
  assert(await preview.locator('.sheet').nth(2).isVisible(),'Returning to Design keeps the selected page');
  await recap.getByRole('button',{name:'Ember',exact:true}).click();await recap.getByRole('group',{name:'Image format',exact:true}).getByRole('button',{name:'Square 1:1',exact:true}).click();await until(async()=>((await(await api.get(`${endpoint}/recap`)).json()).recap.design.shape)==='square','design saved');
  // Visual format choices retain independent image and PDF settings.
@@ -209,7 +209,7 @@ try{
    const spacing=await footer.evaluate(el=>{const label=el.parentElement.querySelector('.recap-field-label').getBoundingClientRect();return el.getBoundingClientRect().top-label.bottom;});
    assert(spacing>=9,`Footer label has breathing room at ${width}: ${spacing}`);
    await workspace.getByRole('button',{name:'Share',exact:true}).click();
-   await recap.getByRole('button',{name:'Preview & design',exact:true}).click();
+   await recap.locator('.recap-delivery').filter({hasText:'Image carousel'}).getByRole('button',{name:'Preview & design',exact:true}).click();
    assert.equal(await recap.locator('.recap-source,.recap-source-reader,.recap-share').count(),0);
    assert(await recap.evaluate(el=>el.scrollTop<2),`Preview starts at the destination at ${width}`);
    await settled();const frameBox=await recap.locator('iframe[title="Designed recap preview"]').boundingBox(),studioBox=await recap.boundingBox();

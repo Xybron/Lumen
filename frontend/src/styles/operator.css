@@ -125,6 +125,10 @@ select:disabled { cursor: not-allowed; }
 [data-slot="tooltip-content"] > svg { background: var(--overlay-surface); fill: var(--overlay-surface); }
 
 /* One notification treatment throughout the operator app. */
+/* A modal dialog turns off pointer events behind it. Toasts sit above every
+   dialog, so they keep theirs: their close button works, and a click never
+   falls through to the dialog underneath. */
+.lumen-toaster [data-sonner-toast] { pointer-events: auto; }
 .lumen-toaster [data-sonner-toast][data-styled="true"] {
   background: var(--surface-3);
   color: var(--text-primary);

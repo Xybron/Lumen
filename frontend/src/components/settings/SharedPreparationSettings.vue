@@ -9,9 +9,10 @@ import { useWorkspaceNavigationGuard } from '@/composables/useWorkspaceDock';
 import { loadStationWorkspace, type StationWorkspace } from '@/lib/team/workspace';
 import '@/styles/team.css';
 import { Notice } from '@/components/ui/notice';
+import { toast } from 'vue-sonner';
 
 const team = useTeamStore(), { confirmAction } = useConfirmation();
-const profile = ref(''), savedProfile = ref(''), error = ref(''), notice = ref(''), busy = ref(false);
+const profile = ref(''), savedProfile = ref(''), error = ref(''), busy = ref(false);
 const station = ref<StationWorkspace | null>(null), stationError = ref('');
 const role = ref<'editor' | 'viewer'>('editor'), token = ref(''), expiry = ref(''), copied = ref(false);
 let disposed = false, request = 0;
@@ -19,7 +20,7 @@ const currentTeam = computed(() => team.teams.find(item => item.id === team.team
 const dirty = computed(() => profile.value !== savedProfile.value);
 const syncLabel = computed(() => team.cloudUnavailable ? 'Offline · saved drafts remain on this device' : team.replicationReady ? 'Shared drafts are up to date' : team.replicationConnected ? 'Checking shared drafts' : 'Waiting to reconnect');
 watch(() => team.profileName, name => { if (!dirty.value) profile.value = savedProfile.value = name || ''; }, { immediate: true });
-watch(() => [team.user?.id, team.teamId], () => { request++; token.value = ''; expiry.value = ''; copied.value = false; error.value = ''; notice.value = ''; profile.value = savedProfile.value = team.profileName || ''; });
+watch(() => [team.user?.id, team.teamId], () => { request++; token.value = ''; expiry.value = ''; copied.value = false; error.value = ''; profile.value = savedProfile.value = team.profileName || ''; });
 onBeforeUnmount(() => { disposed = true; request++; window.removeEventListener('beforeunload', beforeUnload); });
 onMounted(async () => {
   window.addEventListener('beforeunload', beforeUnload);
@@ -40,14 +41,14 @@ onBeforeRouteLeave(mayLeave);
 onBeforeRouteUpdate((to, from) => to.query.section !== from.query.section ? mayLeave() : true);
 async function run(action: () => Promise<void>) {
   if (busy.value || team.cloudUnavailable) return;
-  const version = ++request; busy.value = true; error.value = ''; notice.value = '';
+  const version = ++request; busy.value = true; error.value = '';
   try { await action(); } catch (cause) { if (!disposed && version === request) error.value = cause instanceof Error ? cause.message : 'This change could not be saved.'; }
   finally { if (!disposed) busy.value = false; }
 }
 async function saveProfile() {
   const name = profile.value.trim(), userId = team.user?.id;
   if (!name || name.length > 60) return;
-  await run(async () => { await team.setProfile(name); if (!disposed && team.user?.id === userId) { profile.value = savedProfile.value = name; notice.value = 'Shared preparation profile saved.'; } });
+  await run(async () => { await team.setProfile(name); if (!disposed && team.user?.id === userId) { profile.value = savedProfile.value = name; toast.success('Shared preparation profile saved'); } });
 }
 async function invite() {
   if (team.role !== 'owner') return;
@@ -95,7 +96,7 @@ async function copy() {
       <p v-else class="sharing-message">Ask a workspace owner to change shared preparation access.</p>
       <details class="sharing-section"><summary>Connection details</summary><dl><dt>Shared workspace ID</dt><dd>{{ team.teamId || 'No workspace selected' }}</dd><dt>Station workspace ID</dt><dd>{{ station?.id || 'Unavailable' }}</dd><dt>Sync status</dt><dd>{{ team.syncState }}</dd></dl></details>
     </template>
-    <Notice v-if="team.initError || error" class="sharing-error" :message="error || team.initError" /><p v-if="notice" class="sharing-status" role="status">{{ notice }}</p>
+    <Notice v-if="team.initError || error" class="sharing-error" :message="error || team.initError" />
   </div>
 </template>
 

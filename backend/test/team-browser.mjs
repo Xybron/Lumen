@@ -141,7 +141,7 @@ try {
   assert.equal(await preferences.locator('dt').filter({ hasText: 'Station workspace ID' }).evaluate(el => el.nextElementSibling.textContent), otherWorkspace);
   await preferences.getByLabel('Display name', { exact: true }).fill('Updated fixture operator');
   await preferences.getByRole('button', { name: 'Save display name', exact: true }).click();
-  await preferences.getByText('Shared preparation profile saved.', { exact: true }).waitFor();
+  await page.locator('[data-sonner-toast]').getByText('Shared preparation profile saved', { exact: true }).waitFor();
   assert.equal(ownerName, 'Updated fixture operator');
   const focus = preferences.getByRole('checkbox', { name: /Focus mode/ });
   await focus.check();
