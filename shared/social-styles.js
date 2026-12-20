@@ -318,11 +318,12 @@ const notebook = {
 .nb-red{color:#d23c3c}.nb-swipe{font-size:40px;color:#d23c3c}
 .nb-end{display:flex;justify-content:flex-end;margin-top:18px}.nb-end .credit{color:#1f2a44}`,
   paper: d => `<div class="nb-rules" data-rules></div><div class="nb-margin"></div>${[.185, .5, .815].map(y => `<div class="nb-hole" style="top:${Math.round(y * d.height) - 24}px"></div>`).join('')}${grain(.18, 'multiply')}`,
+  // The first title line keeps clear of the sparkle with a margin: fitting to width ignores padding.
   cover(d, u) {
     const [first, second] = hookLines(d.hook);
     return `${this.paper(d)}${frame(`<div class="nb-hand nb-top"><span class="clip">${esc(d.church || 'Sermon notes')} ♥</span><span>Sunday notes${d.date ? ` · ${esc(d.date.day)}` : ''}</span></div>`, `
 <div style="position:relative">${spark(58, 'right:-10px;top:4px;color:#e0453a')}
-  ${d.parts.lead ? `<div class="nb-mk" data-fitw="60" style="font-size:150px;padding-right:70px">${esc(d.parts.lead)}</div>` : ''}
+  ${d.parts.lead ? `<div class="nb-mk" data-fitw="60" style="font-size:150px;margin-right:70px">${esc(d.parts.lead)}</div>` : ''}
   <div class="nb-mk" data-fitw="70" style="font-size:250px;margin-top:4px"><em>${esc([d.parts.accent, d.parts.tail].filter(Boolean).join(' '))}</em></div></div>
 ${first ? `<div class="nb-hand" data-ruled style="font-size:54px;line-height:64px;margin-top:56px">${esc(first)}</div>` : ''}
 ${second ? `<div style="display:flex;align-items:flex-start;gap:28px;margin-top:6px"><svg style="width:150px;height:110px;flex:none;overflow:visible" viewBox="0 0 150 120" aria-hidden="true"><path d="M10 6C14 60 50 96 128 98" fill="none" stroke="#1d3a8f" stroke-width="5" stroke-linecap="round"/><path d="M108 80 130 98 106 114" fill="none" stroke="#1d3a8f" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg><div style="padding-top:52px"><div class="nb-hand" style="font-size:54px;line-height:64px">${esc(second)}</div><svg style="display:block;width:100%;height:30px" viewBox="0 0 520 30" preserveAspectRatio="none" aria-hidden="true"><path d="M4 18C40 4 70 28 108 14S178 6 214 18 290 26 330 12 410 8 446 18 500 22 516 14" fill="none" stroke="#e0453a" stroke-width="5" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg></div></div>` : ''}
