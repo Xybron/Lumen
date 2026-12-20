@@ -72,7 +72,8 @@ installed app's activation, Notes, recording and output using isolated
 stations. In the default `release` mode, only successful runs upload the EXE, checksums and source-revision
 provenance. No station data, credentials or test screenshots are uploaded.
 Download the candidate within one day, upload it to the private `lumen-releases`
-R2 bucket, verify the complete hosted download, then enable its
+R2 bucket with `node scripts/publish-installer.mjs <path to the EXE>` (keep the
+artifact's files together), verify the complete hosted download, then enable its
 entry in `downloads-site/content/releases.json`. CI does not publish to R2 or
 change download buttons automatically. Unsigned builds remain early access;
 the virtual audio driver needs Microsoft's production signing before general use.

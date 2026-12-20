@@ -459,6 +459,11 @@ Bump `desktop/package.json`'s version for each distributed build so the
 installer name changes. `LUMEN_MSYS2_ROOT`, `LUMEN_MAKENSIS` and
 `WindowsTargetPlatformVersion` are honored if set.
 
+To publish a checked installer on lumenlive.app, run
+`node scripts/publish-installer.mjs` in the repository folder. It checks the
+installer against `SHA256SUMS.txt` and asks for a short-lived R2 key at hidden
+prompts; `downloads-site/README.md` (**Add real installers**) has the steps.
+
 ### Installer branding
 
 Both installers use the Refract artwork in `desktop/assets/installer`. The

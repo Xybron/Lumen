@@ -99,6 +99,30 @@ object's custom metadata as `sha256`; the download function refuses objects
 without it. Never overwrite a published versioned key or commit upload credentials.
 Revoke the temporary credential and remove its local copy after verification.
 
+The Lumen repository's `scripts/publish-installer.mjs` does all of this for one
+installer, on Mac or Windows. The R2 dashboard and Wrangler stop at about 300 MB,
+so use it for every installer:
+
+1. Build the installer. Its folder must also hold the `SHA256SUMS.txt` that the
+   packager wrote; a Windows CI artifact includes it.
+2. In the Cloudflare account that holds `lumen-releases`, open **R2 → API
+   Tokens** and click **Create Account API token**. Choose **Object Read &
+   Write**, **Apply to specific buckets only** → `lumen-releases`, and a TTL of
+   **1 day**. Keep the page open: the Secret Access Key is shown once.
+3. From the repository folder, run `node scripts/publish-installer.mjs` to
+   publish this computer's installer for `desktop/package.json`'s version, or
+   pass the path to another installer. Add `--check` to verify the file and see
+   its destination without uploading.
+4. Paste the Access Key ID and the Secret Access Key at its hidden prompts and
+   press Enter after each. Nothing appears while you paste.
+5. Keep the window open until it prints **Uploaded and verified** and **The
+   download link works**, then delete the token.
+
+The script refuses a file that differs from `SHA256SUMS.txt`, a CI installer
+that `windows-candidate.json` does not clear for public download, and a key
+that already holds a different file. If the upload stops part-way, run the same
+command again: an unfinished upload publishes nothing.
+
 For example, the object key `v1.1.2/Lumen-1.1.2-mac-arm64.dmg` is served at
 `https://lumen-downloads.pages.dev/downloads/v1.1.2/Lumen-1.1.2-mac-arm64.dmg`.
 The route supports GET, HEAD, byte ranges, ETags, attachment filenames and a

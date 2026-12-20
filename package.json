@@ -96,6 +96,8 @@
     "test:timers": "npm run build && node --import ./backend/node_modules/tsx/dist/loader.mjs --test backend/test/timers.test.ts backend/test/timer-schedule.test.ts backend/test/timer-render.test.ts backend/test/timer-start-notices.test.ts && node backend/test/timer-browser.mjs && node backend/test/timer-schedule-browser.mjs"
   },
   "devDependencies": {
+    "@aws-sdk/client-s3": "3.1194.0",
+    "@aws-sdk/lib-storage": "3.1194.0",
     "concurrently": "^9.0.1"
   }
 }
