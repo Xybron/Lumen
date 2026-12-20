@@ -35,6 +35,10 @@ export function useDialogViewport(active: () => boolean, avoidDock: () => boolea
       window.removeEventListener('resize', schedule);
       window.visualViewport?.removeEventListener('resize', schedule);
     });
-  }, { immediate: true, flush: 'post' });
+  // Measure before the panel renders. Its first frame must already clear the
+  // dock: a later fix-up animates top and max-height (the panel's duration
+  // class times every transition) and can stall under the dock in a hidden or
+  // busy window. The dock is fixed, so its rect is the same in any host.
+  }, { immediate: true, flush: 'pre' });
   return computed(() => ({ ...viewport.value, availableHeight: Math.max(80, viewport.value.bottom - viewport.value.top) }));
 }
