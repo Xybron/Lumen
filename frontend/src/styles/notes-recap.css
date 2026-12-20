@@ -195,13 +195,16 @@
 
 @media(pointer:coarse){.recap-studio button{min-height:44px}.recap-studio button.recap-icon{width:44px}}
 /* Creative styles beyond the original four. Swatches use the computer's own
-   faces, like the rendered cards; the stacks fall back on Windows. */
-[data-theme=pinboard]{--sample-bg:radial-gradient(circle at 84% 48%,#c5a6f2 0 8%,transparent 9%),linear-gradient(160deg,#7d2fd8,#5410a6);--sample-ink:#fff;--sample-font:'Marker Felt','Ink Free','Segoe Print',cursive;--sample-case:uppercase}
+   faces, like the rendered cards, then the same bundled lookalikes (Windows). */
+@font-face{font-family:'Lumen Marker Lookalike';src:url('/fonts/captions/PermanentMarker-Regular.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Lumen Hand Lookalike';src:url('/fonts/captions/Kalam-Bold.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Lumen Didot Lookalike';src:url('/fonts/captions/PlayfairDisplay-Variable.ttf') format('truetype');font-display:swap}
+[data-theme=pinboard]{--sample-bg:radial-gradient(circle at 84% 48%,#c5a6f2 0 8%,transparent 9%),linear-gradient(160deg,#7d2fd8,#5410a6);--sample-ink:#fff;--sample-font:'Marker Felt','Lumen Marker Lookalike','Ink Free','Segoe Print',cursive;--sample-case:uppercase}
 [data-theme=headline]{--sample-bg:linear-gradient(90deg,#11111114 1px,transparent 1px) 8px 0/26px 100%,#efeadf;--sample-ink:#111;--sample-font:Impact,'Arial Narrow',sans-serif;--sample-case:uppercase}
 [data-theme=glow]{--sample-bg:radial-gradient(circle at 18% 18%,#7c3aed,transparent 58%),radial-gradient(circle at 88% 32%,#ff4fa3,transparent 55%),radial-gradient(circle at 30% 95%,#ff8a3d,transparent 55%),#0d0a26;--sample-ink:#fff}
 [data-theme=riso]{--sample-bg:radial-gradient(circle,#ff4fa3 0 40%,transparent 44%) 0 0/6px 6px,#f3eee2;--sample-ink:#1f4fd8;--sample-font:'Futura','Century Gothic',Impact,sans-serif;--sample-case:uppercase}
-[data-theme=notebook]{--sample-bg:linear-gradient(90deg,transparent 14px,#f3a1a1 14px 15px,transparent 15px),repeating-linear-gradient(180deg,transparent 0 12px,#cfe0f4 12px 13px),#fffdf5;--sample-ink:#1f2a44;--sample-font:'Noteworthy','Segoe Print','Ink Free',cursive}
-[data-theme=luxe]{--sample-bg:radial-gradient(ellipse at 50% 35%,#2a251d,#0c0b09 72%);--sample-ink:#e9cf8f;--sample-font:Didot,'Bodoni MT',Georgia,serif}
+[data-theme=notebook]{--sample-bg:linear-gradient(90deg,transparent 14px,#f3a1a1 14px 15px,transparent 15px),repeating-linear-gradient(180deg,transparent 0 12px,#cfe0f4 12px 13px),#fffdf5;--sample-ink:#1f2a44;--sample-font:'Noteworthy','Lumen Hand Lookalike','Segoe Print','Ink Free',cursive}
+[data-theme=luxe]{--sample-bg:radial-gradient(ellipse at 50% 35%,#2a251d,#0c0b09 72%);--sample-ink:#e9cf8f;--sample-font:Didot,'Lumen Didot Lookalike','Bodoni MT',Georgia,serif}
 :is(.recap-themes em,.recap-film button>span,.recap-mini-card strong){font-family:var(--sample-font,Georgia,serif);text-transform:var(--sample-case,none)}
 .recap-themes [data-theme=riso] em{text-shadow:2px 2px 0 #ff4fa3aa}
 .recap-themes [data-theme=headline] small{color:#ff3b1a}.recap-themes [data-theme=luxe] small{color:#cfae6a}

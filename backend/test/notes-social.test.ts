@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { FONT_STACKS, RENDER_FONT_FILES, fontFaceCSS, fontType } from '../../shared/render-fonts.js';
 import { DEFAULT_SOCIAL_CTA, SocialContentSchema, draftSocial, finishSocial, generateSocial, knownReferences, referencesIn } from '../src/notes-social.js';
 import { authoringRequest } from '../../shared/authoring-cloud.js';
 import { defaultRecapDesign } from '../../shared/recap.js';
@@ -118,4 +120,29 @@ test('every study style keeps the escaped, paginated study layout', () => {
   const pinboard = recapHTML(recap, { ...defaultRecapDesign, theme: 'pinboard' }, { name: '' }, 'images', false, { 'Lumen Montserrat': 'data:font/woff2;base64,AAAA' });
   assert.match(pinboard, /font-family:'Lumen Montserrat';src:url\(data:font\/woff2;base64,AAAA\)/);
   assert.match(pinboard, /local\('MarkerFelt-Wide'\)/);
+});
+
+test('a bundled lookalike stands in only where the computer lacks the face', () => {
+  const css = fontFaceCSS({ 'Lumen Marker Lookalike': 'data:font/ttf;base64,BBBB', 'Lumen Didot Lookalike Italic': 'data:font/ttf;base64,CCCC', 'Lumen Hand Lookalike': 'data:font/ttf;base64,"x' }, ['marker', 'didot', 'hand', 'condensed']);
+  // The computer's own face keeps its name, so Macs keep their look; the next name in each stack covers Windows.
+  assert.match(css, /font-family:'Lumen Marker';src:local\('MarkerFelt-Wide'\),local\('Marker Felt Wide'\);font-style:normal/);
+  assert.match(css, /font-family:'Lumen Marker Lookalike';src:url\(data:font\/ttf;base64,BBBB\) format\('truetype'\);font-style:normal;font-display:block/);
+  assert.match(css, /font-family:'Lumen Didot Lookalike';src:url\(data:font\/ttf;base64,CCCC\) format\('truetype'\);font-style:italic/);
+  assert.match(css, /font-family:'Lumen Condensed';src:local\('Futura-CondensedExtraBold'\),local\('Futura Condensed ExtraBold'\);/);
+  assert.match(FONT_STACKS.condensed, /^'Lumen Condensed',Impact,/, 'Windows titles use Impact, which fits them like Futura Condensed');
+  assert(!css.includes("'Lumen Hand Lookalike'"), 'a malformed data URI is dropped');
+  assert.match(css, /font-family:'Lumen Hand';src:local\('Noteworthy-Bold'\)/);
+  for (const font of RENDER_FONT_FILES.filter(file => file.lookalike)) assert.match(FONT_STACKS[font.group], new RegExp(`^'Lumen [A-Za-z]+','${font.family}',`), font.family);
+  assert.equal(fontType('fonts/captions/Anton-Regular.ttf'), 'font/ttf');
+  assert.equal(fontType('fonts/captions/Montserrat-Latin.woff2'), 'font/woff2');
+});
+
+test('every bundled creative font ships with its licence', () => {
+  const folder = new URL('../../frontend/public/', import.meta.url);
+  for (const font of RENDER_FONT_FILES) {
+    assert(existsSync(new URL(font.path, folder)), font.path);
+    const family = font.path.split('/').pop()!.split('-')[0];
+    assert(existsSync(new URL(`fonts/captions/${family}-LICENSE.txt`, folder)), `${family} licence`);
+  }
+  assert.deepEqual(RENDER_FONT_FILES.filter(font => font.lookalike).map(font => font.group).sort(), ['didot', 'didot', 'hand', 'marker']);
 });
