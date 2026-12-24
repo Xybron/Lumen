@@ -62,12 +62,28 @@ test('every authoring request uses the reasoning model settings',()=>{
  }
 });
 test('a job the provider fails gives its Pro time back; a delivered job keeps it',async()=>{
- const refunds:number[]=[];
- const handle=(fetcher:typeof fetch)=>createAuthoringHandler({authorize:async()=>({available:true}),key:async()=>'test',fetch:fetcher,refund:async(_d,_h,cost)=>{refunds.push(cost);}});
+ const refunds:[number,boolean][]=[],signal=new AbortController();
+ const handle=(fetcher:typeof fetch)=>createAuthoringHandler({authorize:async()=>({available:true}),key:async()=>'test',fetch:fetcher,refund:async(_d,_h,cost,spent)=>{refunds.push([cost,spent]);}});
  assert.equal((await handle(async()=>new Response('{}',{status:500}))(request('recap',{transcript:source,metadata:{title:'',preacher:'',mainScripture:'',serviceDate:''}}))).status,503);
- assert.deepEqual(refunds,[8],'a failed recap returns its 5 minutes');
+ assert.deepEqual(refunds.splice(0),[[8,false]],'a recap the provider refused returns its 5 minutes and leaves the budget');
+ assert.equal((await handle(async()=>{throw new TypeError('unreachable');})(request())).status,503);
+ assert.deepEqual(refunds.splice(0),[[1,false]],'so does a job that never reached the provider');
  assert.equal((await handle(async()=>Response.json({choices:[{finish_reason:'length',message:{content:'{}'}}]}))(request())).status,502);
- assert.deepEqual(refunds,[8,1],'an incomplete edit returns its minute');
+ assert.deepEqual(refunds.splice(0),[[1,true]],'an incomplete edit returns its minute, but was billed');
+ assert.equal((await handle(async()=>new Response('not json'))(request())).status,503);
+ assert.deepEqual(refunds.splice(0),[[1,true]],'so was an unreadable answer');
+ const cancelled=handle((_url,init)=>new Promise((_resolve,reject)=>{init!.signal!.addEventListener('abort',()=>reject(init!.signal!.reason));queueMicrotask(()=>signal.abort());}));
+ assert.equal((await cancelled(new Request(request(),{signal:signal.signal}))).status,503);
+ assert.deepEqual(refunds.splice(0),[[1,true]],'and a job cancelled after it was sent');
  assert.equal((await handle(async()=>Response.json({choices:[{finish_reason:'stop',message:{content:'{"text":"ok"}'}}]}))(request())).status,200);
- assert.deepEqual(refunds,[8,1],'a delivered job is not refunded');
+ assert.deepEqual(refunds,[],'a delivered job is not refunded');
+});
+test('a social set takes four units, or one on a database that does not know four yet',async()=>{
+ const social={recap:{title:'Steady faith',preacher:'',mainScripture:'',serviceDate:'',sections:[{kind:'summary',heading:'Summary',paragraphs:['Faith stays steady.'],points:[]}]}};
+ for(const upgraded of [true,false]){
+  const costs:number[]=[],refunds:number[]=[];
+  const handle=createAuthoringHandler({authorize:async(_d,_h,cost)=>{costs.push(cost);return cost===4&&!upgraded?{status:400,error:'Invalid authoring request.'}:{available:true};},key:async()=>'test',refund:async(_d,_h,cost)=>{refunds.push(cost);},fetch:async()=>new Response('{}',{status:500})});
+  await handle(request('social',social));
+  assert.deepEqual([costs,refunds],upgraded?[[0,4],[4]]:[[0,4,1],[1]]);
+ }
 });

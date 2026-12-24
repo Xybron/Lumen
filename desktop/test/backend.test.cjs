@@ -51,3 +51,35 @@ test('desktop bootstrap seeds speech and optional VAD models without overwriting
     assert.deepEqual((await fs.readdir(path.dirname(installed))).sort(), ['ggml-base.en.bin','ggml-silero-v6.2.0.bin']);
   } finally { child?.kill(); await fs.rm(directory, { recursive: true, force: true }); }
 });
+
+test('the station folder and everything written in it are private to the person running Lumen', { skip: process.platform === 'win32' }, async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-desktop-private-'));
+  const runtime = path.join(directory, 'resources'), station = path.join(directory, 'station'), dist = path.join(runtime, 'lumen', 'backend', 'dist');
+  let child;
+  try {
+    await fs.mkdir(dist, { recursive: true });
+    await fs.writeFile(path.join(runtime, 'model.bin'), 'synthetic model');
+    await fs.writeFile(path.join(runtime, 'lumen', 'backend', 'package.json'), JSON.stringify({ type: 'module' }));
+    await fs.writeFile(path.join(dist, 'server.js'), `
+      import fs from 'node:fs/promises';
+      import path from 'node:path';
+      export async function startLumenServer(options) {
+        await fs.writeFile(path.join(process.env.LUMEN_DATA_DIR, 'lumen.db'), 'sessions');
+        await fs.mkdir(path.join(process.env.LUMEN_DATA_DIR, 'recordings'));
+        return { server: { address: () => ({ port: options.port }) }, close: async () => {} };
+      }
+    `);
+    // A station made by an earlier version, open to every account on the computer.
+    await fs.mkdir(station); await fs.chmod(station, 0o755);
+    const previous = process.umask(0o022);
+    try {
+      child = spawn(process.execPath, [path.resolve(__dirname, '../app/backend.cjs')], { env: { ...process.env, LUMEN_DESKTOP_RUNTIME_ROOT: runtime, LUMEN_DATA_DIR: station, LUMEN_WHISPER_SERVER: '/synthetic/whisper', LUMEN_DESKTOP_MODEL: path.join(runtime, 'model.bin'), LUMEN_DESKTOP_VAD: '', PORT: '43117' }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+    } finally { process.umask(previous); }
+    const [ready] = await once(child, 'message', { signal: AbortSignal.timeout(5000) });
+    assert.equal(ready.type, 'ready');
+    const exited = once(child, 'exit', { signal: AbortSignal.timeout(5000) });
+    child.send({ type: 'shutdown' }); await exited; child = undefined;
+    const mode = async name => (await fs.stat(path.join(station, name))).mode & 0o777;
+    assert.equal(await mode('.'), 0o700); assert.equal(await mode('lumen.db'), 0o600); assert.equal(await mode('recordings'), 0o700);
+  } finally { child?.kill(); await fs.rm(directory, { recursive: true, force: true }); }
+});

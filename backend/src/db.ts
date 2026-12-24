@@ -1,8 +1,9 @@
 import Database from 'better-sqlite3';
+import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DATA_DIR } from './paths.js';
-import { hashPassword } from './pw.js';
+import { hashPassword, sessionKey, verifyPassword } from './pw.js';
 
 // SQLite holds IDENTITY + OPS state only (users, sessions, roles, presence
 // ownership). The deck content stays in content.json — this DB never touches it.
@@ -112,15 +113,41 @@ CREATE TABLE IF NOT EXISTS media_staging (
 );
 `;
 
-export function initDb(): Database.Database {
-  const instance = new Database(path.join(DATA_DIR, 'lumen.db'));
+// Only this computer account may read accounts, sessions and stream keys. SQLite
+// gives its -wal and -shm files the same permissions as the database itself.
+// Best effort: some external drives have no permissions, and Windows uses the
+// folder's own access list.
+function restrictFile(file: string) {
+  if (process.platform === 'win32') return;
+  try { fs.closeSync(fs.openSync(file, 'a', 0o600)); } catch { /* Opening the database reports the real problem. */ }
+  for (const suffix of ['', '-wal', '-shm']) try { fs.chmodSync(file + suffix, 0o600); } catch { /* Missing or unsupported. */ }
+}
+
+/** Sessions were stored as the browser sends them. Keep everyone signed in. */
+function hashStoredSessions(instance: Database.Database) {
+  const rows = instance.prepare("SELECT id FROM sessions WHERE substr(id, 1, 5) = 'sess_'").all() as Array<{ id: string }>;
+  if (!rows.length) return;
+  const update = instance.prepare('UPDATE sessions SET id = ? WHERE id = ?');
+  instance.transaction(() => { for (const { id } of rows) update.run(sessionKey(id), id); })();
+  instance.pragma('wal_checkpoint(TRUNCATE)');
+}
+
+const isLoopback = (host: string) => /^(localhost|\[?::1\]?|127(\.\d{1,3}){3})$/i.test(host);
+
+/** `host` is the address the station listens on. */
+export function initDb(host = process.env.HOST ?? '127.0.0.1'): Database.Database {
+  const file = path.join(DATA_DIR, 'lumen.db');
+  restrictFile(file);
+  const instance = new Database(file);
   instance.pragma('journal_mode = WAL');
+  instance.pragma('secure_delete = ON'); // Removed sessions and keys leave no readable copy.
   instance.exec(SCHEMA);
   if (!instance.prepare('SELECT version FROM schema_version LIMIT 1').get()) {
     instance.prepare('INSERT INTO schema_version (version) VALUES (1)').run();
   }
+  hashStoredSessions(instance);
   db = instance;
-  if (process.env.LUMEN_DISTRIBUTION !== '1') seedAdmin();
+  if (process.env.LUMEN_DISTRIBUTION !== '1') seedAdmin(isLoopback(host));
   return instance;
 }
 
@@ -129,19 +156,26 @@ export function getDb(): Database.Database {
   return db;
 }
 
-// On a fresh DB, seed a local admin so the operator can log in immediately.
-function seedAdmin() {
+// On a fresh DB, seed a local admin so the operator can log in immediately. A
+// station other computers can reach gets a random password instead of a known one.
+function seedAdmin(local: boolean) {
   const { c } = getDb().prepare('SELECT COUNT(*) AS c FROM users').get() as { c: number };
-  if (c > 0) return;
-  const { hash, salt } = hashPassword('admin');
+  if (c > 0) {
+    const admin = local ? undefined : getDb().prepare("SELECT pw_hash, pw_salt FROM users WHERE username = 'admin'").get() as { pw_hash: string; pw_salt: string } | undefined;
+    if (admin && verifyPassword('admin', admin.pw_hash, admin.pw_salt))
+      console.warn('\n  Lumen: other computers can reach this station and it still uses admin / admin.\n  Change that password now in Settings.\n');
+    return;
+  }
+  const password = local ? 'admin' : randomBytes(9).toString('base64url');
+  const { hash, salt } = hashPassword(password);
   getDb()
     .prepare(
       'INSERT INTO users (id, username, display_name, pw_hash, pw_salt, is_admin, created_at) VALUES (?,?,?,?,?,1,?)',
     )
     .run(`usr_${randomBytes(5).toString('hex')}`, 'admin', 'Administrator', hash, salt, new Date().toISOString());
   console.log('\n  ┌──────────────────────────────────────────────────┐');
-  console.log('  │  Lumen: seeded default admin account               │');
-  console.log('  │    username: admin     password: admin             │');
-  console.log('  │  Change the password after first login.            │');
+  console.log(`  │  ${(local ? 'Lumen: seeded default admin account' : 'Lumen: created the first administrator').padEnd(48)}│`);
+  console.log(`  │    ${`username: admin     password: ${password}`.padEnd(46)}│`);
+  console.log(`  │  ${(local ? 'Change the password after first login.' : 'This is shown once. Change it after signing in.').padEnd(48)}│`);
   console.log('  └──────────────────────────────────────────────────┘\n');
 }

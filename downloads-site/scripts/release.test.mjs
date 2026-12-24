@@ -114,6 +114,7 @@ test("static build works without JavaScript and never invents download links", a
       3,
     );
     assert.ok(!html.includes("installer-link"));
+    assert.ok(!html.includes("download-check"), "No checksum without a file");
     assert.ok(
       html.includes('data-target="mac-arm64"') &&
         html.includes('data-target="windows-x64"'),
@@ -122,14 +123,26 @@ test("static build works without JavaScript and never invents download links", a
     const config = ready();
     config.changes[0].title = "<img src=x onerror=alert(1)>";
     config.downloads[0].url += "?file=mac&version=1.1.2";
+    Object.assign(config.downloads[2], {
+      url: "https://downloads.lumen.test/Lumen-1.1.2-win-x64-setup.exe",
+      version: "1.1.2",
+      sha256: "b".repeat(64),
+      sizeBytes: 250000000,
+      publishedAt: "2026-12-01",
+    });
     await fs.writeFile(configPath, JSON.stringify(config));
     await build({ output, configPath });
     html = await fs.readFile(path.join(output, "index.html"), "utf8");
     assert.equal(
       (html.match(/class="button button-primary installer-link"/g) || [])
         .length,
-      1,
+      2,
     );
+    const cards = html.split('<article class="download-card').slice(1);
+    const cardFor = (id) => cards.find((card) => card.includes(`data-target="${id}"`));
+    assert.ok(cardFor("mac-arm64").includes("a".repeat(64)) && cardFor("mac-arm64").includes("shasum -a 256 ~/Downloads/lumen-1.1.2-arm64.dmg<"));
+    assert.ok(cardFor("windows-x64").includes("b".repeat(64)) && cardFor("windows-x64").includes("Get-FileHash ~\\Downloads\\Lumen-1.1.2-win-x64-setup.exe<"));
+    assert.ok(!cardFor("mac-x64").includes("SHA-256"));
     assert.ok(html.includes("?file=mac&amp;version=1.1.2"));
     assert.ok(html.includes("&lt;img src=x onerror=alert(1)&gt;"));
     assert.ok(!html.includes("<img src=x"));

@@ -7,13 +7,15 @@ begin
     or has_table_privilege('anon','public.lumen_workspaces','INSERT')
     or has_table_privilege('authenticated','public.lumen_plan_events','SELECT')
     or has_function_privilege('authenticated','public.lumen_record_plan_change()','EXECUTE')
-    or has_function_privilege('anon','public.lumen_listening_access(uuid,text,boolean)','EXECUTE')
+    or has_function_privilege('anon','public.lumen_listening_access(uuid,text,boolean,boolean)','EXECUTE')
     or has_function_privilege('authenticated','public.lumen_authoring_access(uuid,text,integer)','EXECUTE')
     then raise exception 'Plan authority is exposed to clients'; end if;
   insert into auth.users(id) values(owner);
   insert into public.lumen_workspaces(id,owner_id,name) values(workspace,owner,'Temporary plan regression') returning * into w;
   if w.plan <> 'free' or w.license_status <> 'approved' then raise exception 'New workspace is not active Free'; end if;
   perform public.lumen_activate(owner,device,repeat('a',64),'Temporary plan regression');
+  -- Free pays with Pro time; with none left, paid services are locked.
+  perform public.lumen_charge_pro_time(workspace, 40000000, now() - interval '1 day');
   if (public.lumen_listening_access(device,repeat('a',64),false)->>'status') is distinct from '402'
     or (public.lumen_listening_access(device,repeat('a',64),true)->>'status') is distinct from '402'
     or (public.lumen_authoring_access(device,repeat('a',64),8)->>'status') is distinct from '402'

@@ -68,6 +68,13 @@ jobs:
           cache: false
           install: base-devel mingw-w64-x86_64-toolchain perl diffutils
 
+      # MSYS2 mirrors drop old packages, so versions cannot be pinned. Keep a
+      # record of what this installer was built with.
+      - name: Record the codec toolchain versions
+        continue-on-error: true
+        shell: msys2 {0}
+        run: pacman -Q > msys2-packages.txt
+
       - name: Install the Windows SDK, WDK and device packaging tools
         run: ./desktop/scripts/prepare-windows-ci.ps1
 
@@ -152,6 +159,7 @@ jobs:
           console.log(`Candidate status: ${policy.status}; public distribution allowed: ${policy.publicDistributionAllowed}`);
           '@ | node --input-type=module
           if ($LASTEXITCODE -ne 0) { throw 'Candidate evidence is incomplete; do not retain the installer' }
+          if (Test-Path msys2-packages.txt) { Move-Item msys2-packages.txt desktop/dist/ -Force }
 
       - name: Keep only the tested installer and checksums for one day
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -161,6 +169,7 @@ jobs:
             desktop/dist/Lumen-*-win-x64-setup.exe
             desktop/dist/SHA256SUMS.txt
             desktop/dist/windows-candidate.json
+            desktop/dist/msys2-packages.txt
           if-no-files-found: error
           retention-days: 1
           compression-level: 0

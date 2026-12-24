@@ -32,7 +32,7 @@ export type MobileAction =
   | { type: 'channel-blank'; channelId: string; blanked: boolean };
 export interface MobileSessionStatus { paired: boolean; workspaceId: string; device?: MobileDevice }
 /** Why phones can't connect yet. Network problems are never guessed from the phone's side. */
-export type MobileAccessIssue = 'not-set-up' | 'no-network' | 'address-changed' | 'expired' | 'damaged' | 'port-busy' | 'port-reserved';
+export type MobileAccessIssue = 'not-set-up' | 'no-network' | 'address-changed' | 'expired' | 'replaced' | 'damaged' | 'port-busy' | 'port-reserved';
 /** One of this computer's local networks a phone can join: LAN, Wi-Fi or its own hotspot. */
 export interface MobileNetworkLink { address: string; hotspot: boolean; url: string }
 export interface MobileManagement {

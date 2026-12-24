@@ -40,36 +40,46 @@ reset role; update public.lumen_pro_time set used_seconds=86400-60 where workspa
 select lumen_report_usage(:A,repeat('a',64),(select pro_seconds from lumen_usage_reports where installation_id=:A)+120,600);
 select pg_temp.ok((select exhausted_at is not null from lumen_pro_time where workspace_id=:WA), 'exhaustion time recorded');
 select pg_temp.ok((lumen_pro_time_state(:WA)->>'graceUntil') is not null, 'licence carries the grace end');
-select pg_temp.ok(lumen_listening_access(:A,repeat('a',64),true)->>'status'='402', 'no new Cloud listening at zero');
+-- The server decides from recent tokens, not from the app's flag.
+reset role; update public.lumen_listening_grants set granted_at=granted_at-interval '4 hours'; set role service_role;
+select pg_temp.ok(lumen_listening_access(:A,repeat('a',64),true,true)->>'status'='402', 'no new Cloud listening at zero');
+reset role; update public.lumen_listening_grants set granted_at=granted_at+interval '4 hours'; set role service_role;
 reset role; update public.lumen_listening_limits set last_started_at=now()-interval '1 minute'; set role service_role;
-select pg_temp.ok(lumen_listening_access(:A,repeat('a',64),true,true)->>'available'='true', 'running session may reconnect in grace');
+select pg_temp.ok(lumen_listening_access(:A,repeat('a',64),true)->>'available'='true', 'running session may reconnect in grace');
 select pg_temp.ok(lumen_authoring_access(:A,repeat('a',64),1)->>'status'='402', 'no AI at zero');
 reset role; update public.lumen_pro_time set exhausted_at=now()-interval '4 hours' where workspace_id=:WA; update public.lumen_listening_limits set last_started_at=now()-interval '1 minute'; set role service_role;
 select pg_temp.ok(lumen_listening_access(:A,repeat('a',64),true,true)->>'status'='402', 'grace ends after 3 hours');
 -- Giving time back (admin) unlocks again.
 reset role; update public.lumen_pro_time set used_seconds=0 where workspace_id=:WA; set role service_role;
 select pg_temp.ok(lumen_listening_access(:A,repeat('a',64),false)->>'available'='true', 'time given back unlocks');
--- Budget: Church B has used $50.40 of Cloud listening this month.
-reset role; insert into lumen_usage_months(workspace_id,month,plan,cloud_listen_seconds) values('10000000-0000-4000-8000-00000000000b',lumen_usage_month(now()),'free',112*3600); set role service_role;
+-- Budget: Church B has used $50.40 of Cloud listening this month. (Each
+-- church's own part is tested in supabase/tests/abuse-limits.sql.)
+reset role; update lumen_pro_time_settings set free_workspace_monthly_usd=1000; insert into lumen_usage_months(workspace_id,month,plan,cloud_listen_seconds) values('10000000-0000-4000-8000-00000000000b',lumen_usage_month(now()),'free',112*3600); set role service_role;
 select pg_temp.ok((lumen_pro_time_state(:WA)->>'cloudPaused')::boolean, 'licence says cloud paused');
-select pg_temp.ok(lumen_listening_access(:A,repeat('a',64),false)->>'status'='429', 'budget pauses new Cloud listening');
+reset role; update public.lumen_listening_grants set granted_at=granted_at-interval '4 hours'; set role service_role;
+select pg_temp.ok(lumen_listening_access(:A,repeat('a',64),false,true)->>'status'='429', 'budget pauses new Cloud listening');
 select lumen_listening_access(:A,repeat('a',64),false)->>'error' as paused_message \gset
 \echo :paused_message
-select pg_temp.ok(lumen_listening_access(:A,repeat('a',64),false,true)->>'available'='true', 'budget never cuts a running session');
+reset role; update public.lumen_listening_grants set granted_at=granted_at+interval '4 hours'; set role service_role;
+select pg_temp.ok(lumen_listening_access(:A,repeat('a',64),false)->>'available'='true', 'budget never cuts a running session');
 select pg_temp.ok(lumen_authoring_access(:A,repeat('a',64),1)->>'status'='429', 'budget pauses AI on Free');
 -- Pro: no meter, a monthly Cloud listening fair-use limit.
 reset role; update lumen_workspaces set plan='pro' where id=:WA; set role service_role;
 select pg_temp.ok(lumen_authoring_access(:A,repeat('a',64),1)->>'available'='true', 'Pro ignores the free budget');
 select pg_temp.ok(lumen_pro_time_state(:WA) ? 'cloudListenLimitSeconds', 'Pro licence carries fair use');
-reset role; update public.lumen_usage_reports set reported_at=now()-interval '5 days'; set role service_role;
-select lumen_report_usage(:A,repeat('a',64),(select pro_seconds from lumen_usage_reports where installation_id=:A)+3600,600+40*3600);
+-- Use counts only as far as issued tokens allow, so give it 14 starts.
+reset role; update public.lumen_usage_reports set reported_at=now()-interval '5 days';
+insert into public.lumen_listening_grants(workspace_id,installation_id,plan,granted_at) select :WA,:A,'pro',now()-n*interval '8 hours' from generate_series(1,14) n; set role service_role;
+select lumen_report_usage(:A,repeat('a',64),pro_seconds+40*3600,cloud_listen_seconds+40*3600) from lumen_usage_reports where installation_id=:A;
 select pg_temp.ok((lumen_pro_time_state(:WA)->>'cloudListenSeconds')::int=40*3600, 'Pro Cloud listening counted');
 reset role; update public.lumen_listening_limits set last_started_at=now()-interval '1 minute'; set role service_role;
-select pg_temp.ok(lumen_listening_access(:A,repeat('a',64),true)->>'status'='429', 'Pro fair-use limit stops new starts');
+reset role; update public.lumen_listening_grants set granted_at=granted_at-interval '4 hours'; set role service_role;
+select pg_temp.ok(lumen_listening_access(:A,repeat('a',64),true,true)->>'status'='429', 'Pro fair-use limit stops new starts');
 select lumen_listening_access(:A,repeat('a',64),true)->>'error' as fair_message \gset
 \echo :fair_message
-select pg_temp.ok(lumen_listening_access(:A,repeat('a',64),false,true)->>'available'='true', 'fair use never cuts a running session');
-select pg_temp.ok((select pro_seconds from lumen_usage_months where workspace_id=:WA and plan='pro')=3600, 'Pro usage kept apart from free usage');
+reset role; update public.lumen_listening_grants set granted_at=granted_at+interval '4 hours'; set role service_role;
+select pg_temp.ok(lumen_listening_access(:A,repeat('a',64),false)->>'available'='true', 'fair use never cuts a running session');
+select pg_temp.ok((select pro_seconds from lumen_usage_months where workspace_id=:WA and plan='pro')=40*3600, 'Pro usage kept apart from free usage');
 reset role;
 select pg_temp.ok((select count(*) from lumen_usage_this_month)=3, 'owner overview lists usage');
 set role anon;

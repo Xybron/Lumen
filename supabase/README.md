@@ -99,6 +99,16 @@ Postgres: create an empty database, add the `anon`, `authenticated` and
 migration in order, then run `psql -v ON_ERROR_STOP=1 -f
 backend/test/pro-time-policy.sql`. Every check prints `ok`.
 
+To run this and every other cloud policy check in one step, including
+`supabase/tests/abuse-limits.sql` (each abuse is refused, each honest use still
+works) and an upgrade while a service is running, point the backend test at a
+local Postgres 17. It starts its own server without a network port and removes
+it afterwards:
+
+```sh
+cd backend && LUMEN_DATA_DIR=$(mktemp -d) LUMEN_TEST_POSTGRES=/opt/homebrew/bin node --import tsx --test test/cloud-policy-sql.test.ts
+```
+
 ## Operator alerts (Telegram)
 
 `20261219190000_lumen_operator_alerts.sql` and the `lumen-alerts` function send
@@ -109,16 +119,20 @@ the people running Lumen a Telegram message when:
 - a Free church has used 75% or 90% of its free Pro time, or all of it;
 - Pro ends within 7 days, or has ended by date;
 - a Pro church reaches the Cloud listening fair-use limit;
-- the Free budget reaches 80% or 100% for the month.
+- the Free budget reaches 80% or 100% for the month;
+- one Free church has used its own part of that budget.
 
 A daily summary goes out at 07:00 UTC. Alerts name the church and its plan,
-never an account email.
+never an account email. Church names are typed by whoever signs up: they appear
+in quotation marks, and web addresses in them cannot be tapped. Never act on
+what a name says. A church that moves between computers sends one activation
+alert a day. Budget, upgrade and plan alerts are sent before the rest.
 
 Database triggers queue each alert in `lumen_ops.alerts` and wake the function
 at once through pg_net; the function sends to Telegram and marks each alert
 sent. `lumen-alerts-sweep` (pg_cron, every 10 minutes) adds the time-based
 alerts and retries failed sends, backing off up to an hour and stopping after
-10 attempts. A failure anywhere in this path never blocks sign-up, activation
+10 attempts (waiting for Telegram's rate limit is not an attempt). A failure anywhere in this path never blocks sign-up, activation
 or metering. Only the database can make the function send: it generates
 `alert_settings.wake_secret` itself and the function needs it to claim alerts.
 

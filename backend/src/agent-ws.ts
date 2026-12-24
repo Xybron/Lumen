@@ -2,6 +2,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { Router } from 'express';
 import type { IncomingMessage } from 'node:http';
 import {
+  agentExists,
   verifyAgentToken,
   setAgentMeta,
   upsertInputs,
@@ -26,19 +27,30 @@ const LIVENESS_TICK_MS = 20_000;
 
 type Json = Record<string, unknown>;
 
+// Open sockets per agent, so removing an agent also ends its connection.
+const connections = new Map<string, Set<WebSocket>>();
+const credentials = (request: IncomingMessage) => ({ agentId: String(request.headers['x-lumen-agent'] ?? ''), token: String(request.headers['x-lumen-token'] ?? '') });
+
+/** Checked before the WebSocket opens, so a stranger never gets a socket. */
+export async function agentAuthorized(request: IncomingMessage): Promise<boolean> {
+  const { agentId, token } = credentials(request);
+  return !!agentId && !!token && token.length <= 200 && verifyAgentToken(agentId, token);
+}
+
 // noServer — server.ts routes /agent upgrades here (see attachWebSocket note).
 export function attachAgentSocket(relay: RelayHandle) {
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
 
   const broadcastRoster = () => relay.injectRemote({ t: 'agents', agents: listAgents() });
 
   wss.on('connection', (ws, request: IncomingMessage) => {
-    const agentId = String(request.headers['x-lumen-agent'] ?? '');
-    const token = String(request.headers['x-lumen-token'] ?? '');
-    if (!agentId || !verifyAgentToken(agentId, token)) {
-      ws.close(4001, 'unauthorized');
-      return;
-    }
+    // Before anything else: a socket error without a listener ends the process.
+    ws.on('error', () => ws.terminate());
+    // server.ts verified the token before accepting this upgrade.
+    const { agentId } = credentials(request);
+    if (!agentExists(agentId)) { ws.close(4001, 'unauthorized'); return; }
+    const open = connections.get(agentId) ?? new Set<WebSocket>();
+    open.add(ws); connections.set(agentId, open);
 
     let lastSeen = Date.now();
     const liveness = setInterval(() => {
@@ -49,13 +61,19 @@ export function attachAgentSocket(relay: RelayHandle) {
       }
     }, LIVENESS_TICK_MS);
 
-    ws.on('message', async (raw) => {
+    ws.on('message', raw => {
+      void receive(raw as Buffer).catch(error => console.warn('[agent] Ignored a frame:', (error as Error).message));
+    });
+
+    async function receive(raw: Buffer) {
       let msg: Json;
       try {
         msg = JSON.parse(raw.toString());
       } catch {
         return;
       }
+      if (!msg || typeof msg !== 'object') return;
+      if (!agentExists(agentId)) { ws.terminate(); return; }
       lastSeen = Date.now();
 
       if (msg.t === 'agent-register') {
@@ -65,6 +83,8 @@ export function attachAgentSocket(relay: RelayHandle) {
         upsertInputs(agentId, p.data.inputs);
         touchHeartbeat(agentId, 'online', []);
         await projectAgentSources(agentId, p.data.inputs, relay);
+        // Removed while its sources were being saved: take them out again.
+        if (!agentExists(agentId)) { await pruneAgentSources(agentId, relay); ws.terminate(); return; }
         broadcastRoster();
         // hand the agent the full roster (so it can confirm registration)
         ws.send(JSON.stringify({ t: 'agents', agents: listAgents() }));
@@ -77,16 +97,16 @@ export function attachAgentSocket(relay: RelayHandle) {
         markOffline(agentId);
         broadcastRoster();
       }
-    });
+    }
 
     ws.on('close', () => {
       clearInterval(liveness);
+      open.delete(ws); if (!open.size && connections.get(agentId) === open) connections.delete(agentId);
       // Mark offline but KEEP the projected sources (routes referencing them
       // survive a transient agent restart). An admin "remove agent" prunes them.
       markOffline(agentId);
       broadcastRoster();
     });
-    ws.on('error', () => clearInterval(liveness));
   });
 
   return wss;
@@ -111,6 +131,7 @@ export function createAgentRouter(relay: RelayHandle): Router {
   router.delete('/agents/:id', requireAdmin, async (req, res) => {
     const id = String(req.params.id);
     removeAgent(id);
+    for (const socket of connections.get(id) ?? []) socket.terminate();
     await pruneAgentSources(id, relay);
     relay.injectRemote({ t: 'agents', agents: listAgents() });
     res.json({ ok: true });

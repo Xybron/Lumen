@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { testTempDir } from '../../scripts/test-temp.mjs';
+import { inspectableApp } from './inspectable-app.mjs';
 const root = path.resolve(import.meta.dirname, '../..');
 const require = createRequire(path.join(root, 'backend/package.json'));
 const { _electron } = require('playwright-core');
@@ -16,7 +17,7 @@ let application; const checks = []; let log = '';
 const report = { application: appPath, station, checks };
 async function until(fn, message) { for (let i = 0; i < 100; i++) { if (await fn()) return; await new Promise(r => setTimeout(r, 100)); } throw Error(message); }
 try {
-  application = await _electron.launch({ executablePath: path.join(appPath, 'Contents/MacOS/Lumen'), env, timeout: 90000 });
+  application = await _electron.launch({ executablePath: await inspectableApp(path.join(appPath, 'Contents/MacOS/Lumen')), env, timeout: 90000 });
   application.process().stdout?.on('data', data => { log += data; }); application.process().stderr?.on('data', data => { log += data; });
   const page = await application.firstWindow();
   await page.getByLabel('Username', { exact: true }).fill('admin');

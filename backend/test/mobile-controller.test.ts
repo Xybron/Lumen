@@ -7,8 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createPrivateKey, X509Certificate } from 'node:crypto';
-import { checkServerIdentity } from 'node:tls';
-import type { AddressInfo } from 'node:net';
+import tls, { checkServerIdentity } from 'node:tls';
+import net, { type AddressInfo } from 'node:net';
+import { gzipSync } from 'node:zlib';
 import express from 'express';
 import { WebSocket } from 'ws';
 import { createMobileController, listenIssue, mobileGatewayFromEnv, stationMobileGateway, type MobileStationAccess } from '../src/mobile-controller.js';
@@ -364,6 +365,58 @@ test('TLS phone gateway exposes only the controller surface and exact static ass
   const badBody = await request('/not-a-route', { method: 'POST', headers: { Origin: gateway.origin, 'Content-Type': 'application/json' } }, '{bad json');
   assert.notEqual(badBody.status, 200); assert.doesNotMatch(badBody.body, /SyntaxError|node_modules|\/Users\/|stack/i, 'Malformed input cannot expose a development error stack.');
   const missingAsset = await request('/assets/missing.js'); assert.notEqual(missingAsset.status, 200); assert.doesNotMatch(missingAsset.body, /node_modules|\/Users\//i);
+});
+
+test('one unpaired compressed request cannot stop the station through the phone listener', async t => {
+  const f = await fixture({ gateway: true }); t.after(f.close); const { origin, cert, port } = f.gateway!;
+  const post = (chunks: Buffer[], pauseMs: number) => new Promise<string>(resolve => {
+    const socket = tls.connect({ host: '127.0.0.1', port, ca: cert, checkServerIdentity: () => undefined }, async () => {
+      socket.write(`POST /api/mobile/session HTTP/1.1\r\nHost: ${new URL(origin).host}\r\nOrigin: ${origin}\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\nContent-Length: ${Buffer.concat(chunks).length}\r\nConnection: close\r\n\r\n`);
+      for (const [index, chunk] of chunks.entries()) { if (index) await new Promise(done => setTimeout(done, pauseMs)); if (!socket.destroyed) socket.write(chunk); }
+    });
+    let text = ''; socket.on('data', bytes => { text += bytes; }); socket.on('error', () => {}); socket.once('close', () => resolve(text));
+  });
+  // Bytes after a finished gzip stream made older body-parser versions throw outside any handler,
+  // which ended the whole station. Here an uncaught error fails the test run.
+  await post([Buffer.concat([gzipSync('{}'), Buffer.alloc(8)]), Buffer.alloc(32, 0x41)], 200);
+  await new Promise(done => setTimeout(done, 200));
+  // Compression is refused outright: a well-formed compressed body never reaches pairing (401).
+  const refused = await post([gzipSync(JSON.stringify({ code: 'invalid'.repeat(5), name: 'Phone' }))], 0);
+  assert.match(refused, /^HTTP\/1\.1 \d{3}/); assert.doesNotMatch(refused, /^HTTP\/1\.1 (2\d\d|401)/);
+  assert.equal((await f.request('/session')).status, 200, 'The station keeps running.');
+});
+
+test('silent connections to the phone listener are capped and let go, so a real phone still gets in', { timeout: 40000 }, async t => {
+  const f = await fixture({ gateway: true }); t.after(f.close); const { origin, cert, port } = f.gateway!;
+  const server = f.controller.gateway!; assert.equal(server.maxConnections, 256);
+  const page = () => new Promise<number>((resolve, reject) => https.get(`${origin}/remote`, { ca: cert, checkServerIdentity: () => undefined, agent: false }, response => { response.resume(); resolve(response.statusCode!); }).once('error', reject));
+  let open = 0; const sockets = Array.from({ length: 140 }, () => { const socket = net.connect(port, '127.0.0.1'); open++; socket.on('error', () => {}); socket.once('close', () => { open--; }); return socket; });
+  t.after(() => { for (const socket of sockets) socket.destroy(); });
+  const until = async (check: () => boolean, ms: number) => { const end = Date.now() + ms; while (!check() && Date.now() < end) await new Promise(done => setTimeout(done, 50)); };
+  await until(() => open <= 128, 5000); await new Promise(done => setTimeout(done, 200));
+  assert.equal(open, 128, 'One address holds at most 128 connections.');
+  await assert.rejects(page());
+  await until(() => open === 0, 15000); assert.equal(open, 0, 'A connection that never says anything is closed within seconds.');
+  assert.equal(await page(), 200);
+});
+
+test('a phone sees only what it was paired to control, while its actions still notice every station change', async t => {
+  const f = await fixture(); t.after(f.close);
+  const scenes = await f.snapshot((await f.pair({ studio: true, channels: false, audio: false })).cookie);
+  assert.ok(scenes.production.scenes.length > 0 && scenes.production.program && scenes.production.previewSceneId);
+  assert.deepEqual(scenes.channels, []); assert.equal(scenes.mainAudio, null);
+  const channels = await f.snapshot((await f.pair({ studio: false, channels: true, audio: false })).cookie);
+  assert.deepEqual(channels.channels.map(channel => channel.id), ['scripture', 'lyrics', 'slides']); assert.equal(channels.channels[2].items.length, 2);
+  assert.deepEqual([channels.production.scenes, channels.production.program, channels.production.programId, channels.production.previewSceneId, channels.mainAudio], [[], null, null, null, null]);
+
+  const phone = await f.pair({ studio: false, channels: false, audio: true }); await f.lease(phone.cookie);
+  const audio = await f.snapshot(phone.cookie);
+  assert.deepEqual([audio.production.scenes, audio.production.program, audio.channels], [[], null, []]);
+  assert.equal(audio.mainAudio?.sourceId, 'main'); assert.equal(audio.engine.state, 'running'); assert.equal(audio.lease?.deviceId, audio.device.id);
+  const act = (state: MobileSnapshot) => f.request('/control', 'POST', { ticket: state.ticket, leaseId: state.lease!.id, action: { type: 'main-audio', muted: true } }, phone.cookie);
+  f.worship.get('scripture')!.revision++;
+  assert.equal((await act(audio)).status, 409, 'A change the phone cannot see still makes its ticket stale.');
+  assert.equal((await act(await f.snapshot(phone.cookie))).status, 200);
 });
 
 test('actual revisioned store restricts mobile controls to Preview and current Main audio without changing other settings', async t => {

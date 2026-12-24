@@ -1,7 +1,8 @@
-import { Router, type Request, type Response } from 'express';
-import { grantsFor, parseCookie, readSession, SESSION_COOKIE } from './auth.js';
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import { grantsFor, parseCookie, readSession, resetPassword, SESSION_COOKIE } from './auth.js';
 import { getDb } from './db.js';
-import { hashPassword, verifyPassword } from './pw.js';
+import { verifyPasswordAsync } from './pw.js';
+import { limitedPasswordCheck, SignInBusyError } from './login-limits.js';
 import { distribution } from '../../shared/distribution.js';
 import { internetFetch } from './internet-fetch.js';
 
@@ -28,9 +29,14 @@ export async function changeAccountPassword(req: Request, res: Response) {
   if (typeof current !== 'string' || !current || current.length > 1024 || typeof next !== 'string' || next.length < 8 || next.length > 1024) {
     return res.status(400).json({ error: 'Enter your current password and a new password of 8–1024 characters.' });
   }
-  const db = getDb();
-  const credentials = db.prepare('SELECT pw_hash, pw_salt FROM users WHERE id = ?').get(user.id) as { pw_hash: string; pw_salt: string };
-  if (!verifyPassword(current, credentials.pw_hash, credentials.pw_salt)) return res.status(400).json({ error: 'Your current password is incorrect.' });
+  const credentials = getDb().prepare('SELECT pw_hash, pw_salt FROM users WHERE id = ?').get(user.id) as { pw_hash: string; pw_salt: string };
+  try {
+    if (!await limitedPasswordCheck(user.username, req.ip ?? '', () => verifyPasswordAsync(current, { hash: credentials.pw_hash, salt: credentials.pw_salt })))
+      return res.status(400).json({ error: 'Your current password is incorrect.' });
+  } catch (error) {
+    if (!(error instanceof SignInBusyError)) throw error;
+    return res.status(429).set('Retry-After', '5').json({ error: error.message });
+  }
   if (current === next) return res.status(400).json({ error: 'Choose a different new password.' });
   if (process.env.LUMEN_DISTRIBUTION === '1') {
     if (next.length > 256) return res.status(400).json({ error: 'Use a password of 8–256 characters.' });
@@ -43,12 +49,7 @@ export async function changeAccountPassword(req: Request, res: Response) {
       if (!updated.ok) return res.status(400).json({ error: 'Could not update your online password. Choose a different password and try again.' });
     } catch { return res.status(503).json({ error: 'Connect to the internet to change your account password. Your current local password still works.' }); }
   }
-  const { hash, salt } = hashPassword(next);
-  const sessionId = parseCookie(req.headers.cookie, SESSION_COOKIE);
-  db.transaction(() => {
-    db.prepare('UPDATE users SET pw_hash = ?, pw_salt = ? WHERE id = ?').run(hash, salt, user.id);
-    db.prepare('DELETE FROM sessions WHERE user_id = ? AND id <> ?').run(user.id, sessionId);
-  })();
+  await resetPassword(user.id, next, parseCookie(req.headers.cookie, SESSION_COOKIE));
   return res.json({ ok: true });
 }
 
@@ -68,6 +69,6 @@ export function createAccountSettingsRouter() {
     const updated = { ...user, displayName };
     return res.json({ user: updated, grants: grantsFor(updated) });
   });
-  router.post('/settings/account/password', changeAccountPassword);
+  router.post('/settings/account/password', (req: Request, res: Response, next: NextFunction) => { void changeAccountPassword(req, res).catch(next); });
   return router;
 }

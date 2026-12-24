@@ -14,6 +14,7 @@ import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { prepareSourceSmokeRuntime } from './source-smoke-runtime.mjs';
+import { inspectableApp } from './inspectable-app.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const require = createRequire(path.join(root, 'backend/package.json'));
@@ -32,6 +33,7 @@ const limits = { engineStartMs: 15000, receiverFirstFrameMs: 8000, rendererPause
 let executablePath = path.resolve(args[1]);
 if (executablePath.endsWith('.app')) executablePath = path.join(executablePath, `Contents/MacOS/${sourceMode ? 'Electron' : 'Lumen'}`);
 await fs.access(executablePath);
+if (!sourceMode) executablePath = await inspectableApp(executablePath);
 const sourceRuntime = sourceMode ? await prepareSourceSmokeRuntime(root) : null;
 const resources = sourceRuntime?.resources ?? (process.platform === 'darwin' ? path.resolve(executablePath, '../../Resources') : path.join(path.dirname(executablePath), 'resources'));
 const manifest = JSON.parse(await fs.readFile(path.join(resources, 'runtime-manifest.json'), 'utf8'));

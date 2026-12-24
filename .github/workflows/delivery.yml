@@ -19,6 +19,9 @@ on:
         type: string
 
 # Tests never need write access, cloud secrets or a Supabase service key.
+# The Cloudflare token should live in protected GitHub Environments, not in the
+# repository: see "GitHub deployment secrets" in docs/DISTRIBUTION.md before
+# adding an environment: key here (a missing one is created unprotected).
 permissions:
   contents: read
 
@@ -78,6 +81,9 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
+
+      - name: Check that no private key or credential is tracked
+        run: node scripts/check-secrets.mjs
 
       - name: Install locked dependencies
         run: |

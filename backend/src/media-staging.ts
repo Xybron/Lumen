@@ -1,4 +1,7 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { getDb } from './db.js';
+import { INCOMING_DIR } from './paths.js';
 
 // Data access for the media_staging table — pending phone/contributor uploads.
 
@@ -59,4 +62,35 @@ export function markDecided(id: string, status: 'approved' | 'rejected', userId:
   getDb()
     .prepare('UPDATE media_staging SET status = ?, decided_at = ?, decided_by = ? WHERE id = ?')
     .run(status, new Date().toISOString(), userId, id);
+}
+
+export function countPending(): number {
+  return (getDb().prepare("SELECT COUNT(*) AS n FROM media_staging WHERE status = 'pending'").get() as { n: number }).n;
+}
+
+async function incomingFiles() {
+  const entries = await fs.readdir(INCOMING_DIR, { withFileTypes: true }).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
+  const files = await Promise.all(entries.filter(entry => entry.isFile()).map(async entry => {
+    const stat = await fs.lstat(path.join(INCOMING_DIR, entry.name)).catch(() => null); // Decided or finished meanwhile.
+    return stat && { name: entry.name, size: stat.size, modifiedAt: stat.mtimeMs };
+  }));
+  return files.filter(file => file !== null);
+}
+
+export async function incomingBytes(): Promise<number> {
+  return (await incomingFiles()).reduce((sum, file) => sum + file.size, 0);
+}
+
+/** Removes uploads that were cut off by a crash or restart. They have no staging
+ * row, so no operator can ever see or reject them. Only names this station gave
+ * its own uploads are touched, and only a day after the last byte arrived. */
+export async function sweepStaleIncoming(now = Date.now()): Promise<number> {
+  const rows = getDb().prepare('SELECT filename, thumbnail FROM media_staging').all() as Array<{ filename: string; thumbnail: string | null }>;
+  const known = new Set(rows.flatMap(row => [row.filename, row.thumbnail]));
+  let removed = 0;
+  for (const file of await incomingFiles()) {
+    if (known.has(file.name) || !/^\d{13}-[0-9a-f]{6}-/.test(file.name) || now - file.modifiedAt < 24 * 60 * 60 * 1000) continue;
+    await fs.unlink(path.join(INCOMING_DIR, file.name)).then(() => { removed++; }, () => {});
+  }
+  return removed;
 }

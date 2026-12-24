@@ -2,8 +2,9 @@ import {authoringRequest, AUTHORING_MODEL, type AuthoringOperation} from '../../
 interface Access {available?:boolean;status?:number;error?:string}
 interface Dependencies {
   authorize:(deviceId:string,hash:string,cost:number)=>Promise<Access>;
-  // Returns the Pro time a job reserved when the provider could not finish it.
-  refund?:(deviceId:string,hash:string,cost:number)=>Promise<void>;
+  // Returns the Pro time a job reserved when it did not finish. spent: the
+  // provider ran it and billed us, so it stays in the free budget.
+  refund?:(deviceId:string,hash:string,cost:number,spent:boolean)=>Promise<void>;
   key:()=>Promise<string|undefined>;
   fetch?:typeof fetch;
 }
@@ -30,15 +31,20 @@ export function createAuthoringHandler(deps:Dependencies){
       const access=await deps.authorize(body.deviceId,hash,0);
       if(!access.available)return json({error:access.error||'Activate this computer to use intelligent authoring.'},access.status||403);
       const key=(await deps.key())?.trim();if(!key){console.error('lumen-authoring: provider key is not configured');return unavailable();}
-      const cost=body.operation==='recap'||body.operation==='shorts'?8:1;
-      const reservation=await deps.authorize(body.deviceId,hash,cost);
+      // A social set reads a whole recap: more than a quick edit, less than a transcript.
+      let cost=body.operation==='recap'||body.operation==='shorts'?8:body.operation==='social'?4:1;
+      let reservation=await deps.authorize(body.deviceId,hash,cost);
+      // Before the limits migration the database knows only costs 1 and 8.
+      if(cost===4&&reservation.status===400){cost=1;reservation=await deps.authorize(body.deviceId,hash,cost);}
       if(!reservation.available)return json({error:reservation.error||'Intelligent authoring is temporarily unavailable.'},reservation.status||403);
-      let delivered=false;
+      let delivered=false,spent=false;
+      const signal=AbortSignal.any([req.signal,AbortSignal.timeout(115000)]);
       try{
         const response=await(deps.fetch??fetch)('https://api.openai.com/v1/chat/completions',{
           method:'POST',redirect:'error',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify(request),
-          signal:AbortSignal.any([req.signal,AbortSignal.timeout(115000)]),
+          signal,
         });
+        spent=response.ok;
         if(!response.ok){await response.body?.cancel();console.error('lumen-authoring: provider request failed',response.status);return response.status===429?json({error:'Intelligent authoring is busy. Please try again later.'},429):unavailable();}
         const result=await boundedJSON(response.body,1000000),choice=result.choices?.[0];
         if(choice?.finish_reason!=='stop'||choice.message?.refusal||typeof choice.message?.content!=='string')return json({error:'The generated text was incomplete. Your original content is unchanged. Please try again.'},502);
@@ -47,7 +53,10 @@ export function createAuthoringHandler(deps:Dependencies){
         // Source text and provider responses are never persisted or logged here.
         delivered=true;
         return json({result:content,model:AUTHORING_MODEL});
-      }finally{if(!delivered)await deps.refund?.(body.deviceId,hash,cost).catch(()=>console.error('lumen-authoring: refund failed'));}
+      }
+      // Cancelled or timed out after sending: the provider may still finish and bill it.
+      catch(e){spent||=signal.aborted;throw e;}
+      finally{if(!delivered)await deps.refund?.(body.deviceId,hash,cost,spent).catch(()=>console.error('lumen-authoring: refund failed'));}
     }catch(e){
       // Only our own error text or the error type: a parse error can quote provider output.
       console.error('lumen-authoring: request failed',e instanceof SyntaxError?'SyntaxError':e instanceof Error?`${e.name}: ${e.message.slice(0,120)}`:'Unknown');

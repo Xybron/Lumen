@@ -1,9 +1,10 @@
-interface Access {available?:boolean;status?:number;error?:string}
+// plan and maxSessionSeconds are absent until the limits migration is applied.
+interface Access {available?:boolean;status?:number;error?:string;plan?:string;maxSessionSeconds?:number}
 interface Dependencies {
   // continuing: reconnecting a session that is already running. Limits on
   // Pro time, the free budget and fair use stop new sessions, never a running one.
   authorize:(deviceId:string,secretHash:string,mint:boolean,continuing:boolean)=>Promise<Access>;
-  key:()=>string|undefined|Promise<string|undefined>;
+  key:(plan?:string)=>string|undefined|Promise<string|undefined>;
   fetch?:typeof fetch;
 }
 const headers={'Content-Type':'application/json','Cache-Control':'no-store'};
@@ -33,19 +34,21 @@ export function createListeningHandler(deps:Dependencies){
       const continuing=body.continue===true;
       const access=await deps.authorize(body.deviceId,hash,false,continuing);
       if(!access.available)return json({error:access.error||'Activate this computer to use cloud listening.'},access.status||403);
-      const key=(await deps.key())?.trim();
+      const key=(await deps.key(access.plan))?.trim();
       if(!key){console.error('lumen-listening: provider key is not configured');return unavailable();}
       if(action==='status')return json({available:true});
       const reservation=await deps.authorize(body.deviceId,hash,true,continuing);
       if(!reservation.available)return json({error:reservation.error||'Cloud listening could not start.'},reservation.status||403);
+      // The database shortens a session that is finishing in its grace period.
+      const limit=Number(reservation.maxSessionSeconds),maxSessionSeconds=Number.isInteger(limit)&&limit>=60&&limit<tokenPolicy.max_session_duration_seconds?limit:tokenPolicy.max_session_duration_seconds;
       const upstream=await(deps.fetch??fetch)('https://token.assemblyai.com/v1/token',{
         method:'POST',headers:{Authorization:key,'Content-Type':'application/json'},
-        body:JSON.stringify(tokenPolicy),signal:AbortSignal.timeout(10000),
+        body:JSON.stringify({...tokenPolicy,max_session_duration_seconds:maxSessionSeconds}),signal:AbortSignal.timeout(10000),
       });
       if(!upstream.ok){await upstream.body?.cancel();console.error('lumen-listening: token request failed',upstream.status);return unavailable();}
       const result=await upstream.json();
       if(typeof result.token!=='string'||!result.token||result.token.length>16000){console.error('lumen-listening: token response was unusable');return unavailable();}
-      return json({token:result.token,expiresInSeconds:15,maxSessionSeconds:10800});
+      return json({token:result.token,expiresInSeconds:15,maxSessionSeconds});
     }catch(e){console.error('lumen-listening: request failed',failureReason(e));return unavailable();} // Never return or log upstream bodies/credentials.
   };
 }

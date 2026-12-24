@@ -1,6 +1,6 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import type { IncomingMessage } from 'node:http';
-import { userFromCookieHeader, userCan, type SessionUser } from './auth.js';
+import { grantsFor, userFromCookieHeader, userCan, type SessionUser } from './auth.js';
 import { loadOwners, saveOwner } from './presence.js';
 
 // Stateless relay + presence hub. Messages route by TOPIC (a message's `channel`,
@@ -17,6 +17,12 @@ import { loadOwners, saveOwner } from './presence.js';
 type Json = Record<string, unknown>;
 
 const HEARTBEAT_MS = 20_000;
+// Generous for a real cue, far below what could exhaust the station's memory.
+const MAX_FRAME_BYTES = 4 * 1024 * 1024, MAX_ANONYMOUS_FRAME_BYTES = 128 * 1024;
+const ANONYMOUS_WINDOW_MS = 10_000, ANONYMOUS_MAX_FRAMES = 400;
+// A screen that stops reading must not make the station hold everything it missed.
+const MAX_BUFFERED_BYTES = 16 * 1024 * 1024;
+const MAX_TOPICS = 2_000, MAX_TOPIC_LENGTH = 300;
 const GLOBAL = '__global__';
 const GLOBAL_TYPES = new Set([
   'music',
@@ -38,6 +44,12 @@ const GLOBAL_TYPES = new Set([
 // + per-channel role. claim/takeover are gated separately (they already require
 // an authed user). Live outputs (unauth sockets) can never author.
 const AUTHORING_TYPES = new Set(['state', 'tick', 'cmd']);
+// Everything a browser may send. Signed-out screens only watch: they say which
+// channel they show and answer a camera's WebRTC offer. All other frames
+// (presence, agents, mediastatus, media-added, library-updated, timer-state…)
+// are the station's own and are ignored when a client sends them.
+const ANONYMOUS_TYPES = new Set(['subscribe', 'unsubscribe', 'hello', 'rtc-announce', 'rtc-bye', 'rtc-want', 'rtc-offer', 'rtc-answer', 'rtc-ice']);
+const SIGNED_IN_TYPES = new Set(['state', 'tick', 'cmd', 'claim', 'takeover', 'program', 'music', 'content-updated']);
 
 interface SocketMeta {
   topics: Set<string>;
@@ -66,11 +78,17 @@ function canAuthor(m: SocketMeta, channel: string): boolean {
   return m.user ? userCan(m.user, channel, 'author') : false;
 }
 
+// Station-wide frames come only from people who can change something: the
+// Program bus from an all-channel author, the others from any author.
+function canAnnounce(user: SessionUser, type: string): boolean {
+  return userCan(user, '*', 'author') || type !== 'program' && grantsFor(user).some(grant => grant.role === 'author' || grant.role === 'owner');
+}
+
 // Uses noServer so multiple WebSocketServers (e.g. /ws + /agent) can share one
 // HTTP server without colliding on the 'upgrade' event — server.ts routes
 // upgrades to the right wss by path.
 export function attachWebSocket(canProduce: () => boolean = () => true) {
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
   const meta = new WeakMap<WebSocket, SocketMeta>();
 
   // Replay caches.
@@ -116,7 +134,11 @@ export function attachWebSocket(canProduce: () => boolean = () => true) {
       if (client.readyState !== WebSocket.OPEN) continue;
       const m = meta.get(client);
       if (!m) continue;
-      if (topic === GLOBAL || !m.explicitSubs || m.topics.has(topic)) client.send(payload);
+      if (topic !== GLOBAL && m.explicitSubs && !m.topics.has(topic)) continue;
+      if (msg.t === 'agents' && !m.user) continue; // Capture-agent details are for operators.
+      // It reconnects by itself and is sent the current state again.
+      if (client.bufferedAmount > MAX_BUFFERED_BYTES) { client.terminate(); continue; }
+      client.send(payload);
     }
   }
 
@@ -184,6 +206,9 @@ export function attachWebSocket(canProduce: () => boolean = () => true) {
       user: resolveUser(request),
     };
     meta.set(ws, m);
+    // Before anything else: a socket error without a listener ends the process.
+    ws.on('error', () => ws.terminate());
+    let frameWindow = Date.now(), frames = 0;
 
     ws.on('pong', () => {
       m.alive = true;
@@ -193,20 +218,31 @@ export function attachWebSocket(canProduce: () => boolean = () => true) {
     if (lastMusic) sendJson(ws, lastMusic);
     if (lastContentUpdated) sendJson(ws, lastContentUpdated);
     if (lastProgram) sendJson(ws, lastProgram);
-    if (lastAgents) sendJson(ws, lastAgents);
+    if (lastAgents && m.user) sendJson(ws, lastAgents);
     if (lastMediaStatus) sendJson(ws, lastMediaStatus);
     for (const state of stateByTopic.values()) sendJson(ws, state);
     sendJson(ws, presencePayload());
     if (m.user) broadcastPresence(); // let peers see the new arrival
 
     ws.on('message', (raw) => {
+      // One bad frame must never reach the process: it would end the service.
+      try { receive(raw as Buffer); } catch (error) { console.warn('[ws] Ignored a frame:', (error as Error).message); }
+    });
+
+    function receive(raw: Buffer) {
+      if (!m.user) {
+        if (Date.now() - frameWindow > ANONYMOUS_WINDOW_MS) { frameWindow = Date.now(); frames = 0; }
+        if (++frames > ANONYMOUS_MAX_FRAMES || raw.length > MAX_ANONYMOUS_FRAME_BYTES) { ws.close(1008, 'Too much data from a signed-out screen'); return; }
+      }
       let msg: Json;
       try {
         msg = JSON.parse(raw.toString());
       } catch {
         return;
       }
+      if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return;
       const t = msg.t;
+      if (typeof t !== 'string') return;
       if (!canProduce() && ['state', 'tick', 'cmd', 'music', 'program', 'rtc-announce', 'rtc-offer', 'rtc-answer'].includes(String(t))) return;
 
       if (t === 'ping') {
@@ -217,17 +253,16 @@ export function attachWebSocket(canProduce: () => boolean = () => true) {
         return;
       }
       if (t === 'auth') return; // cookie-based; the frame is a no-op at the relay
+      if (!ANONYMOUS_TYPES.has(t) && !SIGNED_IN_TYPES.has(t)) return;
       // Password changes revoke other local sessions. An open socket must not
       // keep its upgrade-time authority after revocation or account changes.
-      if (m.user && typeof t === 'string' && (AUTHORING_TYPES.has(t) || t === 'claim' || t === 'takeover' || t === 'program')) {
+      if (m.user && SIGNED_IN_TYPES.has(t)) {
         // Revalidate locally without writing last_seen on every cue/timer frame.
         // The connection handshake and normal HTTP requests record activity.
         m.user = resolveUser(request, false);
         if (!m.user) { broadcastPresence(); return; }
       }
-      // Only the dedicated authenticated mobile command service may originate
-      // this desktop engine synchronization frame.
-      if (t === 'mobile-channel-state' || t === 'timer-state') return;
+      if (!m.user && SIGNED_IN_TYPES.has(t)) return;
 
       if (t === 'subscribe' || t === 'unsubscribe') {
         const chans = Array.isArray(msg.channels)
@@ -236,6 +271,7 @@ export function attachWebSocket(canProduce: () => boolean = () => true) {
         m.explicitSubs = true;
         if (t === 'subscribe') {
           for (const c of chans) {
+            if (m.topics.size >= MAX_TOPICS || c.length > MAX_TOPIC_LENGTH) break;
             m.topics.add(c);
             const cached = stateByTopic.get(c);
             if (cached) sendJson(ws, cached);
@@ -277,25 +313,23 @@ export function attachWebSocket(canProduce: () => boolean = () => true) {
       // Authoring frames require an authed user with the 'author' role on a REAL
       // channel. Channel-less authoring frames are DROPPED — they'd route to the
       // global topic and an applied-everywhere mirror could hijack every output.
-      if (typeof t === 'string' && AUTHORING_TYPES.has(t)) {
+      if (AUTHORING_TYPES.has(t)) {
         const ch = typeof msg.channel === 'string' && msg.channel ? msg.channel : null;
-        if (!ch || !canAuthor(m, ch)) return;
+        if (!ch || ch === GLOBAL || !canAuthor(m, ch)) return;
         if (authoritative.has(ch) || (t==='state' && msg.payload && typeof msg.payload==='object' && 'cue' in msg.payload)) return;
       }
-      if (t === 'worship-state' || t === 'library-updated' || t === 'data-cleared') return;
-      // The Program/Preview bus is an authoritative switcher action — require an
-      // authenticated operator (unauth Live/Output sockets must never cut air).
-      if (t === 'program' && !m.user) return;
+      if ((t === 'program' || t === 'music' || t === 'content-updated') && !canAnnounce(m.user!, t)) return;
+      // A WebRTC peer may only address its own camera's topic.
+      if (t.startsWith('rtc-') && !(typeof msg.channel === 'string' && msg.channel.startsWith('webrtc:'))) return;
 
       if (t === 'state') stateByTopic.set(topicOf(msg), msg);
       else if (t === 'music') lastMusic = msg;
       else if (t === 'content-updated') lastContentUpdated = msg;
       else if (t === 'program') lastProgram = msg;
-      else if (t === 'mediastatus') lastMediaStatus = msg;
 
       deliverToLocal(msg, ws); // local fan-out (by topic)
       forwardLocal(msg); // mirror to the VPS bridge if one is attached
-    });
+    }
 
     const interval = setInterval(() => {
       if (!m.alive) {
@@ -303,6 +337,8 @@ export function attachWebSocket(canProduce: () => boolean = () => true) {
         return;
       }
       m.alive = false;
+      // Signing out elsewhere also ends what only operators receive here.
+      if (m.user) try { m.user = userFromCookieHeader(request.headers.cookie, false); if (!m.user) broadcastPresence(); } catch { /* Keep it while the database is busy. */ }
       try {
         ws.ping();
       } catch {

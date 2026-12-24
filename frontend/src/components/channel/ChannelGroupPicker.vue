@@ -33,7 +33,7 @@ const timerStatus=computed(()=>dockTimerStatus(selectedTimer.value,timers?.now.v
 const active=computed(()=>route.path==='/'&&channels.value.some(c=>c.id===engines.focusedChannelId));
 const linked=(id:string)=>listening.isLinked(id)||!!worship.listening[id]?.session;
 const linkedCount=computed(()=>channels.value.filter(c=>linked(c.id)).length);
-const canDelete=computed(()=>all.value.length>0&&all.value.every(c=>ops.canEdit(c.id))&&!ops.busy.value);
+const canDelete=computed(()=>all.value.length>0&&identity.can('*','author')&&all.value.every(c=>ops.canEdit(c.id))&&!ops.busy.value);
 function describe(id:string) { const engine=engines.engineFor(id);return presence.controlledByOther(id)?`Controlled by ${presence.userName(presence.controllerOf(id))}`:linked(id)?'Listening':engine?.blanked.value?'Blanked':engine?.playing.value?'Playing':''; }
 </script>
 <template>

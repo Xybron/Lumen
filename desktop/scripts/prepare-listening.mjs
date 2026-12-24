@@ -10,6 +10,7 @@ import { pipeline } from 'node:stream/promises';
 import { installListeningModel } from '../../scripts/listening-model-download.mjs';
 import { installListeningVad } from '../../scripts/listening-vad-download.mjs';
 import { LISTENING_VAD_MODEL } from '../../shared/listening-vad.js';
+import { patchWhisperServer } from './whisper-server-patch.mjs';
 
 async function run(command, args) {
   await new Promise((resolve, reject) => {
@@ -54,6 +55,7 @@ export async function prepareListening(resourcesDir, cacheDir) {
     'ff1a9053feb509ff9d7729703355541ae9690073a6b1c40eb692c962e0dc1720');
   const source = path.join(cache, 'whisper.cpp-1.9.5');
   if (!await exists(path.join(source, 'CMakeLists.txt'))) await run('tar', ['-xzf', archive, '-C', cache]);
+  await patchWhisperServer(source);
   const build = path.join(cache, `build-${process.platform}-${process.arch}`);
   const flags = [
     '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_POLICY_DEFAULT_CMP0091=NEW',

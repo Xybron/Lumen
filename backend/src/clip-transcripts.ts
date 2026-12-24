@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { atomicWriteJson } from './atomic.js';
 import { DATA_DIR } from './paths.js';
 import { listeningModel } from '../../shared/listening-models.js';
+import { speechServerPath } from './speech-server.js';
 import { runClipMedia, type MediaProcess } from './clip-media.js';
 import type { ClipTranscript, ClipTranscriptStatus, ClipTranscriptWord } from '../../shared/clips.js';
 
@@ -246,15 +247,16 @@ export async function createClipTranscripts(options: { dir: string; dataDir?: st
       await update(id, improving ? { improving: 0 } : { status: 'transcribing', waitMessage: undefined });
       workDir = await fs.mkdtemp(path.join(dir, 'work-'));
       // Only an idle station transcribes, so it may use most of the processor.
-      const port = await freePort(), threads = String(Math.max(2, Math.min(8, os.availableParallelism() - 2)));
+      const port = await freePort(), secret = await speechServerPath(paths.executable), threads = String(Math.max(2, Math.min(8, os.availableParallelism() - 2)));
       // Each 30-second window is decoded without the previous text as its
       // prompt, and Whisper's temperature fallback may retry a window that
       // repeats itself. With both off, Turbo looped one phrase for minutes.
-      const args = ['--host', '127.0.0.1', '--port', String(port), '-m', model.file, '-t', threads, '--max-context', '0'];
+      const args = ['--host', '127.0.0.1', '--port', String(port), ...secret.args, '-m', model.file, '-t', threads, '--max-context', '0'];
       // Turbo keeps acoustic markers such as [Music], as live listening found best; they never become words.
       if (!model.turbo) args.push('--suppress-nst');
       // DTW word timing is incompatible with flash attention.
       if (model.dtw) args.push('--no-flash-attn', '--dtw', model.dtw);
+      if (stopped()) return;
       server = spawn(paths.executable, args, { stdio: ['ignore', 'ignore', 'pipe'] });
       if (server.pid) { try { os.setPriority(server.pid, 15); } catch { /* Best effort. */ } }
       let log = '';
@@ -269,7 +271,7 @@ export async function createClipTranscripts(options: { dir: string; dataDir?: st
       for (;;) {
         if (stopped()) return;
         if (server.exitCode !== null) throw new Error(`The speech engine stopped while loading. ${log.slice(-300)}`);
-        try { if ((await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1500) })).ok) break; } catch { /* Loading the model. */ }
+        try { if ((await fetch(`http://127.0.0.1:${port}${secret.prefix}/health`, { signal: AbortSignal.timeout(1500) })).ok) break; } catch { /* Loading the model. */ }
         if (Date.now() > deadline) throw new Error('The speech engine did not start in time.');
         await new Promise(resolve => setTimeout(resolve, 400));
       }
@@ -294,7 +296,7 @@ export async function createClipTranscripts(options: { dir: string; dataDir?: st
         form.append('file', new Blob([await fs.readFile(wav)], { type: 'audio/wav' }), 'chunk.wav');
         form.append('response_format', 'verbose_json'); form.append('temperature', '0'); form.append('temperature_inc', '0.2');
         form.append('language', language); form.append('translate', 'false'); form.append('no_language_probabilities', 'true');
-        const response = await fetch(`http://127.0.0.1:${port}/inference`, { method: 'POST', body: form, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15 * 60_000)]) });
+        const response = await fetch(`http://127.0.0.1:${port}${secret.prefix}/inference`, { method: 'POST', body: form, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15 * 60_000)]) });
         if (!response.ok) throw new Error(`The speech engine could not read part of this recording (${response.status}).`);
         const words = mergeWhisperWords(await response.json(), chunk.startMs, { dtw: !!model.dtw }).filter(word => word.startMs >= chunk.keepFrom && word.startMs < chunk.keepTo);
         await fs.unlink(wav).catch(() => {});

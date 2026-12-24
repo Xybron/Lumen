@@ -46,7 +46,8 @@ try {
   const context = await browser.newContext({ viewport: { width: 1512, height: 982 } });
   const request = context.request;
   assert.equal((await request.post(`${base}/api/auth/login`, { data: { username: 'admin', password: 'admin' } })).status(), 200);
-  updates = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  // Lumen passes on content changes only from a signed-in author.
+  updates = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Cookie: (await context.cookies(base)).map(({ name, value }) => `${name}=${value}`).join('; ') } });
   await new Promise((resolve, reject) => { updates.once('open', resolve); updates.once('error', reject); });
   const notify = content => updates.send(JSON.stringify({ t: 'content-updated', updatedAt: content.updatedAt }));
   const slide = { id: 'video_slide', type: 'video', title: 'Conference video', durationMs: 8000,

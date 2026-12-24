@@ -23,9 +23,10 @@ function canGrantPermission(permission, requestingUrl, topUrl, origin) {
     && ['media', 'display-capture', 'fullscreen', 'clipboard-sanitized-write', 'fileSystem', 'local-fonts', 'speaker-selection'].includes(permission);
 }
 
+// NODE_EXTRA_CA_CERTS is kept on purpose: churches behind an inspecting proxy need it.
 function childEnvironment(environment, values) {
   const result = Object.fromEntries(Object.entries(environment).filter(([name]) =>
-    !/^(LUMEN_|VPS_|MEDIA_ENGINE_|NODE_OPTIONS$|NODE_PATH$|ELECTRON_RUN_AS_NODE$)/i.test(name)));
+    !/^(LUMEN_|VPS_|MEDIA_ENGINE_|NODE_OPTIONS$|NODE_PATH$|NODE_TLS_REJECT_UNAUTHORIZED$|DYLD_|ELECTRON_RUN_AS_NODE$)/i.test(name)));
   return { ...result, ...values };
 }
 
@@ -67,4 +68,18 @@ async function availablePort(preferred = 43117) {
   catch (error) { if (error.code !== 'EADDRINUSE' && error.code !== 'EACCES') throw error; return probe(0); }
 }
 
-module.exports = { isLocalUrl, isExternalUrl, isPreviewUrl, canGrantPermission, childEnvironment, resourcePath, runtimePaths, availablePort };
+// Harmless switches an operator may be asked to add when a display misbehaves.
+const allowedSwitches = new Set(['disable-gpu', 'force-device-scale-factor', 'lang']);
+/** Names of the Chromium switches in a command line that Lumen does not accept.
+ * Windows also reads "/name", in any letter case. */
+function unsafeSwitches(argv, platform = process.platform) {
+  const names = new Set();
+  for (const argument of argv.slice(1)) {
+    const match = (platform === 'win32' ? /^(?:--|-|\/)([^=]+)/ : /^--?([^=]+)/).exec(argument);
+    if (!match || allowedSwitches.has(match[1].toLowerCase())) continue;
+    names.add(match[1]); names.add(match[1].toLowerCase());
+  }
+  return [...names];
+}
+
+module.exports = { unsafeSwitches, isLocalUrl, isExternalUrl, isPreviewUrl, canGrantPermission, childEnvironment, resourcePath, runtimePaths, availablePort };

@@ -4,8 +4,9 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, desktopCapturer, shell, sessi
 const fs = require('node:fs/promises');
 const syncFs = require('node:fs');
 const path = require('node:path');
+const inspector = require('node:inspector');
 const { spawn, spawnSync } = require('node:child_process');
-const { isLocalUrl, isExternalUrl, isPreviewUrl, canGrantPermission, childEnvironment, runtimePaths, availablePort } = require('./runtime.cjs');
+const { unsafeSwitches, isLocalUrl, isExternalUrl, isPreviewUrl, canGrantPermission, childEnvironment, runtimePaths, availablePort } = require('./runtime.cjs');
 const { registerVirtualDevices } = require('./virtual-devices.cjs');
 const { preventDisplaySleepWhileLive } = require('./power.cjs');
 const { registerDisplayOutputs } = require('./display-outputs.cjs');
@@ -16,6 +17,11 @@ const { createMacScreenSources } = require('./mac-screen-sources.cjs');
 const { createMediaAccess } = require('./media-access.cjs');
 
 app.setName('Lumen');
+// Another program could start Lumen with switches that open Chromium's debugger,
+// replace its helpers or redirect its pages, and so borrow Lumen's camera,
+// microphone and screen access. Only the inspectable copy used by checks, which
+// is never shipped, keeps them.
+if (app.isPackaged && !(process.env.LUMEN_DESKTOP_SMOKE_DIR && inspector.url())) for (const name of unsafeSwitches(process.argv)) app.commandLine.removeSwitch(name);
 // A minimized operator window must not lower the process priority of live
 // receivers. backgroundThrottling:false protects timers, not OS scheduling.
 if (process.platform === 'win32') app.commandLine.appendSwitch('disable-renderer-backgrounding');

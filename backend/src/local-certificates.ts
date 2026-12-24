@@ -79,13 +79,27 @@ function certificate(input: { subject: Buffer; issuer: Buffer; publicKey: KeyObj
 const keyPair = () => generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const keyPem = (key: KeyObject) => key.export({ type: 'pkcs8', format: 'pem' }).toString();
 
-/** A private authority that may only sign end certificates (path length 0). */
+// People trust this authority on personal phones, so it may only vouch for private
+// IPv4 networks and localhost. A stolen key then can't pose as a bank or mail site.
+// Critical: a device that can't enforce the limit must refuse the authority.
+// scripts/mobile-local.mjs asks OpenSSL for the same bytes.
+const LOCAL_NETWORKS_ONLY = extension('2.5.29.30', sequence(tlv(0xa0,
+  ...[[10, 0, 0, 0, 255, 0, 0, 0], [172, 16, 0, 0, 255, 240, 0, 0], [192, 168, 0, 0, 255, 255, 0, 0], [127, 0, 0, 0, 255, 0, 0, 0]].map(range => sequence(tlv(0x87, Buffer.from(range)))),
+  sequence(tlv(0x82, Buffer.from('localhost'))))), true);
+/** False for authorities made before the limit existed: those could sign for any website. */
+export function localNetworksOnly(certificate: X509Certificate) {
+  const extensions = children(children(certificate.raw)[0]).find(field => field[0] === 0xa3);
+  return !!extensions && children(children(extensions)[0]).some(item => item.equals(LOCAL_NETWORKS_ONLY));
+}
+
+/** A private authority that may only sign end certificates (path length 0) for local addresses. */
 export function issueAuthority(options: { name: string; now?: number; days?: number }): CertificatePair {
   const now = options.now ?? Date.now(), { publicKey, privateKey } = keyPair(), name = commonName(options.name.slice(0, 64));
   return { keyPem: keyPem(privateKey), certPem: certificate({ subject: name, issuer: name, publicKey, signer: privateKey,
     notBefore: new Date(now - DAY), notAfter: new Date(now + (options.days ?? 365) * DAY), extensions: [
       extension('2.5.29.19', sequence(yes, integer(Buffer.from([0]))), true),
       extension('2.5.29.15', bits(Buffer.from([0x06]), 1), true), // keyCertSign, cRLSign
+      LOCAL_NETWORKS_ONLY,
       extension('2.5.29.14', octets(keyIdentifier(publicKey))),
     ] }) };
 }

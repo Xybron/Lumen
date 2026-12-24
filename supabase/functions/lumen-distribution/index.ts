@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0';
+import { boundedText, clean } from './request.ts';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
 const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
@@ -20,7 +21,6 @@ async function signed(payload: unknown) {
   catch (e) { signingKey = undefined; throw e; }
 }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const clean = (s: unknown, max: number) => typeof s === 'string' && s.trim().length <= max && !/[\x00-\x1f]/.test(s) ? s.trim() : '';
 function fail(message: string, status = 400): never { throw Object.assign(new Error(message), { status }); }
 async function grant(w: any, deviceId: string) {
   const now = Math.floor(Date.now() / 1000);
@@ -49,8 +49,8 @@ Deno.serve(async req => {
     }
     if (req.method !== 'POST') fail('Method not allowed.', 405);
     if (Number(req.headers.get('content-length') || 0) > 4096) fail('Request is too large.', 413);
-    const raw = await req.text();
-    if (raw.length > 4096) fail('Request is too large.', 413);
+    const raw = await boundedText(req.body, 4096);
+    if (raw === null) fail('Request is too large.', 413);
     const body = JSON.parse(raw);
     if (!body || typeof body !== 'object' || Array.isArray(body)) fail('Invalid request.');
     if (action === 'activate' || action === 'renew') {

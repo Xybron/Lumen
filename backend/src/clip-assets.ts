@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import multer from 'multer';
-import sharp from 'sharp';
+import sharp from './safe-sharp.js';
 import { z } from 'zod';
 import { atomicWriteJson } from './atomic.js';
 import type { SessionUser } from './auth.js';
@@ -53,7 +53,7 @@ export async function createClipAssets(dir: string) {
   function requireAsset(id: string) { const asset = assets.find(value => value.id === id); if (!asset) throw new ClipAssetError(404, 'Imported media not found.'); return asset; }
   function resolve(id: string) { const asset = requireAsset(id); return { asset, path: path.join(dir, `${asset.id}.${asset.extension}`) }; }
   const upload = multer({ storage: multer.diskStorage({ destination: incoming, filename: (_req, _file, done) => done(null, `${randomUUID()}.upload`) }),
-    limits: { fileSize: CLIP_UPLOAD_BYTES, files: 1, fields: 3, fieldSize: 1000 },
+    limits: { fileSize: CLIP_UPLOAD_BYTES, files: 1, fields: 3, parts: 4, fieldSize: 1000 },
   });
   const router = Router();
   router.post('/clips/assets', (req, res, next) => {

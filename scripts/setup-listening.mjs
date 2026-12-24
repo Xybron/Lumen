@@ -5,10 +5,10 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { LISTENING_MODELS, listeningModel } from '../shared/listening-models.js';
 import { installListeningModel } from './listening-model-download.mjs';
+import { patchWhisperServer } from '../desktop/scripts/whisper-server-patch.mjs';
+import { verifiedDownload } from './verified-download.mjs';
 import { installListeningVad } from './listening-vad-download.mjs';
 const args=process.argv.slice(2);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -32,29 +32,24 @@ async function run(executable,args) {
   await new Promise((resolve,reject)=>{ const child=spawn(executable,args,{stdio:'inherit'}); child.once('error',reject); child.once('close',code=>code===0?resolve():reject(new Error(`${executable} exited ${code}`))); });
 }
 async function exists(file) { try { await fs.access(file); return true; } catch { return false; } }
-async function download(url,file) {
-  if (await exists(file)) return;
-  console.log(`Downloading ${path.basename(file)}…`);
-  const response=await fetch(url,{signal:AbortSignal.timeout(600000)});
-  if (!response.ok || !response.body) throw new Error(`Download failed (${response.status}): ${url}`);
-  const { createWriteStream } = await import('node:fs');
-  await pipeline(Readable.fromWeb(response.body),createWriteStream(`${file}.download`));
-  await fs.rename(`${file}.download`,file);
-}
 let cmake=process.env.LUMEN_CMAKE ?? 'cmake';
 try { await run(cmake,['--version']); }
 catch {
   if (process.platform!=='darwin') throw new Error('Install CMake and a C++ compiler, then rerun npm run setup:ai. You can also set LUMEN_CMAKE.');
   const archive=path.join(dir,'cmake-3.31.6-macos-universal.tar.gz');
-  await download('https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-macos-universal.tar.gz',archive);
+  // The same files and checksums as the packaged app (desktop/scripts/prepare-listening.mjs).
+  const fresh=await verifiedDownload('https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-macos-universal.tar.gz',archive,
+    '330b9514f5112e5ed4fb08b8b05803b776fd9b539a6ae12927d14dcc0ee2ba8d');
   cmake=path.join(dir,'cmake-3.31.6-macos-universal/CMake.app/Contents/bin/cmake');
-  if (!await exists(cmake)) await run('tar',['-xzf',archive,'-C',dir]);
+  if (fresh || !await exists(cmake)) await run('tar',['-xzf',archive,'-C',dir]);
 }
 const source=path.join(dir,'whisper.cpp-1.9.5'), binary=path.join(source,'build/bin',process.platform==='win32'?'whisper-server.exe':'whisper-server');
 if (!await exists(binary)) {
   const archive=path.join(dir,'whisper.cpp-v1.9.5.tar.gz');
-  await download('https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.5.tar.gz',archive);
-  if (!await exists(path.join(source,'CMakeLists.txt'))) await run('tar',['-xzf',archive,'-C',dir]);
+  const fresh=await verifiedDownload('https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.5.tar.gz',archive,
+    'ff1a9053feb509ff9d7729703355541ae9690073a6b1c40eb692c962e0dc1720');
+  if (fresh || !await exists(path.join(source,'CMakeLists.txt'))) await run('tar',['-xzf',archive,'-C',dir]);
+  await patchWhisperServer(source);
   await run(cmake,['-S',source,'-B',path.join(source,'build'),'-DCMAKE_BUILD_TYPE=Release','-DWHISPER_BUILD_TESTS=OFF','-DWHISPER_BUILD_SERVER=ON','-DGGML_METAL_EMBED_LIBRARY=ON']);
   await run(cmake,['--build',path.join(source,'build'),'--config','Release','--target','whisper-server','-j',String(Math.min(6,os.availableParallelism()))]);
 }

@@ -15,6 +15,7 @@ const tail = computed(() => fingerprintTail(props.management?.fingerprint));
     <template v-if="status.ready">
       <h3>First time on a phone or tablet?</h3>
       <p>Trust this computer once, so the phone can open its secure link.</p>
+      <p>Trusted an older one? First remove the old <b>Lumen Local Mobile CA</b> from the phone. iPhone or iPad: <b>Settings › General › VPN &amp; Device Management</b>. Android: open Settings and search for <b>user certificates</b>.</p>
       <ol>
         <li><a class="remote-help-download" href="/api/mobile/manage/certificate" download="Lumen phone access.crt"><Download :size="13" aria-hidden="true" />Save the certificate</a>, {{ help.send }}</li>
         <li>iPhone or iPad: open the file. In Settings, tap <b>Profile Downloaded</b>, then <b>Install</b>. Then open <b>General › About › Certificate Trust Settings</b> and turn on <b>Lumen Local Mobile CA</b>.</li>

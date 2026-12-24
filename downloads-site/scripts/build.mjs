@@ -62,6 +62,13 @@ export async function build({
       throw new Error(`Unknown platform logo: ${name}`);
     return `<svg class="brand-icon brand-${name}" viewBox="0 0 ${logo.width || logos.width || 256} ${logo.height || logos.height || 256}" aria-hidden="true" focusable="false">${logo.body}</svg>`;
   };
+  // Installers are not signed yet, so anyone can compare the file they received
+  // with the one that was published.
+  const fileCheck = (d) => {
+    const file = decodeURIComponent(new URL(d.url).pathname.split("/").pop());
+    const command = d.platform === "darwin" ? `shasum -a 256 ~/Downloads/${file}` : `Get-FileHash ~\\Downloads\\${file}`;
+    return `<details class="download-check"><summary>Check the file you downloaded</summary><p>In ${d.platform === "darwin" ? "Terminal" : "PowerShell"}, run:</p><code>${e(command)}</code><p>The result must match this SHA-256${d.platform === "darwin" ? "" : " (capital letters are fine)"}. If it doesn’t, delete the file and download it here again.</p><code>${e(d.sha256)}</code></details>`;
+  };
   const card = (d) => {
     const published = available(d);
     return `<article class="download-card${published ? " is-available" : " is-pending"}" data-target="${e(d.id)}">
@@ -71,7 +78,7 @@ export async function build({
         <div class="download-identity"><h4>${e(d.name)}</h4><p class="download-chip">${e(d.chip)}</p></div>
         <dl><div><dt>Requires</dt><dd>${e(d.requirements)}</dd></div><div><dt>Installer</dt><dd>${published ? `${d.extension.toUpperCase()} · ${fileSize(d.sizeBytes)}` : d.extension.toUpperCase()}</dd></div></dl>
       </div>
-      <div class="download-card-footer">${published ? `<a class="button button-primary installer-link" href="${e(d.url)}" data-version="${e(d.version)}" aria-label="Download Lumen ${e(d.version)} for ${e(d.name)}">${icon("download-minimalistic-linear")}Download for ${d.platform === "darwin" ? "Mac" : "Windows"}</a><p class="download-card-status">Version ${e(d.version)} · ${e(config.channel)}</p>` : '<button type="button" class="button download-unavailable" disabled>Coming soon</button><p class="download-card-status">This installer is not available yet.</p>'}</div>
+      <div class="download-card-footer">${published ? `<a class="button button-primary installer-link" href="${e(d.url)}" data-version="${e(d.version)}" aria-label="Download Lumen ${e(d.version)} for ${e(d.name)}">${icon("download-minimalistic-linear")}Download for ${d.platform === "darwin" ? "Mac" : "Windows"}</a><p class="download-card-status">Version ${e(d.version)} · ${e(config.channel)}</p>${fileCheck(d)}` : '<button type="button" class="button download-unavailable" disabled>Coming soon</button><p class="download-card-status">This installer is not available yet.</p>'}</div>
     </article>`;
   };
   const mark =

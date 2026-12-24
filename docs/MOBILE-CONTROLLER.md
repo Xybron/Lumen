@@ -94,9 +94,12 @@ checkout:
 3. Transfer **only** `.mobile-local/tls/lumen-mobile-ca.crt` to the authorized
    phone using a trusted method. Verify the displayed SHA-256 fingerprint with
    the station operator before trusting it using the phone's certificate
-   settings. The CA has authority to issue certificates; install it only on
-   devices you manage/trust, protect its private key and remove this trust when
-   no longer needed. Do not train operators to bypass HTTPS warnings. An
+   settings. The CA can issue certificates only for private IPv4 addresses
+   (10/8, 172.16/12, 192.168/16, 127/8) and `localhost`, never for a website;
+   still install it only on devices you manage/trust, protect its private key
+   and remove this trust when no longer needed. Settings made before this limit
+   existed are refused: remove the old CA from each phone, rename
+   `.mobile-local` and repeat setup. Do not train operators to bypass HTTPS warnings. An
    administrator-managed certificate already trusted by the phone is preferable
    for permanent installations.
 
@@ -152,8 +155,21 @@ a pairing code is waiting or a phone is paired, and stops after ten idle
 minutes. When phones can't connect, the dialog says why: not set up, no network,
 set up for another network (an older one-address setup), expired, needs repair,
 port 4433 in use, or port 4433 reserved by Windows. Turning it on again reuses a
-working authority; anything it replaces is renamed, never deleted. The authority
+working authority; anything it replaces is renamed, except the private key of an
+authority without the limit below, which is removed. The authority
 lasts a year; after that each phone trusts the new one once.
+
+The authority carries a critical name constraint: it can vouch only for private
+IPv4 addresses (10/8, 172.16/12, 192.168/16, 127/8) and `localhost`. Even with
+its key, nobody can use it to pose as a website to a phone that trusts it.
+Lumen 1.1.18 and earlier made authorities without this limit. Lumen no longer
+serves them: Remote control asks you to turn phone access on again, which sets
+the old files aside and makes a limited authority. On every phone that trusted
+the old one, **remove the old certificate first** (iPhone or iPad: **Settings ›
+General › VPN & Device Management › Lumen Local Mobile CA › Remove Profile**;
+Android: remove it from the user certificates in the security settings), then
+save and trust the new one. A phone keeps trusting the old authority until
+someone removes it.
 
 The dialog shows one pairing link per network (**Network** or **Computer
 hotspot**) and a QR code for the chosen one. **Connection help** offers **Save the
@@ -162,7 +178,8 @@ Never share `ca-key.pem` or `server-key.pem`. Only the dedicated limited
 controller listener is exposed. Explicit `LUMEN_MOBILE_*` configuration takes
 precedence and keeps its single fixed listener. A `settings.json` made by
 `setupMobile()` in `scripts/mobile-local.mjs` (version 1, one address) still
-loads as before; turning phone access on upgrades it and keeps its authority.
+loads if its authority has the limit above; turning phone access on upgrades it
+and keeps that authority.
 
 Missing, invalid, disconnected or expired configuration disables LAN access
 while local production starts normally. An occupied port does not stop Studio.
@@ -246,6 +263,11 @@ lost, inspect refreshed Program/channel/audio state before trying another action
 
 Server-side authority enforces scoped permissions, short-lived one-use state
 tickets, revision checks, bounded requests and a renewable single-phone lease.
+A phone also sees only what it was paired to control: scenes and Program need
+**Scenes**, channel text and items need **Channels**, and the Main input needs
+**Main audio**. Every phone sees the engine state and who has control.
+The listener holds at most 256 connections, 128 from one address, closes one that
+sends no request within about ten seconds, and refuses compressed requests.
 Expiry, revocation, restart and changes in the authorizing operator's permissions
 invalidate control. Sessions are temporary HttpOnly cookies, not shared desktop
 credentials. Exact Origin/Host checks supplement SameSite cookies; see

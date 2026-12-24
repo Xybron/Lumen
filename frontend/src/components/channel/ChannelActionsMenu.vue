@@ -49,7 +49,7 @@ defineExpose({ open: () => { menuOpen.value = true; } });
       <DropdownMenuItem :disabled="!editable || index === 0 || !ops.canEdit(siblings[index - 1]?.id ?? '')" @select="move(-1)"><ArrowUp :size="14" />Move up</DropdownMenuItem>
       <DropdownMenuItem :disabled="!editable || index === siblings.length - 1 || !ops.canEdit(siblings[index + 1]?.id ?? '')" @select="move(1)"><ArrowDown :size="14" />Move down</DropdownMenuItem>
       <DropdownMenuSeparator />
-      <DropdownMenuItem class="text-red-300" :disabled="!editable" @select="ops.remove([channelId])"><Trash2 :size="14" />Delete channel</DropdownMenuItem>
+      <DropdownMenuItem class="text-red-300" :disabled="!editable || !identity.can('*', 'author')" @select="ops.remove([channelId])"><Trash2 :size="14" />Delete channel</DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>
   <Dialog v-model:open="renaming"><DialogContent class="sm:max-w-sm"><DialogHeader><DialogTitle>Rename channel</DialogTitle><DialogDescription>Use a name that is easy to recognise during a service.</DialogDescription></DialogHeader><form class="grid gap-4" @submit.prevent="saveName"><input v-model="name" aria-label="Channel name" maxlength="100" class="channel-name-input" autofocus :disabled="saving" /><DialogFooter><Button type="button" variant="ghost" @click="renaming = false">Cancel</Button><Button type="submit" variant="accent" :disabled="!name.trim() || saving || !editable">Save name</Button></DialogFooter></form></DialogContent></Dialog>

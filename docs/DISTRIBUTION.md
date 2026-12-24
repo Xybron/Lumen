@@ -76,7 +76,9 @@ Free workspaces get a one-time allowance of Pro time (24 hours by default). It
 runs down only while Pro is working: Lumen Listen (Local or Cloud) and Remote
 Control by the minute, counted by the app and sent with each licence renewal
 (every 10 minutes and shortly after Pro use stops); AI jobs a fixed amount each,
-charged by `lumen-authoring` (a failed job is refunded). At zero, new Listen
+charged by `lumen-authoring`. A job that fails gives its Pro time back; when
+the provider had already run it, it stays in the budget and at most 10 a day are
+given back. At zero, new Listen
 sessions, phone control and AI lock. A session that was running when time ran
 out may reconnect for the grace period (3 hours) and is never cut off by the app.
 
@@ -88,6 +90,25 @@ Two limits protect what free use can cost:
   untouched. Running sessions continue.
 - **Pro fair use**: Cloud listening hours per Pro workspace per month. Over the
   limit, new Cloud sessions are refused; Local listening has no limit.
+
+The app reports its own use, so the server checks it. Every Cloud listening token
+is recorded in `lumen_listening_grants` when it is issued, and reported Cloud time
+counts only as far as those tokens could have produced it. For Free churches:
+
+- **One church's part** (`free_workspace_monthly_usd`, $12): the most one church
+  can take from the Free budget in a month. Past it, only that church's new Cloud
+  listening and AI pause, and you get an alert naming it.
+- **Starts** (`free_daily_grant_hours`, 180, `free_total_grant_hours`, 360, and
+  `free_monthly_grant_hours`, 120): a start allows up to 3 hours, so 60 starts a
+  day and 120 in total, plus 40 more for every 30 days since the church joined.
+- **Unreported use** (`free_grant_assumed_share`, 0.1): when a church reports
+  less than a tenth of the time it was granted, the budget counts that tenth. It
+  never uses up Pro time.
+
+A session that was running when a limit was reached can reconnect for the grace
+period, if that computer had a token in the last 3 hours. These limits bound the
+estimate, not the provider's bill: one token can open several streams at the
+provider. Only a spending limit on the provider account is strict (below).
 
 Change the numbers in `public.lumen_pro_time_settings` (one row). Apps pick
 them up within 10 minutes; no build is needed. If you change the allowance,
@@ -106,7 +127,18 @@ select * from public.lumen_usage_this_month order by estimated_usd desc;
 -- Give a church more Pro time (or reset it).
 update public.lumen_pro_time set used_seconds = 0, exhausted_at = null
 where workspace_id = '<reviewed-workspace-uuid>';
+-- If it also used all its Cloud listening starts, clear the old ones.
+delete from public.lumen_listening_grants
+where workspace_id = '<reviewed-workspace-uuid>' and granted_at < now() - interval '1 day';
 ```
+
+A full 24 hours of Cloud listening costs about $10.80, so a church given its time
+back in the same month soon meets its $12 part. To help one church without raising
+that limit for everyone, set its `plan = pro` with a `pro_expires_at` a few days away.
+
+Pro's 40 hours rely on what the app reports. A modified app could report less, so
+compare `cloud_hours_granted` with the reported hours in `lumen_usage_this_month` now
+and then; the spending limit on the provider account is the strict cap.
 
 `listen_usd_per_hour` (0.45, AssemblyAI) and `ai_usd_per_job` (0.01, a
 conservative estimate) are only used for the budget; keep them in line with
@@ -191,6 +223,15 @@ installation manually below. For suspension, set the workspace status to
 ```sql
 update public.lumen_installations set revoked_at = now()
 where workspace_id = '<reviewed-workspace-uuid>' and revoked_at is null;
+```
+
+A workspace can be activated on 10 new computers in 24 hours; activating the same
+computer again does not count. To let a church continue sooner, remove its
+released computers from the count:
+
+```sql
+update public.lumen_installations set created_at = created_at - interval '1 day'
+where workspace_id = '<reviewed-workspace-uuid>' and revoked_at is not null;
 ```
 
 A revoked computer already offline retains its last signed permission until
@@ -320,7 +361,9 @@ available Windows PC. It is not a public release. Its `windows-candidate.json`
 retains the CI measurements and explicitly denies public distribution.
 
 The portable test kit contains `Start-Lumen-Test.cmd`,
-`windows-hardware-test.mjs`, and the smoke script/support modules in `checks/`.
+`windows-hardware-test.mjs`, and the smoke script/support modules in `checks/`,
+including `inspectable-app.mjs` (the check copies the installed app, about 2 GB,
+to the temporary folder and removes the copy when it ends).
 Place these beside the exact installer, `windows-candidate.json`, the kit's
 `windows-installed-checksums.json` and the supplied
 temporary `windows-test-accounts.json`. Credentials remain a separate private
@@ -382,6 +425,49 @@ Set up on 19 December 2026 in **Lumen App** (`fccuggjjzvcmnxjimnto`):
 - Functions log only a step name, error type, provider HTTP status or database
   error code, never request bodies, secrets or provider output.
 
+### Applying the abuse limits (24 December 2026)
+
+`20261224210000_lumen_abuse_limits.sql` and the changed `lumen-listening`,
+`lumen-authoring` and `lumen-distribution` functions work in either order, and
+installed apps from 1.1.14 need no update. Preferred order:
+
+1. Outside service hours, look for churches already past the new $12 part:
+   `select workspace, estimated_usd from public.lumen_usage_this_month where usage_plan = 'free' order by 2 desc;`
+   Real ones need a higher `free_workspace_monthly_usd` right after step 2, or
+   they pause until next month.
+2. Apply the migration. It keeps running services going: tokens issued in the
+   last day are carried over.
+3. Deploy the three functions from the repository root with `--use-api`.
+   `lumen-alerts` has not changed.
+4. In AssemblyAI, create a separate project and key for Free with a hard
+   spending limit and a low concurrency limit, then add it in the SQL Editor:
+   `select vault.create_secret('<key>', 'lumen_listening_free_api_key_v1');`
+   Free uses it from the next start; without it Free shares the Pro key. This is
+   the only strict cap on what Free listening can cost.
+
+To undo step 4, delete that secret. To loosen a limit, raise its number in
+`lumen_pro_time_settings`; it applies at once.
+
+## GitHub deployment secrets
+
+A repository-level secret can be read by any workflow on any pushed branch, so
+the checks inside `delivery.yml` do not protect it. As the repository owner:
+
+1. In **Settings → Environments**, create `staging` (deployment branch
+   `cloud-staging` only) and `production` (branch `prod` only, with yourself as
+   required reviewer if the plan offers it).
+2. Create a Cloudflare token limited to editing the one Worker, and save it as
+   `CLOUDFLARE_API_TOKEN` in each environment.
+3. Add `environment: staging` and `environment: production` to the two deploy
+   jobs in `delivery.yml`, and run a staging deployment.
+4. Delete the repository-level `CLOUDFLARE_API_TOKEN` and revoke the old token.
+5. Do the same for `LUMEN_SMOKE_ACCOUNTS_JSON` with a `windows-build` environment
+   (branch `prod` only) and the job in `windows-installer.yml`. Until then, keep
+   only short-lived diagnostic accounts in it.
+
+Add the `environment:` lines only after steps 1 and 2: GitHub creates a missing
+environment by itself, without any protection.
+
 ## Moving to a dedicated Supabase project
 
 Apply the committed migrations and deploy `supabase/functions/lumen-distribution`.
@@ -415,7 +501,8 @@ those credentials are never copied to a fresh installation. Every managed
 status and token request validates the proof,
 non-revoked installation, approved workspace, active Pro plan and expiry against
 the server. Direct-provider-key paths also enforce the local signed Pro plan.
-Status checks do not mint tokens. Only the authenticated backend WebSocket
+Status checks do not mint tokens. Free and Pro can use different provider keys
+(see "Applying the abuse limits"). Only the authenticated backend WebSocket
 bridge obtains a credential on Start. Audio goes directly from the station
 backend to the speech provider, not through Supabase.
 
@@ -497,7 +584,7 @@ The private `lumen_authoring_limits` table stores counters only. A cleanup costs
 one unit, a recap or shorts request eight; the current limits are 60 units/hour and 240/day per
 workspace. Consecutive actions are allowed; failed provider attempts count.
 These bounds complement provider account budgets; they do not constitute a
-precise monetary cap. Anonymous and authenticated client roles have no access
+precise monetary cap. A social set costs four units and one minute of Pro time. Anonymous and authenticated client roles have no access
 to counters, authorization RPCs or the Vault reader. RLS with no client policy
 is intentional for these server-only tables.
 

@@ -1,4 +1,4 @@
-import sharp from 'sharp';
+import sharp from './safe-sharp.js';
 import fs from 'node:fs/promises';
 import { constants, type Stats } from 'node:fs';
 import path from 'node:path';

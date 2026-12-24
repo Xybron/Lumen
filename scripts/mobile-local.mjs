@@ -10,6 +10,11 @@ import { assertLocalPortAvailable } from './dev-watch.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const runtime = path.join(root, '.mobile-local');
+// The authority may only vouch for private IPv4 networks and localhost, so a leaked key
+// can't pose as a website. The bytes are what backend/src/local-certificates.ts writes.
+const nameConstraints = 'nameConstraints=critical,permitted;IP:10.0.0.0/255.0.0.0,permitted;IP:172.16.0.0/255.240.0.0,permitted;IP:192.168.0.0/255.255.0.0,permitted;IP:127.0.0.0/255.0.0.0,permitted;DNS:localhost';
+const nameConstraintsDer = Buffer.from('0603551d1e0101ff0441303fa03d300a87080a000000ff000000300a8708ac100000fff00000300a8708c0a80000ffff0000300a87087f000000ff000000300b82096c6f63616c686f7374', 'hex');
+const localNetworksOnly = certificate => certificate.raw.includes(nameConstraintsDer);
 const privateV4 = value => /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(value) && value.split('.').length === 4 && value.split('.').every(part => /^\d{1,3}$/.test(part) && Number(part) <= 255 && String(Number(part)) === part);
 export function mobileAddresses() {
   return [...new Set(Object.values(os.networkInterfaces()).flatMap(entries => (entries ?? []).filter(entry => !entry.internal && entry.family === 'IPv4' && privateV4(entry.address)).map(entry => entry.address)))];
@@ -53,16 +58,16 @@ export async function setupMobile(options, directory = runtime) {
     const key = path.join(target, 'server-key.pem'), csr = path.join(target, 'server.csr'), cert = path.join(target, 'server-cert.pem'), extensions = path.join(target, 'extensions.cnf');
     const openssl = args => execFileSync(tool, args, { stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000 });
     await fs.writeFile(extensions, `basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=IP:${options.address},IP:127.0.0.1,DNS:localhost\n`, { mode: 0o600, flag: 'wx' });
-    openssl(['req', '-x509', '-newkey', 'rsa:3072', '-nodes', '-sha256', '-days', '365', '-subj', '/CN=Lumen Local Mobile CA', '-addext', 'basicConstraints=critical,CA:TRUE,pathlen:0', '-addext', 'keyUsage=critical,keyCertSign,cRLSign', '-keyout', caKey, '-out', ca]);
+    openssl(['req', '-x509', '-newkey', 'rsa:3072', '-nodes', '-sha256', '-days', '365', '-subj', '/CN=Lumen Local Mobile CA', '-addext', 'basicConstraints=critical,CA:TRUE,pathlen:0', '-addext', 'keyUsage=critical,keyCertSign,cRLSign', '-addext', nameConstraints, '-keyout', caKey, '-out', ca]);
     openssl(['req', '-new', '-newkey', 'rsa:3072', '-nodes', '-sha256', '-subj', '/CN=Lumen Local Mobile Controller', '-keyout', key, '-out', csr]);
     openssl(['x509', '-req', '-in', csr, '-CA', ca, '-CAkey', caKey, '-CAcreateserial', '-out', cert, '-days', '90', '-sha256', '-extfile', extensions]);
     for (const name of await fs.readdir(target)) if (process.platform !== 'win32') await fs.chmod(path.join(target, name), 0o600);
-    const certificate = new X509Certificate(await fs.readFile(cert));
-    if (!certificate.checkIP(options.address) || !certificate.verify(new X509Certificate(await fs.readFile(ca)).publicKey)) throw new Error('The generated mobile certificate did not validate.');
+    const certificate = new X509Certificate(await fs.readFile(cert)), authority = new X509Certificate(await fs.readFile(ca));
+    if (!certificate.checkIP(options.address) || !certificate.verify(authority.publicKey) || !localNetworksOnly(authority)) throw new Error('The generated mobile certificate did not validate.');
     const config = { version: 1, address: options.address, port: options.port, origin: `https://${options.address}:${options.port}`, key, cert, ca, createdAt: new Date().toISOString() };
     await fs.writeFile(path.join(directory, 'settings.json'), JSON.stringify(config, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
     completed = true;
-    return { ...config, fingerprint: new X509Certificate(await fs.readFile(ca)).fingerprint256 };
+    return { ...config, fingerprint: authority.fingerprint256 };
   } catch {
     throw new Error('Mobile HTTPS setup could not finish. Check OpenSSL availability and private-directory permissions. Existing files were preserved; no system trust/network settings changed.');
   } finally {
@@ -78,6 +83,7 @@ export async function readMobileSettings(directory = runtime) {
   for (const [field, filename] of [['key', 'server-key.pem'], ['cert', 'server-cert.pem'], ['ca', 'lumen-mobile-ca.crt']]) if (config[field] !== path.join(directory, 'tls', filename)) throw new Error('Mobile HTTPS files must remain in their original private directory.');
   const cert = new X509Certificate(await regularFile(config.cert)), ca = new X509Certificate(await regularFile(config.ca)), key = createPrivateKey(await regularFile(config.key));
   if (!cert.checkPrivateKey(key) || !cert.verify(ca.publicKey) || !cert.checkIP(config.address) || Date.parse(cert.validTo) <= Date.now() || Date.parse(ca.validTo) <= Date.now()) throw new Error('Mobile HTTPS certificate is expired or does not match its private key/address.');
+  if (!localNetworksOnly(ca)) throw new Error('This mobile certificate authority was made by an older Lumen and could vouch for any website. Remove it from every phone that trusts it, rename the .mobile-local folder, then run npm run mobile:setup again.');
   return config;
 }
 export async function startMobileDevelopment(directory = runtime) {

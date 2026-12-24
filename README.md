@@ -685,8 +685,9 @@ capture require **localhost or HTTPS** and explicit browser permission.
 
 1. Run `npm run install:all`, then `npm run dev` from the repository root.
 2. Open `http://127.0.0.1:5173/studio` and sign in. A **new** data directory seeds
-   `admin` / `admin`; change that password before exposing the station. Existing
-   accounts are preserved. Studio needs an administrator or global author/owner.
+   `admin` / `admin`; change that password before exposing the station. A new
+   station whose `HOST` other computers can reach gets a random password instead,
+   shown once in the terminal. Existing accounts are preserved. Studio needs an administrator or global author/owner.
 3. Start the engine. Select a scene, add sources, and arrange layers in Preview.
    Drag/resize layers or enter exact values in the inspector. Text, shapes,
    transparent logos, artwork, videos, cameras, screen shares, microphones,
@@ -1291,11 +1292,24 @@ lumen.example.com {
 
 Caddy auto-upgrades WebSocket connections and provisions Let's Encrypt certs.
 
+The station refuses requests for host names it does not know, so that another
+website cannot reach it by pointing its own domain at this computer. List the
+public name before starting Lumen, for Caddy and nginx alike (separate several
+with commas):
+
+```bash
+LUMEN_ALLOWED_HOSTS=lumen.example.com npm start
+```
+
+A station opened to a network with `HOST=0.0.0.0` is reached by its IP address
+without this setting; reaching it by name needs it.
+
 ### Nginx example
 
 ```nginx
 location / {
   proxy_pass http://127.0.0.1:3000;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 }
 
 location /ws {
@@ -1319,7 +1333,7 @@ the same deck content can back more than one channel.
 The operator UI is gated behind **sign-in** (Live outputs stay public, read-only
 mirrors). Accounts, sessions, per-channel roles (`owner` ⊃ `author` ⊃ `viewer`)
 and channel ownership live in `lumen.db` (SQLite). On first run a default
-`admin` / `admin` account is seeded — **change it after signing in.** Multiple
+`admin` / `admin` account is seeded (a random password when `HOST` is reachable from other computers) — **change it after signing in.** Multiple
 operators see **presence** (who's online, who controls each channel) and can
 **take over** a channel with confirmation; the previous controller drops to
 read-only. WebSocket connections are authenticated from the session cookie on

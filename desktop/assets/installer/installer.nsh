@@ -70,3 +70,11 @@ SetFont "Segoe UI" 9
     !insertmacro LUMEN_GUI_INIT "un."
   !endif
 !macroend
+
+; The production engine's Chrome runs its pages in Windows app containers, which
+; may only open files that allow it. Installations inside a user's own folder do
+; not by default. Read access only; without it Lumen runs Chrome unsandboxed.
+!macro customInstall
+  nsExec::ExecToLog '"$SYSDIR\icacls.exe" "$INSTDIR\resources\chromium" /grant "*S-1-15-2-1:(OI)(CI)(RX)" "*S-1-15-2-2:(OI)(CI)(RX)" /Q'
+  Pop $0
+!macroend

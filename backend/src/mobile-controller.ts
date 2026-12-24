@@ -4,7 +4,7 @@ import https from 'node:https';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -189,12 +189,15 @@ export async function createMobileController(options: MobileControllerOptions) {
     const ticket: Ticket = { value: opaque(), expiresAt: timestamp + 5000, revision: state.revision, fingerprint: value.fingerprint };
     device.tickets.set(ticket.value, ticket);
     while (device.tickets.size > 8) device.tickets.delete(device.tickets.keys().next().value!);
-    const main = state.sources.find(source => source.id === state.mainAudioSourceId);
+    // A phone sees only what it was paired to control. The ticket above still covers the
+    // whole station, so a change the phone can't see makes its next action stale too.
+    const { studio, channels, audio } = device.permissions;
+    const main = audio ? state.sources.find(source => source.id === state.mainAudioSourceId) : undefined;
     return { workspaceId: options.workspaceId, serverTime: timestamp, ticket: ticket.value, ticketExpiresAt: ticket.expiresAt, device: publicDevice(device), lease: lease ? { ...lease } : null,
-      production: { revision: state.revision, previewSceneId: state.previewSceneId, programId: state.program?.id ?? null, scenes: state.scenes.map(safeScene), program: state.program ? safeScene(state.program) : null },
+      production: { revision: state.revision, previewSceneId: studio ? state.previewSceneId : null, programId: studio ? state.program?.id ?? null : null, scenes: studio ? state.scenes.map(safeScene) : [], program: studio && state.program ? safeScene(state.program) : null },
       engine: { state: status.state, fps: status.fps, recording: !!status.recording, streaming: ['starting', 'live', 'stopping'].includes(status.broadcast?.state ?? '') },
       mainAudio: main ? { sourceId: main.id, name: main.name, volume: main.audio.volume, muted: main.audio.muted, masterMuted: state.masterMuted, status: status.sources[main.id] ?? 'missing', level: Math.max(0, Math.min(1, status.levels[main.id] ?? status.levels.master ?? 0)) } : null,
-      channels: value.channels.map(channelSnapshot) };
+      channels: channels ? value.channels.map(channelSnapshot) : [] };
   }
   async function execute(device: Device, action: MobileAction, ticket: Ticket, leaseId: string) {
     const permission = action.type.startsWith('channel-') ? 'channels' : action.type === 'main-audio' ? 'audio' : 'studio';
@@ -303,7 +306,7 @@ export async function createMobileController(options: MobileControllerOptions) {
     res.set('Cache-Control', 'private, no-store');
     try { boundary(req, false, !['GET', 'HEAD'].includes(req.method)); const operator = resolveOperator(req.headers.cookie); if (!operator) throw new ProductionError(401, 'Sign in as a station-wide operator to manage phones.'); if (!can(operator.user, '*')) throw new ProductionError(403, 'Station-wide author permission is required to manage phones.'); (req as Request & { mobileOperator?: typeof operator }).mobileOperator = operator; next(); } catch (error) { next(error); }
   });
-  const fixable = new Set<MobileAccessIssue>(['not-set-up', 'address-changed', 'expired', 'damaged']);
+  const fixable = new Set<MobileAccessIssue>(['not-set-up', 'address-changed', 'expired', 'replaced', 'damaged']);
   function management(): MobileManagement {
     prune(); const networks = links();
     return { enabled: networks.length > 0, workspaceId: options.workspaceId,
@@ -376,7 +379,8 @@ export async function createMobileController(options: MobileControllerOptions) {
     res.set('Content-Security-Policy', `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://${req.headers.host}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`);
     next();
   });
-  app.use(express.json({ limit: '8kb', type: 'application/json' }));
+  // No Lumen client compresses a request, and this parser runs before pairing is checked.
+  app.use(express.json({ limit: '8kb', type: 'application/json', inflate: false }));
   app.use('/api', phoneRouter(true));
   app.use('/api/mobile', errors);
   app.get('/remote', (_req, res) => res.sendFile(path.join(options.frontendDir, 'index.html')));
@@ -386,8 +390,22 @@ export async function createMobileController(options: MobileControllerOptions) {
   app.use((_req, res) => res.status(404).end());
   app.use(errors);
   const closeServer = (server: https.Server) => new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
+  // Phones share the live station's process, so a device on the network can't hold open
+  // more than a bounded number of connections, or hold one for long without a request.
+  // The per-address cap leaves room for all sixteen phones behind one hotspot or router.
+  const perAddress = new Map<string, number>();
+  function limitAddress(socket: Socket) {
+    const address = socket.remoteAddress ?? 'unknown', open = perAddress.get(address) ?? 0;
+    if (open >= 128) { socket.destroy(); return; }
+    perAddress.set(address, open + 1);
+    socket.once('close', () => { const left = perAddress.get(address)! - 1; if (left) perAddress.set(address, left); else perAddress.delete(address); });
+  }
   async function listen(host: string) {
-    const server = https.createServer({ key: secure!.key, cert: secure!.cert, minVersion: 'TLSv1.2' }, app);
+    const server = https.createServer({ key: secure!.key, cert: secure!.cert, minVersion: 'TLSv1.2',
+      handshakeTimeout: 10000, headersTimeout: 10000, requestTimeout: 30000, connectionsCheckingInterval: 5000 }, app);
+    server.maxConnections = 256;
+    server.setTimeout(30000); // A client that stops reading. WebSockets clear this and use their own ping.
+    server.prependListener('connection', limitAddress);
     server.on('upgrade', (req, socket, head) => handleUpgrade(req, socket, head, true));
     try {
       await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(gatewayPort, host, () => { server.off('error', reject); resolve(); }); });

@@ -1,18 +1,21 @@
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Duplex } from 'node:stream';
 import { router } from './routes.js';
 import { userFromCookieHeader } from './auth.js';
 import { identityRouter } from './identity-routes.js';
 import { createWorkspaceSettingsRouter } from './workspace-settings.js';
 import { createAccountSettingsRouter } from './account-settings.js';
 import { createMediaRouter } from './media-routes.js';
+import { mediaHeaders } from './media-headers.js';
 import { createMediaDeleteRouter } from './media-delete-routes.js';
 import { initDb } from './db.js';
 import { attachWebSocket } from './ws.js';
-import { attachAgentSocket, createAgentRouter } from './agent-ws.js';
+import { agentAuthorized, attachAgentSocket, createAgentRouter } from './agent-ws.js';
+import { configuredHosts, createRequestGuard } from './request-guard.js';
 import { startVpsBridge } from './vps-bridge.js';
 import { startMediaStatusPoller } from './media-engine.js';
 import { createProduction } from './production.js';
@@ -76,9 +79,26 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   const mobileStation = !explicitMobileGateway() && process.env.LUMEN_DATA_DIR ? stationRemoteAccess(DATA_DIR) : undefined;
   await ensureDirs();
   await migrateNotesChannel(DATA_DIR);
-  initDb(); // identity/ops store (SQLite at DATA_DIR/lumen.db) + seed admin
+  initDb(HOST); // identity/ops store (SQLite at DATA_DIR/lumen.db) + seed admin
   const app = express();
-  app.use(express.json({ limit: '20mb' }));
+  app.disable('x-powered-by');
+  // A listed host name means a reverse proxy: slow password guesses by the
+  // visitor's address, or one guesser would hold up everyone behind the proxy.
+  if (configuredHosts().length) app.set('trust proxy', 'loopback');
+  const configuredRenderer = options.rendererUrl ?? process.env.LUMEN_RENDERER_URL;
+  const localHost = ['0.0.0.0', '::'].includes(HOST) ? '127.0.0.1' : HOST.includes(':') ? `[${HOST}]` : HOST;
+  const localOrigins = [`http://${localHost}:${PORT}`, `http://127.0.0.1:5173`, `http://localhost:5173`];
+  if (configuredRenderer) {
+    const origin = new URL(configuredRenderer);
+    if (['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)) localOrigins.push(origin.origin);
+  }
+  // First, before a body is read: other websites cannot reach the station.
+  const guard = createRequestGuard({ host: HOST, hosts: configuredHosts(), origins: process.env.LUMEN_DISTRIBUTION === '1' ? localOrigins.slice(0, 1) : localOrigins });
+  app.use(guard.middleware);
+  // Only a signed-in editor saves large documents. Nothing here sends compressed
+  // JSON, and refusing it removes a whole class of decompression faults.
+  const smallJson = express.json({ limit: '256kb', inflate: false }), largeJson = express.json({ limit: '20mb', inflate: false });
+  app.use((req, res, next) => (userFromCookieHeader(req.headers.cookie, false) ? largeJson : smallJson)(req, res, next));
   const access = new DistributionAccess(lease.canonical, workspace);
   await access.init();
   cleanup.push(() => access.close());
@@ -116,10 +136,9 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   cleanup.push(() => presentationDocuments.close());
   const agentWss = attachAgentSocket(relay); // capture agents (header-token auth)
   cleanup.push(() => { for (const client of agentWss.clients) client.terminate(); agentWss.close(); });
-  const localHost = ['0.0.0.0', '::'].includes(HOST) ? '127.0.0.1' : HOST.includes(':') ? `[${HOST}]` : HOST;
   const production = await createProduction({
     backendUrl: `http://${localHost}:${PORT}`,
-    configuredUrl: options.rendererUrl ?? process.env.LUMEN_RENDERER_URL,
+    configuredUrl: configuredRenderer,
     development: options.development ?? (process.argv[1]?.endsWith('.ts') ?? false),
   }, worship.sceneCueGates, { ...options.productionDependencies, assertProduction: access.assertProduction, assertInternet: () => connectivity.assertInternet(),
     channels: async () => (await mobileContent()).channels,
@@ -138,12 +157,6 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   cleanup.push(() => dataTransfer.close());
   const dataClear = createDataClearRouter(worship.library, DATA_DIR, relay, production.transfer, worship.dataCleared, notes.store);
   cleanup.push(() => dataClear.close());
-  const localOrigins = [`http://${localHost}:${PORT}`, `http://127.0.0.1:5173`, `http://localhost:5173`];
-  const configuredRenderer = options.rendererUrl ?? process.env.LUMEN_RENDERER_URL;
-  if (configuredRenderer) {
-    const origin = new URL(configuredRenderer);
-    if (['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)) localOrigins.push(origin.origin);
-  }
   let mobileContentCache: { stamp: string; content: Content } | undefined;
   const contentStamp = async () => { const stat = await fs.stat(CONTENT_FILE, { bigint: true }); return `${stat.dev}:${stat.ino}:${stat.mtimeNs}:${stat.size}`; };
   async function mobileContent() {
@@ -183,6 +196,15 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
 
   // Route WebSocket upgrades by path to the right server (both use noServer).
   server.on('upgrade', (req, socket, head) => {
+    // An error on a socket nobody listens to, or a throw here, ends the process.
+    socket.on('error', () => socket.destroy());
+    void upgrade(req, socket, head).catch(error => { console.warn('[lumen] Refused a connection:', (error as Error).message); socket.destroy(); });
+  });
+  async function upgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer) {
+    // Destroy after answering: a half-closed socket would linger and block shutdown.
+    const refuse = (status: number) => socket.end(`HTTP/1.1 ${status} ${http.STATUS_CODES[status]}\r\nConnection: close\r\n\r\n`, () => socket.destroy());
+    const refused = guard.refusal(req, true);
+    if (refused) { refuse(refused.status); return; }
     if (!access.admitted || access.releasing) { socket.destroy(); return; }
     const pathname = (req.url ?? '').split('?')[0];
     if ((pathname === '/worship/listening/stream' || pathname === '/notes/listening/stream') && !access.hasFeature('listen')) { socket.destroy(); return; }
@@ -194,6 +216,8 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
     } else if (pathname === '/ws') {
       relay.wss.handleUpgrade(req, socket, head, (ws) => relay.wss.emit('connection', ws, req));
     } else if (pathname === '/agent') {
+      if (!await agentAuthorized(req)) { refuse(401); return; }
+      if (socket.destroyed || closing) { socket.destroy(); return; }
       agentWss.handleUpgrade(req, socket, head, (ws) => agentWss.emit('connection', ws, req));
     } else if (pathname === '/studio/ws') {
       production.wss.handleUpgrade(req, socket, head, (ws) => production.wss.emit('connection', ws, req));
@@ -202,9 +226,9 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
     } else {
       socket.destroy();
     }
-  });
+  }
 
-  startVpsBridge(relay); // no-op unless LUMEN_VPS_URL is configured
+  cleanup.push(startVpsBridge(relay)); // no-op unless LUMEN_VPS_URL is configured
   cleanup.push(startMediaStatusPoller(relay)); // no-op unless LUMEN_MEDIA_CTRL is configured
 
   app.use('/api', production.router);
@@ -224,6 +248,7 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   // mount (they're reachable only through authenticated /api/staging endpoints).
   app.use('/media/incoming', (_req, res) => res.status(404).end());
 
+  app.use('/media', mediaHeaders);
   // Static media — served with long-lived cache; filenames are timestamped on upload.
   const serveMedia = express.static(MEDIA_DIR, { maxAge: '7d', fallthrough: false });
   app.use('/media', (req, res, next) => {
@@ -241,6 +266,16 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   } catch {
     // dev mode — Vite handles the SPA on its own port
   }
+
+  // Whatever a route did not answer itself. Never send a stack trace or a path.
+  app.use((error: Error & { status?: number; statusCode?: number }, req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) { next(error); return; }
+    const status = error.status ?? error.statusCode ?? 500, known = status >= 400 && status < 500;
+    // Signed-out requests have a small limit, so a large save after a session ends lands here.
+    if (status === 413 && !userFromCookieHeader(req.headers.cookie, false)) { res.status(401).json({ error: 'Your session has ended. Sign in and try again.' }); return; }
+    if (!known) console.error(`[lumen] ${req.method} ${req.path}:`, error);
+    res.status(known ? status : 500).json({ error: status === 413 ? 'This is too large to save.' : status === 404 ? 'Not found.' : known ? 'This request could not be read.' : 'Something went wrong on the station. Please try again.' });
+  });
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -265,6 +300,8 @@ async function main() {
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+  // One forgotten promise must not end a live service. A thrown exception still does.
+  process.on('unhandledRejection', reason => console.error('[lumen] Unhandled rejection:', reason));
   startup = startLumenServer();
   await startup;
 }

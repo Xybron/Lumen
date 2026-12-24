@@ -4,6 +4,7 @@ import { useResizeObserver } from '@vueuse/core';
 import { ArrowUpRight, Download, X, Check, Monitor } from 'lucide-vue-next';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import FacetMark from './FacetMark.vue';
+import ReleaseChecksum from './ReleaseChecksum.vue';
 import { useAccessStore } from '@/stores/access';
 const access = useAccessStore(), details = ref(false), banner = ref<HTMLElement | null>(null);
 const emit = defineEmits<{ height: [number] }>();
@@ -41,6 +42,7 @@ onBeforeUnmount(() => emit('height', 0));
       <ol class="update-details-steps"><li><span>1</span>Finish streaming and recording, then stop the engine.</li><li><span>2</span>Download the installer and quit Lumen.</li><li><span>3</span>Install the new version and reopen your workspace.</li></ol>
       <p class="update-details-safe"><Check :size="15"/>Your notes, media and settings stay on this computer.</p>
       <a class="update-banner-action" :href="update?.release.download_url" target="_blank" rel="noopener noreferrer"><Download :size="16"/>Download Lumen {{ update?.release.version }} <ArrowUpRight :size="15"/></a>
+      <ReleaseChecksum v-if="update" :release="update.release"/>
       <p class="update-details-foot"><Monitor :size="13"/>Manual installation · Opens your browser</p>
     </DialogContent>
   </Dialog>

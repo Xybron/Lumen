@@ -5,6 +5,7 @@ import path from 'node:path';
 import { setPriority, constants as osConstants } from 'node:os';
 import ffmpeg from 'ffmpeg-static';
 import { makeVideoThumb } from './thumbs.js';
+import { VIDEO_INPUT_GUARD } from './clip-media.js';
 
 const activePreparations = new Set<string>(), deletingSources = new Set<string>();
 export class MediaVideoBusyError extends Error {}
@@ -41,7 +42,7 @@ async function convertPresentationVideo(source: string, keepOriginal: boolean): 
   const target = source.replace(/\.mov$/i, '.mp4');
   const pending = `${target}.${randomUUID()}.partial`;
   const args = [
-    '-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-threads', '2', '-i', source,
+    '-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-threads', '2', ...VIDEO_INPUT_GUARD, '-i', source,
     '-map', '0:v:0', '-map', '0:a:0?',
     '-vf', "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p",
     '-r', '30', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-threads', '2',
@@ -50,7 +51,7 @@ async function convertPresentationVideo(source: string, keepOriginal: boolean): 
   ];
   try {
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(ffmpegPath, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+      const child = spawn(ffmpegPath, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
       if (child.pid) try { setPriority(child.pid, osConstants.priority.PRIORITY_BELOW_NORMAL); } catch { /* Best effort on this OS. */ }
       let diagnostics = '';
       child.stderr.on('data', chunk => { if (diagnostics.length < 4096) diagnostics += String(chunk).slice(0, 4096 - diagnostics.length); });

@@ -34,8 +34,10 @@ continuing. The first installation needs internet access for packages and the
 bundled FFmpeg binary; the core local app does not require a cloud account.
 
 Open **http://127.0.0.1:3000/studio** in Chrome. Keep the PowerShell window open.
-For this new station, sign in with **admin / admin** and change its password in
-**Team & roles**. Click **Start engine** in Studio.
+The PowerShell window shows the first username and password for this new
+station. Sign in with them and change that password in **Team & roles** before
+doing anything else; never keep the starting password. Then click
+**Start engine** in Studio.
 
 The data-folder setting creates a separate test station under
 `%LOCALAPPDATA%\Lumen\church-test`, outside the Git checkout. It starts with

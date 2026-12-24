@@ -73,3 +73,13 @@ test('the server is told when a token continues a running session',async()=>{
   assert.equal((await post({...proof,continue:'yes'})).status,400,'only a true/false flag is accepted');
   seen.length=0;assert.equal((await post(proof)).status,200);assert.deepEqual(seen,[[false,false],[true,false]]);
 });
+test('the database sets the plan\'s provider key and shortens a session in its grace period',async()=>{
+  const start=async(reservation:object)=>{
+    const keys:unknown[]=[];let sent=0;
+    const handler=createListeningHandler({key:plan=>{keys.push(plan);return 'k';},authorize:async()=>({available:true,...reservation}),fetch:async(_url,init)=>{sent=JSON.parse(String(init?.body)).max_session_duration_seconds;return Response.json({token:'t'});}});
+    const body=await(await handler(request('token'))).json();assert.equal(body.maxSessionSeconds,sent);return [keys[0],sent];
+  };
+  assert.deepEqual(await start({plan:'free',maxSessionSeconds:1200}),['free',1200]);
+  assert.deepEqual(await start({}),[undefined,10800],'a database without the limits migration');
+  for(const maxSessionSeconds of [0,59,99999,1.5,null])assert.equal((await start({maxSessionSeconds}))[1],10800);
+});

@@ -9,6 +9,7 @@ import type { ProFeature, ProTimeGrant } from '../../shared/distribution.js';
 // renewal, so a lost or repeated report never loses or double-counts time.
 export const TICK_MS = 15_000;
 const REMOTE_ACTIVE_MS = 60_000; // A phone that checked in this recently is in use.
+const LISTEN_RECENT_MS = 10 * 60_000; // Listening that dropped this recently may start again in the grace period.
 const REMOTE_RECENT_MS = 30 * 60_000; // ...and this recently is part of a running service.
 const countersSchema = z.object({
   deviceId: z.string().max(100), proMs: z.number().finite().nonnegative(), cloudMs: z.number().finite().nonnegative(),
@@ -21,6 +22,7 @@ export class ProTimeMeter {
   private counters: Counters = { deviceId: '', proMs: 0, cloudMs: 0, reportedProMs: 0, overtimeSince: null };
   private probes: ProTimeProbes = { listening: () => false, cloudStreams: () => 0 };
   private remoteSeenAt = 0;
+  private listenedAt = -Infinity;
   private lastTick: number;
   private wasActive = false;
   private writes: Promise<void> = Promise.resolve();
@@ -45,7 +47,7 @@ export class ProTimeMeter {
     return Math.floor(grant.allowanceSeconds - grant.usedSeconds - unreported);
   }
   private running(feature: ProFeature) {
-    return feature === 'listen' ? this.probes.listening() : feature === 'remote' ? this.remoteWithin(REMOTE_RECENT_MS) : false;
+    return feature === 'listen' ? this.probes.listening() || this.now() - this.listenedAt < LISTEN_RECENT_MS : feature === 'remote' ? this.remoteWithin(REMOTE_RECENT_MS) : false;
   }
   /** Grace started when time ran out while a Pro feature was running. Once it ends it is over until more time is added. */
   graceEndsAt(grant: ProTimeGrant) { return this.counters.overtimeSince === null ? null : this.counters.overtimeSince + grant.graceSeconds * 1000; }
@@ -61,6 +63,7 @@ export class ProTimeMeter {
   tick(grant: ProTimeGrant | null | undefined) {
     const now = this.now(), elapsed = Math.min(Math.max(now - this.lastTick, 0), 2 * TICK_MS), active = this.active();
     this.lastTick = now;
+    if (this.probes.listening()) this.listenedAt = now;
     let changed = false;
     if (active && elapsed > 0) { this.counters.proMs += elapsed; this.counters.cloudMs += elapsed * Math.min(Math.max(this.probes.cloudStreams(), 0), 4); changed = true; }
     if (grant) {

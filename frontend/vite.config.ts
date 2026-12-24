@@ -27,8 +27,9 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': backendOrigin,
-      '/media': backendOrigin,
+      // Keep the page's own Host: the station compares it with Origin.
+      '/api': { target: backendOrigin, changeOrigin: false },
+      '/media': { target: backendOrigin, changeOrigin: false },
       '/ws': { target: backendSocket, ws: true },
       '/worship/listening/stream': {target:backendSocket,ws:true},
       '/notes/listening/stream': {target:backendSocket,ws:true},

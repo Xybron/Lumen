@@ -5,6 +5,7 @@ import type { ConnectionOptions, TLSSocket } from 'node:tls';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
+import { launchChromium } from './sandboxed-chromium.js';
 import { z } from 'zod';
 import { DATA_DIR } from './paths.js';
 import { parseCookie, readSession, requireSession, userCan } from './auth.js';
@@ -222,7 +223,7 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
       try {
         startup.phase = 'launching';
         rendererHealth.transition('stage', startup.phase);
-        browser = await chromium.launch({ executablePath: await findChromium(), headless: true,
+        browser = await launchChromium({ executablePath: await findChromium(), headless: true,
           // The managed station has no microphone permission. Obfuscating its
           // host ICE candidates with mDNS can leave same-machine/LAN outputs
           // unable to resolve any route (especially headless Chrome on macOS).

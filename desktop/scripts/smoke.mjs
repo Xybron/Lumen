@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { prepareSourceSmokeRuntime } from './source-smoke-runtime.mjs';
 import { outputDiagnosticSummary } from './output-diagnostic-summary.mjs';
+import { appFuses, inspectableApp } from './inspectable-app.mjs';
 import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -34,6 +35,11 @@ if (!appArg) throw new Error('Usage: node desktop/scripts/smoke.mjs [--app <pack
 let executablePath = path.resolve(appArg);
 if (executablePath.endsWith('.app')) executablePath = path.join(executablePath, sourceMode ? 'Contents/MacOS/Electron' : 'Contents/MacOS/Lumen');
 await fs.access(executablePath);
+if (!sourceMode) {
+  assert.deepEqual(await appFuses(executablePath), { runAsNode: false, enableCookieEncryption: false, enableNodeOptionsEnvironmentVariable: false,
+    enableNodeCliInspectArguments: false, enableEmbeddedAsarIntegrityValidation: true, onlyLoadAppFromAsar: true }, 'The packaged app keeps its protections');
+  executablePath = await inspectableApp(executablePath);
+}
 const sourceRuntime = sourceMode ? await prepareSourceSmokeRuntime(root) : null;
 const resources = sourceRuntime?.resources ?? (process.platform === 'darwin'
   ? path.resolve(executablePath, '../../Resources')
@@ -207,7 +213,7 @@ async function probeListening() {
   });
   const whisper = resource(manifest.whisperRelativePath);
   const vadArgs=manifest.vadRelativePath?['--vad','--vad-model',resource(manifest.vadRelativePath)]:[];
-  const child = spawn(whisper, ['--host', '127.0.0.1', '--port', String(port), '-m', resource(manifest.modelRelativePath), '-t', '2', '--max-context', '0',...vadArgs], { env: environment, cwd: path.dirname(whisper), stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(whisper, ['--host', '127.0.0.1', '--port', String(port), '--request-path', '/smoke', '-m', resource(manifest.modelRelativePath), '-t', '2', '--max-context', '0',...vadArgs], { env: environment, cwd: path.dirname(whisper), stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '', failure;
   child.stdout.on('data', data => { output += data; }); child.stderr.on('data', data => { output += data; });
   child.on('error', error => { failure = error; });
@@ -215,9 +221,14 @@ async function probeListening() {
   try {
     const health = await until(async () => {
       if (failure || child.exitCode !== null) return { error: failure || new Error(`Bundled Whisper exited ${child.exitCode}: ${output.slice(-4000)}`) };
-      return (await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1500) })).ok ? { ready: true } : false;
+      return (await fetch(`http://127.0.0.1:${port}/smoke/health`, { signal: AbortSignal.timeout(1500) })).ok ? { ready: true } : false;
     }, 'bundled Whisper model warmup', 90000);
     if (health.error) throw health.error;
+    const answer = await fetch(`http://127.0.0.1:${port}/smoke/health`);
+    assert.equal(answer.headers.get('access-control-allow-origin'), null, 'Web pages cannot read the speech server');
+    assert.equal((await fetch(`http://127.0.0.1:${port}/health`)).status, 404, 'The speech server answers only on its request path');
+    const load = new FormData(); load.append('model', 'missing-model');
+    assert.equal((await fetch(`http://127.0.0.1:${port}/smoke/load`, { method: 'POST', body: load })).status, 404, 'The bundled speech server has no model-loading route');
     pass('Bundled Whisper loads the default model and answers its local health check without a microphone');
   } finally {
     if (child.exitCode === null) child.kill('SIGTERM');

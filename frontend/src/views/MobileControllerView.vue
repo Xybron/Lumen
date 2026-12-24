@@ -19,6 +19,8 @@ const code = ref(''), deviceName = ref(''), pairingFromLink = ref(false);
 const fragment = new URLSearchParams(location.hash.slice(1));
 if (fragment.has('pair')) { code.value = fragment.get('pair') ?? ''; pairingFromLink.value = true; history.replaceState(history.state, '', location.pathname + location.search); }
 const permissions = computed(() => snapshot.value?.device.permissions ?? session.value?.device?.permissions);
+// Open on something this device may use.
+watch(permissions, (value, before) => { if (value && !before && !value.studio && tab.value === 'live') tab.value = value.channels ? 'channels' : value.audio ? 'audio' : 'live'; }, { immediate: true });
 const main = computed(() => snapshot.value?.mainAudio ?? null), volume = ref(100);
 let volumeSource: string | null = null;
 const mainIssue = computed(() => !main.value ? 'No Main audio selected' : main.value.masterMuted ? 'Output muted in Studio' : main.value.muted ? 'Main muted' : ['missing', 'error', 'disconnected'].includes(main.value.status) ? 'Input disconnected' : main.value.status === 'ready' ? 'Input ready' : 'Waiting for input');
@@ -83,7 +85,7 @@ onBeforeUnmount(() => { for (const el of headElements) el.remove(); document.tit
             </div>
             <div v-if="main.masterMuted" class="mobile-permission-note"><VolumeX :size="17" />The output is muted in Studio. Unmuting Main will not override the output mute.</div>
           </article>
-          <div v-else class="mobile-empty mobile-empty-audio"><EmptyStateIcon subject="audio" /><h2>No Main input selected</h2><p>Set Main audio in Studio’s Audio mixer. This device will never choose an input automatically.</p></div>
+          <div v-else-if="permissions?.audio" class="mobile-empty mobile-empty-audio"><EmptyStateIcon subject="audio" /><h2>No Main input selected</h2><p>Set Main audio in Studio’s Audio mixer. This device will never choose an input automatically.</p></div>
         </section>
       </main>
       <nav class="mobile-bottom-nav" aria-label="Remote controls"><button v-for="item in ([{ id: 'live', label: 'Multiview', icon: Layers }, { id: 'channels', label: 'Channels', icon: BookOpen }, { id: 'audio', label: 'Audio', icon: Volume2 }] as const)" :key="item.id" :class="{ selected: tab === item.id }" :aria-current="tab === item.id ? 'page' : undefined" @click="tab = item.id"><component :is="item.icon" :size="19" /><span>{{ item.label }}</span></button></nav>

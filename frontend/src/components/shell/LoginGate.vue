@@ -6,6 +6,7 @@ import { ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-vue-next';
 import { useAccessStore } from '@/stores/access';
 import { useIdentityStore } from '@/stores/identity';
 import { Notice } from '@/components/ui/notice';
+import { ApiError } from '@/lib/api';
 
 const identity = useIdentityStore(), access = useAccessStore();
 
@@ -22,7 +23,7 @@ async function submit() {
   try {
     await identity.login(username.value.trim(), password.value);
   } catch (e) {
-    error.value = /401/.test((e as Error).message) ? 'Invalid username or password.' : 'Could not reach the station.';
+    error.value = e instanceof ApiError ? (e.status === 401 ? 'Invalid username or password.' : e.message) : 'Could not reach the station.';
   } finally {
     busy.value = false;
   }

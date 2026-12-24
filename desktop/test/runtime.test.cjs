@@ -22,8 +22,8 @@ test('desktop permissions and windows stay on the exact station origin', () => {
 });
 
 test('bundled backend cannot inherit development stations, services or Node injection', () => {
-  const env = childEnvironment({ PATH: 'safe-path', HOME: '/user', LUMEN_DATA_DIR: '/development', LUMEN_TEAM_ENABLED: 'true', VPS_TOKEN: 'private', MEDIA_ENGINE_URL: 'remote', NODE_OPTIONS: '--require bad', NODE_PATH: '/foreign', ELECTRON_RUN_AS_NODE: '1' }, { LUMEN_DATA_DIR: '/desktop', PORT: '43117' });
-  assert.deepEqual(env, { PATH: 'safe-path', HOME: '/user', LUMEN_DATA_DIR: '/desktop', PORT: '43117' });
+  const env = childEnvironment({ PATH: 'safe-path', HOME: '/user', LUMEN_DATA_DIR: '/development', LUMEN_TEAM_ENABLED: 'true', VPS_TOKEN: 'private', MEDIA_ENGINE_URL: 'remote', NODE_OPTIONS: '--require bad', NODE_PATH: '/foreign', ELECTRON_RUN_AS_NODE: '1', NODE_TLS_REJECT_UNAUTHORIZED: '0', DYLD_INSERT_LIBRARIES: '/foreign.dylib', DYLD_LIBRARY_PATH: '/foreign', NODE_EXTRA_CA_CERTS: '/church/proxy.pem' }, { LUMEN_DATA_DIR: '/desktop', PORT: '43117' });
+  assert.deepEqual(env, { PATH: 'safe-path', HOME: '/user', NODE_EXTRA_CA_CERTS: '/church/proxy.pem', LUMEN_DATA_DIR: '/desktop', PORT: '43117' });
 });
 
 test('manifest paths reject absolute paths and traversal on either platform', () => {

@@ -8,7 +8,8 @@ import { z } from 'zod';
 import { distribution, licensePlan, proFeatures, type ProFeature, type AccessStatus, type LicenseGrant, type SignedDocument } from '../../shared/distribution.js';
 import { ProTimeMeter, TICK_MS, type ProTimeProbes } from './pro-time.js';
 import { readSigned, releasePolicy, verifyLicense } from './distribution-policy.js';
-import { createUser, login, readSession, parseCookie, SESSION_COOKIE, SESSION_TTL_MS, updatePassword } from './auth.js';
+import { insertUser, openSession, readSession, parseCookie, resetPassword, restrictSessionsTo, SESSION_COOKIE, SESSION_TTL_MS, storePassword } from './auth.js';
+import { hashPasswordAsync } from './pw.js';
 import { WorkspaceSettingsStore } from './workspace-settings.js';
 import type { StationWorkspace } from '../../shared/workspace.js';
 import { getDb } from './db.js';
@@ -121,6 +122,9 @@ export class DistributionAccess {
       this.state = { deviceId: randomUUID(), secret: randomBytes(32).toString('hex'), complete: false, lastSeen: 0 };
       await this.save();
     }
+    // The owner's account is the only one here, even when an older version left
+    // others behind, such as admin / admin.
+    restrictSessionsTo(this.state.localUserId ?? null);
     await this.meter.load(this.state.deviceId);
     this.timer = setInterval(() => {
       const task = this.queue.then(async () => { await this.checking; if (!this.state.releasePending) await this.check(); });
@@ -198,7 +202,7 @@ export class DistributionAccess {
       if (this.state.releasePending) return res.status(409).json({ error: 'This computer is being released. Finish the release before making changes.' });
       // Preparation, notes and file export remain available. These endpoints drive
       // outputs or start listeners that can publish; enforce at the server boundary.
-      const production = /^\/(studio\/(engine\/start|command|output-delivery)|broadcast\/(start|destinations)|recordings$|streams|egress|worship\/.*(command|listening)|notes\/.*listening|timers.*(start|command|present)|mobile)/.test(req.path);
+      const production = /^\/(studio\/(engine\/start|command|output-delivery)|broadcast\/(start|destinations)|recordings$|streams|egress|worship\/.*(command|listening)|notes\/.*listening|timers.*(start|command|present)|mobile)/.test(routePath);
       if (production && !this.productionAllowed) return res.status(426).json({ error: 'Install the required update before starting production. Notes and media remain available.' });
       this.operations++;
       let finished = false;
@@ -382,10 +386,7 @@ export class DistributionAccess {
           // Keep offline credentials in sync without changing station ownership,
           // content or its license. Recovery never admits a production session.
           if (this.state.localUserId && this.state.ownerId === recovery.ownerId) {
-            getDb().transaction(() => {
-              updatePassword(this.state.localUserId!, password);
-              getDb().prepare('DELETE FROM sessions WHERE user_id = ?').run(this.state.localUserId);
-            })();
+            await resetPassword(this.state.localUserId, password);
           }
           this.clearRecovery(res); this.tokens.clear(); this.admitted = false; this.productionAdmitted = false; this.released();
           res.clearCookie(SESSION_COOKIE, { path: '/' });
@@ -409,10 +410,12 @@ export class DistributionAccess {
       const { workspace, otherComputer } = await this.remote('workspace', { deviceId: this.state.deviceId }, auth.access_token);
       this.otherComputer = otherComputer || null;
       let local = getDb().prepare('SELECT id FROM users WHERE username = ?').get(email) as { id: string } | undefined;
-      if (!local) local = createUser(email, email.split('@')[0], password, true) ?? undefined;
+      const record = await hashPasswordAsync(password);
+      if (!local) local = insertUser(email, email.split('@')[0], record, true) ?? undefined;
       if (!local) throw new AccessError('Could not create the local account.', 500);
-      updatePassword(local.id, password);
-      const session = login(email,password)!;
+      storePassword(local.id, record);
+      restrictSessionsTo(local.id);
+      const session = openSession(local.id);
       this.state.ownerId = auth.user.id; this.state.email = email; this.state.localUserId = local.id;
       this.pendingWorkspace = workspace; this.tokens.clear(); this.tokens.set(session.sessionId, auth.access_token);
       this.clearRecovery(res);

@@ -8,6 +8,17 @@ module.exports = {
   directories: { output: 'dist', buildResources: 'build' },
   files: ['app/**/*.cjs', 'app/**/*.js', 'app/**/*.html', 'app/**/*.css', 'package.json'],
   asar: true,
+  // Other programs must not be able to run their own code as Lumen and borrow
+  // its camera, microphone and screen permissions. electron-builder sets these
+  // after afterPack and before signing. Checks that drive the packaged app use
+  // scripts/inspectable-app.mjs, because the inspector is off here.
+  electronFuses: {
+    runAsNode: false,
+    enableNodeOptionsEnvironmentVariable: false,
+    enableNodeCliInspectArguments: false,
+    enableEmbeddedAsarIntegrityValidation: true,
+    onlyLoadAppFromAsar: true,
+  },
   npmRebuild: false,
   nodeGypRebuild: false,
   afterPack: require('./scripts/bundle-virtual-devices.cjs'),

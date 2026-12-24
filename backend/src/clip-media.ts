@@ -6,6 +6,9 @@ import type { ClipExportOptions, ClipFormat, ClipSettings } from '../../shared/c
 
 export const MAX_CLIP_MS = 2 * 60 * 60 * 1000;
 export const MAX_EXPORT_BYTES = 2 * 1024 * 1024 * 1024;
+/** Goes before -i for any stored video. FFmpeg goes by a file's bytes, so without
+ * this a playlist named .mp4 could make it open other files on the computer. */
+export const VIDEO_INPUT_GUARD = ['-protocol_whitelist', 'file,pipe', '-format_whitelist', 'mov,matroska,webm'];
 export const CLIP_SIZES = {
   '16:9': [1920, 1080], '9:16': [1080, 1920], '1:1': [1080, 1080],
 } as const;
@@ -68,7 +71,7 @@ export function exportArguments(input: string, output: string, settings: ClipSet
   const profile = clipExportProfile(options), workers = String(Math.max(1, Math.round(threads)));
   const args = [
     '-hide_banner', '-nostdin', '-y', '-threads', workers,
-    '-ss', (settings.inMs / 1000).toFixed(3), '-i', input,
+    ...VIDEO_INPUT_GUARD, '-ss', (settings.inMs / 1000).toFixed(3), '-i', input,
   ];
   if (!profile.video && !hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo');
   args.push('-t', ((settings.outMs - settings.inMs) / 1000).toFixed(3));
@@ -114,7 +117,7 @@ export interface MediaProcess {
 // arbitrary commands, unbounded output capture or detached child processes.
 export function runClipMedia(args: string[], timeoutMs: number, onProgress?: (microseconds: number) => void): MediaProcess {
   if (!ffmpeg) throw new Error('FFmpeg is unavailable on this station.');
-  const process = spawn(ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  const process = spawn(ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   if (process.pid) {
     try { setPriority(process.pid, 15); } catch { /* Best effort on platforms without process priorities. */ }
   }

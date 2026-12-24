@@ -1,6 +1,6 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { getDb } from './db.js';
-import { hashPassword, verifyPassword } from './pw.js';
+import { hashPassword, verifyPasswordAsync } from './pw.js';
 
 // Capture-agent registry over SQLite (operational state, never in content.json).
 // Tokens are hashed like user passwords (pw.ts). Mirrors the presence/ownership
@@ -36,11 +36,30 @@ export function createAgent(name: string): { id: string; token: string } {
   return { id, token };
 }
 
-export function verifyAgentToken(id: string, token: string): boolean {
+// Digests of tokens already proven. An agent's ID is not secret, so guesses at its
+// token must stay cheap to refuse: a known agent never costs a slow hash again.
+const proven = new Map<string, Buffer>(), checking = new Set<string>();
+const MAX_CHECKING = 4;
+
+export async function verifyAgentToken(id: string, token: string): Promise<boolean> {
   const row = getDb().prepare('SELECT token_hash, token_salt FROM capture_agents WHERE id = ?').get(id) as
     | { token_hash: string; token_salt: string }
     | undefined;
-  return !!row && verifyPassword(token, row.token_hash, row.token_salt);
+  if (!row) { proven.delete(id); return false; }
+  const digest = createHash('sha256').update(token).digest(), known = proven.get(id);
+  if (known) return timingSafeEqual(known, digest);
+  // The real agent retries by itself when a guess was being checked.
+  if (checking.has(id) || checking.size >= MAX_CHECKING) return false;
+  checking.add(id);
+  try {
+    const valid = await verifyPasswordAsync(token, { hash: row.token_hash, salt: row.token_salt });
+    if (valid) proven.set(id, digest);
+    return valid;
+  } finally { checking.delete(id); }
+}
+
+export function agentExists(id: string): boolean {
+  return !!getDb().prepare('SELECT 1 FROM capture_agents WHERE id = ?').get(id);
 }
 
 export function setAgentMeta(agentId: string, platform?: string, version?: string) {

@@ -291,6 +291,8 @@ try {
   pass('Scripture, lyrics and presentation controls update only their channel; preparation never publishes automatically.');
   phase = 'Main audio only';
   await page.getByRole('navigation', { name: 'Remote controls' }).getByRole('button', { name: 'Audio', exact: true }).click();
+  // The station refuses a tap based on an older state, and the slide page above may just have changed it.
+  await page.waitForTimeout(2500);
   await page.getByRole('button', { name: 'Mute Main', exact: true }).click();
   await until(async () => (await get()).sources.find(source => source.id === 'main').audio.muted, 'mute existing Main');
   await page.getByRole('button', { name: 'Unmute Main', exact: true }).click();
@@ -331,6 +333,17 @@ try {
   await until(async () => await page.getByRole('button', { name: 'Cut', exact: true }).isDisabled(), 'another phone takeover disables old controller');
   const restricted = await phone2.request.get(`${mobile}/api/mobile/state`).then(response => response.json()); privateValues.add(restricted.ticket);
   assert.equal((await phone2.request.post(`${mobile}/api/mobile/control`, { headers: { Origin: mobile }, data: { ticket: restricted.ticket, leaseId: restricted.lease.id, action: { type: 'take', transition: 'cut' } } })).status(), 403);
+  // An audio-only phone receives no scene or channel content, and each view says why it is empty.
+  assert.deepEqual([restricted.production.scenes, restricted.production.program, restricted.channels], [[], null, []]);
+  const audioPage = await phone2.newPage(); await audioPage.goto(`${mobile}/remote`);
+  // It opens on the one page it may use.
+  await audioPage.getByRole('meter', { name: 'Main audio signal level' }).waitFor();
+  await audioPage.getByRole('button', { name: 'Multiview', exact: true }).click();
+  await audioPage.getByText('Scene access is not enabled. The station operator can enable it when pairing this device.', { exact: true }).waitFor();
+  await audioPage.screenshot({ path: path.join(owned, 'remote-audio-only.png') });
+  await audioPage.getByRole('button', { name: 'Channels', exact: true }).click(); await audioPage.getByText('Channel access is not enabled', { exact: true }).waitFor();
+  await audioPage.getByRole('button', { name: 'Audio', exact: true }).click(); await audioPage.getByRole('meter', { name: 'Main audio signal level' }).waitFor();
+  await audioPage.close();
   const session = await phone.request.get(`${mobile}/api/mobile/session`).then(response => response.json());
   assert.equal((await request.delete(`${base}/api/mobile/manage/devices/${session.device.id}`, { headers: { Origin: base } })).status(), 200);
   await page.getByRole('button', { name: 'Pair this device', exact: true }).waitFor();

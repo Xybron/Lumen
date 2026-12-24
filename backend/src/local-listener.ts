@@ -4,6 +4,7 @@ import net from 'node:net';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { DATA_DIR } from './paths.js';
 import { ProductionError } from './production-store.js';
+import { speechServerPath } from './speech-server.js';
 import { LISTENING_MODELS, listeningModel } from '../../shared/listening-models.js';
 import { LISTENING_VAD_MODEL } from '../../shared/listening-vad.js';
 import type { ListeningStatus } from '../../shared/worship.js';
@@ -18,6 +19,7 @@ export class LocalListener {
   private switching=false;
   private busy = false;
   private port = 0;
+  private requestPath='';
   private closed = false;
   private state: ListeningStatus['state'] = 'stopped';
   private speechDetection:'neural'|'energy'='energy';
@@ -84,6 +86,7 @@ export class LocalListener {
       if (status.state==='unavailable') throw new ProductionError(503,status.error!);
       this.state='starting'; this.error=undefined;
       this.port=await new Promise<number>((resolve,reject)=>{ const server=net.createServer(); server.once('error',reject); server.listen(0,'127.0.0.1',()=>{ const port=(server.address() as net.AddressInfo).port; server.close(()=>resolve(port)); }); });
+      const secret=await speechServerPath(this.executable);this.requestPath=secret.prefix;
       let log='';
       // Disable prompt/history conditioning. On weak input a Bible-book prompt
       // can be echoed as invented speech; reference matching happens only after
@@ -95,14 +98,14 @@ export class LocalListener {
       // but regressed Base on the reviewed mixed-audio development corpus.
       // Live listening stays on the processor (-ng) so the GPU is left to live
       // video; the Mac engine's GPU support is used by idle clip transcription.
-      const child=spawn(this.executable,['--host','127.0.0.1','--port',String(this.port),'-m',this.modelPath(),'-t','4','-ng','--max-context',String(decoder.maxContext),'--beam-size',String(decoder.beamSize),'--no-fallback',...((path.basename(this.modelPath())===listeningModel('large-v3-turbo-q5_0')!.filename?decoder.turboSuppressNonSpeechTokens:decoder.suppressNonSpeechTokens)?['--suppress-nst']:[]),...vadArgs],{stdio:['ignore','ignore','pipe']});
+      const child=spawn(this.executable,['--host','127.0.0.1','--port',String(this.port),...secret.args,'-m',this.modelPath(),'-t','4','-ng','--max-context',String(decoder.maxContext),'--beam-size',String(decoder.beamSize),'--no-fallback',...((path.basename(this.modelPath())===listeningModel('large-v3-turbo-q5_0')!.filename?decoder.turboSuppressNonSpeechTokens:decoder.suppressNonSpeechTokens)?['--suppress-nst']:[]),...vadArgs],{stdio:['ignore','ignore','pipe']});
       this.child=child;
       child.stderr?.on('data',b=>{log=(log+b).slice(-3000);});
       child.on('error',error=>{if(this.child===child){this.error=error.message;this.state='error';}});
       child.on('exit',code=>{if(!this.closed&&this.child===child){this.state='error';this.error=`Local speech worker stopped (exit ${code}). Check the station log and model installation.`;console.warn('[listening]',log);}});
       const deadline=Date.now()+90000;
       while (Date.now()<deadline && !this.closed && (this.state as ListeningStatus['state'])!=='error') {
-        try { const response=await fetch(`http://127.0.0.1:${this.port}/health`,{signal:AbortSignal.timeout(1500)}); if (response.ok) { this.state='ready';return; } } catch { /* warming model */ }
+        try { const response=await fetch(`http://127.0.0.1:${this.port}${this.requestPath}/health`,{signal:AbortSignal.timeout(1500)}); if (response.ok) { this.state='ready';return; } } catch { /* warming model */ }
         await new Promise(resolve=>setTimeout(resolve,400));
       }
       child.kill('SIGTERM'); this.state='error';
@@ -137,7 +140,7 @@ export class LocalListener {
         form.append('prompt','');
         // Worker request parameters persist: reset VAD on every pass.
         form.append('vad',String(useVad));
-        const response=await fetch(`http://127.0.0.1:${this.port}/inference`,{method:'POST',body:form,signal:AbortSignal.timeout(Math.max(1,Math.ceil(30000-(performance.now()-start))))});
+        const response=await fetch(`http://127.0.0.1:${this.port}${this.requestPath}/inference`,{method:'POST',body:form,signal:AbortSignal.timeout(Math.max(1,Math.ceil(30000-(performance.now()-start))))});
         if (!response.ok) throw new ProductionError(502,'Local speech recognition failed. Manual search is still available.');
         const result=await response.json() as WorkerResult;
         return analyzeLocalRecognition(result);

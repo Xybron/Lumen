@@ -7,12 +7,12 @@ import fs from 'node:fs/promises';
 import { isIPv4 } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { issueAuthority, issueServerCertificate } from './local-certificates.js';
+import { issueAuthority, issueServerCertificate, localNetworksOnly } from './local-certificates.js';
 import { ProductionError } from './production-store.js';
 
 export const REMOTE_PORT = 4433;
 const DAY = 86400000, RENEW_BEFORE = 30 * DAY;
-export type RemoteAccessIssue = 'not-set-up' | 'no-network' | 'address-changed' | 'expired' | 'damaged';
+export type RemoteAccessIssue = 'not-set-up' | 'no-network' | 'address-changed' | 'expired' | 'replaced' | 'damaged';
 export interface RemoteNetwork { address: string; hotspot: boolean }
 export type StationRemote =
   | { status: 'ready'; port: number; networks: RemoteNetwork[]; key: Buffer; cert: Buffer; fingerprint: string }
@@ -71,7 +71,7 @@ async function setAside(file: string, stamp: string) {
 
 async function authorityIn(tls: string, now: number, margin = 0) {
   const pem = await readPrivate(path.join(tls, files.ca)), key = createPrivateKey(await readPrivate(path.join(tls, files.caKey))), certificate = new X509Certificate(pem);
-  if (!certificate.ca || !certificate.checkPrivateKey(key)) return null;
+  if (!certificate.ca || !certificate.checkPrivateKey(key) || !localNetworksOnly(certificate)) return null;
   return Date.parse(certificate.validTo) - now > margin ? { pem, key, certificate } : null;
 }
 async function serverCertificate(tls: string, authority: X509Certificate, networks: RemoteNetwork[], now: number) {
@@ -95,6 +95,9 @@ async function loadApp(config: Record<string, unknown>, directory: string, inter
   const tls = path.join(directory, 'tls');
   if (!validPort(config.port) || (Object.keys(files) as (keyof typeof files)[]).some(field => config[field] !== path.join(tls, files[field]))) return off('damaged');
   const ca = new X509Certificate(await readPrivate(path.join(tls, files.ca)));
+  // An authority from before the local-network limit is no longer used:
+  // turning phone access on again replaces it, and each phone trusts the new one once.
+  if (!localNetworksOnly(ca)) return off('replaced');
   if (Date.parse(ca.validTo) <= now) return off('expired');
   const authority = await authorityIn(tls, now);
   if (!authority) return off('damaged');
@@ -112,6 +115,7 @@ async function loadScript(config: Record<string, unknown>, directory: string, in
   const key = await readPrivate(path.join(directory, 'tls', files.key)), cert = await readPrivate(path.join(directory, 'tls', files.cert));
   const ca = new X509Certificate(await readPrivate(path.join(directory, 'tls', files.ca))), certificate = new X509Certificate(cert);
   if (!certificate.checkPrivateKey(createPrivateKey(key)) || !certificate.verify(ca.publicKey) || !certificate.checkIP(address)) return off('damaged');
+  if (!localNetworksOnly(ca)) return off('replaced');
   if (Date.parse(certificate.validTo) <= now || Date.parse(ca.validTo) <= now) return off('expired');
   const entry = Object.entries(interfaces).flatMap(([name, entries]) => (entries ?? []).filter(ipv4).map(value => ({ name, address: value.address }))).find(value => value.address === address);
   if (!entry) return off(privateNetworks(interfaces).length ? 'address-changed' : 'no-network');
@@ -140,7 +144,9 @@ export async function loadStationRemote(station: string, options: StationRemoteO
 
 /** Turn phone access on, or repair it. Reuses a working authority so phones
  * that already trust this computer keep working; anything replaced is renamed,
- * never deleted. */
+ * except the key of an authority without the local-network limit. Lumen never
+ * uses that key again, and whoever reads it could pose as any website to a phone
+ * that still trusts it, so it is removed. */
 export async function setupStationRemote(station: string, options: StationRemoteOptions = {}): Promise<StationRemote> {
   const interfaces = options.interfaces ?? os.networkInterfaces(), now = options.now ?? Date.now();
   if (!privateNetworks(interfaces).length) throw new ProductionError(409, 'Connect this computer to a network or turn on its hotspot, then try again.');
@@ -148,6 +154,8 @@ export async function setupStationRemote(station: string, options: StationRemote
   const stamp = new Date(now).toISOString().replace(/[:.]/g, '-');
   await privateDirectory(directory); await privateDirectory(tls);
   if (!await authorityIn(tls, now, RENEW_BEFORE).catch(() => null)) {
+    const old = await readPrivate(path.join(tls, files.ca)).then(pem => new X509Certificate(pem)).catch(() => null);
+    if (old && !localNetworksOnly(old)) await fs.rm(path.join(tls, files.caKey), { force: true });
     for (const name of [files.ca, files.caKey]) await setAside(path.join(tls, name), stamp);
     const computer = (options.hostname ?? os.hostname()).split('.')[0].replace(/[^\w -]/g, '').slice(0, 32);
     const authority = issueAuthority({ name: computer ? `Lumen Local Mobile CA (${computer})` : 'Lumen Local Mobile CA', now, days: 365 });

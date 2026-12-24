@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { testTempDir } from '../../scripts/test-temp.mjs';
+import { inspectableApp } from './inspectable-app.mjs';
 const appPath=process.argv[2];
 if(!appPath?.endsWith('.app')||!process.env.LUMEN_SMOKE_ACCOUNTS_FILE)throw Error('Supply an installed .app and LUMEN_SMOKE_ACCOUNTS_FILE.');
 const accounts=JSON.parse(await fs.readFile(process.env.LUMEN_SMOKE_ACCOUNTS_FILE,'utf8'));
@@ -16,7 +17,7 @@ const directory=await fs.realpath(await testTempDir('lumen-desktop-smoke-'));
 const environment=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^(LUMEN_|NODE_OPTIONS$|ELECTRON_RUN_AS_NODE$|VPS_|SUPABASE_|OPENAI_|ASSEMBLYAI_)/.test(key)));
 let app,page,base,activated=false,channelOnline=false;const errors=[];
 try{
- app=await _electron.launch({executablePath:path.join(appPath,'Contents/MacOS/Lumen'),env:{...environment,LUMEN_DESKTOP_SMOKE_DIR:directory},timeout:90000});
+ app=await _electron.launch({executablePath:await inspectableApp(path.join(appPath,'Contents/MacOS/Lumen')),env:{...environment,LUMEN_DESKTOP_SMOKE_DIR:directory},timeout:90000});
  assert.equal(await app.evaluate(({app})=>app.isPackaged),true);
  page=await app.firstWindow({timeout:90000});page.setDefaultTimeout(30000);page.on('websocket',ws=>{if(new URL(ws.url()).pathname==='/ws'){ws.on('framereceived',()=>{channelOnline=true;});ws.on('framesent',()=>{channelOnline=true;});ws.on('close',()=>{channelOnline=false;});}});page.on('pageerror',error=>errors.push(error.message));page.on('response',async response=>{if(response.url().includes('/api/access/')&&!response.ok()){const value=await response.json().catch(()=>({}));console.error('Account action failed:',new URL(response.url()).pathname,response.status(),value.error||'Unknown error');}});
  await page.getByRole('heading',{name:'Welcome back.',exact:true}).waitFor();base=new URL(page.url()).origin;

@@ -1,7 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import { randomBytes } from 'node:crypto';
 import { getDb } from './db.js';
-import { hashPassword, verifyPassword } from './pw.js';
+import { hashPassword, hashPasswordAsync, sessionKey, verifyPassword, verifyPasswordAsync, type PasswordRecord } from './pw.js';
 
 export const SESSION_COOKIE = 'lumen_session';
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -32,37 +32,66 @@ function toSessionUser(row: UserRow): SessionUser {
   return { id: row.id, username: row.username, displayName: row.display_name, isAdmin: !!row.is_admin };
 }
 
-export function login(username: string, password: string): { sessionId: string; user: SessionUser } | null {
-  const db = getDb();
-  const row = db.prepare('SELECT * FROM users WHERE username = ?').get(username) as UserRow | undefined;
-  if (!row || !verifyPassword(password, row.pw_hash, row.pw_salt)) return null;
+// An activated computer belongs to one account. Others left in the folder by an
+// earlier version keep their rows, because notes and clips refer to them, but
+// they cannot sign in. Undefined: a self-hosted station, where every account can.
+let onlyAccount: string | null | undefined;
+const mayUseStation = (userId: string) => onlyAccount === undefined || userId === onlyAccount;
+
+/** Limits sign-in to one account, or to nobody until the owner is known (null). */
+export function restrictSessionsTo(userId: string | null) {
+  onlyAccount = userId;
+  getDb().prepare('DELETE FROM sessions WHERE user_id IS NOT ?').run(userId);
+}
+
+const userNamed = (username: string) => {
+  const row = getDb().prepare('SELECT * FROM users WHERE username = ?').get(username) as UserRow | undefined;
+  return row && mayUseStation(row.id) ? row : null;
+};
+
+/** Starts a session for someone whose password was just verified. */
+export function openSession(userId: string): { sessionId: string; user: SessionUser } {
+  const db = getDb(), row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as UserRow;
   const sessionId = `sess_${randomBytes(24).toString('hex')}`;
   const now = new Date();
   const exp = new Date(now.getTime() + SESSION_TTL_MS);
   db.prepare(
     'INSERT INTO sessions (id, user_id, created_at, expires_at, last_seen) VALUES (?,?,?,?,?)',
-  ).run(sessionId, row.id, now.toISOString(), exp.toISOString(), now.toISOString());
+  ).run(sessionKey(sessionId), row.id, now.toISOString(), exp.toISOString(), now.toISOString());
   return { sessionId, user: toSessionUser(row) };
 }
 
+/** Signs in without a limit, blocking while it hashes. Requests use signIn(). */
+export function login(username: string, password: string): { sessionId: string; user: SessionUser } | null {
+  const row = userNamed(username);
+  return row && verifyPassword(password, row.pw_hash, row.pw_salt) ? openSession(row.id) : null;
+}
+
+export async function signIn(username: string, password: string): Promise<{ sessionId: string; user: SessionUser } | null> {
+  const row = userNamed(username);
+  if (!await verifyPasswordAsync(password, row && { hash: row.pw_hash, salt: row.pw_salt })) return null;
+  // The password may have been reset while it was being checked.
+  return userNamed(username)?.pw_hash === row!.pw_hash ? openSession(row!.id) : null;
+}
+
 export function logout(sessionId: string) {
-  getDb().prepare('DELETE FROM sessions WHERE id = ?').run(sessionId);
+  getDb().prepare('DELETE FROM sessions WHERE id = ?').run(sessionKey(sessionId));
 }
 
 // Resolve a session id to its user, sliding the expiry's last_seen. Expired
 // sessions are deleted. This is the LOCAL authority — no network involved.
 export function sessionUser(sessionId: string | undefined, recordActivity = true): SessionUser | null {
   if (!sessionId) return null;
-  const db = getDb();
-  const s = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId) as
+  const db = getDb(), key = sessionKey(sessionId);
+  const s = db.prepare('SELECT * FROM sessions WHERE id = ?').get(key) as
     | { id: string; user_id: string; expires_at: string }
     | undefined;
-  if (!s) return null;
+  if (!s || !mayUseStation(s.user_id)) return null;
   if (new Date(s.expires_at).getTime() < Date.now()) {
-    db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId);
+    db.prepare('DELETE FROM sessions WHERE id = ?').run(key);
     return null;
   }
-  if (recordActivity) db.prepare('UPDATE sessions SET last_seen = ? WHERE id = ?').run(new Date().toISOString(), sessionId);
+  if (recordActivity) db.prepare('UPDATE sessions SET last_seen = ? WHERE id = ?').run(new Date().toISOString(), key);
   const u = db.prepare('SELECT * FROM users WHERE id = ?').get(s.user_id) as UserRow | undefined;
   return u ? toSessionUser(u) : null;
 }
@@ -72,7 +101,9 @@ export function parseCookie(header: string | undefined, name: string): string | 
   for (const part of header.split(';')) {
     const idx = part.indexOf('=');
     if (idx < 0) continue;
-    if (part.slice(0, idx).trim() === name) return decodeURIComponent(part.slice(idx + 1).trim());
+    if (part.slice(0, idx).trim() !== name) continue;
+    // Anyone can send a malformed cookie. It is no cookie at all, never an error.
+    try { return decodeURIComponent(part.slice(idx + 1).trim()); } catch { return undefined; }
   }
   return undefined;
 }
@@ -114,15 +145,9 @@ export function grantsFor(user: SessionUser): Array<{ channelId: string; role: s
 }
 
 // ── User management (admin) ──────────────────────────────────────────────────
-export function createUser(
-  username: string,
-  displayName: string,
-  password: string,
-  isAdmin = false,
-): SessionUser | null {
+export function insertUser(username: string, displayName: string, { hash, salt }: PasswordRecord, isAdmin = false): SessionUser | null {
   const db = getDb();
   if (db.prepare('SELECT id FROM users WHERE username = ?').get(username)) return null; // taken
-  const { hash, salt } = hashPassword(password);
   const id = `usr_${randomBytes(5).toString('hex')}`;
   db.prepare(
     'INSERT INTO users (id, username, display_name, pw_hash, pw_salt, is_admin, created_at) VALUES (?,?,?,?,?,?,?)',
@@ -130,10 +155,22 @@ export function createUser(
   return { id, username, displayName, isAdmin };
 }
 
-export function updatePassword(userId: string, newPassword: string): boolean {
-  const { hash, salt } = hashPassword(newPassword);
-  const r = getDb().prepare('UPDATE users SET pw_hash = ?, pw_salt = ? WHERE id = ?').run(hash, salt, userId);
-  return r.changes > 0;
+export function createUser(username: string, displayName: string, password: string, isAdmin = false): SessionUser | null {
+  return insertUser(username, displayName, hashPassword(password), isAdmin);
+}
+
+export function storePassword(userId: string, { hash, salt }: PasswordRecord): boolean {
+  return getDb().prepare('UPDATE users SET pw_hash = ?, pw_salt = ? WHERE id = ?').run(hash, salt, userId).changes > 0;
+}
+
+/** Sets a new password and ends that person's sessions, except the one named. */
+export async function resetPassword(userId: string, newPassword: string, keepSessionId?: string): Promise<boolean> {
+  const record = await hashPasswordAsync(newPassword);
+  return getDb().transaction(() => {
+    if (!storePassword(userId, record)) return false;
+    getDb().prepare('DELETE FROM sessions WHERE user_id = ? AND id <> ?').run(userId, keepSessionId ? sessionKey(keepSessionId) : '');
+    return true;
+  })();
 }
 
 export function setGrant(userId: string, channelId: string, role: string) {

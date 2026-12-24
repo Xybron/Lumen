@@ -5,6 +5,7 @@ import { AudioLines, Smartphone, Share2, Sparkles, Check, RefreshCw, Download, S
 import ProUpgradeRequest from '@/components/licensing/ProUpgradeRequest.vue';
 import ProTimeMeter from '@/components/licensing/ProTimeMeter.vue';
 import EarlyAccessBadge from '@/components/shell/EarlyAccessBadge.vue';
+import ReleaseChecksum from '@/components/shell/ReleaseChecksum.vue';
 import { toast } from 'vue-sonner';
 import { useAccessStore } from '@/stores/access';
 const access = useAccessStore(), busy = ref(false);
@@ -56,7 +57,7 @@ async function check() {
     <p v-if="access.status.issue" class="settings-muted" role="status">{{ access.status.issue }}</p>
   </div>
   <div v-else class="settings-notice"><ShieldCheck :size="19"/><p>This source development station has Pro tools enabled for development. Installed apps use their signed workspace license.</p></div>
-  <div v-if="access.status?.managed" class="settings-section"><div class="settings-section-heading"><div><h2 class="settings-release-version"><span>Lumen {{ access.status.version }}</span><EarlyAccessBadge/></h2><p>{{ access.status.update ? `Version ${access.status.update.release.version} is available.` : 'Updates are downloaded and installed manually.' }}</p></div></div><template v-if="access.status.update"><p class="settings-muted" style="white-space:pre-line">{{ access.status.update.release.notes }}</p><a class="settings-button settings-button-primary" :href="access.status.update.release.download_url" target="_blank" rel="noopener noreferrer"><Download :size="15"/>Download {{ access.status.update.release.version }}</a><p class="settings-muted" style="margin-top:12px">Finish your service, download the installer, quit Lumen and install it. Your content stays on this computer.</p></template><p v-if="access.status.updateError" class="settings-muted">{{ access.status.updateError }}</p></div>
+  <div v-if="access.status?.managed" class="settings-section"><div class="settings-section-heading"><div><h2 class="settings-release-version"><span>Lumen {{ access.status.version }}</span><EarlyAccessBadge/></h2><p>{{ access.status.update ? `Version ${access.status.update.release.version} is available.` : 'Updates are downloaded and installed manually.' }}</p></div></div><template v-if="access.status.update"><p class="settings-muted" style="white-space:pre-line">{{ access.status.update.release.notes }}</p><a class="settings-button settings-button-primary" :href="access.status.update.release.download_url" target="_blank" rel="noopener noreferrer"><Download :size="15"/>Download {{ access.status.update.release.version }}</a><p class="settings-muted" style="margin-top:12px">Finish your service, download the installer, quit Lumen and install it. Your content stays on this computer.</p><ReleaseChecksum :release="access.status.update.release"/></template><p v-if="access.status.updateError" class="settings-muted">{{ access.status.updateError }}</p></div>
   <ReleaseComputer v-if="access.status?.managed"/>
 
 </template>

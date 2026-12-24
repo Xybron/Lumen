@@ -17,18 +17,20 @@ export function cloudListeningOptions(access:Access,configuredKey=assemblyKey,st
   // A token for a session that already had one is a reconnect of a running
   // session, which the server lets finish even when limits are reached.
   const sessions=new Map<string,number>();
+  let ownKey=false;
   // Preserve explicitly configured stations during the rollout. Fresh desktop
   // installations have no provider key and use their workspace automatically.
   return {
     availability:async()=>await configuredKey()?{available:true}:access.listeningStatus(),
     key:async(session?:string)=>{
-      const configured=await configuredKey();if(configured)return configured;
+      const configured=await configuredKey();ownKey=!!configured;if(configured)return configured;
       const now=Date.now();for(const [id,at] of sessions)if(now-at>SESSION_MEMORY_MS)sessions.delete(id);
       const continuing=!!session&&sessions.has(session);
       const token=await access.listeningToken(continuing);
       if(session)sessions.set(session,now);
       return token;
     },
-    streamOpened:streams.opened,
+    // Streams on the station's own provider key are not Lumen's to count.
+    streamOpened:()=>ownKey?()=>{}:streams.opened(),
   };
 }

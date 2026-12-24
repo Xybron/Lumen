@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import { chromium } from 'playwright-core';
+import { launchChromium } from './sandboxed-chromium.js';
 import { ProductionError } from './production-store.js';
 import { recapHTML } from '../../shared/recap.js';
 import { socialCaption, socialHTML } from '../../shared/social.js';
@@ -27,7 +28,7 @@ export async function exportRecap(recap:NotesRecap,brand:RecapBrand,format:'imag
     let executablePath='';for(const candidate of candidates){try{await fs.access(candidate);executablePath=candidate;break;}catch{}}
     if(!executablePath)throw new ProductionError(503,'The export renderer is unavailable. Repair or update this Lumen installation.');
     if(signal?.aborted)throw Error('Cancelled');
-    browser=await chromium.launch({executablePath,headless:true,args:['--disable-gpu','--no-sandbox']});
+    browser=await launchChromium({executablePath,headless:true,args:['--disable-gpu']});
     signal?.addEventListener('abort',cancel,{once:true});timer=setTimeout(cancel,90000);
     if(signal?.aborted)throw Error('Cancelled');
     const page=await browser.newPage({viewport:{width:1920,height:1920},deviceScaleFactor:1});

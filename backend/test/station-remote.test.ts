@@ -5,9 +5,9 @@ import https from 'node:https';
 import path from 'node:path';
 import type os from 'node:os';
 import type { AddressInfo } from 'node:net';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createPrivateKey, X509Certificate } from 'node:crypto';
-import { issueAuthority, issueServerCertificate } from '../src/local-certificates.js';
+import { issueAuthority, issueServerCertificate, localNetworksOnly } from '../src/local-certificates.js';
 import { loadStationRemote, privateNetworks, setupStationRemote, stationRemoteCertificate, type StationRemote } from '../src/station-remote.js';
 import { remoteAccessStatus, remoteHelp } from '../../frontend/src/lib/mobile/remote-access';
 import { testTempDir } from '../../scripts/test-temp.mjs';
@@ -47,6 +47,45 @@ test('local certificates work over TLS for exactly the addresses they name', asy
   const port = (server.address() as AddressInfo).port;
   assert.equal(await get(port, authority.certPem), 'ok');
   await assert.rejects(get(port, issueAuthority({ name: 'Someone else' }).certPem), 'A different authority is not trusted.');
+});
+
+test('the phone authority can vouch only for private addresses and localhost, never a website', async t => {
+  const directory = await testTempDir('lumen-authority-'); t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const authority = issueAuthority({ name: 'Lumen Local Mobile CA (QA)' }), file = (name: string) => path.join(directory, name);
+  assert.equal(localNetworksOnly(new X509Certificate(authority.certPem)), true);
+  await fs.writeFile(file('ca.crt'), authority.certPem); await fs.writeFile(file('ca.key'), authority.keyPem, { mode: 0o600 });
+  const verify = async (certPem: string) => { await fs.writeFile(file('leaf.crt'), certPem); return spawnSync('openssl', ['verify', '-CAfile', file('ca.crt'), file('leaf.crt')], { encoding: 'utf8' }); };
+  const leaf = (addresses: string[], dnsNames: string[] = []) => issueServerCertificate({ authority: { certPem: authority.certPem, key: createPrivateKey(authority.keyPem) }, addresses, dnsNames }).certPem;
+  for (const address of ['192.168.1.20', '10.0.0.5', '172.16.0.1', '172.31.255.254', '127.0.0.1']) assert.equal((await verify(leaf([address], ['localhost']))).status, 0, address);
+  for (const [name, certPem] of [['bank.example', leaf(['192.168.1.20'], ['bank.example'])], ['8.8.8.8', leaf(['8.8.8.8'])], ['172.32.0.1', leaf(['172.32.0.1'])], ['a mix', leaf(['192.168.1.20', '1.1.1.1'], ['localhost'])]] as const) {
+    const result = await verify(certPem); assert.notEqual(result.status, 0, name); assert.match(result.stdout + result.stderr, /permitted subtree violation/, name);
+  }
+  // Only IPv4 ranges are permitted, so every IPv6 address is refused too.
+  await fs.writeFile(file('v6.cnf'), 'subjectAltName=IP:2001:db8::1\n');
+  execFileSync('openssl', ['req', '-new', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=v6', '-keyout', file('v6.key'), '-out', file('v6.csr')], { stdio: 'ignore' });
+  execFileSync('openssl', ['x509', '-req', '-in', file('v6.csr'), '-CA', file('ca.crt'), '-CAkey', file('ca.key'), '-CAcreateserial', '-out', file('v6.crt'), '-extfile', file('v6.cnf')], { stdio: 'ignore' });
+  assert.notEqual((await verify(await fs.readFile(file('v6.crt'), 'utf8'))).status, 0);
+});
+
+test('an authority from before the limit is never served: turning phone access on sets it aside and makes a limited one', async t => {
+  const station = await testTempDir('lumen-station-old-ca-'); t.after(() => fs.rm(station, { recursive: true, force: true }));
+  const tls = path.join(station, 'remote-control', 'tls'), file = (name: string) => path.join(tls, name);
+  ready(await setupStationRemote(station, { interfaces: church }));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-sha256', '-days', '365', '-subj', '/CN=Lumen Local Mobile CA (Church-Mac)', '-addext', 'basicConstraints=critical,CA:TRUE,pathlen:0', '-addext', 'keyUsage=critical,keyCertSign,cRLSign', '-keyout', file('ca-key.pem'), '-out', file('lumen-mobile-ca.crt')], { stdio: 'ignore' });
+  const oldKey = await fs.readFile(file('ca-key.pem')), oldCertificate = await fs.readFile(file('lumen-mobile-ca.crt'));
+  const pair = issueServerCertificate({ authority: { certPem: oldCertificate, key: createPrivateKey(oldKey) }, addresses: ['192.168.1.20', '192.168.2.1', '127.0.0.1'], dnsNames: ['localhost'] });
+  await fs.writeFile(file('server-key.pem'), pair.keyPem); await fs.writeFile(file('server-cert.pem'), pair.certPem);
+  assert.equal(localNetworksOnly(new X509Certificate(oldCertificate)), false);
+  assert.deepEqual(await loadStationRemote(station, { interfaces: church }), { status: 'off', reason: 'replaced' });
+  assert.ok((await fs.readFile(file('ca-key.pem'))).equals(oldKey), 'Loading changes nothing.');
+
+  const renewed = ready(await setupStationRemote(station, { interfaces: church }));
+  assert.equal(localNetworksOnly(new X509Certificate(await fs.readFile(file('lumen-mobile-ca.crt')))), true);
+  assert.ok(new X509Certificate(renewed.cert).verify(new X509Certificate(await fs.readFile(file('lumen-mobile-ca.crt'))).publicKey), 'The server certificate comes from the new authority.');
+  const names = await fs.readdir(tls), kept = async (pattern: RegExp) => fs.readFile(file(names.find(name => pattern.test(name))!));
+  assert.ok((await kept(/^lumen-mobile-ca\.replaced-/)).equals(oldCertificate), 'The old certificate is kept for reference.');
+  for (const name of names) assert.ok(!(await fs.readFile(file(name))).equals(oldKey), 'A key that could vouch for any website is not kept.');
+  assert.equal(ready(await setupStationRemote(station, { interfaces: church })).fingerprint, renewed.fingerprint, 'A limited authority is kept from then on.');
 });
 
 test('turning on phone access covers the LAN and the hotspot, follows address changes and keeps the trusted authority', async t => {
@@ -103,7 +142,7 @@ test('an older single-address setup reports a network change, and turning it on 
   // The same files scripts/mobile-local.mjs makes with OpenSSL (an RSA authority).
   const openssl = (args: string[]) => execFileSync('openssl', args, { stdio: 'ignore' });
   await fs.writeFile(file('extensions.cnf'), 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=IP:192.168.1.20,IP:127.0.0.1,DNS:localhost\n');
-  openssl(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256', '-days', '365', '-subj', '/CN=Lumen Local Mobile CA', '-addext', 'basicConstraints=critical,CA:TRUE,pathlen:0', '-addext', 'keyUsage=critical,keyCertSign,cRLSign', '-keyout', file('ca-key.pem'), '-out', file('lumen-mobile-ca.crt')]);
+  openssl(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256', '-days', '365', '-subj', '/CN=Lumen Local Mobile CA', '-addext', 'basicConstraints=critical,CA:TRUE,pathlen:0', '-addext', 'keyUsage=critical,keyCertSign,cRLSign', '-addext', 'nameConstraints=critical,permitted;IP:10.0.0.0/255.0.0.0,permitted;IP:172.16.0.0/255.240.0.0,permitted;IP:192.168.0.0/255.255.0.0,permitted;IP:127.0.0.0/255.0.0.0,permitted;DNS:localhost', '-keyout', file('ca-key.pem'), '-out', file('lumen-mobile-ca.crt')]);
   openssl(['req', '-new', '-newkey', 'rsa:2048', '-nodes', '-sha256', '-subj', '/CN=Lumen Local Mobile Controller', '-keyout', file('server-key.pem'), '-out', file('server.csr')]);
   openssl(['x509', '-req', '-in', file('server.csr'), '-CA', file('lumen-mobile-ca.crt'), '-CAkey', file('ca-key.pem'), '-CAcreateserial', '-out', file('server-cert.pem'), '-days', '90', '-sha256', '-extfile', file('extensions.cnf')]);
   for (const name of await fs.readdir(tls)) await fs.chmod(file(name), 0o600);

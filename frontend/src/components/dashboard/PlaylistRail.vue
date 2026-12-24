@@ -182,7 +182,7 @@ const emit = defineEmits<{ (e: 'open-settings'): void }>();
             class="h-7 w-7 rounded-lg flex items-center justify-center text-white/45 hover:text-red-300 hover:bg-red-500/15 transition-colors"
             title="Delete"
             :aria-label="`Delete ${p.name}`"
-            :disabled="!canEditPlaylist(p.id)"
+            :disabled="!canCreate || !canEditPlaylist(p.id)"
             @click.stop="deletePlaylist(p)"
           >
             <Trash2 :size="13" />

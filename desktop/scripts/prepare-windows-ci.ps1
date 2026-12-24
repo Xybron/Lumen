@@ -24,7 +24,7 @@ foreach ($kit in $kits) {
   $process = Start-Process $file -ArgumentList $kit.Args -Wait -PassThru
   if ($process.ExitCode -notin @(0, 3010)) { throw "$($kit.Name) installation failed: $($process.ExitCode)" }
 }
-choco install nsis --yes --no-progress --limit-output
+choco install nsis --version=3.13.0 --yes --no-progress --limit-output
 if ($LASTEXITCODE -ne 0) { throw 'NSIS installation failed' }
 $msbuildDirectory = "$vs\MSBuild\Current\Bin\amd64"
 $tools = @($msbuildDirectory, "${env:ProgramFiles(x86)}\NSIS")

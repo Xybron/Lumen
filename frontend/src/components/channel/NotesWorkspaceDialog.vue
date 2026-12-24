@@ -244,7 +244,10 @@ async function load(){
     if(sequence!==generation)return;
     void refreshRecaps();privateDocument.value=document;applyClear(document.clearedThrough);
     draft.value=JSON.parse(JSON.stringify({...document.draft,grouping:document.draft.grouping??(props.series.length>1?'pointers':'single'),background:document.draft.background??props.item?.background,typography:document.draft.typography??props.item?.typography}));
-    savedDraft.value=JSON.stringify(draft.value);lastApplied.value=publicationSignature(props.series.length?props.series:props.item?[props.item]:[]);if(!model.value?.assemblyai?.available&&!shared.session)provider.value='local';await refreshLink();
+    savedDraft.value=JSON.stringify(draft.value);
+    // The editor accepts typing from here on, so what is typed during the requests below must be saved too.
+    hydrating=false;
+    lastApplied.value=publicationSignature(props.series.length?props.series:props.item?[props.item]:[]);if(!model.value?.assemblyai?.available&&!shared.session)provider.value='local';await refreshLink();
     if(sequence!==generation||!props.open)return;
     if(resume)await restoreWorkspace(resume,sequence);
   }catch(cause){if(sequence===generation&&!loadAbort.signal.aborted)error.value=(cause as Error).message;}

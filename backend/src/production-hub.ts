@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import { userFromCookieHeader, userCan } from './auth.js';
+import { addressGroup } from './login-limits.js';
+import { visitorAddress } from './request-guard.js';
 import type { ProductionState, StudioStatus } from '../../shared/production.js';
 import { PROGRAM_MONITOR_OUTPUT_ID } from '../../shared/program-monitor.js';
 
@@ -13,7 +15,14 @@ interface Peer {
   mobileProgram?: boolean;
   monitorOnly?: boolean;
   lastEngineState?: StudioStatus['state'];
+  cookie?: string;
+  address: string | null;
 }
+
+const PRIVATE_FEEDS = ['preview', 'multiview', PROGRAM_MONITOR_OUTPUT_ID];
+// Projectors and OBS sources that are not signed in. Each one costs the engine an encoder.
+// Screens on this computer have their own places, so visitors cannot use them up.
+const MAX_ANONYMOUS_PEERS = 24, MAX_ANONYMOUS_PER_ADDRESS = 12;
 
 // Dedicated signaling channel. Only the renderer can offer an output; only
 // authorized operators can publish inputs. Other peers cannot address each other.
@@ -33,10 +42,22 @@ export class ProductionHub {
     this.heartbeat = setInterval(() => {
       for (const peer of this.peers.values()) {
         if (!peer.alive) peer.ws.terminate();
-        else { peer.alive = false; peer.ws.ping(); }
+        else { peer.alive = false; peer.ws.ping(); this.refreshRights(peer); }
       }
     }, 15000);
     this.heartbeat.unref();
+  }
+  /** Signing out or losing a role ends an open socket's private feeds and its
+   * right to add inputs. What the audience already sees, and an input already
+   * on air, continue: neither may drop in the middle of a service. */
+  private refreshRights(peer: Peer) {
+    if (!peer.signedIn || peer.engine || peer.outputScope) return;
+    try {
+      const user = userFromCookieHeader(peer.cookie, false);
+      peer.signedIn = !!user; peer.operator = !!user && userCan(user, '*', 'author');
+    } catch { return; /* Keep the current rights when the database is busy. */ }
+    if (peer.operator) return;
+    for (const outputId of PRIVATE_FEEDS) if (peer.watching.delete(outputId)) this.engineSend({ t: 'unwatch', peerId: peer.id, key: `out:${outputId}` });
   }
   send(peer: Peer, message: unknown) {
     if (peer.ws.readyState !== WebSocket.OPEN) return;
@@ -85,7 +106,7 @@ export class ProductionHub {
    * authority from cookies/headers on the separate viewer listener. */
   attachOutputViewer(ws: WebSocket, outputId: string) {
     if (outputId !== 'program' && !this.state().outputs.some(item => item.id === outputId)) { ws.close(1008, 'Output is no longer available'); return; }
-    if (['preview', 'multiview', PROGRAM_MONITOR_OUTPUT_ID, 'recording'].includes(outputId)) { ws.close(1008, 'Output is not shareable'); return; }
+    if ([...PRIVATE_FEEDS, 'recording'].includes(outputId)) { ws.close(1008, 'Output is not shareable'); return; }
     this.connect(ws, { headers: {} } as IncomingMessage, outputId);
   }
   /** Already-authenticated, scoped phone confidence monitor, deliberately not
@@ -97,13 +118,19 @@ export class ProductionHub {
     this.connect(ws, { headers: {} } as IncomingMessage, 'multiview', true);
   }
   private connect(ws: WebSocket, req: IncomingMessage, outputScope?: string, mobileProgram = false) {
+    // First: a socket error without a listener ends the process.
+    ws.on('error', () => ws.terminate());
     let frameWindow = Date.now(), frameCount = 0;
     let operator = false;
     let signedIn = false;
     try { if (!outputScope) { const user = userFromCookieHeader(req.headers.cookie); signedIn = !!user; operator = !!user && userCan(user, '*', 'author'); } } catch { /* anonymous output */ }
     const peer: Peer = { id: randomUUID(), ws, engine: !outputScope && this.isEngine(req), operator, signedIn,
-      watching: new Map(outputScope ? [[outputScope, false]] : []), publishing: new Set(), alive: true, ...(outputScope ? { outputScope } : {}), ...(mobileProgram ? { mobileProgram: true } : {}) };
+      watching: new Map(outputScope ? [[outputScope, false]] : []), publishing: new Set(), alive: true, ...(outputScope ? { outputScope } : {}), ...(mobileProgram ? { mobileProgram: true } : {}), ...(signedIn ? { cookie: req.headers.cookie } : {}), address: visitorAddress(req) };
     if (peer.engine && this.engine) { ws.close(1008, 'Renderer already connected'); return; }
+    if (!peer.engine && !outputScope && !signedIn) {
+      const screens = [...this.peers.values()].filter(item => !item.engine && !item.outputScope && !item.signedIn && (item.address === null) === (peer.address === null));
+      if (screens.length >= MAX_ANONYMOUS_PEERS || peer.address !== null && screens.filter(item => addressGroup(item.address!) === addressGroup(peer.address!)).length >= MAX_ANONYMOUS_PER_ADDRESS) { ws.close(1013, 'Too many signed-out screens'); return; }
+    }
     this.peers.set(peer.id, peer);
     this.send(peer, { t: 'connected', peerId: peer.id, state: this.state(), status: this.status() });
     if (peer.engine) {
@@ -134,10 +161,11 @@ export class ProductionHub {
             || m.description && (m.description.type !== 'answer' || typeof m.description.sdp !== 'string' || m.description.sdp.length > 65536)
             || m.candidate && (typeof m.candidate !== 'object' || JSON.stringify(m.candidate).length > 8192))) return;
         }
+        if (m.t === 'watch' || m.t === 'publish') this.refreshRights(peer);
         if (m.t === 'watch' && !peer.engine && typeof m.outputId === 'string') {
           // Private operator feeds cannot become public through a malformed
           // legacy named-output entry using the same reserved identifier.
-          const allowed = peer.outputScope ? m.outputId === peer.outputScope : ['preview', 'multiview', PROGRAM_MONITOR_OUTPUT_ID].includes(m.outputId) ? peer.operator :
+          const allowed = peer.outputScope ? m.outputId === peer.outputScope : PRIVATE_FEEDS.includes(m.outputId) ? peer.operator :
             m.outputId === 'program' ? peer.signedIn : this.state().outputs.some(o => o.id === m.outputId);
           if (!allowed) return;
           peer.monitorOnly = m.monitorOnly === true;
@@ -172,7 +200,6 @@ export class ProductionHub {
       if (peer.engine) { this.engine = null; this.onEngineGone(); }
       else this.engineSend({ t: 'peer-left', peerId: peer.id });
     });
-    ws.on('error', () => ws.terminate());
     if (outputScope) this.engineSend({ t: 'watch', peerId: peer.id, outputId: outputScope, key: `out:${outputScope}` });
   }
   close() { clearInterval(this.heartbeat); for (const peer of this.peers.values()) peer.ws.close(); this.wss.close(); }

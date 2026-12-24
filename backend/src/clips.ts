@@ -8,7 +8,7 @@ import { requireSession, type SessionUser } from './auth.js';
 import { atomicWriteJson } from './atomic.js';
 import type { RecordingStore } from './production-recordings.js';
 import type { ClipDraft, ClipDraftInput, ClipExport, ClipSettings, ClipTimeline, ClipWorkspace } from '../../shared/clips.js';
-import { clipExportOptionsSchema, clipExportProfile, clipExportThreads, normalizeClipExportOptions, clipExportMatches, exportArguments, MAX_CLIP_MS, MAX_EXPORT_BYTES, parseMediaInfo, runClipMedia, type MediaProcess } from './clip-media.js';
+import { clipExportOptionsSchema, clipExportProfile, clipExportThreads, normalizeClipExportOptions, clipExportMatches, exportArguments, MAX_CLIP_MS, MAX_EXPORT_BYTES, parseMediaInfo, runClipMedia, VIDEO_INPUT_GUARD, type MediaProcess } from './clip-media.js';
 import { createClipAssets, ClipAssetError, CLIP_INPUT_FORMATS, type SavedAsset } from './clip-assets.js';
 import { timelineSchema, timelineDuration, timelineSourceKey, validateTimelineSources, exportTimelineArguments, prepareTimelineText, parseTimelineMediaInfo, TimelineError, type ResolvedTimelineSource } from './clip-timeline.js';
 import { createClipPreviews, ClipPreviewError } from './clip-previews.js';
@@ -475,7 +475,7 @@ export async function createClips(options: { dir: string; recordings: RecordingS
       const source = recordings.download(id).path;
       const process = runClipMedia([
         '-hide_banner', '-nostdin', '-y', '-threads', '1',
-        '-ss', String(Math.min(3, Math.max(0, original.durationMs / 1000 * .1))),
+        ...VIDEO_INPUT_GUARD, '-ss', String(Math.min(3, Math.max(0, original.durationMs / 1000 * .1))),
         '-i', source, '-map', '0:v:0', '-an', '-frames:v', '1',
         '-vf', 'scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2:color=black',
         '-filter_threads', '1', '-threads', '1', '-q:v', '3', '-update', '1', '-f', 'image2', partial,

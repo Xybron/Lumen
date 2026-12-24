@@ -11,6 +11,7 @@ const issues: Record<MobileAccessIssue, { title: string; detail: string }> = {
   'not-set-up': { title: 'Phone access is off', detail: 'Turn it on once for this computer. Your network is fine.' },
   'address-changed': { title: 'Set up for another network', detail: 'Turn phone access on again for this network.' },
   expired: { title: 'Phone access expired', detail: 'Turn it on again, then trust it again on each phone.' },
+  replaced: { title: 'Phone access needs a security update', detail: 'Turn it on again. On each phone, remove the old Lumen Local Mobile CA, then trust the new one.' },
   damaged: { title: 'Phone access needs repair', detail: 'Turn it on again to repair it.' },
   'no-network': { title: 'No network connected', detail: 'Connect this computer to a network or turn on its hotspot.' },
   'port-busy': { title: 'Phone access is blocked', detail: 'Another app is using port 4433. Close it, then try again.' },

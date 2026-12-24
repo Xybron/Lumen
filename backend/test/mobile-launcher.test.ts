@@ -8,6 +8,7 @@ import { X509Certificate } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { mobileAddresses, parseMobileArgs, readMobileSettings, setupMobile } from '../../scripts/mobile-local.mjs';
 import { testTempDir } from '../../scripts/test-temp.mjs';
+import { localNetworksOnly } from '../src/local-certificates.js';
 
 test('mobile launcher is opt-in with explicit private LAN address and separate port', () => {
   assert.deepEqual(parseMobileArgs([]), { mode: 'start', address: null, port: 4433, help: false });
@@ -41,6 +42,7 @@ test('mobile TLS setup makes a scoped certificate, protects keys and never overw
     assert.equal(loaded.origin, `https://${address}:4433`);
     assert.equal(new X509Certificate(await fs.readFile(loaded.cert)).checkIP(address), address);
     assert.equal(new X509Certificate(await fs.readFile(loaded.ca)).fingerprint256, settings.fingerprint);
+    assert.equal(localNetworksOnly(new X509Certificate(await fs.readFile(loaded.ca))), true, 'The app and this script make and accept the same limited authority.');
     const before = await fs.readFile(loaded.key);
     await assert.rejects(setupMobile({ address, port: 4433 }, owned), /already exists/);
     assert.deepEqual(await fs.readFile(loaded.key), before);
@@ -48,7 +50,12 @@ test('mobile TLS setup makes a scoped certificate, protects keys and never overw
       for (const file of ['settings.json', 'tls/server-key.pem', 'tls/ca-key.pem']) assert.equal((await fs.stat(path.join(owned, file))).mode & 0o077, 0);
       await fs.chmod(loaded.key, 0o644);
       await assert.rejects(readMobileSettings(owned), /private files/);
+      await fs.chmod(loaded.key, 0o600);
     }
+    // An authority made before the local-network limit could vouch for any website.
+    const tls = (name: string) => path.join(owned, 'tls', name);
+    spawnSync(tool, ['req', '-x509', '-key', tls('ca-key.pem'), '-sha256', '-days', '365', '-subj', '/CN=Lumen Local Mobile CA', '-addext', 'basicConstraints=critical,CA:TRUE,pathlen:0', '-out', tls('lumen-mobile-ca.crt')], { timeout: 10000 });
+    await assert.rejects(readMobileSettings(owned), /could vouch for any website/);
   } finally { await fs.rm(owned, { recursive: true, force: true }); }
 });
 

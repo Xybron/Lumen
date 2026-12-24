@@ -33,10 +33,21 @@ pnpm-debug.log*
 
 # Environment
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 .dev.vars
 .dev.vars.*
+
+# Private keys, certificates and signing files
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.cer
+*.certSigningRequest
+*.mobileprovision
+*.provisionprofile
 .wrangler/
 infra/powersync/.runtime/
 supabase/.temp/
@@ -117,6 +128,7 @@ data/media/backgrounds/*
 
 # Private activation and diagnostic credentials
 data/activation.json*
+data/remote-control/
 *.diagnostic-accounts.json
 
 # Local operator content and development previews are not product source

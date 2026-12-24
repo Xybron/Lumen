@@ -12,8 +12,9 @@ Chrome, FFmpeg or a terminal to operate their station.
    Windows 10/11 computer. Windows ARM packages are not included in this build.
 2. Run the installer, then open **Lumen** from the Start menu or desktop shortcut.
    The application starts its local server automatically.
-3. Sign into the new station with **admin / admin**. Open your profile menu,
-   choose **My account**, and change that password.
+3. Sign in with your church's Lumen account, or create one, then choose
+   **Activate this computer**. The installed app has no built-in username or
+   password.
 4. Open **profile image → Settings → Data & defaults → Open data settings → Import**, choose your `.lumen` file,
    select **Preview file**, review the selected content, then **Import selected**.
 5. Connect your camera through its capture card. In Studio, add a Camera source,
@@ -25,7 +26,21 @@ Chrome, FFmpeg or a terminal to operate their station.
 The first desktop package is a test build. If it is unsigned, Windows may show an
 unrecognized publisher warning. A signed distribution requires a configured
 publisher certificate; packaging alone does not provide that identity. Use only
-the exact installer provided by the Lumen project.
+the exact installer provided by the Lumen project, and check it first.
+
+### Check an installer before opening it
+
+When an update is available, Lumen shows the installer's **SHA-256** beside each
+download link. That value comes from Lumen's signed release record, not from the
+download page, so a replaced installer cannot match it.
+
+- **Windows:** open PowerShell, type `Get-FileHash` and a space, drag the
+  installer into the window and press Enter.
+- **Mac:** open Terminal, type `shasum -a 256` and a space, drag the installer
+  into the window and press Return.
+
+Compare every character; capital letters make no difference. If they differ,
+delete the file and do not open it.
 
 ## Install on a Mac
 
@@ -319,6 +334,15 @@ the station folder, so deleting from the library does not immediately reclaim
 disk space. Review and remove old backups from the data folder separately when
 you are certain they are no longer needed.
 
+On a Mac, Lumen makes the station folder readable only by the person who runs it.
+A drive that cannot store permissions (such as exFAT) still works, but other
+users of that computer can read the folder.
+
+The production engine's Chrome runs in its browser sandbox. If a computer cannot
+start it that way, Lumen starts it once more without the sandbox and writes
+`[chromium] Running without the browser sandbox` to `desktop.log`; report that
+line, because imported media is then less well contained.
+
 The package includes Electron, a Node.js runtime, the production Chromium
 renderer, Windows/Mac FFmpeg and native database/image libraries. It also includes
 the local Whisper runtime and the **Base English** listening model. Larger and
@@ -537,7 +561,9 @@ second, no one-second frame gap, and changes in the decoded picture. The retaine
 frames and renderer diagnostics; WebRTC may reduce transmitted resolution under
 load, so passing this check does not establish full-HD delivery or a sustained
 30 fps service. It tests the package selected by `--app`, not unbundled source
-changes. It never reads the operator's station or opens a physical
+changes. Packaged apps ignore Node's inspector, which the check needs, so it runs
+a temporary copy of that app with only the inspector switched back on (and, on a
+Mac, signed again for this computer). The package itself is not changed. It never reads the operator's station or opens a physical
 camera/microphone. Its artifacts remain in a temporary directory for diagnosis.
 Its temporary stations are deleted when the check ends unless
 `LUMEN_KEEP_TEST_DIRS=1` is set.

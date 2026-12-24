@@ -85,7 +85,7 @@ export function useChannelOperations() {
     finally { channelOperationBusy.value = false; }
   }
   async function remove(ids: string[], group?: ChannelGroup) {
-    if (channelOperationBusy.value || !ids.length || ids.some(id => !canEdit(id))) return;
+    if (channelOperationBusy.value || !ids.length || !identity.can('*', 'author') || ids.some(id => !canEdit(id))) return;
     const channels = content.channels.filter(channel => ids.includes(channel.id));
     if (channels.some(channel => ['scripture','notes'].includes(channel.kind))) return;
     if (channels.length !== ids.length) return;

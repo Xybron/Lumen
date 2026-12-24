@@ -6,8 +6,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
+import {inspectableApp} from './inspectable-app.mjs';
 
 const app=path.resolve(process.env.LUMEN_CLOUD_TEST_APP||'/Applications/Lumen.app');
+const executable=await inspectableApp(path.join(app,'Contents/MacOS/Lumen'));
 const resources=path.join(app,'Contents/Resources');
 const require=createRequire(path.join(resources,'lumen/backend/package.json'));
 const {_electron}=require('playwright-core');
@@ -35,7 +37,7 @@ async function api(endpoint,data,method=data===undefined?'GET':'POST'){
   assert.equal(response.status,200,`${method} ${endpoint}: ${response.body.error||response.status}`);return response.body;
 }
 async function launch(){
-  application=await _electron.launch({executablePath:path.join(app,'Contents/MacOS/Lumen'),env:{...env,LUMEN_DESKTOP_SMOKE_DIR:directory},timeout:90000});
+  application=await _electron.launch({executablePath:executable,env:{...env,LUMEN_DESKTOP_SMOKE_DIR:directory},timeout:90000});
   application.process().stdout?.on('data',d=>logs+=d);application.process().stderr?.on('data',d=>logs+=d);
   assert.equal(await application.evaluate(({app})=>app.isPackaged),true);
   assert((await application.evaluate(({app})=>app.getPath('userData'))).startsWith(directory+path.sep));
