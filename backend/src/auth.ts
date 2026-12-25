@@ -96,6 +96,12 @@ export function sessionUser(sessionId: string | undefined, recordActivity = true
   return u ? toSessionUser(u) : null;
 }
 
+/** Someone by id, for what goes on without their session, such as a link they made. Null once they may not use this station. */
+export function stationUser(id: string): SessionUser | null {
+  const row = getDb().prepare('SELECT * FROM users WHERE id = ?').get(id) as UserRow | undefined;
+  return row && mayUseStation(row.id) ? toSessionUser(row) : null;
+}
+
 export function parseCookie(header: string | undefined, name: string): string | undefined {
   if (!header) return undefined;
   for (const part of header.split(';')) {

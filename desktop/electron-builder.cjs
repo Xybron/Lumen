@@ -1,6 +1,8 @@
 const path = require('node:path');
 // Branded installer artwork: desktop/scripts/render-installer-art.mjs.
 const installerLayout = require('./assets/installer/layout.json');
+const bundleVirtualDevices = require('./scripts/bundle-virtual-devices.cjs');
+const giveOwnIdentity = require('./scripts/app-identity.cjs');
 
 module.exports = {
   appId: 'app.lumen.studio',
@@ -21,7 +23,8 @@ module.exports = {
   },
   npmRebuild: false,
   nodeGypRebuild: false,
-  afterPack: require('./scripts/bundle-virtual-devices.cjs'),
+  // Runs before signing.
+  afterPack: async context => { await bundleVirtualDevices(context); await giveOwnIdentity(context); },
   extraResources: [
     { from: 'build/resources', to: '.', filter: ['**/*'] },
     { from: 'app/backend.cjs', to: 'backend.cjs' },
@@ -76,7 +79,7 @@ module.exports = {
     extendInfo: {
       NSCameraUsageDescription: 'Lumen uses cameras and capture cards as live production sources.',
       NSMicrophoneUsageDescription: 'Lumen uses microphones and capture-card audio for live production.',
-      NSLocalNetworkUsageDescription: 'Lumen connects to local presentation displays and capture devices.',
+      NSLocalNetworkUsageDescription: 'Lumen connects to phones, displays and capture devices on your network.',
       NSSystemExtensionUsageDescription: 'Lumen sends its Program picture to apps that use a camera.',
     },
   },

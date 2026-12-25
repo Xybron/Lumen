@@ -12,15 +12,18 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import ffmpeg from 'ffmpeg-static';
 import { testTempDir } from '../../scripts/test-temp.mjs';
+import { openRemotePhones } from '../../desktop/scripts/remote-phones.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), directory = await testTempDir('lumen-broadcast-browser-');
 const port = Number(process.env.LUMEN_BROADCAST_TEST_PORT ?? 3470), base = `http://127.0.0.1:${port}`;
 const sampleSeconds = Number(process.env.LUMEN_REHEARSAL_SECONDS ?? 6);
+const phoneCount = Number(process.env.LUMEN_BROADCAST_REMOTE_LOAD ?? 0);
+assert.ok(Number.isInteger(phoneCount) && phoneCount >= 0 && phoneCount <= 8, 'LUMEN_BROADCAST_REMOTE_LOAD is 0–8 phones on a remote link.');
 assert.ok(Number.isInteger(sampleSeconds) && sampleSeconds >= 2 && sampleSeconds <= 300, 'Rehearsal sample must be 2–300 seconds');
 const videoFile = path.join(directory, 'camera.y4m'), toneFile = path.join(directory, 'media', 'music', 'main-tone.wav');
 const errors = [], mutations = [], publicRequests = [], checks = [], privateKey = 'fixture-youtube-key-loopback-only', facebookKey = 'fixture-facebook-key-loopback-only', instagramKey = 'fixture-instagram-key-loopback-only?s_bl=1&s_fbp=lhr11-1&s_prp=', instagramUrl = 'rtmps://edgetee-upload-los4-1.xx.fbcdn.net:443/rtmp/';
 const publicConsole = [];
-let server, browser, admin, operator, viewer, anonymous, page, operatorPage, watchPage, relayOrigin, logs = '';
+let server, browser, phoneBrowser, admin, operator, viewer, anonymous, page, operatorPage, watchPage, relayOrigin, logs = '';
 console.log(JSON.stringify({ phase: 'starting', directory, port }));
 await new Promise((resolve, reject) => { const probe = net.createServer(); probe.once('error', reject); probe.listen(port, '127.0.0.1', () => probe.close(resolve)); });
 async function until(fn, label, timeout = 45000) { const started = Date.now(); let last; while (Date.now() - started < timeout) { try { const value = await fn(); if (value) return value; } catch (error) { last = error; } await new Promise(resolve => setTimeout(resolve, 150)); } throw new Error(`Timed out: ${label}${last ? ` (${last.message})` : ''}`); }
@@ -378,16 +381,17 @@ try {
   await until(async () => await dialog(page).locator('.broadcast-program-monitor video').evaluate(video => video.readyState >= 2 && video.muted && video.videoWidth > 100), 'Reopening Go Live automatically reconnects the muted Program preview');
   watchPage = await viewer.newPage(); watchPage.on('pageerror', error => errors.push(error.message)); watchPage.on('request', request => publicRequests.push(request.url())); watchPage.on('console', message => { if (['error', 'warning'].includes(message.type())) publicConsole.push(message.text()); }); await watchPage.bringToFront(); await watchPage.goto(`${relayOrigin}/watch/live`);
   await publicPixel('red');
-  if (process.env.LUMEN_BROADCAST_REMOTE_LOAD === '1') {
-    const paired = await json(await admin.request.post(`${base}/api/mobile/manage/pair`, { headers: { Origin: base }, data: { permissions: { studio: true, channels: false, audio: false } } }));
-    const remoteContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
-    assert.equal((await remoteContext.request.post(`${base}/api/mobile/session`, { headers: { Origin: base }, data: { code: paired.code, name: 'Streaming rehearsal remote' } })).status(), 200);
-    const remote = await remoteContext.newPage(); await remote.goto(`${base}/remote`);
-    await until(() => remote.getByLabel('Muted live Program monitor', { exact: true }).evaluate(v => v.readyState >= 2 && !v.paused), 'remote Program during streaming');
-    await until(() => remote.locator('.mobile-scene-tile canvas.painted').count().then(n => n >= 2), 'remote scene previews during streaming');
-    checks.push('Paired remote receives Program and rendered scenes alongside projection, recording and local RTMPS/HLS streaming');
-  }
+  // Phones do their own work. In the Chrome that supplies the camera they would slow the camera down, which real ones can't.
+  phoneBrowser = phoneCount ? await chromium.launch({ channel: 'chrome', executablePath: process.env.LUMEN_CHROME_PATH, headless: true, args: ['--autoplay-policy=no-user-gesture-required'] }) : null;
+  const phones = phoneCount ? await openRemotePhones({ browser: phoneBrowser, count: phoneCount, until, send: async (path, data) => json(await admin.request.post(`${base}/api/${path}`, { data })) }) : null;
+  const phonePictures = phones?.measure(sampleSeconds * 1000);
   const projectionMotion = await sampleProjector();
+  if (phones) {
+    const pictures = await phonePictures, { renderer } = await json(await admin.request.get(`${base}/api/studio/diagnostics`));
+    console.log(JSON.stringify({ phase: 'phones', pictures, renderer: renderer.phones, projector: projectionMotion }, null, 1));
+    checks.push(`${phoneCount} phone(s) on a remote link show Program and the scenes alongside projection, recording and local RTMPS/HLS streaming: ${pictures.map(rates => rates.join('/')).join(', ')} pictures a second`);
+    await phoneBrowser.close();
+  }
   if (process.env.LUMEN_REHEARSAL_COMPETING_ENCODE === '1') {
     const competing = await page.evaluate(() => window.__competingEncode.stats);
     assert.equal(competing.failed, false); assert.ok(competing.chunks > 5 && competing.bytes > 10000, 'The extra generated 1080p encoder stays active throughout the rehearsal');
@@ -458,7 +462,7 @@ try {
   const recordingDecodedMs = Number([...recordingDecodeProgress.matchAll(/^out_time_us=(\d+)$/gm)].at(-1)?.[1]) / 1000;
   const recordingDecodedFrames = Number([...recordingDecodeProgress.matchAll(/^frame=(\d+)$/gm)].at(-1)?.[1]);
   assert.ok(recordingDecodedMs >= minimumRecordingMs - 2000, `Recording is truncated: ${recordingDecodedMs} ms decoded for at least ${minimumRecordingMs} ms of recording`);
-  assert.ok(recordingDecodedFrames >= recordingDecodedMs / 1000 * 20, 'The entire recording preserves at least 20 decoded frames per second');
+  assert.ok(recordingDecodedFrames >= recordingDecodedMs / 1000 * 20, `The entire recording preserves at least 20 decoded frames per second: ${recordingDecodedFrames} in ${Math.round(recordingDecodedMs)} ms`);
   assert.ok(Number.isFinite(recordingMeanVolumeDb) && recordingMeanVolumeDb > -45, 'The complete recording contains the generated Main audio');
   assert.deepEqual(recordingSilence, [], 'No generated-tone silence longer than 250 ms occurs across either stream, receiver connection or stream restart');
   const recordedMotion = await verifyCameraMotion(savedRecording, 'local Program recording');
@@ -493,4 +497,4 @@ try {
   for (const [target, name] of [[page, 'broadcast-failure.png'], [operatorPage, 'broadcast-operator-failure.png'], [watchPage, 'broadcast-watch-failure.png']]) if (target && !target.isClosed()) await target.screenshot({ path: path.join(directory, name), fullPage: true }).catch(() => {});
   const publicVideo = watchPage && !watchPage.isClosed() ? await watchPage.locator('video').evaluate(video => ({ paused: video.paused, time: video.currentTime, duration: video.duration, width: video.videoWidth, height: video.videoHeight, ready: video.readyState, network: video.networkState, src: video.currentSrc, visibility: document.visibilityState, native: video.canPlayType('application/vnd.apple.mpegurl'), hls: window.Hls?.isSupported(), error: video.error?.message, buffered: Array.from({ length: video.buffered.length }, (_, index) => [video.buffered.start(index), video.buffered.end(index)]) })).catch(() => null) : null;
   await fs.writeFile(path.join(directory, 'server.log'), logs); const transport = admin ? await fixtureStats().catch(() => null) : null, broadcast = admin ? await snapshot().catch(() => null) : null; await fs.writeFile(path.join(directory, 'transport-failure.json'), JSON.stringify({ broadcast, transport }, null, 2)); console.error(JSON.stringify({ ok: false, directory, error: error.stack, errors, mutations, publicConsole, publicVideo, publicRequests: publicRequests.slice(-15), checks, broadcast, transport, logs: logs.replaceAll(privateKey, '[REDACTED]').replaceAll(facebookKey, '[REDACTED]').replaceAll(instagramKey, '[REDACTED]').slice(-12000) }, null, 2)); process.exitCode = 1;
-} finally { if (browser) await browser.close().catch(() => {}); await stopServer(); }
+} finally { for (const each of [phoneBrowser, browser]) await each?.close().catch(() => {}); await stopServer(); }

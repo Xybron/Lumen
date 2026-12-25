@@ -8,21 +8,20 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import RecordingConfirmDialog from '@/components/shell/RecordingConfirmDialog.vue';
 import BroadcastButton from '@/components/broadcast/BroadcastButton.vue';
-import MobileControlButton from '@/components/mobile/MobileControlButton.vue';
 import ProBadge from '@/components/licensing/ProBadge.vue';
 import { useAccessStore } from '@/stores/access';
 import { useStudioStore } from '@/stores/studio';
 import { useBroadcastStore } from '@/stores/broadcast';
 import { useIdentityStore } from '@/stores/identity';
 import { useOutputsStore } from '@/stores/outputs';
+import { useRemoteLinksStore } from '@/stores/remote-links';
 import { useAppFullscreen } from '@/composables/useAppFullscreen';
 import { openKeyboardShortcuts } from '@/composables/useKeyboardShortcuts';
 
 const route = useRoute(), studio = useStudioStore(), identity = useIdentityStore();
 const access = useAccessStore();
 const productionBlocked = computed(() => access.status?.managed && !access.status.productionAllowed);
-const broadcast = useBroadcastStore(), outputs = useOutputsStore();
-const mobile = ref<InstanceType<typeof MobileControlButton> | null>(null);
+const broadcast = useBroadcastStore(), outputs = useOutputsStore(), remote = useRemoteLinksStore();
 const busy = ref(false), menu = ref(false), about = ref(false), recordingConfirm = ref(false);
 const canOperate = computed(() => identity.ready && identity.isAuthenticated && identity.can('*', 'author'));
 const recording = computed(() => studio.status.recording);
@@ -57,7 +56,7 @@ async function toggleFullscreen() {
   menu.value = false;
   try { await toggle(); } catch { toast.error('Fullscreen is unavailable in this window.'); }
 }
-function openMobile() { menu.value = false; mobile.value?.show(); }
+function shareRemote() { menu.value = false; remote.show(); }
 </script>
 
 <template>
@@ -70,7 +69,7 @@ function openMobile() { menu.value = false; mobile.value?.show(); }
     <button type="button" class="program-button engine-button engine-control" :class="{ running: studio.statusLoaded && studio.status.state === 'running' }" :disabled="(productionBlocked && studio.status.state !== 'running') || !studio.statusLoaded || busy || studio.engineBusy || studio.status.state === 'starting' || !!recording || broadcast.active" :aria-label="!studio.statusLoaded ? 'Checking engine status' : studio.status.state === 'running' ? 'Stop engine' : 'Start engine'" :title="productionBlocked ? 'Update Lumen or finish releasing this computer before starting production.' : !studio.statusLoaded ? 'Waiting for this station to confirm its engine status.' : recording || broadcast.active ? 'Stop recording and broadcasting before stopping the engine.' : 'Runs the live Program picture and audio. Starts automatically when needed.'" @click="toggleEngine"><Power :size="15" /><span>{{ !studio.statusLoaded ? 'Checking engine…' : studio.engineBusy ? studio.status.state === 'running' ? 'Stopping…' : 'Starting…' : studio.status.state === 'starting' ? 'Starting…' : studio.status.state === 'running' ? 'Stop engine' : 'Start engine' }}</span></button>
     <Popover v-model:open="menu"><PopoverTrigger as-child><button type="button" class="program-button program-more" aria-label="More Program controls"><MoreHorizontal :size="17" /></button></PopoverTrigger><PopoverContent align="end" class="program-menu !p-2 w-56">
       <span class="program-menu-label">Workspace</span>
-      <button type="button" @click="openMobile"><Smartphone :size="15" />Remote control<ProBadge feature="remote"/></button>
+      <button type="button" @click="shareRemote"><Smartphone :size="15" />Share remote<ProBadge feature="remote"/></button>
       <button type="button" @click="menu = false; $router.push('/recordings')"><FolderOpen :size="15" />Recordings</button>
       <button v-if="isSupported" type="button" :aria-label="isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'" @click="toggleFullscreen"><Minimize2 v-if="isFullscreen" :size="15" /><Maximize2 v-else :size="15" />{{ isFullscreen ? 'Exit fullscreen' : 'Fullscreen' }}<kbd>F</kbd></button>
       <button type="button" @click="menu = false; openKeyboardShortcuts()"><Keyboard :size="15" />Keyboard shortcuts<kbd>?</kbd></button>
@@ -78,7 +77,6 @@ function openMobile() { menu.value = false; mobile.value?.show(); }
       <div class="program-menu-divider" />
       <button type="button" @click="menu = false; about = true"><Info :size="15" />About Lumen</button>
     </PopoverContent></Popover>
-    <MobileControlButton ref="mobile" hide-trigger />
     <Dialog v-model:open="about"><DialogContent class="sm:max-w-sm"><DialogHeader><DialogTitle>Lumen <span class="about-credit">by Xybron</span></DialogTitle><DialogDescription>One workspace for presentations, worship, production and live output.</DialogDescription></DialogHeader><nav class="about-links" aria-label="Lumen information"><a :href="LUMEN_HELP_URL">Help &amp; setup</a><a :href="LUMEN_PRIVACY_URL">Privacy</a><a :href="LUMEN_TERMS_URL">Terms</a></nav></DialogContent></Dialog>
   </div>
 </template>

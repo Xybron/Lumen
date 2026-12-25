@@ -260,6 +260,8 @@ export type BroadcastMsg =
   | { t: 'music'; current: string | null; playing: boolean }
   | { t: 'content-updated'; updatedAt: string }
   | { t: 'library-updated' }
+  /** Something about the shared remote links changed: read /api/remote-links again. */
+  | { t: 'remote-links' }
   | { t: 'data-cleared' }
   | { t: 'media-added'; kind: 'backgrounds' | 'music'; pendingId: string; contributor?: string }
   | { t: 'mediastatus'; egress: EgressStatus[]; ingest: Array<{ sourceId: string; connected: boolean }> }

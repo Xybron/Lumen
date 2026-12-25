@@ -32,6 +32,10 @@ test('managed onboarding, approval, offline restart, update gate and production 
       if(revoked)return json({error:'Authoring requires an active workspace.'},403);
       return json({result:{text:'A clean note.'},model:'gpt-4.1-mini'});
     }
+    if(url.includes('/lumen-remote/')) {
+      assert.equal(body.deviceId,activeId);assert.match(body.secret,/^[a-f0-9]{64}$/);assert.equal(body.route,'the-route');
+      return revoked?json({error:'Activate this computer again.'},403):json({pass:'for this route'});
+    }
     if(url.includes('/lumen-listening/')) {
       assert.equal(body.deviceId,activeId);assert.match(body.secret,/^[a-f0-9]{64}$/);lastListening=body;
       if(revoked)return json({error:'Cloud listening requires an active workspace.'},403);
@@ -66,6 +70,8 @@ test('managed onboarding, approval, offline restart, update gate and production 
   const request=async(route:string,body?:unknown)=>{const res=await nativeFetch(base+'/api/'+route,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',Cookie:cookie},body:body===undefined?undefined:JSON.stringify(body)});const sessionCookie=res.headers.getSetCookie().find(value=>value.startsWith('lumen_session='));if(sessionCookie)cookie=sessionCookie.split(';')[0];return {status:res.status,body:await res.json()};};
   const settled=async()=>{for(let i=0;i<100;i++){const s=await request('access/status');if(!s.body.checking)return s.body;await new Promise(r=>setTimeout(r,10));}throw new Error('check timeout')};
   await settled();assert.equal((await request('production')).status,402);
+  const remotePass=()=>access.remoteRequest('pass',{route:'the-route'},AbortSignal.timeout(5000)) as Promise<any>;
+  await assert.rejects(remotePass(),{status:403});assert.deepEqual([access.remoteReady().ok,access.remoteReady().reason],[false,'closed']);
   assert.equal((await access.listeningStatus()).available,false);
   await assert.rejects(access.listeningToken(),/Activate this computer/);
   await assert.rejects(access.authoring('notes-cleanup',{text:'note',action:'clean'}),/Activate this computer/);
@@ -88,6 +94,8 @@ test('managed onboarding, approval, offline restart, update gate and production 
   assert.equal((await request('access/status')).body.plan,'free');
   assert.equal((await request('production')).status,200,'Free keeps production available');
   assert.equal(access.hasFeature('remote'),false);
+  assert.equal((await remotePass()).pass,'for this route','a phone needs the relay to hear that the remote is paused');
+  assert.equal(access.remoteReady().reason,'plan');assert.throws(access.assertRemote,/Lumen Pro/);
   assert.equal((await nativeFetch(base+'/api/access/upgrade-request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmed:true})})).status,401);
   assert.equal((await request('access/upgrade-status',{})).body.request,null);
   assert.equal((await request('access/upgrade-request',{})).status,400);
@@ -128,8 +136,12 @@ test('managed onboarding, approval, offline restart, update gate and production 
   assert.equal((await request('production')).status,200);
   proExpiresAt=null;await request('access/check',{});
   assert.equal(access.hasFeature('remote'),true,'refresh applies an upgrade without restarting');
-  revoked=true;await assert.rejects(access.authoring('notes-cleanup',{text:'note',action:'clean'}),/active workspace/);assert.equal((await access.listeningStatus()).available,false);await assert.rejects(access.listeningToken(),/active workspace/);revoked=false;
+  assert.deepEqual(access.remoteReady(),{ok:true});access.assertRemote();
+  revoked=true;await assert.rejects(remotePass(),{status:403,message:'Activate this computer again.'});await assert.rejects(access.authoring('notes-cleanup',{text:'note',action:'clean'}),/active workspace/);assert.equal((await access.listeningStatus()).available,false);await assert.rejects(access.listeningToken(),/active workspace/);revoked=false;
   online=false; access.close();access=new DistributionAccess(directory,station as any);await access.init();
+  assert.equal(access.remoteReady().reason,'closed','nobody has opened Lumen since it started');
+  await assert.rejects(remotePass(),(error:any)=>error.status===undefined,'no internet is not a refusal');
+  online=true;assert.equal((await remotePass()).pass,'for this route','so that phones can be told to open Lumen');online=false;
   assert.equal((await settled()).admitted,true,'cached license and local session permit offline restart');
   await assert.rejects(access.authoring('notes-cleanup',{text:'note',action:'clean'}),/internet/);
   assert.match((await access.listeningStatus()).reason!,/internet/);await assert.rejects(access.listeningToken(),/internet/);
@@ -138,6 +150,7 @@ test('managed onboarding, approval, offline restart, update gate and production 
   await request('access/check',{});assert.equal((await request('production')).status,200,'required update cannot stop an admitted session');
   access.close();access=new DistributionAccess(directory,station as any);await access.init();
   assert.equal((await settled()).update.required,true);
+  assert.equal(access.remoteReady().reason,'update');
   assert.equal((await request('access/enter',{})).status,402,'next session is gated');
   assert.equal((await request('production')).status,402);
   assert.equal((await request('library')).status,200,'required startup update leaves library accessible');
@@ -149,14 +162,14 @@ test('managed onboarding, approval, offline restart, update gate and production 
   revoked=false; await request('access/signin',{email:'church@example.com',password:'test-password'});
   await request('access/activate',{}); await request('access/enter',{});
   await fs.writeFile(path.join(directory,'operator-notes.txt'),'Preserve this note');
-  let busy='Stop the Studio engine.', disconnected=0;
+  let busy='Stop the Studio engine.', disconnected=0; const why:string[]=[];
   access.setStationGuards(()=>busy,()=>{disconnected++;});
   assert.equal((await request('access/release',{})).status,409,'active production refuses release');
   assert.equal(releaseCalls,0);assert.equal(access.productionAllowed,true);
   busy='';online=false;
   assert.equal((await request('access/release',{})).status,503,'offline release cannot claim success');
   assert.equal((await request('access/status')).body.releasePending,true);
-  assert.equal((await access.listeningStatus()).available,false);
+  assert.equal((await access.listeningStatus()).available,false);await assert.rejects(remotePass(),{status:403});
   assert.equal((await request('studio/engine/start',{})).status,409,'release excludes concurrent start');
   const pendingState=JSON.parse(await fs.readFile(path.join(directory,'activation.json'),'utf8'));
   const expired=JSON.parse(Buffer.from(pendingState.lease.payload,'base64url').toString());expired.issuedAt-=31*86400;expired.expiresAt-=31*86400;pendingState.lease=signed(expired);
@@ -164,9 +177,9 @@ test('managed onboarding, approval, offline restart, update gate and production 
   access.close();access=new DistributionAccess(directory,station as any);await access.init();await settled();
   assert.equal(access.productionAllowed,false,'pending release survives restart and lease expiry');
   assert.equal((await request('library')).status,200,'pending release preserves access to content');
-  access.setStationGuards(()=>null,()=>{disconnected++;});online=true;
+  access.setStationGuards(()=>null,reason=>{disconnected++;why.push(reason);throw Error('What was shared could not be ended');});online=true;
   assert.equal((await request('access/release',{})).status,200);
-  assert.equal(disconnected,1);assert.equal((await request('production')).status,402);
+  assert.deepEqual([disconnected,why],[1,['release']],'released, even when something in it failed');assert.equal((await request('production')).status,402);
   assert.equal((getDb().prepare('SELECT COUNT(*) n FROM sessions').get() as any).n,0,'release revokes all local sessions');
   const released=JSON.parse(await fs.readFile(path.join(directory,'activation.json'),'utf8'));
   assert.equal(released.lease,undefined);assert.equal(released.complete,false);assert.equal(released.released,true);assert.notEqual(released.deviceId,releasedId,'reactivation gets a new installation identity');

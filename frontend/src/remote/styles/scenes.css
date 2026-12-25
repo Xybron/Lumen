@@ -1,0 +1,44 @@
+/* Preview on the left, Program on the right, and every scene below, like Lumen's Multiview. */
+.scenes { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); min-height: 0; }
+.buses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 8px 12px 7px; }
+.scenes .list-scroll { padding-top: 7px; }
+.bus-name { display: flex; align-items: baseline; gap: 8px; min-height: 18px; margin-bottom: 4px; font-size: var(--tiny); line-height: 18px; }
+.bus-name b { font-weight: 600; }
+.bus-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--small); color: var(--text-muted); }
+.preview .bus-name b { color: var(--accent); }
+.program .bus-name b { color: var(--status-live); }
+
+.picture { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius-control); background: var(--surface-3); }
+.picture canvas, .picture video, .video-slot { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.picture video { object-fit: contain; }
+.picture.old :is(canvas, video) { opacity: .5; }
+.bare .picture :is(canvas, video) { opacity: 0; }
+/* The tally lies outside the picture, on the dark page, where it is seen beside a white slide too. */
+.bus.preview .picture, .tile.preview .picture { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bus.program .picture, .tile.live .picture, .thumb .picture { outline: 2px solid var(--status-live); outline-offset: 1px; }
+.bus .picture.empty { outline: 1px dashed var(--border-control); outline-offset: 0; background: none; }
+
+.poster { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 2px; padding: 8px; background: rgb(12 13 15 / .62); color: #fff; text-align: center; visibility: hidden; }
+.bare .poster { visibility: visible; }
+.poster small { font-size: var(--tiny); font-weight: 600; opacity: .85; }
+.poster b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--tile); font-weight: 600; line-height: 1.25; }
+.picture-note { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 4px; padding: 6px 10px; background: rgb(12 13 15 / .8); color: #fff; font-size: min(var(--small), 14px); font-weight: 500; line-height: 1.35; text-align: center; text-wrap: balance; }
+.empty > .picture-note { background: none; color: var(--text-muted); }
+button.picture-note { width: 100%; }
+.picture-note u { text-underline-offset: 2px; font-weight: 600; }
+
+.tiles { display: grid; grid-template-columns: repeat(var(--across, 2), minmax(0, 1fr)); gap: 8px; }
+.tiles.small { --across: 3; }
+.tile { display: block; width: 100%; border-radius: var(--radius-control); }
+.tile-name { display: flex; align-items: center; gap: 6px; min-height: 24px; padding: 4px 1px 0; font-size: var(--tile); line-height: 1.25; }
+.tile-name small { font-size: var(--tiny); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.tile-name b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.tile-name em { font-size: var(--tiny); font-weight: 600; }
+/* The poster has them already. */
+.bare .tile-name :is(small, b) { visibility: hidden; }
+.is-live { color: var(--status-live); }
+.is-preview { color: var(--accent); }
+.tile:active:not([aria-disabled]) .picture::after { content: ''; position: absolute; inset: 0; background: rgb(255 255 255 / .14); }
+.tile .ring { position: absolute; inset: 0; margin: auto; width: 26px; height: 26px; border-width: 3px; color: #fff; filter: drop-shadow(0 0 3px #000); }
+.tag { position: absolute; left: 6px; top: 6px; padding: 2px 6px; border-radius: 5px; background: rgb(12 13 15 / .82); color: var(--status-pending); font-size: var(--tiny); font-weight: 600; line-height: 1.3; }
+.tiles.small .tile-name em.is-preview { display: none; }

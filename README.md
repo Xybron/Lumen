@@ -58,8 +58,9 @@ for Program Screen/Lumen Share setup, named output routing, and virtual devices.
 Opening setup does not start playback; opening a display starts Program as needed,
 and Share setup offers **Start Program** when stopped. Screen and Share use the
 finished Program at `/studio/output/program`; use **F** for fullscreen on a browser
-display. Studio's lower destination summary is read-only. Mobile control,
-recordings, fullscreen and Start/Stop Program are in the header's **More** menu.
+display. Studio's lower destination summary is read-only. **Share remote** (see
+[Remote links](docs/REMOTE-LINKS.md)), recordings, fullscreen and Start/Stop
+Program are in the header's **More** menu.
 
 Studio's bottom status bar shows save status, measured render FPS, the station
 and stream connection state, and independent recording/live elapsed times. In

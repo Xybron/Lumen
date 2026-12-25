@@ -858,6 +858,8 @@ export class StudioCompositor {
     this.broadcastVideo = video;
     return { stream: video.stream, release: () => { video.close(); if (this.broadcastVideo === video) this.broadcastVideo = null; } };
   }
+  /** How many scenes Multiview shows. */
+  get sceneCount() { return this.state.scenes.length; }
   get broadcastFrameRate() { return this.broadcastVideo?.frameRate ?? null; }
   get renderedOutputs() { return [...this.buses.keys()]; }
   releaseOutput(id: string) {

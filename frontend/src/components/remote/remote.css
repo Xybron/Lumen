@@ -1,0 +1,43 @@
+/* Share remote: sections, choices and rows. The dialog around them is styles/dialogs.css. */
+.workspace-dialog-panel.share-remote-dialog { width: min(520px, calc(100vw - 24px)); max-width: calc(100vw - 24px); background: var(--surface-1); }
+/* What scrolls away fades out under the heading instead of being cut. */
+.workspace-dialog-panel.share-remote-dialog .dialog-heading { padding-bottom: 10px; }
+.workspace-dialog-panel.share-remote-dialog .dialog-body { padding-top: 14px; mask-image: linear-gradient(transparent, #000 14px); }
+.share-page { display: flex; flex-direction: column; gap: 18px; }
+.share-page > * { flex-shrink: 0; min-width: 0; }
+.share-page p { margin: 0; }
+.share-label { display: block; margin: 0 0 7px; color: var(--text-muted); font-size: 12px; font-weight: 400; line-height: 1.5; }
+.share-page .share-hint { margin-top: 8px; color: var(--text-muted); font-size: 12px; line-height: 1.55; text-wrap: pretty; }
+.share-page .share-error { margin-top: 8px; color: var(--status-live); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.share-input { width: 100%; min-width: 0; min-height: var(--field-height); padding: var(--field-padding-y) var(--field-padding-x); border: 1px solid var(--border-glow); border-radius: var(--field-radius); background: var(--surface-2); color: var(--text-primary); font-size: var(--field-font-size); line-height: var(--field-line-height); }
+.share-input::placeholder { color: var(--text-subtle); }
+
+.share-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.share-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 6px 10px; border: 1px solid var(--border-hair); border-radius: 8px; background: var(--surface-2); color: var(--text-primary); font-size: 12px; line-height: 18px; }
+.share-chip:hover { border-color: var(--border-glow); background: var(--surface-3); }
+.share-chip svg { color: var(--text-muted); }
+
+.share-choice { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; padding: 3px; border-radius: 9px; background: var(--bg-base); }
+.share-choice label { position: relative; display: grid; place-items: center; min-height: 30px; padding: 5px 6px; border-radius: 7px; color: var(--text-muted); font-size: 12px; line-height: 1.35; text-align: center; cursor: pointer; }
+.share-choice input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
+.share-choice label:hover { color: var(--text-primary); }
+.share-choice label:has(:checked) { background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--border-hair); color: var(--text-primary); }
+.share-choice label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.share-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 12px; line-height: 1.5; cursor: pointer; }
+.share-rows { display: grid; gap: 2px; margin-inline: -10px; }
+.share-row { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 40px; padding: 6px 10px; border-radius: 8px; color: var(--text-primary); font-size: 12px; line-height: 1.5; text-align: left; }
+button.share-row:hover:not(:disabled) { background: var(--bg-hover); }
+.share-row > svg { flex-shrink: 0; color: var(--text-muted); }
+.share-row-copy { flex: 1; min-width: 0; }
+.share-row-copy strong { display: block; font-weight: 500; overflow-wrap: anywhere; }
+.share-row-copy small { display: block; color: var(--text-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.share-rule { border-top: 1px solid var(--border-hair); padding-top: 16px; }
+.share-icon { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 7px; color: var(--text-muted); }
+.share-icon:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
+.share-remote-dialog :is(.share-chip, .share-row, .share-icon):focus-visible, .remote-card button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.share-remote-dialog :is(.share-chip, .share-row, .share-icon, .dialog-action):is(:disabled, [aria-disabled="true"]) { opacity: .45; cursor: default; }
+@media (pointer: coarse) {
+  .share-chip, .share-row, .share-choice label { min-height: 44px; }
+  .share-icon { width: 44px; height: 44px; }
+}

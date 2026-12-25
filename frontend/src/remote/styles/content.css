@@ -1,0 +1,88 @@
+/* Scripture, Lyrics, Notes, Slides and Main audio: what is live on top, then a list, then Send live. */
+.content, .audio { display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); min-height: 0; }
+.audio { grid-template-rows: auto minmax(0, 1fr); }
+.card { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 12px 0; padding: 7px 8px 7px 9px; border: 1px solid var(--border-hair); border-radius: var(--radius-menu); background: var(--surface-1); }
+.thumb { flex-shrink: 0; width: 112px; height: 63px; }
+.thumb .picture-note { font-size: var(--tiny); padding: 4px; line-height: 1.3; }
+.thumb.large .picture { position: absolute; z-index: 3; left: -1px; top: -1px; width: calc(100% + 2px); border-radius: var(--radius-menu); box-shadow: 0 12px 40px rgb(0 0 0 / .6); }
+.thumb.large .picture-note { font-size: var(--tile); padding: 16px; }
+.card-words { flex: 1 1 5.5rem; min-width: 0; display: grid; gap: 1px; align-content: center; min-height: calc(4.0625rem + 2px); line-height: 1.3; } /* Four lines, so the list below stays where it is. */
+.card-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-words em { font-size: var(--tiny); font-weight: 600; color: var(--text-muted); }
+.card-words b { font-weight: 600; }
+.card-words span { font-size: var(--small); color: var(--text-muted); }
+.card-words:disabled { opacity: 1; }
+.card.nothing em:only-child { font-size: var(--name); font-weight: 500; }
+.card:is(.offScreen, .hidden) .card-words span, .card-words em + span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+.card.onScreen em { color: var(--status-live); }
+.card.offScreen em { color: var(--status-pending); }
+.card-btn { min-height: 44px; max-width: 5.4rem; padding: 5px 12px; font-size: .875rem; }
+
+.content-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 8px 12px 4px; }
+.head-row { display: flex; gap: 8px; }
+.head-row > .picker:not(.wide) { flex-shrink: 0; max-width: 34%; }
+.head-row > .boxed { min-width: 48px; min-height: 48px; }
+.head-row > .quiet { padding-inline: 8px; }
+.song-back { flex: 1; justify-content: flex-start; padding-left: 12px; }
+.song-back b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+
+/* What was sent is coral only while people can see it. */
+.remote { --seen: var(--status-live); }
+.unseen { --seen: var(--text-muted); }
+.cues { display: grid; gap: 8px; }
+.cues > li { min-width: 0; }
+.cue { position: relative; }
+.cue, .open-row { border: 1px solid var(--border-hair); border-radius: 10px; background: var(--surface-1); }
+.cue-main { display: grid; gap: 2px; align-content: center; width: 100%; min-height: 58px; padding: 8px 12px; border-radius: 9px; }
+.cue-main:active:not([aria-disabled]), .open-row:active { background: var(--surface-3); }
+.cue-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.cue-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.cue-head small { flex-shrink: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--small); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.cue-head em, .open-row em, .choices em { margin-inline-start: auto; flex-shrink: 0; color: var(--seen); font-size: var(--tiny); font-weight: 600; }
+.cue-head .ring { align-self: center; width: 14px; height: 14px; }
+.cue-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--tile); line-height: 1.4; color: var(--text-muted); }
+.whole .cue-text { display: block; white-space: pre-line; }
+/* A slide that is one line of words, and no more. */
+.cue:not(.picked) .cue-head:only-child b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.cue.live { border-color: var(--seen); box-shadow: 0 0 0 1px var(--seen); }
+.cue.picked { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.picked .cue-head b { white-space: normal; overflow-wrap: anywhere; }
+.picked .cue-text { display: block; white-space: pre-line; font-size: var(--passage); line-height: 1.5; color: var(--text-primary); }
+.picked .cue-head:only-child b { font-size: var(--passage); font-weight: 500; line-height: 1.5; }
+.cue.live.picked { border-color: var(--seen); box-shadow: 0 0 0 1px var(--seen), 0 0 0 3px var(--bg-base), 0 0 0 4px var(--accent); }
+.cue-note { font-size: var(--tile); line-height: 1.4; color: var(--text-muted); }
+/* Two lines of words beside the two buttons, and the text below both. */
+.noted .cue-head { min-height: 24px; padding-inline-end: 104px; }
+.noted .cue-head em { margin-inline-start: 0; }
+.noted .cue-note { min-height: 20px; margin-bottom: 6px; padding-inline-end: 104px; }
+.range { position: absolute; top: 8px; inset-inline-end: 8px; display: flex; gap: 8px; }
+
+.open-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 60px; padding: 8px 12px; }
+.open-row > svg { color: var(--text-muted); }
+.open-row.live { border-color: var(--seen); }
+.open-words { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.open-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.open-words b { font-weight: 600; }
+.open-words span { font-size: var(--tile); color: var(--text-muted); }
+.row-words { padding: 6px 2px 0; font-size: var(--tile); color: var(--text-muted); }
+.row-words.heading { color: var(--text-primary); font-weight: 600; }
+
+.mixer { display: grid; gap: 4px; margin-top: 4px; padding: 16px; border: 1px solid var(--border-hair); border-radius: var(--radius-menu); background: var(--surface-1); }
+.mixer-row { display: flex; justify-content: space-between; font-size: var(--name); font-weight: 500; }
+.mixer-row output { font-variant-numeric: tabular-nums; }
+.mixer-note { margin-top: 12px; color: var(--status-pending); font-size: var(--tile); line-height: 1.5; }
+.fader { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; color: var(--text-muted); }
+.fader input { appearance: none; -webkit-appearance: none; flex: 1; min-width: 0; height: 56px; background: none; touch-action: pan-y; cursor: pointer; }
+.fader input:disabled { opacity: .5; }
+.fader input::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--accent) var(--at), #4b4e55 var(--at)); }
+.fader input::-moz-range-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--accent) var(--at), #4b4e55 var(--at)); }
+.fader input::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 30px; height: 44px; margin-top: -18px; border: 0; border-radius: 10px; background: var(--text-primary); box-shadow: 0 0 0 3px var(--surface-1); }
+.fader input::-moz-range-thumb { width: 30px; height: 44px; border: 0; border-radius: 10px; background: var(--text-primary); }
+.level { height: 10px; border-radius: 5px; background: var(--surface-3); overflow: hidden; }
+.level i { display: block; height: 100%; background: linear-gradient(90deg, var(--status-ready) 70%, var(--status-pending) 88%, var(--status-live)); transform-origin: left; transition: transform .1s linear; }
+
+/* Typing: one line of what is live, and the rest for what is found. */
+.keyboard .card { min-height: 44px; padding: 3px 8px; }
+.keyboard .thumb { width: 64px; height: 36px; }
+.keyboard .thumb .picture-note, .keyboard .card .card-words > span, .keyboard .card-btn { display: none; }
+.keyboard .card-words { display: flex; align-items: baseline; gap: 8px; min-height: 36px; align-content: center; flex-wrap: wrap; }

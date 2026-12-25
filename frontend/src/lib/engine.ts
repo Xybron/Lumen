@@ -62,9 +62,23 @@ export function createPlaybackEngine(channelId: string, opts?: { defaultMode?: M
     const externalCue = ref<Item | null>(null);
     const current = computed<Item | undefined>(() => opts?.external||opts?.listeningCue&&externalCue.value ? externalCue.value ?? undefined : items.value[index.value]);
 
+    // A slide the station put on screen for a phone or a timer. Every window hears it from the station,
+    // so this one only follows and sends nothing back: its copy could arrive after the phone's next tap.
+    let followed = '';
+    // Such a slide that this window doesn't have yet. It follows once the slide arrives.
+    let late: { state: ProjectionState; until: number } | null = null;
+    function catchUp() {
+      const waiting = late;
+      if (!waiting) return false;
+      late = null;
+      if (Date.now() < waiting.until) applyRemotePresentation(waiting.state, waiting.until);
+      return !late;
+    }
+
     // Keep the on-air cue anchored by ID when groups or slide order are edited.
     // Moving a slide must not silently replace it with its new neighbour.
     watch(() => items.value.map(item => item.id), (ids, previous) => {
+      if (catchUp()) return;
       if (opts?.external || !previous.length) return;
       const nextIndex = ids.indexOf(previous[index.value] ?? '');
       if (nextIndex >= 0) index.value = nextIndex;
@@ -124,6 +138,7 @@ export function createPlaybackEngine(channelId: string, opts?: { defaultMode?: M
     }
 
     function goNext() {
+      late = null;
       if(opts?.listeningCue)externalCue.value=null;
       if (opts?.external) return;
       const ni = nextPlayableIndex(index.value, 1);
@@ -137,6 +152,7 @@ export function createPlaybackEngine(channelId: string, opts?: { defaultMode?: M
     }
 
     function goPrev() {
+      late = null;
       if(opts?.listeningCue)externalCue.value=null;
       if (opts?.external) return;
       const pi = nextPlayableIndex(index.value, -1);
@@ -148,6 +164,7 @@ export function createPlaybackEngine(channelId: string, opts?: { defaultMode?: M
     }
 
     function jumpTo(i: number) {
+      late = null;
       if(opts?.listeningCue)externalCue.value=null;
       if (opts?.external) return;
       if (i < 0 || i >= items.value.length) return;
@@ -174,6 +191,7 @@ export function createPlaybackEngine(channelId: string, opts?: { defaultMode?: M
     }
 
     function toggleBlank() {
+      late = null;
       if(opts?.listeningCue)externalCue.value=null;
       if (opts?.external) return;
       blanked.value = !blanked.value;
@@ -208,21 +226,26 @@ export function createPlaybackEngine(channelId: string, opts?: { defaultMode?: M
       broadcast({ t: 'state', channel: channelId, payload: { ...projectionState.value, elapsedMs: elapsedMs.value,...(manual&&opts?.listeningCue?{listeningManual:true}:{}) } });
       broadcast({ t: 'tick', channel: channelId, elapsedMs: elapsedMs.value, remainingMs: remainingMs.value });
     }
-    function applyExternal(state: ProjectionState) { if (opts?.external||opts?.listeningCue) { externalCue.value=state.cue??null;blanked.value=state.blanked;mode.value='manual';playing.value=false; } }
-    function applyRemotePresentation(state: ProjectionState) {
+    function applyExternal(state: ProjectionState) { late = null; if (opts?.external||opts?.listeningCue) { externalCue.value=state.cue??null;blanked.value=state.blanked;mode.value='manual';playing.value=false; } }
+    function applyRemotePresentation(state: ProjectionState, until = Date.now() + 10_000) {
+      late = null;
       if (opts?.external || state.channelId !== channelId || state.playlistId !== content.playlistForChannel(channelId)?.id) return;
       const requested = presentationItem(items.value, state);
-      if (state.itemId && !requested) return;
+      if (state.itemId && !requested) { late = { state, until }; return; }
       if(opts?.listeningCue)externalCue.value=null;
       timer.stop(); mode.value = 'manual'; playing.value = false;
       index.value = requested ? items.value.indexOf(requested) : Math.max(0, Math.min(items.value.length - 1, Number.isInteger(state.index) ? state.index : 0));
       blanked.value = state.blanked;
       timer.reset(current.value?.durationMs ?? 0);
+      followed = JSON.stringify(projectionState.value);
     }
 
     // Broadcast this channel's state on any meaningful change — runs whether or
     // not the channel is the focused one in the operator UI.
-    watch(projectionState, () => sendState(), { deep: true });
+    watch(projectionState, () => {
+      if (catchUp() || JSON.stringify(projectionState.value) === followed) return;
+      followed = ''; sendState();
+    }, { deep: true });
 
     // 8 Hz tick while playing; one final tick on stop so the Live progress bar
     // snaps to the frozen value instead of drifting.

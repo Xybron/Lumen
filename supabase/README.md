@@ -184,3 +184,47 @@ it only on a throwaway local database: create an empty database, apply
 prints `ok` and everything is rolled back. **Never run either file on a real
 project.** The function itself is covered by
 `backend/test/operator-alerts-function.test.ts` in the normal test suite.
+
+## Remote links
+
+`20261224220000_lumen_remote_links.sql` and the `lumen-remote` function give an
+activated Lumen computer what it needs for shared remote links
+([docs/REMOTE-LINKS.md](../docs/REMOTE-LINKS.md)):
+
+- **Passes** for the relay: a signed note that an address belongs to an activated
+  computer. They last six hours and are renewed long before that.
+- **Codes by email**, for links that only chosen people can open. Off by default.
+
+Links, people, phones and codes stay on the church's computer. An email address
+reaches the function only to send a code to it, and the database only as a keyed
+fingerprint, for two days.
+
+### Set up a project
+
+1. Apply the migration, then deploy from the repository root:
+   `supabase functions deploy lumen-remote --project-ref <ref> --use-api`.
+2. Open `https://<ref>.supabase.co/functions/v1/lumen-remote/key` once. The first
+   time, it makes the key pair (Vault `lumen_remote_pass_ed25519_v1`) and shows the
+   public half. Copy that into `PASS_KEYS` of the relay
+   ([remote-relay/README.md](../remote-relay/README.md)).
+3. To email codes, use a Resend key that may only send from one domain, and check
+   the sender's address first:
+   ```sql
+   select email_from, emails_per_day, church_emails_per_day from public.lumen_remote_settings;
+   select vault.create_secret('<Resend key>', 'lumen_remote_email_api_key_v1');
+   update public.lumen_remote_settings set emails_enabled = true;
+   ```
+   Account emails use the same Resend plan (100 a day on Free), so leave room for
+   them.
+
+### Operate
+
+- Stop all codes: `update public.lumen_remote_settings set emails_enabled = false;`
+  Churches then let people in at the computer.
+- Stop new passes for everyone: `update public.lumen_remote_settings set passes_enabled = false;`
+  Passes already given work for up to six hours.
+- The key for passes has to be replaced: the start of the migration has the steps.
+
+The database part is checked by `backend/test/remote-links-policy.sql` (in the one
+step above, on a throwaway local Postgres) and the function by
+`backend/test/cloud-remote-service.test.ts`.

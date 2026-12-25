@@ -49,6 +49,12 @@ test('explicit channel links gate matching, auto publish and source lifetime',as
  assert.equal((await link('lyrics')).status,200);emit(0,16);
  assert.equal((worship.library.workspace('source').live?.selection as any).verse,16);
  assert.equal(worship.library.workspace('target').live,null);
+ // A tap that is refused (someone else changed the channel first) must change nothing, listening included.
+ const late={type:'take' as const,selection:{kind:'scripture' as const,versionId:'KJV',book:43,chapter:3,verse:1}},automatic=()=>shared.snapshot().session?.linkedChannels.find(link=>link.channelId==='source')?.mode;
+ const refused=await fetch(`${base}/api/worship/channels/source/command`,{method:'POST',headers,body:JSON.stringify({revision:0,command:late})});assert.equal(refused.status,409);
+ assert.equal(automatic(),'automatic','A refused desktop command leaves listening on');
+ assert.throws(()=>worship.mobile.command('source',0,late,()=>{}));
+ assert.equal(automatic(),'automatic','A refused phone command leaves listening on');
  assert.equal((await unlink('source')).status,200);assert.equal(finishes,0);
  emit(1,17);assert.equal((worship.library.workspace('source').live?.selection as any).verse,16,'Unlinked source cannot publish');
  assert.equal((await get('source')).status,409);

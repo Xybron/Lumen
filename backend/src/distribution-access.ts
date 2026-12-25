@@ -15,6 +15,7 @@ import type { StationWorkspace } from '../../shared/workspace.js';
 import { getDb } from './db.js';
 import { ProductionError } from './production-store.js';
 import { internetFetch } from './internet-fetch.js';
+import type { RemoteReady } from '../../shared/remote-control.js';
 
 const credentials = z.object({ email: z.string().trim().email().max(254).transform(v => v.toLowerCase()), password: z.string().min(8).max(256) });
 const signedSchema = z.object({ payload: z.string().max(16000), signature: z.string().max(200) });
@@ -40,8 +41,9 @@ export class DistributionAccess {
   private syncTimer?: NodeJS.Timeout;
   private readonly meter: ProTimeMeter;
   private activity: () => string | null = () => null;
-  private released: () => void = () => {};
-  setStationGuards(activity: () => string | null, released: () => void) { this.activity = activity; this.released = released; }
+  private released: (reason: 'release' | 'reset') => void | Promise<void> = () => {};
+  /** released: everyone is signed out, because the computer was released or the password was reset by email. */
+  setStationGuards(activity: () => string | null, released: (reason: 'release' | 'reset') => void | Promise<void>) { this.activity = activity; this.released = released; }
   get releasing() { return !!this.state?.releasePending; }
   get productionAllowed() { return !this.managed || (this.admitted && this.productionAdmitted && !this.state?.releasePending); }
   get plan() { return this.managed ? licensePlan(this.grant()) : 'pro' as const; }
@@ -60,6 +62,15 @@ export class DistributionAccess {
   assertFeature = (feature: ProFeature) => {
     if (!this.hasFeature(feature)) throw new AccessError(this.lockedMessage(feature), 402);
   };
+  /** Whether phones with a link may control this station now, in words for a guest who can't fix it. */
+  remoteReady(): RemoteReady {
+    if (this.releasing) return { ok: false, reason: 'release', message: 'This computer is being released from its account.' };
+    if (this.managed && !this.admitted) return { ok: false, reason: 'closed', message: 'Open Lumen on the computer to continue.' };
+    if (!this.productionAllowed) return { ok: false, reason: 'update', message: 'Lumen on the computer needs an update.' };
+    return this.hasFeature('remote') ? { ok: true } : { ok: false, reason: 'plan', message: 'The remote is paused. Open Lumen on the computer to continue.' };
+  }
+  /** The same question for the operator, before phones get more access. */
+  assertRemote = () => { this.assertProduction(); this.assertFeature('remote'); };
   setProTimeProbes(probes: ProTimeProbes) { this.meter.setProbes(probes); }
   remoteUsed() { this.meter.remoteUsed(); }
   assertProduction = () => { if (!this.productionAllowed) throw new AccessError(this.state?.releasePending ? 'Finish releasing this computer before starting production.' : 'Install the required update before starting production.', 402); };
@@ -254,6 +265,22 @@ export class DistributionAccess {
     // return it to the UI, logs, station exports or the installer.
     return result.token;
   }
+  /** For shared remote links. It asks neither for the plan nor for someone to have opened Lumen, because
+   * a phone hears from the station itself why it can't control anything, and needs the relay for that.
+   * An error without a status means that the service was not reached. */
+  async remoteRequest(action:'pass'|'email-code',body:Record<string,unknown>,signal:AbortSignal):Promise<unknown> {
+    const allowed=()=>this.managed&&!!this.state?.complete&&!this.state.released&&!this.state.releasePending;
+    if (!allowed()) throw new AccessError('Activate this computer to use remote links.',403);
+    const response=await internetFetch(`${distribution.url}/functions/v1/lumen-remote/${action}`,{
+      method:'POST',redirect:'error',headers:{apikey:distribution.publishableKey,'Content-Type':'application/json'},
+      body:JSON.stringify({...body,deviceId:this.state.deviceId,secret:this.state.secret}),signal,
+    });
+    const result:any=await response.json().catch(()=>({}));
+    if (!response.ok) throw new AccessError(typeof result?.error==='string'?result.error:'Remote links are temporarily unavailable. Please try again.',response.status);
+    // A release may have started meanwhile. This answer must not keep its links going.
+    if (!allowed()) throw new AccessError('Activate this computer to use remote links.',403);
+    return result;
+  }
   async authoring(operation:AuthoringOperation,input:unknown,signal?:AbortSignal):Promise<{result:unknown;model:string}> {
     if (!this.managed || !this.productionAllowed || !this.state?.complete || this.state.released)
       throw new AccessError('Activate this computer to use intelligent authoring.',403);
@@ -328,7 +355,8 @@ export class DistributionAccess {
     await this.meter.reset(this.state.deviceId).catch(() => {});
     getDb().prepare('DELETE FROM sessions WHERE user_id = ?').run(this.state.localUserId);
     this.clearRecovery(res); this.tokens.clear(); this.admitted = false; this.productionAdmitted = false; this.denied = false; this.issue = null;
-    this.released();
+    // The computer is released either way. What the last owner shared must not outlive it.
+    try { await this.released('release'); } catch (error) { console.error('[access] After the release:', (error as Error).message); }
     res.clearCookie(SESSION_COOKIE, { httpOnly: true, sameSite: 'strict', path: '/' });
     return res.json({ released: true });
   }
@@ -388,7 +416,7 @@ export class DistributionAccess {
           if (this.state.localUserId && this.state.ownerId === recovery.ownerId) {
             await resetPassword(this.state.localUserId, password);
           }
-          this.clearRecovery(res); this.tokens.clear(); this.admitted = false; this.productionAdmitted = false; this.released();
+          this.clearRecovery(res); this.tokens.clear(); this.admitted = false; this.productionAdmitted = false; void this.released('reset');
           res.clearCookie(SESSION_COOKIE, { path: '/' });
         }
         // Supabase credentials remain backend-only; sign in normally afterwards.

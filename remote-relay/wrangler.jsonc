@@ -1,0 +1,50 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // This top part is for wrangler dev and the tests. It has no account and no address, so it can't be deployed by mistake.
+  "name": "lumen-remote-relay-local",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-19",
+  // Sealed messages don't get smaller. And 32 KB from a stranger could become 32 MB in a station's object, before anything
+  // in here looks at the size. The memory is shared with other stations' objects.
+  "compatibility_flags": ["no_web_socket_compression"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "send_metrics": false,
+  // The phone page, copied here by scripts/build.mjs. Its files are served without running the Worker.
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/v1/*"] },
+  "exports": {
+    "Station": { "type": "durable-object", "storage": "sqlite" },
+    "TurnBudget": { "type": "durable-object", "storage": "sqlite" }
+  },
+  // A log line for each request would hold the caller's address and the station's route.
+  "observability": { "enabled": true, "redact_query_string": true, "logs": { "enabled": true, "invocation_logs": false } },
+  "durable_objects": { "bindings": [{ "name": "STATION", "class_name": "Station" }, { "name": "BUDGET", "class_name": "TurnBudget" }] },
+  // ROUTE is for one address at one route: 40 phones behind a church's one address can come back three times in a minute.
+  // ADDRESS is the wide one, for all that one address opens, and for all that is opened at one route.
+  "ratelimits": [{ "name": "ADDRESS", "namespace_id": "1001", "simple": { "limit": 300, "period": 60 } }, { "name": "ROUTE", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }],
+  "vars": { "PASS_KEYS": "", "TURN": "off", "TURN_DAILY": "24", "TURN_TOTAL": "500" },
+  "env": {
+    "staging": {
+      "name": "lumen-remote-relay-staging",
+      "account_id": "de0e0617f18ffa2869f600e427269ca7",
+      "workers_dev": true,
+      "durable_objects": { "bindings": [{ "name": "STATION", "class_name": "Station" }, { "name": "BUDGET", "class_name": "TurnBudget" }] },
+      "ratelimits": [{ "name": "ADDRESS", "namespace_id": "2001", "simple": { "limit": 300, "period": 60 } }, { "name": "ROUTE", "namespace_id": "2002", "simple": { "limit": 120, "period": 60 } }],
+      "vars": { "PASS_KEYS": "", "TURN": "off", "TURN_DAILY": "24", "TURN_TOTAL": "500" }
+    },
+    "production": {
+      "name": "lumen-remote-relay",
+      "account_id": "de0e0617f18ffa2869f600e427269ca7",
+      // Only here. Other environments would inherit an address from the top, and take it over.
+      "routes": [{ "pattern": "remote.lumenlive.app", "custom_domain": true }],
+      "durable_objects": {
+        "bindings": [{ "name": "STATION", "class_name": "Station" }, { "name": "BUDGET", "class_name": "TurnBudget" }],
+        // A new version waits up to four hours for a station to have a quiet moment, so a deploy doesn't cut a service off.
+        "code_update_strategy": { "mode": "deferred", "max_delay": 14400 }
+      },
+      "ratelimits": [{ "name": "ADDRESS", "namespace_id": "3001", "simple": { "limit": 300, "period": 60 } }, { "name": "ROUTE", "namespace_id": "3002", "simple": { "limit": 120, "period": 60 } }],
+      // The key is the public half of the one in Lumen’s live cloud. TURN_TOTAL stays small until there is an alert on its use.
+      "vars": { "PASS_KEYS": "7Q7MoprfQqkuzyTz5b0C_xGypQMEl72BHCgITxXyUz0", "TURN": "on", "TURN_DAILY": "24", "TURN_TOTAL": "48" }
+    }
+  }
+}

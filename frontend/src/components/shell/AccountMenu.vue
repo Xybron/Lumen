@@ -8,9 +8,11 @@ import { useIdentityStore } from '@/stores/identity';
 import { useConfirmation } from '@/composables/useConfirmation';
 import { navigateWorkspace } from '@/composables/useWorkspaceDock';
 import { formatProTime } from '@/lib/pro-time';
+import { phoneCount } from '@/lib/remote/words';
+import { useRemoteLinksStore } from '@/stores/remote-links';
 
 withDefaults(defineProps<{ placement?: 'dock' | 'header' }>(), { placement: 'dock' });
-const identity = useIdentityStore(), access = useAccessStore();
+const identity = useIdentityStore(), access = useAccessStore(), remote = useRemoteLinksStore();
 const route = useRoute(), router = useRouter(), menuOpen = ref(false);
 const descriptionId = useId();
 const dismissMenu = () => { menuOpen.value = false; };
@@ -29,6 +31,8 @@ async function signOut() {
     description: 'You will need to sign in again to control this station.',
     confirmLabel: 'Sign out',
     ...(access.status?.managed ? { note: 'This computer stays activated. Your local content stays here.' } : {}),
+    // Links outlive the sign-in on purpose: volunteers may still be using them.
+    ...(remote.connected ? { warning: { title: `${phoneCount(remote.connected)} can still control Lumen.`, description: 'To stop that, turn their link off in Share remote first.' } } : {}),
   })) return;
   if (identity.me?.id === userId) await navigateWorkspace(() => identity.logout());
 }

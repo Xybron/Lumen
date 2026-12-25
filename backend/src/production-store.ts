@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { atomicWriteJson } from './atomic.js';
 import { animationPresetNameKey, initialProduction, ProductionSchema } from './production-schema.js';
 import type { ProductionState, StudioCommand, StudioScene, StudioSource } from '../../shared/production.js';
@@ -18,9 +19,20 @@ export class ProductionStore {
   private state!: ProductionState;
   private chain: Promise<unknown> = Promise.resolve();
   private mediaTransitions: MediaTransitionSnapshot[] = [];
+  /** The revision before the first of the phone changes that nothing else has followed. Phones
+   * change what Program shows and Main audio, never the document people edit in Studio, so
+   * whatever an operator started before them still applies. Otherwise a phone's cut would
+   * refuse the operator's own, and the slider they are dragging. */
+  private phonesSince: number | null = null;
+  /** What phones set on Main audio since then: an older document must not undo it. */
+  private phoneAudio: { revision: number; sourceId: string; patch: { muted?: boolean; volume?: number } }[] = [];
   private listeners = new Set<(state: ProductionState) => void>();
   subscribe(listener: (state: ProductionState) => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
-  private publish() { const state = this.get(); this.changed(state); for (const listener of this.listeners) listener(state); }
+  /** The change is saved by now, so a listener that fails can't undo it, or keep it from the others. */
+  private publish() {
+    const state = this.get();
+    for (const tell of [this.changed, ...this.listeners]) try { tell(state); } catch (error) { console.error('[studio] A listener failed:', error); }
+  }
   constructor(private dir: string, private changed: (state: ProductionState) => void = () => {},
     private cueGates: (channelIds: string[]) => Promise<NonNullable<ProductionState['programCueGates']>> = async () => [],
     private rendererActive: () => boolean = () => false,
@@ -52,13 +64,16 @@ export class ProductionStore {
   /** The transfer coordinator publishes only after all other stores commit. */
   withTransferLock<T>(operation: (session: { state: ProductionState; file: string; replaceSync(state: ProductionState): void; publish(): void }) => Promise<T>): Promise<T> {
     const run = this.chain.then(() => operation({ state: this.get(), file: path.join(this.dir, 'production.json'),
-      replaceSync: state => { this.state = structuredClone(state); }, publish: () => this.publish() }));
+      replaceSync: state => { this.state = structuredClone(state); this.phonesSince = null; this.phoneAudio = []; }, publish: () => this.publish() }));
     this.chain = run.catch(() => {});
     return run;
   }
-  private mutate(revision: number, fn: (draft: ProductionState) => void | boolean | Promise<void | boolean>, commit?: () => void) {
+  /** A phone passes no revision: it works from the newest state, and its `phone` says afterwards
+   * whether the change left the edited document alone (see phonesSince). */
+  private mutate(revision: number | null, fn: (draft: ProductionState) => void | boolean | Promise<void | boolean>, commit?: () => void, phone?: () => boolean) {
     const run = this.chain.then(async () => {
-      if (revision !== this.state.revision) throw new ProductionError(409, 'Studio changed on another device. Your view has been refreshed; please retry.');
+      const onlyPhonesSince = revision !== null && this.phonesSince !== null && revision >= this.phonesSince && revision < this.state.revision;
+      if (revision !== null && revision !== this.state.revision && !onlyPhonesSince) throw new ProductionError(409, 'Studio changed on another device. Your view has been refreshed; please retry.');
       const next = this.get();
       // A channel already present in Program needs a content update only. Keep
       // the production revision and animation run IDs stable in that case.
@@ -84,6 +99,8 @@ export class ProductionStore {
           // exists only its settled heartbeat proves outgoing media released.
           expiresAt: this.rendererActive() ? Infinity : Date.now() + parsed.data.programTransition.durationMs + 150 });
       }
+      if (phone?.()) this.phonesSince ??= this.state.revision;
+      else { this.phonesSince = null; this.phoneAudio = []; }
       this.state = parsed.data;
       this.publish();
       return this.get();
@@ -107,6 +124,10 @@ export class ProductionStore {
       const previous = new Map(draft.outputs.map(o => [o.id, o]));
       draft.scenes = input.scenes;
       draft.sources = input.sources;
+      for (const change of this.phoneAudio) {
+        const source = change.revision > input.revision && draft.sources.find(item => item.id === change.sourceId);
+        if (source) Object.assign(source.audio, change.patch);
+      }
       // Links change only through their command, but a deleted scene takes
       // its link with it: the next Send to Program picks or makes another.
       const sceneIds = new Set(draft.scenes.map(scene => scene.id));
@@ -289,19 +310,64 @@ export class ProductionStore {
     fullScreen?: boolean; fallback?: { scene: StudioScene; sources: StudioSource[] } }, authorize: () => void = () => {}) {
     const caller = authorize;
     authorize = () => { this.assertProduction(); caller(); };
-    return this.mutate(revision, async draft => {
+    return this.mutate(revision, draft => { authorize(); return this.showChannel(draft, request); }, authorize);
+  }
+  private async showChannel(draft: ProductionState, request: Parameters<ProductionStore['takeChannel']>[1]) {
+    const { channel } = request;
+    const scene = (request.fullScreen ? channelFullScreenScene(draft, channel.id) : channelProgramScene(draft, channel.id)?.scene)
+      ?? this.addChannelScene(draft, channel, request.fallback);
+    // A full-screen choice never replaces a scene the operator linked.
+    const keep = request.fullScreen && !!linkedChannelScene(draft, channel.id);
+    const linked = keep || draft.channelScenes?.some(link => link.channelId === channel.id && link.sceneId === scene.id);
+    if (!linked) draft.channelScenes = [...(draft.channelScenes ?? []).filter(link => link.channelId !== channel.id), { channelId: channel.id, sceneId: scene.id }];
+    // Pressing again while the scene is on Program must not replay its fade.
+    if (draft.program?.id === scene.id && !draft.channelInsert) return linked ? false : undefined;
+    await this.takeScene(draft, scene, { transition: request.transition, durationMs: request.durationMs });
+  }
+
+  // ── Phones ──────────────────────────────────────────────────────────────────
+  // `allow` sees the state each change starts from, first and again as it is saved. It throws
+  // when this phone may not do it, or when Program is no longer what the person saw.
+  /** Program changes; Studio's Preview stays where the operator put it. */
+  remoteTake(request: { sceneId: string; transition: 'cut' | 'fade'; durationMs?: number }, allow: (state: Readonly<ProductionState>) => void) {
+    const authorize = () => { this.assertProduction(); allow(this.state); };
+    return this.mutate(null, async draft => {
       authorize();
-      const { channel } = request;
-      const scene = (request.fullScreen ? channelFullScreenScene(draft, channel.id) : channelProgramScene(draft, channel.id)?.scene)
-        ?? this.addChannelScene(draft, channel, request.fallback);
-      // A full-screen choice never replaces a scene the operator linked.
-      const keep = request.fullScreen && !!linkedChannelScene(draft, channel.id);
-      const linked = keep || draft.channelScenes?.some(link => link.channelId === channel.id && link.sceneId === scene.id);
-      if (!linked) draft.channelScenes = [...(draft.channelScenes ?? []).filter(link => link.channelId !== channel.id), { channelId: channel.id, sceneId: scene.id }];
-      // Pressing again while the scene is on Program must not replay its fade.
-      if (draft.program?.id === scene.id && !draft.channelInsert) return linked ? false : undefined;
+      const scene = draft.scenes.find(item => item.id === request.sceneId);
+      if (!scene) throw new ProductionError(404, 'Scene not found.');
+      // Someone who heard no answer taps again. That must not replay the scene's entrance on air.
+      if (!draft.channelInsert && isDeepStrictEqual(draft.program, scene)) return false;
       await this.takeScene(draft, scene, { transition: request.transition, durationMs: request.durationMs });
-    }, authorize);
+    }, authorize, () => true);
+  }
+  /** Shows the scene this channel is in. A phone never adds to Studio's scene list. */
+  remoteTakeChannel(request: { channelId: string; transition: 'cut' | 'fade'; durationMs?: number }, allow: (state: Readonly<ProductionState>) => void) {
+    const authorize = () => { this.assertProduction(); allow(this.state); };
+    return this.mutate(null, async draft => {
+      authorize();
+      const scene = channelProgramScene(draft, request.channelId)?.scene;
+      if (!scene) throw new ProductionError(404, 'Show this channel on Program once from the computer first.');
+      if (draft.program?.id === scene.id && !draft.channelInsert) return false;
+      await this.takeScene(draft, scene, { transition: request.transition, durationMs: request.durationMs });
+    }, authorize, () => true);
+  }
+  remoteAudio(request: { sourceId: string; muted?: boolean; volume?: number }, allow: (state: Readonly<ProductionState>) => void) {
+    const { sourceId, muted, volume } = request, patch = { ...(muted !== undefined && { muted }), ...(volume !== undefined && { volume }) };
+    let changed = false;
+    return this.mutate(null, draft => {
+      allow(this.state);
+      const main = draft.sources.find(source => source.id === draft.mainAudioSourceId);
+      if (!main) throw new ProductionError(409, 'Choose Main audio in Studio first.');
+      if (main.id !== sourceId) throw new ProductionError(409, 'Main audio changed on the computer. Check it, then try again.');
+      changed = (muted ?? main.audio.muted) !== main.audio.muted || (volume ?? main.audio.volume) !== main.audio.volume;
+      if (!changed) return false;
+      Object.assign(main.audio, patch);
+    }, () => {
+      allow(this.state);
+      if (!changed) return;
+      const replaced = (old: typeof this.phoneAudio[number]) => old.sourceId === sourceId && Object.keys(old.patch).every(key => key in patch);
+      this.phoneAudio = [...this.phoneAudio.filter(old => !replaced(old)), { revision: this.state.revision + 1, sourceId, patch }];
+    }, () => true);
   }
 
   private addChannelScene(draft: ProductionState, channel: { id: string; name: string }, fallback?: { scene: StudioScene; sources: StudioSource[] }) {
@@ -331,22 +397,6 @@ export class ProductionStore {
     const scene = fullScreenChannelScene(channel, source.id, prefix => `${prefix}_${randomUUID()}`);
     draft.scenes.push(scene);
     return scene;
-  }
-
-  /** Restricted remote controls never accept a whole scene/source document. */
-  mobileControls(revision: number, patch: { sceneId?: string; muted?: boolean; volume?: number }, authorize: () => void) {
-    return this.mutate(revision, draft => {
-      authorize();
-      if (patch.sceneId !== undefined) {
-        if (!draft.scenes.some(scene => scene.id === patch.sceneId)) throw new ProductionError(404, 'Scene not found.');
-        draft.previewSceneId = patch.sceneId;
-      } else {
-        const main = draft.sources.find(source => source.id === draft.mainAudioSourceId);
-        if (!main) throw new ProductionError(409, 'Choose Main audio in Studio first.');
-        if (patch.muted !== undefined) main.audio.muted = patch.muted;
-        if (patch.volume !== undefined) main.audio.volume = patch.volume;
-      }
-    }, authorize);
   }
 
   /** @deprecated Internal legacy compatibility only; operator routes no longer expose channel takeovers. */

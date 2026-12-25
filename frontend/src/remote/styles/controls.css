@@ -1,0 +1,45 @@
+/* Buttons, fields and choices. 48 px for what is pressed most, never less than 44. */
+.btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; min-width: 0; padding: 6px 14px; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--surface-2); color: var(--text-primary); font-size: var(--name); font-weight: 600; line-height: 1.2; text-align: center; }
+.btn.main { background: var(--accent); border-color: transparent; color: var(--accent-foreground); }
+.btn.small { min-height: 44px; font-size: .875rem; }
+.btn.quiet { background: none; border-color: transparent; color: var(--text-muted); font-weight: 500; }
+.btn.danger { background: var(--status-live); border-color: transparent; color: var(--on-live); }
+.btn:active:not(:disabled, [aria-disabled]) { background: var(--surface-3); border-color: var(--text-muted); }
+.btn.main:active:not(:disabled, [aria-disabled]) { background: var(--accent-hover); }
+.remote :where(button):is(:disabled, [aria-disabled='true']) { cursor: default; opacity: .5; }
+/* Unlit, like on a switcher, until there is something to send. */
+.remote .btn:is(:disabled, [aria-disabled='true']) { opacity: 1; background: var(--surface-1); border-color: var(--border-glow); color: var(--text-muted); }
+/* Send live stays lit for the moment in which a song opens, or it would blink. */
+.live-btn.coming[aria-disabled='true'] { transition: background-color 0s .15s, border-color 0s .15s, color 0s .15s; }
+.btn small { font-size: var(--small); font-weight: 500; opacity: .8; }
+
+/* The pressed button waits: its words give way to a ring, and nothing changes size. */
+.btn-words { display: inline-flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 0 6px; min-width: 0; max-width: 100%; }
+.slow > .btn-words { visibility: hidden; }
+.btn-wait { position: absolute; inset: 0; display: grid; place-items: center; }
+.btn-wait b { display: none; font-weight: 600; font-size: .875rem; }
+.fading { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 0 0 8px 8px; background: currentColor; transform-origin: left; animation: fading linear both; }
+@keyframes fading { from { transform: scaleX(0); } }
+
+.icon-btn { display: grid; place-items: center; flex-shrink: 0; min-width: 44px; min-height: 44px; border-radius: var(--radius-control); color: var(--text-primary); }
+.icon-btn.boxed { border: 1px solid var(--border-control); background: var(--surface-2); }
+.icon-btn:active { background: var(--surface-3); }
+.picker { justify-content: space-between; padding: 6px 10px 6px 12px; }
+.picker span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker svg { color: var(--text-muted); }
+.picker.wide { flex: 1; width: 100%; }
+
+.search { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 48px; padding: 0 2px 0 12px; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--surface-1); color: var(--text-muted); }
+.search:focus-within { border-color: var(--accent); }
+.search input { flex: 1; width: 100%; min-width: 0; min-height: 44px; padding: 0; border: 0; background: none; font-size: var(--field); color: var(--text-primary); }
+.search input::placeholder { color: var(--text-muted); opacity: 1; }
+.search input::-webkit-search-cancel-button { display: none; }
+
+.segments { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-radius: var(--radius-control); background: var(--surface-1); }
+.segments button { min-height: 44px; padding: 4px 6px; border: 3px solid transparent; border-radius: 11px; background-clip: padding-box; color: var(--text-muted); font-size: var(--tile); font-weight: 500; text-align: center; overflow-wrap: anywhere; }
+.segments button[aria-pressed='true'] { background-color: #3a3d43; color: var(--text-primary); font-weight: 600; }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-wait .ring, .fading { display: none; }
+  .btn-wait b { display: inline; }
+}

@@ -9,7 +9,7 @@ import { navigateWorkspace } from '@/composables/useWorkspaceDock';
 const access = useAccessStore(), router = useRouter();
 const features = {
   listen: { name: 'Lumen Listen', title: 'Stay with the message.', icon: AudioLines, description: 'Live transcription and Scripture assistance, so you can stay focused on the service.' },
-  remote: { name: 'Remote Control', title: 'Lead from where you are.', icon: Smartphone, description: 'Control your service from a paired phone, wherever you need to be in the room.' },
+  remote: { name: 'Remote Control', title: 'Lead from where you are.', icon: Smartphone, description: 'Share a link, and your team can run scenes, Scripture, lyrics and notes from their own phones.' },
   'create-share': { name: 'Create & Share', title: 'Let the message travel further.', icon: Share2, description: 'Turn sermon notes into thoughtful recaps and designs your community can share.' },
   'ai-writing': { name: 'AI writing assistance', title: 'Give your words a little clarity.', icon: Sparkles, description: 'Refine notes and organize lyrics while keeping your meaning and original draft.' },
 };

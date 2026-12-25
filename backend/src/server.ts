@@ -31,8 +31,7 @@ import { DATA_DIR, FRONTEND_DIST, INCOMING_DIR, MEDIA_DIR, MEDIA_KINDS } from '.
 import { acquireStationLock } from './station-lock.js';
 import { createTeamConfigRouter } from './team-config.js';
 import { resolveStationWorkspace } from './workspace.js';
-import { createMobileController, explicitMobileGateway, mobileGatewayFromEnv } from './mobile-controller.js';
-import { stationRemoteAccess } from './station-remote.js';
+import { createRemoteStation, type RemoteStationSetup } from './remote/station.js';
 import { ContentSchema, type Content } from './schema.js';
 import { ensureChannels } from './migrate-content.js';
 import { migrateNotesChannel } from './notes-channel-migration.js';
@@ -56,6 +55,8 @@ export interface LumenServerOptions {
   development?: boolean;
   productionDependencies?: Parameters<typeof createProduction>[2];
   connectivity?: ConstructorParameters<typeof ConnectivityMonitor>[0];
+  /** Where phones with a link reach this station, for tests. */
+  remote?: RemoteStationSetup['service'];
 }
 
 export async function startLumenServer(options: LumenServerOptions = {}) {
@@ -73,10 +74,6 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   // Refuse a tenant mismatch before opening any auth, content or live stores.
   // The station lease supplies the canonical directory and startup authority.
   const workspace = await resolveStationWorkspace(lease.canonical);
-  // An administrator's LUMEN_MOBILE_* listener wins; otherwise an installed station
-  // (LUMEN_DATA_DIR) lets the operator turn phone access on from Remote control.
-  const mobileGateway = explicitMobileGateway() ? await mobileGatewayFromEnv() : undefined;
-  const mobileStation = !explicitMobileGateway() && process.env.LUMEN_DATA_DIR ? stationRemoteAccess(DATA_DIR) : undefined;
   await ensureDirs();
   await migrateNotesChannel(DATA_DIR);
   initDb(HOST); // identity/ops store (SQLite at DATA_DIR/lumen.db) + seed admin
@@ -141,39 +138,44 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
     configuredUrl: configuredRenderer,
     development: options.development ?? (process.argv[1]?.endsWith('.ts') ?? false),
   }, worship.sceneCueGates, { ...options.productionDependencies, assertProduction: access.assertProduction, assertInternet: () => connectivity.assertInternet(),
-    channels: async () => (await mobileContent()).channels,
+    channels: async () => (await stationContent()).channels,
     clipsAI: { remote: authoringRemote, assertAI: () => access.assertFeature('ai-writing') }, clipsScripture: worship.library });
   cleanup.push(() => production.close());
+  let remote: Awaited<ReturnType<typeof createRemoteStation>> | undefined;
   access.setStationGuards(() => {
     if (production.busy()) return 'Stop streaming and recording, then stop the Studio engine.';
     if (worship.hasActiveListening() || notes.hasActive() || sharedListening.snapshot().session) return 'Stop Scripture and Notes listening first.';
     if (relay.hasOutputs?.()) return 'Close the open projection or output windows first.';
     if (process.env.LUMEN_MEDIA_CTRL) return 'Disconnect the external media engine before releasing this station.';
     return null;
-  }, () => {
+  }, async reason => {
+    // Phones hear why, and links stop working. The windows here are signed out meanwhile.
+    const told = remote?.released(reason);
     for (const wss of [relay.wss, production.wss, agentWss]) for (const client of wss.clients) client.terminate();
+    await told;
   });
   const dataTransfer = createDataTransferRouter(worship.library, DATA_DIR, relay, production.transfer, notes.store);
   cleanup.push(() => dataTransfer.close());
   const dataClear = createDataClearRouter(worship.library, DATA_DIR, relay, production.transfer, worship.dataCleared, notes.store);
   cleanup.push(() => dataClear.close());
-  let mobileContentCache: { stamp: string; content: Content } | undefined;
+  let contentCache: { stamp: string; content: Content } | undefined;
   const contentStamp = async () => { const stat = await fs.stat(CONTENT_FILE, { bigint: true }); return `${stat.dev}:${stat.ino}:${stat.mtimeNs}:${stat.size}`; };
-  async function mobileContent() {
+  /** What is in content.json. The same object while the file hasn't changed. */
+  async function stationContent() {
     // Atomic content saves change the inode, while in-place edits change the
     // high-resolution mtime/size. A fresh stat still runs for every operation;
     // unchanged polls reuse the validated immutable object and its full digest.
     for (let attempt = 0; attempt < 2; attempt++) {
       const before = await contentStamp();
-      if (mobileContentCache?.stamp === before) return mobileContentCache.content;
+      if (contentCache?.stamp === before) return contentCache.content;
       const content = ContentSchema.parse(ensureChannels(JSON.parse(await fs.readFile(CONTENT_FILE, 'utf8'))));
       if (before !== await contentStamp()) continue;
-      mobileContentCache = { stamp: before, content }; return content;
+      contentCache = { stamp: before, content }; return content;
     }
-    throw new Error('Station content changed while loading. Refresh the phone view.');
+    throw new Error('Station content changed while loading. Try again.');
   }
   try {
-    const timers = await createTimers({ directory: DATA_DIR, content: mobileContent, production: production.timerProduction, relay, prepareProgram: production.prepareTimerProgram, programReady: production.timerProgramReady });
+    const timers = await createTimers({ directory: DATA_DIR, content: stationContent, production: production.timerProduction, relay, prepareProgram: production.prepareTimerProgram, programReady: production.timerProgramReady });
     cleanup.push(() => timers.close());
     app.use('/api', timers.router);
   } catch (error) {
@@ -182,17 +184,11 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
     console.error('[timers] Unable to open timer storage:', error);
     app.use('/api/timers', (_req, res) => res.status(503).json({ error: 'Timer storage could not be opened. Restart Lumen after restoring timers.json from a working station backup.' }));
   }
-  const mobile = await createMobileController({
-    assertRemote: () => access.assertFeature('remote'),
-    onActivity: () => access.remoteUsed(),
-    assertProduction: access.assertProduction, workspaceId: workspace.id, production: production.mobile, worship: worship.mobile, relay,
-    content: mobileContent,
-    frontendDir: FRONTEND_DIST, allowedLocalOrigins: localOrigins, gateway: mobileGateway, station: mobileStation,
-    attachProgramViewer: production.mobile.attachProgramViewer,
-    attachSceneViewer: production.mobile.attachSceneViewer,
-  });
-  cleanup.push(() => mobile.close());
-  app.use('/api', mobile.router);
+  // Phones with a link. Whatever goes wrong in there ends one phone's connection, never the station.
+  remote = await createRemoteStation({ access, workspace, production, worship, relay, content: stationContent, service: options.remote });
+  cleanup.push(() => remote!.close());
+  cleanup.push(connectivity.subscribe(state => { if (state === 'online') remote!.nudge(); }));
+  app.use('/api', remote.router);
 
   // Route WebSocket upgrades by path to the right server (both use noServer).
   server.on('upgrade', (req, socket, head) => {
@@ -221,8 +217,8 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
       agentWss.handleUpgrade(req, socket, head, (ws) => agentWss.emit('connection', ws, req));
     } else if (pathname === '/studio/ws') {
       production.wss.handleUpgrade(req, socket, head, (ws) => production.wss.emit('connection', ws, req));
-    } else if ((pathname === '/mobile/signal' || pathname === '/mobile/scenes/signal')) {
-      mobile.handleUpgrade(req, socket, head);
+    } else if (pathname === '/studio/remote') {
+      remote!.handleUpgrade(req, socket, head);
     } else {
       socket.destroy();
     }
@@ -282,6 +278,7 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
     server.listen(PORT, HOST, () => { server.off('error', reject); resolve(); });
   });
     connectivity.start(); // Internet checks never delay local station startup.
+    remote.start(); // Nor does connecting for phones.
     console.log(`[lumen] listening on http://${HOST}:${PORT}`);
     console.log(`[lumen] websocket on ws://${HOST}:${PORT}/ws`);
     console.log(`[lumen] data dir: ${DATA_DIR}`);

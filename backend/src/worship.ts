@@ -19,7 +19,7 @@ import { StreamingEvidenceGate, cloudRecognition } from './streaming-scripture.j
 import { StreamingQuoteContext } from './streaming-quote-context.js';
 import { ListeningSessions } from './listening-session.js';
 import type { SharedListeningHub } from './shared-listening.js';
-import type { WorshipWorkspace, ListeningSession, ListeningResult } from '../../shared/worship.js';
+import type { WorshipCommand, WorshipWorkspace, ListeningSession, ListeningResult } from '../../shared/worship.js';
 
 const route=(fn:(req:Request,res:Response)=>Promise<unknown>|unknown)=>(req:Request,res:Response,next:NextFunction)=>{Promise.resolve().then(()=>fn(req,res)).catch(next);};
 export async function createWorship(relay:RelayHandle,shared?:SharedListeningHub,cloudOptions:Pick<AssemblyBridgeOptions,'key'|'createStream'|'availability'|'streamOpened'>={}) {
@@ -114,6 +114,17 @@ export async function createWorship(relay:RelayHandle,shared?:SharedListeningHub
     if(session.channelId===id)shared.setMode(session.id,'assisted');
     return true;
   }
+  // Manual publication disarms this channel's matcher without ending shared
+  // audio needed by the other destinations, for either recognition method.
+  // A refused command changes nothing, so listening goes on. One that went
+  // through is on the screens first: listening can be ending right now, and
+  // then it can't be kept.
+  function takeOver(id:string,revision:number,command:WorshipCommand,phone=false){
+    const state=library.command(id,revision,command,phone);publish(state);
+    try{if(!keepSharedListening(id))invalidateListening(id);}
+    catch(error){sessions.disarm(id);console.warn('[worship] Listening is ending or its channel can’t be read:',(error as Error).message);}
+    return state;
+  }
   try {const content=JSON.parse(await fs.readFile(CONTENT_FILE,'utf8'));for (const ch of content.channels??[]) if (['scripture','lyrics'].includes(ch.kind)) publish(library.workspace(ch.id));} catch { /* new station */ }
   async function channel(req:Request,write=false) {
     const id=String(req.params.channelId);
@@ -153,10 +164,7 @@ export async function createWorship(relay:RelayHandle,shared?:SharedListeningHub
   router.post('/worship/channels/:channelId/command',requireSession,route(async(req,res)=>{
     const ch=await channel(req,true),input=z.object({revision:z.number().int().nonnegative(),command:WorshipCommandSchema}).parse(req.body);
     if (input.command.type==='take' && input.command.selection.kind!==ch.kind) throw new ProductionError(422,'The content does not match this channel type.');
-    // Manual publication disarms this channel's matcher without ending shared
-    // audio needed by the other destinations, for either recognition method.
-    if(!keepSharedListening(ch.id))invalidateListening(ch.id);
-    const state=library.command(ch.id,input.revision,input.command);publish(state);res.json(state);
+    res.json(takeOver(ch.id,input.revision,input.command));
   }));
   router.get('/worship/listening/status',requireSession,route(async(_req,res)=>res.json({...await listener.status(),assemblyai:{...await cloudAvailability(cloudOptions),model:ASSEMBLYAI_MODEL}})));
   router.post('/worship/listening/model',requireSession,route(async(req,res)=>{
@@ -315,9 +323,8 @@ export async function createWorship(relay:RelayHandle,shared?:SharedListeningHub
         const workspace = library.workspace(channelId);
         return { scripture: () => library.searchScripture(versionId ?? workspace.versionId,query), lyrics: () => library.searchSongs(query) };
       },
-      command: (channelId:string, revision:number, command:import('../../shared/worship.js').WorshipCommand, authorize:()=>void) => {
-        authorize(); if(!keepSharedListening(channelId))invalidateListening(channelId);
-        const state=library.command(channelId,revision,command);publish(state);return state;
+      command: (channelId:string, revision:number, command:WorshipCommand, authorize:()=>void) => {
+        authorize(); return takeOver(channelId,revision,command,true);
       },
     },close(){clearInterval(linkedTimer);unsubscribeShared?.();linkedTargets.clear();cloud.close();listener.close();library.close();}};
 }

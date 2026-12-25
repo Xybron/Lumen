@@ -9,7 +9,6 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createPrivateKey, X509Certificate } from 'node:crypto';
 import { issueAuthority, issueServerCertificate, localNetworksOnly } from '../src/local-certificates.js';
 import { loadStationRemote, privateNetworks, setupStationRemote, stationRemoteCertificate, type StationRemote } from '../src/station-remote.js';
-import { remoteAccessStatus, remoteHelp } from '../../frontend/src/lib/mobile/remote-access';
 import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const DAY = 86400000;
@@ -158,31 +157,4 @@ test('an older single-address setup reports a network change, and turning it on 
   assert.ok(new X509Certificate(upgraded.cert).verify(new X509Certificate(await fs.readFile(file('lumen-mobile-ca.crt'))).publicKey), 'Signed by the RSA authority.');
   assert.equal(JSON.parse(await fs.readFile(path.join(directory, 'settings.json'), 'utf8')).version, 2);
   assert.ok((await fs.readdir(directory)).some(name => /^settings\.replaced-.+\.json$/.test(name)), 'The older settings are kept.');
-});
-
-test('the Remote control dialog says what phone access needs, in plain words', () => {
-  const base = { workspaceId: 'w', devices: [], lease: null };
-  const off = remoteAccessStatus({ ...base, enabled: false, issue: 'not-set-up', canSetUp: true });
-  assert.deepEqual(off, { title: 'Phone access is off', detail: 'Turn it on once for this computer. Your network is fine.', ready: false, canSetUp: true });
-  assert.equal(remoteAccessStatus({ ...base, enabled: false, issue: 'no-network', canSetUp: false }).canSetUp, false);
-  assert.match(remoteAccessStatus({ ...base, enabled: false, issue: 'port-busy' }).detail, /port 4433/);
-  const hotspot = remoteAccessStatus({ ...base, enabled: true, networks: [{ address: '192.168.1.20', hotspot: false, url: 'https://192.168.1.20:4433/remote' }, { address: '192.168.2.1', hotspot: true, url: 'https://192.168.2.1:4433/remote' }] });
-  assert.equal(hotspot.ready, true); assert.match(hotspot.detail, /hotspot/);
-  assert.equal(remoteAccessStatus(null).title, 'Connection unavailable');
-  for (const issue of ['not-set-up', 'address-changed', 'expired', 'damaged', 'no-network', 'port-busy', 'port-reserved'] as const) assert.doesNotMatch(remoteAccessStatus({ ...base, enabled: false, issue }).detail, /secure network access|Network setup/i);
-});
-
-test('Windows and Mac each get their own phone steps and firewall words', () => {
-  const windows = remoteHelp('Win32'), mac = remoteHelp('MacIntel'), other = remoteHelp('Linux x86_64');
-  // Lumen's engine is its bundled Node.js: that is the program Windows Firewall asks about.
-  for (const text of [windows.setup, windows.firewall]) { assert.match(text, /Node\.js JavaScript Runtime/); assert.match(text, /Private and Public networks/); }
-  assert.match(windows.blocked, /Allow an app through firewall/); assert.doesNotMatch(windows.send, /AirDrop/, 'Windows has no AirDrop.');
-  assert.match(mac.send, /AirDrop/); assert.match(mac.firewall, /“node”/); assert.doesNotMatch(Object.values(mac).join(' '), /Windows/);
-  assert.equal(mac.setup, 'One step on this computer. Your network settings stay the same.');
-  assert.doesNotMatch(other.send, /AirDrop/);
-  for (const help of [windows, mac, other]) assert.doesNotMatch(Object.values(help).join(' '), /→/, 'Settings paths use ›, like the rest of Lumen.');
-  const reserved = { workspaceId: 'w', devices: [], lease: null, enabled: false, issue: 'port-reserved' as const };
-  assert.equal(remoteAccessStatus(reserved, 'Win32').detail, 'Windows has reserved port 4433. Restart the computer, then try again.');
-  assert.doesNotMatch(remoteAccessStatus(reserved, 'MacIntel').detail, /Windows/);
-  assert.equal(remoteAccessStatus({ ...reserved, canSetUp: false }, 'Win32').canSetUp, false, 'Turning phone access on again cannot free a reserved port.');
 });

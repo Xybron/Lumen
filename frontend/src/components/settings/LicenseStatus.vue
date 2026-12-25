@@ -14,7 +14,7 @@ const until = computed(() => access.status?.offlineUntil ? date(access.status.of
 const pro = computed(() => access.plan === 'pro');
 const features = [
   { name: 'Lumen Listen', description: 'Live transcription and assisted Scripture.', icon: AudioLines },
-  { name: 'Remote Control', description: 'Run your service from a paired phone.', icon: Smartphone },
+  { name: 'Remote Control', description: 'Share a link and run your service from any phone.', icon: Smartphone },
   { name: 'Create & Share', description: 'Turn messages into recaps and shareable designs.', icon: Share2 },
   { name: 'AI writing assistance', description: 'Refine notes and organize lyrics.', icon: Sparkles },
 ];

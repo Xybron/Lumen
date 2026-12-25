@@ -81,7 +81,7 @@ test('email confirmation and password recovery protect station ownership and ses
     await t.test('successful reset updates offline password and revokes old local sessions without rewriting station data',async()=>{
       const f=await make();try {
         assert.equal((await f.post('signin',{email,password:'old-password-123'})).status,200);
-        const previous=login(email,'old-password-123')!;let disconnected=false;f.access.setStationGuards(()=>null,()=>{disconnected=true;});
+        const previous=login(email,'old-password-123')!;let disconnected=false;f.access.setStationGuards(()=>null,reason=>{disconnected=reason==='reset';});
         const activation=await fs.readFile(path.join(f.directory,'activation.json'),'utf8');
         const reset=await f.post('reset-password',{email,token:'12345678',password:'new-password-123'});
         assert.equal(reset.status,200);assert.deepEqual(reset.body,{ok:true});assert(!JSON.stringify(reset).includes('verified-only-token'));

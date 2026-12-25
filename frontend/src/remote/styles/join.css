@@ -1,0 +1,32 @@
+/* Before joining: one thing to know, one thing to do. */
+.join { position: absolute; inset: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; padding: var(--in-t) var(--in-r) var(--in-b) var(--in-l); overflow: hidden auto; background: var(--bg-base); }
+.join-top { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 20px; }
+.join-top p { min-width: 0; display: grid; font-size: var(--name); line-height: 1.25; }
+.join-top p > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.join-top b { font-weight: 600; }
+.join-top span { font-size: var(--small); color: var(--text-muted); }
+.join-body { display: grid; padding: 8px 20px 24px; }
+.state { align-self: center; justify-self: center; display: grid; gap: 8px; width: 100%; max-width: 340px; padding: 8px 0 7vh; text-align: center; justify-items: center; }
+.pane > .state { padding: 24px 20px 10vh; }
+.state > svg { margin-bottom: 8px; color: var(--text-muted); }
+.state h2 { font-size: 1.25rem; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; overflow-wrap: anywhere; text-wrap: balance; }
+.state p { line-height: 1.5; color: var(--text-muted); text-wrap: balance; }
+.state > .btn, .state form { width: 100%; margin-top: 16px; }
+.state form { display: grid; gap: 12px; }
+.state form .btn.quiet { min-height: 44px; margin: -4px 0; }
+.state .state-address { max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--text-primary); font-weight: 500; }
+.field { display: grid; gap: 6px; text-align: start; }
+.field label { font-size: var(--tile); font-weight: 500; color: var(--text-muted); }
+.field input { width: 100%; min-width: 0; min-height: 52px; padding: 0 14px; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--surface-1); font-size: var(--field); }
+.field input:focus { border-color: var(--accent); outline: 0; box-shadow: 0 0 0 1px var(--accent); }
+.field input[aria-invalid] { border-color: var(--status-live); }
+.field input.code { font-size: 1.5rem; font-weight: 600; letter-spacing: .32em; text-align: center; text-indent: .32em; font-variant-numeric: tabular-nums; }
+.field .problem { font-size: var(--tile); line-height: 1.45; color: var(--status-live); }
+.number { display: grid; justify-items: center; gap: 2px; margin: 12px 0 4px; padding: 16px 32px; border: 1px solid var(--border-hair); border-radius: var(--radius-dialog); background: var(--surface-1); }
+.number b { font-size: 3.25rem; font-weight: 600; line-height: 1.1; letter-spacing: -.02em; color: var(--accent); font-variant-numeric: tabular-nums; }
+.number span { font-size: var(--tile); }
+.ring.large { width: 28px; height: 28px; margin-top: 20px; color: var(--text-muted); opacity: 0; }
+.ring.large.patient { opacity: 1; }
+.join-better { display: flex; align-items: center; gap: 12px; margin: 0 12px 12px; padding: 8px 8px 8px 16px; border: 1px solid var(--border-hair); border-radius: var(--radius-menu); background: var(--surface-1); }
+.join-better p { flex: 1; font-size: var(--tile); line-height: 1.45; }
+.join-better .btn { flex-shrink: 0; min-height: 44px; font-size: .875rem; }

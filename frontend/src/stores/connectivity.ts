@@ -46,7 +46,7 @@ export const useConnectivityStore = defineStore('connectivity', () => {
           if (!force || request.signal.aborted) throw error;
           response = await fetch('/api/connectivity', { credentials: 'include', cache: 'no-store', signal: request.signal });
         }
-        // Public contribution/mobile pages use a separate pairing session.
+        // Public contribution pages use a separate pairing session.
         // An expired operator login is not a station outage either.
         if (response.status === 401 || response.status === 403) response = await fetch('/api/connectivity', {
           credentials: 'include', cache: 'no-store', signal: request.signal,

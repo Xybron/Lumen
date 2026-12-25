@@ -189,7 +189,7 @@ For a Studio scene, choose **Scene** in the Design inspector, then
 **Background → More backgrounds**. The background sits behind every layer and
 saves with the scene. Edits stay in Preview until **Cut** or **Fade**; an already
 live or pinned scene keeps its committed design. Custom colour replaces the
-gradient. Scene thumbnails, Multiview and mobile previews use the same design.
+gradient. Scene thumbnails, Multiview and phone previews use the same design.
 
 ### Scripture layers and media fills
 
@@ -353,8 +353,9 @@ their normal network/service configuration.
 Full audience outputs prefer H.264 when both endpoints support it. Once the
 running sender confirms H.264, it may use up to 8 Mbps; congestion control still
 adapts to available bandwidth. Other negotiated codecs retain their previous
-bitrate settings. Compact operator previews, Multiview, phone monitoring, input
-publishing and recording keep their existing encoding settings. Output
+bitrate settings. Compact operator previews, Multiview, input publishing and
+recording keep their existing encoding settings, and phones on a
+[remote link](REMOTE-LINKS.md) get small pictures of their own. Output
 diagnostics report the negotiated codec and configured bitrate ceiling. Initial
 connection bandwidth estimation can briefly reduce resolution before full HD
 settles; a frame-rate check alone does not prove full-resolution delivery.

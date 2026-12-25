@@ -2,6 +2,8 @@
 import { onMounted, onBeforeUnmount, ref } from 'vue';
 import { StudioCompositor } from '@/lib/studio/compositor';
 import { StudioSignal, StudioPeer } from '@/lib/studio/signal';
+import { RemotePeers } from '@/lib/studio/remote-peer';
+import { EncodedRate } from '@/lib/studio/encoded-rate';
 import { studioRequest } from '@/lib/studio/api';
 import type { ProductionState, StudioSignalMessage, StudioRecording } from '../../../shared/production';
 import { StudioBroadcastRecorder } from '@/lib/studio/broadcast-recorder';
@@ -15,6 +17,7 @@ const message = ref('Starting production renderer…');
 let compositor: StudioCompositor | null = null;
 let signal: StudioSignal | null = null;
 const peers = new Map<string, StudioPeer>();
+let phones: RemotePeers | null = null;
 const closedPeers: Array<{ peerId: string; key: string; closedAt: number; state: RTCPeerConnectionState;
   videoEncoding: StudioPeer['videoEncodingDiagnostic'] }> = [];
 const outputEncodingPolicy = new OutputEncodingPolicy();
@@ -22,6 +25,8 @@ const inputOwners = new Map<string, StudioPeer>();
 let recorder: MediaRecorder | null = null;
 let currentRecording: StudioRecording | null = null;
 let recordingDiagnostic: (() => object) | null = null;
+/** The pictures that really get into the recording and into the stream. */
+let recorded: EncodedRate | null = null, streamed: EncodedRate | null = null;
 const startupController = new AbortController();
 const heartbeat = createRendererHeartbeat({
   send: async abort => {
@@ -36,7 +41,8 @@ const heartbeat = createRendererHeartbeat({
   signal: startupController.signal,
 });
 const broadcast = new ProgramBroadcastCapture({
-  createRecorder: (stream, profile) => new StudioBroadcastRecorder(stream, profile),
+  createRecorder: (stream, profile) => { streamed = new EncodedRate(); return new StudioBroadcastRecorder(stream, profile); },
+  onDelivered: data => streamed?.add(data),
   upload: (id, sequence, data, abort) => studioRequest(`/engine/broadcast/${id}/chunks/${sequence}`, {
     method: 'PUT', headers: { 'Content-Type': data.type === 'video/x-matroska' ? data.type : 'application/octet-stream' }, body: data, signal: abort,
   }),
@@ -44,6 +50,20 @@ const broadcast = new ProgramBroadcastCapture({
     method: 'POST', body: JSON.stringify({ error }), signal: AbortSignal.timeout(8000),
   }),
 });
+
+/** The share of Program's pictures that the recording and the stream get, the lower of both. */
+function keptPictures() {
+  const fps = compositor!.timing.fps, shares = [
+    recorder?.state === 'recording' && recorded?.rate != null ? recorded.rate / fps : null,
+    broadcast.activeId && streamed?.rate != null ? streamed.rate / Math.min(fps, compositor!.broadcastFrameRate ?? 30) : null,
+  ].filter(share => share !== null);
+  return fps && shares.length ? Math.min(...shares) : null;
+}
+
+// Windows and phones that show the same output share one capture of it.
+function releaseOutput(outputId: string) {
+  if (!phones?.uses(outputId) && ![...peers.values()].some(p => p.key === `out:${outputId}`)) compositor?.releaseOutput(outputId);
+}
 
 function closePeer(key: string, preserveOutput = false) {
   const peer = peers.get(key);
@@ -59,7 +79,7 @@ function closePeer(key: string, preserveOutput = false) {
     videoEncoding: peer.videoEncodingDiagnostic });
   if (closedPeers.length > 12) closedPeers.shift();
   peer.close();
-  if (!preserveOutput && peer.key.startsWith('out:') && ![...peers.values()].some(p => p.key === peer.key)) compositor?.releaseOutput(peer.key.slice(4));
+  if (!preserveOutput && peer.key.startsWith('out:')) releaseOutput(peer.key.slice(4));
 }
 
 async function offerOutput(peerId: string, outputKey: string, outputId: string, compactProgram = false) {
@@ -130,7 +150,7 @@ function startRecording(recording: StudioRecording) {
     const mimeType = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
     if (!mimeType) throw new Error('This renderer does not support WebM recording.');
     recorder = new MediaRecorder(compositor.stream('program'), { mimeType, videoBitsPerSecond: 6_000_000, audioBitsPerSecond: 192_000 });
-    const active = recorder;
+    const active = recorder, counted = recorded = new EncodedRate();
     // Read on demand; no extra timer, frame work or media copies. Retain the
     // last attempt so an encoder stall differs from a stalled storage upload.
     recordingDiagnostic = () => ({
@@ -138,13 +158,13 @@ function startRecording(recording: StudioRecording) {
       producedChunks: sequence, producedBytes, emptyChunks, savedChunks, queuedBytes, uploadAttempts,
       lastChunkAgeMs: lastChunkAt ? performance.now() - lastChunkAt : null,
       uploadPendingMs: uploadStartedAt ? performance.now() - uploadStartedAt : null,
-      failed: !!failed,
+      failed: !!failed, picturesPerSecond: counted.rate,
       tracks: active.stream.getTracks().map(track => ({ kind: track.kind, enabled: track.enabled, muted: track.muted, state: track.readyState })),
     });
     active.ondataavailable = e => {
       if (!e.data.size) { emptyChunks++; return; }
       const index = sequence++;
-      producedBytes += e.data.size; lastChunkAt = performance.now();
+      producedBytes += e.data.size; lastChunkAt = performance.now(); counted.add(e.data);
       queuedBytes += e.data.size;
       if (queuedBytes > 128 * 1024 * 1024) {
         failed = 'Recording storage is too slow. Saved chunks can be recovered.';
@@ -201,11 +221,12 @@ onMounted(async () => {
       heartbeatTiming: heartbeat.timing,
       peerOperations: peerOperations.snapshot(),
       closedPeers: closedPeers.map(peer => ({ ...peer, videoEncoding: { ...peer.videoEncoding } })),
+      phones: phones?.diagnostic,
       audioState: compositor?.audio.state, audioTime: compositor?.audio.currentTime,
       mediaStartup: { attempts: prepared.attempts, waitMs: prepared.waitMs },
       recording: { id: currentRecording?.id ?? null, state: recorder?.state ?? null, ...recordingDiagnostic?.() },
       broadcast: { id: broadcast.activeId, queuedBytes: broadcast.queuedBytes,
-        capture: broadcast.settings ? { ...broadcast.settings, videoEncoder: broadcast.videoEncoder, effectiveFrameRate: compositor?.broadcastFrameRate } : null },
+        capture: broadcast.settings ? { ...broadcast.settings, videoEncoder: broadcast.videoEncoder, effectiveFrameRate: compositor?.broadcastFrameRate, picturesPerSecond: streamed?.rate ?? null } : null },
       inputs: [...(compositor?.bank.inputs.values() ?? [])].map(input => ({
         id: input.source.id, kind: input.source.kind, gain: input.gain.gain.value,
         tracks: input.stream?.getTracks().map(t => ({ kind: t.kind, enabled: t.enabled, muted: t.muted, state: t.readyState })),
@@ -236,10 +257,12 @@ onMounted(async () => {
     signal.subscribe(m => { void receive(m).catch(e => console.error('Renderer signaling:', e)); });
     signal.onDisconnected = () => { broadcast.stop(); outputEncodingPolicy.clear(); for (const id of peers.keys()) closePeer(id); };
     heartbeat.start();
+    // On a socket of their own: whatever phones do, /studio/ws keeps the stream and the recording going.
+    phones = new RemotePeers({ capture: id => compositor!.stream(id), release: releaseOutput, fps: () => compositor!.timing.fps, kept: keptPictures, live: () => broadcast.activeId !== null, scenes: () => compositor!.sceneCount });
     message.value = 'Lumen production renderer is running.';
   } catch { message.value = 'This renderer is managed by the station. Open Studio to start it.'; }
 });
-onBeforeUnmount(() => { startupController.abort(); heartbeat.stop(); broadcast.stop(); signal?.close(); for (const id of peers.keys()) closePeer(id); compositor?.close(); });
+onBeforeUnmount(() => { startupController.abort(); heartbeat.stop(); broadcast.stop(); phones?.close(); signal?.close(); for (const id of peers.keys()) closePeer(id); compositor?.close(); });
 </script>
 
 <template><div class="h-screen bg-black text-white/40 grid place-items-center text-sm">{{ message }}</div></template>

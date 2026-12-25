@@ -23,3 +23,10 @@ enabled = true
 # database generated, and the same secret claims and settles alerts.
 verify_jwt = false
 entrypoint = "./functions/lumen-alerts/index.ts"
+
+[functions.lumen-remote]
+enabled = true
+# The handler validates the installation proof. Only the public half of the key
+# that signs relay passes is given to anyone who asks.
+verify_jwt = false
+entrypoint = "./functions/lumen-remote/index.ts"

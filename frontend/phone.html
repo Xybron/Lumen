@@ -1,0 +1,34 @@
+<!doctype html>
+<!-- The page behind a shared remote link. The link is the part of the address after #, and it has to stay there: no
+     manifest, no canonical link and no og:url, because phones and chat apps would then open the page without it.
+     No script or style is written in here either. The page's policy allows only files. -->
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Lumen remote</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#111214" />
+    <meta name="robots" content="noindex" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="apple-mobile-web-app-title" content="Lumen remote" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icon-180.png" />
+    <meta name="description" content="Control Lumen from your phone." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Lumen" />
+    <meta property="og:title" content="Lumen remote" />
+    <meta property="og:description" content="Control Lumen from your phone." />
+    <meta property="og:image" content="/preview.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <noscript>This page needs JavaScript. Turn it on in your browser’s settings, then open the link again.</noscript>
+    <script src="/check.js"></script>
+    <script type="module" src="/src/remote/main.ts"></script>
+  </body>
+</html>

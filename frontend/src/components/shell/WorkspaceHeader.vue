@@ -11,6 +11,7 @@ import { useEnginesStore } from '@/stores/engines';
 import { Maximize2, Minimize2 } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 import AccountMenu from './AccountMenu.vue';
+import RemoteHeaderButton from '@/components/remote/RemoteHeaderButton.vue';
 import ProTimeBadge from '@/components/licensing/ProTimeBadge.vue';
 import { useAppFullscreen } from '@/composables/useAppFullscreen';
 const route = useRoute(), identity = useIdentityStore(), content = useContentStore();
@@ -37,6 +38,7 @@ async function toggleFullscreen() {
     <div class="lumen-header-identity"><RouterLink to="/studio" class="lumen-brand" aria-label="Lumen home"><FacetMark />lumen</RouterLink><span v-if="workspace" class="lumen-workspace-label">{{ workspace }}</span><ProTimeBadge v-if="identity.ready && identity.isAuthenticated" /></div>
     <SharedListeningBar v-if="active && identity.ready && identity.isAuthenticated" />
     <div class="lumen-header-detail"><slot /></div>
+    <RemoteHeaderButton v-if="active && identity.ready && identity.isAuthenticated" />
     <ProgramControls v-if="programControls" />
     <template v-if="!productionWorkspace">
       <ConnectionStatus />
@@ -50,7 +52,7 @@ async function toggleFullscreen() {
 .lumen-brand :deep(.facet-mark){color:var(--accent)}
 .lumen-header.lumen-header{min-height:68px;height:auto;min-width:0;flex-shrink:0;grid-column:1/-1;display:flex;align-items:center;gap:24px;padding:14px 22px;flex-wrap:wrap;border-bottom:1px solid var(--border-hair);background:var(--surface-1);color:var(--text-primary);backdrop-filter:none}
 .lumen-header-identity{display:flex;align-items:center;gap:20px;flex-shrink:0;min-width:0}.lumen-brand{display:inline-flex;align-items:center;gap:10px;color:var(--text-primary);text-decoration:none;font-size:25px;line-height:1;font-weight:600;letter-spacing:-1.25px;white-space:nowrap}.lumen-workspace-label{border-left:1px solid var(--border-hair);padding-left:20px;font-size:12px;color:var(--text-muted);white-space:nowrap;line-height:20px}
-.lumen-header .lumen-header-detail{display:flex;align-items:center;gap:12px;flex:0 1 auto;min-width:0;font-size:12px;color:var(--text-muted)}.lumen-header .lumen-header-detail:empty{display:none}.lumen-header :deep(.program-controls){margin-left:auto}
+.lumen-header .lumen-header-detail{display:flex;align-items:center;gap:12px;flex:0 1 auto;min-width:0;font-size:12px;color:var(--text-muted)}.lumen-header .lumen-header-detail:empty{display:none}.lumen-header :deep(.program-controls){margin-left:auto}.lumen-header :deep(.remote-header-button+.program-controls){margin-left:-12px}
 .lumen-fullscreen-toggle{display:grid;place-items:center;width:30px;height:30px;margin-left:auto;border:1px solid transparent;border-radius:7px;color:var(--text-muted);background:transparent}.lumen-fullscreen-toggle:hover{color:var(--text-primary);background:var(--bg-hover)}
 @media(max-width:900px){.lumen-header.lumen-header{gap:12px 18px;padding:12px 16px}.lumen-header-identity{gap:14px}.lumen-workspace-label{padding-left:14px}}
 @media(max-width:600px){.lumen-header.lumen-header{padding:14px 12px;gap:16px 12px}.lumen-header.has-program-controls :deep(.program-controls){flex-basis:100%;justify-content:flex-end;margin-left:0}.lumen-header.has-program-controls :deep(.outputs-button){margin-right:auto}.lumen-header .lumen-header-detail{margin-left:auto}.lumen-brand{font-size:23px}.lumen-workspace-label{font-size:12px}}

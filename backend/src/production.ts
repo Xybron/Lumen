@@ -27,6 +27,7 @@ import { rendererFailureMessage, RendererStartupError, resolveRendererOrigin, wa
 import { createRendererDiagnosticsSampler, retainCurrentRendererDiagnostics } from './renderer-diagnostics.js';
 import { rendererHeartbeatSchema } from './renderer-heartbeat-schema.js';
 import { closeRendererBrowser, rendererBrowserPid } from './renderer-browser.js';
+import { ENGINE_CONTEXT, engineArguments } from './engine-browser.js';
 import { RendererHealthDiagnostics } from './renderer-health.js';
 import type { ProductionState, StudioStatus } from '../../shared/production.js';
 import type { BroadcastSnapshot } from '../../shared/broadcast.js';
@@ -224,16 +225,7 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
         startup.phase = 'launching';
         rendererHealth.transition('stage', startup.phase);
         browser = await launchChromium({ executablePath: await findChromium(), headless: true,
-          // The managed station has no microphone permission. Obfuscating its
-          // host ICE candidates with mDNS can leave same-machine/LAN outputs
-          // unable to resolve any route (especially headless Chrome on macOS).
-          // Only this private renderer exposes host candidates; viewer browser
-          // privacy settings are unchanged and no public STUN service is used.
-          args: ['--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
-            // Keep Mac output peers on software H.264 for startup reliability.
-            // Scope the workaround to WebRTC: recording, broadcast WebCodecs,
-            // video decoding and canvas retain their existing acceleration.
-            `--disable-features=WebRtcHideLocalIpsWithMdns${process.platform === 'darwin' ? ',webrtc-hw-encoding' : ''}`],
+          args: engineArguments(),
         });
         browserPid = await rendererBrowserPid(browser);
         browser.on('disconnected', () => {
@@ -248,7 +240,7 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
         rendererHealth.transition('stage', startup.phase);
         const resolved = await resolveRendererOrigin({ ...rendererOptions, requestOrigin: req?.get('origin'), requestReferer: req?.get('referer'), requestHost: req?.get('host') }, stationId, async rendererUrl => {
           startup!.origin = rendererUrl;
-          const context = await browser!.newContext({ viewport: { width: 1920, height: 1080 } });
+          const context = await browser!.newContext(ENGINE_CONTEXT);
           try {
             await context.addCookies([{ name: ENGINE_COOKIE, value: secret, url: rendererUrl, httpOnly: true, sameSite: 'Strict' }]);
             const page = await context.newPage();
@@ -503,17 +495,16 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
     if (code === 500) console.error('[studio]', 'The operation could not be completed.');
     res.status(code).json({ error: error instanceof z.ZodError ? error.issues[0].message : error.message });
   });
-  return { router, wss: hub.wss, media, timerProduction: store, prepareTimerProgram: start, timerProgramReady: () => status.state === 'running' && hub.hasEngine(),
+  return { router, wss: hub.wss, media, isEngine,
+    // Shared remote links. Phones never see or send a whole scene, source or revision.
+    remote: {
+      get: () => store.get(), status: snapshot, subscribe: store.subscribe.bind(store),
+      take: store.remoteTake.bind(store), takeChannel: store.remoteTakeChannel.bind(store), audio: store.remoteAudio.bind(store),
+    },
+    timerProduction: store, prepareTimerProgram: start, timerProgramReady: () => status.state === 'running' && hub.hasEngine(),
     busy: () => productionBusy() || broadcasting() || broadcastChanging,
     transfer: new ProductionDataTransfer(store, recordings, 'transfer' in clips ? clips.transfer : undefined, productionBusy),
-    mobile: {
-      get: () => store.get(), status: snapshot,
-      attachSceneViewer: (ws: import('ws').WebSocket) => hub.attachMobileSceneViewer(ws),
-      attachProgramViewer: (ws: import('ws').WebSocket) => hub.attachMobileProgramViewer(ws),
-      select: (revision: number, sceneId: string, authorize: () => void) => store.mobileControls(revision, { sceneId }, authorize),
-      take: (revision: number, sceneId: string, transition: 'cut' | 'fade', durationMs: number, authorize: () => void, swapPreview = true) => store.command(revision, { type: 'take', sceneId, transition, durationMs, swapPreview }, authorize),
-      audio: (revision: number, patch: { muted?: boolean; volume?: number }, authorize: () => void) => store.mobileControls(revision, patch, authorize),
-    }, async close() {
+    async close() {
     rendererHealth.transition('station-closing', 'closing');
     clearInterval(watchdog); stopping = true;
     try { await outputDelivery.close(); await broadcast?.close(); await clips.close(); }

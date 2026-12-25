@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { prepareSourceSmokeRuntime } from './source-smoke-runtime.mjs';
 import { outputDiagnosticSummary } from './output-diagnostic-summary.mjs';
 import { appFuses, inspectableApp } from './inspectable-app.mjs';
+import { openRemotePhones } from './remote-phones.mjs';
 import { testTempDir } from '../../scripts/test-temp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -22,7 +23,7 @@ const mode = sourceMode ? 'source' : 'packaged';
 const outputSeconds = Number(process.env.LUMEN_DESKTOP_OUTPUT_SECONDS ?? 12);
 assert.ok(Number.isInteger(outputSeconds) && outputSeconds >= 12 && outputSeconds <= 300, 'LUMEN_DESKTOP_OUTPUT_SECONDS must be an integer from 12 to 300 (per phase).');
 const remoteLoad = Number(process.env.LUMEN_DESKTOP_REMOTE_LOAD ?? 0);
-assert.ok(Number.isInteger(remoteLoad) && remoteLoad >= 0 && remoteLoad <= 3, 'Remote load is 0–3 isolated browser devices.');
+assert.ok(Number.isInteger(remoteLoad) && remoteLoad >= 0 && remoteLoad <= 8, 'LUMEN_DESKTOP_REMOTE_LOAD is 0–8 phones on a remote link.');
 const outputProfile = process.env.LUMEN_DESKTOP_OUTPUT_PROFILE ?? 'continuity';
 assert.ok(['continuity', '1080p30'].includes(outputProfile), 'LUMEN_DESKTOP_OUTPUT_PROFILE must be continuity or 1080p30.');
 const defaultApp = process.platform === 'win32'
@@ -443,18 +444,10 @@ try {
   await until(async () => (await api('studio/status')).recording?.bytes > 0, 'bundled renderer records frames', 45000);
   if (remoteLoad) {
     remoteBrowser = await chromium.launch({ executablePath: resource(manifest.chromiumRelativePath), headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
-    for (let i = 0; i < remoteLoad; i++) {
-      const pair = await api('mobile/manage/pair', { name: `Smoke device ${i + 1}`, permissions: { studio: true, channels: false, audio: false } });
-      const context = await remoteBrowser.newContext({ viewport: { width: 390, height: 844 } });
-      const paired = await context.request.post(`${base}/api/mobile/session`, { headers: { Origin: base }, data: { code: pair.code, name: `Smoke device ${i + 1}` } });
-      assert.equal(paired.status(), 200);
-      const remote = await context.newPage(); await remote.goto(`${base}/remote`);
-      await until(() => remote.getByLabel('Muted live Program monitor', { exact: true }).evaluate(v => v.readyState >= 2 && !v.paused), 'remote Program monitor');
-      await until(() => remote.locator('.mobile-scene-tile canvas.painted').count().then(n => n >= 2), 'rendered remote scene previews');
-    }
-    pass(`${remoteLoad} remote device(s) monitor Program and twelve rendered scene previews alongside recording`);
+    await openRemotePhones({ browser: remoteBrowser, count: remoteLoad, send: api, until });
+    pass(`${remoteLoad} phone(s) on a remote link show Program and twelve scenes alongside recording`);
   }
-  await measureOutput(output, `Output with operator controls, recording and ${remoteLoad} remote devices`);
+  await measureOutput(output, `Output with operator controls, recording and ${remoteLoad} phones`);
   const operatorWindow = await application.browserWindow(page);
   try {
     await operatorWindow.evaluate(window => window.minimize());

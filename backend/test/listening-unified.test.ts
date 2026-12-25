@@ -13,8 +13,8 @@ test('Local shares recognition across channels; Notes publishing is opt-in and d
  const {CONTENT_FILE}=await import('../src/paths.js');const {initDb}=await import('../src/db.js');const db=initDb();
  const {login}=await import('../src/auth.js');const headers={'Content-Type':'application/json',Cookie:`lumen_session=${login('admin','admin')!.sessionId}`};
  await fs.writeFile(CONTENT_FILE,JSON.stringify({version:2,channels:[{id:'scripture',kind:'scripture'},{id:'lyrics',kind:'lyrics'},{id:'notes',kind:'notes',playlistId:'notes-deck'}],playlists:[{id:'notes-deck',items:[{id:'note',type:'notes',title:'Sunday',body:'Operator draft',layout:'statement'}]}]}));
- const {SharedListeningHub}=await import('../src/shared-listening.js');const shared=new SharedListeningHub();let manual:(m:Record<string,unknown>)=>void=()=>{};const published:any[]=[];
- const relay={setAuthoritativeChannel(){},injectRemote(){},publishListeningChannel(channel:string,payload:unknown){published.push({channel,payload});},onLocalMessage(cb:typeof manual){manual=cb;return()=>{};}} as unknown as RelayHandle;
+ const {SharedListeningHub}=await import('../src/shared-listening.js');const shared=new SharedListeningHub();let manual:(channel:string,payload:Record<string,unknown>)=>void=()=>{};const published:any[]=[];
+ const relay={setAuthoritativeChannel(){},injectRemote(){},publishListeningChannel(channel:string,payload:unknown){published.push({channel,payload});},onChannelState(cb:typeof manual){manual=cb;return()=>{};}} as unknown as RelayHandle;
  const {createWorship}=await import('../src/worship.js');const worship=await createWorship(relay,shared);let recognitions=0,words='John chapter three verse sixteen';
  worship.listener.start=async()=>{};
  worship.listener.transcribe=async()=>{recognitions++;return {text:words,elapsedMs:1,recognition:{status:'clear',reason:'Fixture',avgLogprob:0,noSpeechProbability:0,rejectedSegments:0,totalSegments:1}};};
@@ -41,11 +41,14 @@ test('Local shares recognition across channels; Notes publishing is opt-in and d
  await patchMode('/notes/channels/notes/items/note/listening/link','automatic');
  assert.equal(published.length,1,'Mode switches never publish cached speech');assert.equal(recognitions,1,'Mode switches never restart recognition');
  assert.equal(worship.library.workspace('scripture').live,null);
- manual({t:'state',channel:'notes',payload:{index:0}});
+ manual('notes',{index:0});
  assert.equal(shared.snapshot().session?.linkedChannels.find(c=>c.channelId==='notes')?.mode,'automatic','Routine viewer synchronization never disarms Auto publish');
- manual({t:'state',channel:'notes',payload:{index:0,listeningManual:true}});words='A second clear phrase about gratitude';
+ manual('notes',{index:0,listeningManual:true});words='A second clear phrase about gratitude';
  await audio(`/worship/channels/scripture/listening/audio?session=${lease.id}&sequence=1`);assert.equal(published.length,1);
  assert.equal(shared.snapshot().session?.linkedChannels.find(c=>c.channelId==='notes')?.mode,'assisted');
+ await patchMode('/notes/channels/notes/items/note/listening/link','automatic');
+ manual('notes',{...published[0].payload,blanked:true,listeningManual:true});
+ assert.equal(shared.snapshot().session?.linkedChannels.find(c=>c.channelId==='notes')?.mode,'assisted','Words someone hid stay hidden while people go on speaking');
  await fetch(base+`/worship/channels/scripture/listening/link?session=${lease.id}`,{method:'DELETE',headers});assert(shared.snapshot().session);
  assert.equal((await fetch(base+'/worship/channels/scripture/listening/link',{method:'PATCH',headers,body:JSON.stringify({sessionId:lease.id,mode:'automatic'})})).status,409,'A stale mode request cannot relink a channel');
  words='John chapter three verse seventeen';await audio(`/worship/channels/scripture/listening/audio?session=${lease.id}&sequence=2`);assert.equal(worship.library.workspace('scripture').live,null);

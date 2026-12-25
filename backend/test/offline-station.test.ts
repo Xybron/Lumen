@@ -8,7 +8,7 @@ import { testTempDir } from '../../scripts/test-temp.mjs';
 
 test('a station boots offline, authenticates locally, saves content and notes, and blocks only cloud work', async t => {
   const directory = await testTempDir('lumen-offline-station-');
-  const keys = ['LUMEN_DATA_DIR', 'LUMEN_VPS_URL', 'LUMEN_MEDIA_CTRL', 'LUMEN_TEAM_LOCAL_TEST', 'LUMEN_MOBILE_GATEWAY_CONFIG'] as const;
+  const keys = ['LUMEN_DATA_DIR', 'LUMEN_VPS_URL', 'LUMEN_MEDIA_CTRL', 'LUMEN_TEAM_LOCAL_TEST', 'LUMEN_MOBILE_ORIGIN', 'LUMEN_MOBILE_PORT', 'LUMEN_MOBILE_HOST', 'LUMEN_MOBILE_TLS_KEY', 'LUMEN_MOBILE_TLS_CERT'] as const;
   const old = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   for (const key of keys) delete process.env[key];
   process.env.LUMEN_DATA_DIR = directory;

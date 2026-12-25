@@ -104,9 +104,10 @@ export function createNotes(options:{recapOptions?:Parameters<typeof generateRec
     updateLinkedCount();
   }
   const unsubscribe=shared.subscribe(consume);
-  const unsubscribeManual=options.relay?.onLocalMessage?.(message=>{
-    if(message.t!=='state'||!message.channel||typeof message.payload!=='object'||!message.payload||'cue' in message.payload||!('listeningManual' in message.payload)||message.payload.listeningManual!==true)return;
-    let changed=false;for(const link of links.values())if(link.channelId===message.channel&&link.mode==='automatic'){link.mode='assisted';changed=true;}
+  // A slide someone chose, or words someone hid, at the desk or on a phone, must not be replaced by the next spoken sentence.
+  const unsubscribeManual=options.relay?.onChannelState?.((channel,payload)=>{
+    if(payload.listeningManual!==true)return;
+    let changed=false;for(const link of links.values())if(link.channelId===channel&&link.mode==='automatic'){link.mode='assisted';changed=true;}
     if(changed)updateLinkedCount();
   });
   const linkTimer=setInterval(()=>{hasActive();pruneLinks();},2000);linkTimer.unref();

@@ -7,7 +7,7 @@ older) still use the test project LAB (`xfppsgiothkvhndmbixx`). Notes below that
 name LAB describe that test history. See "Production project" below. One confirmed email
 account owns one church workspace. Confirmed accounts receive an approved Free
 workspace by default, with one active production installation. Pro is a manual
-commercial upgrade. Pairing a remote helper does not consume another license.
+commercial upgrade. Helpers who open a remote link need no license or account.
 
 ## Operator flow
 
@@ -255,7 +255,7 @@ release when offline. The network checks are outside the rendering/audio loops.
 - A session admitted before that requirement arrives retains permission to run
   projection, streaming and recording until Lumen closes. On the next startup,
   the workspace still opens with a valid lease, but production starts, publishing
-  commands and remote controls are blocked. Notes, media and export stay available.
+  commands and control from phones are blocked. Notes, media and export stay available.
 - The details dialog opens only on request and is closable. Download uses the
   signed HTTPS URL; the operator finishes the service, quits and installs.
 - Artwork is a static 14 KB WebP, loaded only on operator surfaces. Output and
@@ -436,7 +436,9 @@ installed apps from 1.1.14 need no update. Preferred order:
    Real ones need a higher `free_workspace_monthly_usd` right after step 2, or
    they pause until next month.
 2. Apply the migration. It keeps running services going: tokens issued in the
-   last day are carried over.
+   last day are carried over. `supabase db push` asks for `--include-all`,
+   because the later one for remote links is already applied. Look at
+   `--dry-run` first: only this one may be listed.
 3. Deploy the three functions from the repository root with `--use-api`.
    `lumen-alerts` has not changed.
 4. In AssemblyAI, create a separate project and key for Free with a hard
@@ -447,6 +449,33 @@ installed apps from 1.1.14 need no update. Preferred order:
 
 To undo step 4, delete that secret. To loosen a limit, raise its number in
 `lumen_pro_time_settings`; it applies at once.
+
+### Adding remote links
+
+[Remote links](REMOTE-LINKS.md) need four things online before any church gets an
+app that offers them. Installed apps don't notice any of it. Never near a service,
+and in this order:
+
+1. The migration `20261224220000_lumen_remote_links.sql`. It needs nothing from the
+   abuse limits above.
+2. The function, from the repository root: `supabase functions deploy lumen-remote
+   --project-ref <ref> --use-api`. Then open `/functions/v1/lumen-remote/key` once:
+   it makes the key pair for passes and shows the public half.
+3. The relay at `remote.lumenlive.app`, with that public half in `PASS_KEYS`:
+   [its README](../remote-relay/README.md#put-it-online) has the steps, the account
+   it belongs to and what to set in the dashboard.
+4. The privacy page. It is published with the website, and has to say what the relay
+   and the codes do before churches use them. Set its date to that day.
+5. The app.
+
+Live since 25 December 2026: 1 to 3, with TURN for pictures away from the building.
+The first computer to use it is the owner's own Mac. Before any other church gets an
+app with remote links: the privacy page, an alert on how much TURN is used, and the
+Workers Paid plan. The [relay's README](../remote-relay/README.md#costs) says why.
+
+Codes by email are off until the owner turns them on: see
+[the function's setup](../supabase/README.md#remote-links). Until then, people on a
+chosen list are let in at the computer.
 
 ## GitHub deployment secrets
 

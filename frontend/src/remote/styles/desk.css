@@ -1,0 +1,53 @@
+/* While in: header, one page, tabs. */
+.desk { position: absolute; inset: 0; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); padding: 0 var(--in-r) 0 var(--in-l); background: var(--bg-base); }
+.panes, .pane { min-width: 0; min-height: 0; }
+.panes { display: grid; }
+.pane { display: grid; }
+
+.top { display: flex; align-items: center; gap: 10px; min-height: calc(48px + var(--in-t)); padding: var(--in-t) 2px 0 12px; border-bottom: 1px solid var(--border-hair); background: var(--surface-1); }
+.top-main { flex: 1; min-width: 0; }
+.top-row { display: flex; align-items: center; gap: 10px; }
+.top h1 { flex: 1; min-width: 4.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--name); font-weight: 600; line-height: 1.3; }
+.on-air { position: relative; color: var(--status-live); font-size: var(--tiny); letter-spacing: .03em; }
+.on-air b { font-weight: 600; }
+.wire { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--small); font-weight: 500; color: var(--text-muted); white-space: nowrap; }
+.wire span { overflow: hidden; text-overflow: ellipsis; }
+.wire i { flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--status-ready); }
+.away .wire { color: var(--status-pending); }
+.away .wire i { background: var(--status-pending); }
+.top-line { font-size: var(--small); font-weight: 500; line-height: 1.3; color: var(--status-pending); }
+
+.tabs { display: flex; min-height: calc(52px + var(--in-b)); padding: 0 4px var(--in-b); border-top: 1px solid var(--border-hair); background: var(--surface-1); overflow-x: auto; }
+.tabs button { flex: 1 0 auto; display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 56px; min-height: 44px; margin: 3px 1px; padding: 0 3px; border-radius: var(--radius-control); color: var(--text-muted); font-size: var(--tiny); font-weight: 500; line-height: 1.2; }
+.tabs button[aria-current] { color: var(--accent); background: var(--selection-fill); }
+
+.list-region { position: relative; min-height: 0; display: grid; }
+.list-scroll { position: relative; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 4px 12px 12px; scroll-padding: 8px 0 calc(12px + var(--covered, 0px)); }
+/* Room for the notices. As a padding it would make a list that is lower than they are grow over the live buttons. */
+.list-scroll::after { content: ''; display: block; height: var(--covered, 0px); }
+.over-list { position: absolute; left: 8px; right: 8px; bottom: 8px; display: grid; gap: 8px; justify-items: center; pointer-events: none; }
+.list-empty { display: grid; justify-items: center; gap: 12px; max-width: 280px; margin: 0 auto; padding: 32px 0; color: var(--text-muted); font-size: var(--name); line-height: 1.5; text-align: center; }
+.list-empty b { color: var(--text-primary); font-weight: 600; }
+.list-empty.loading { animation: late 0s .4s backwards; }
+@keyframes late { from { visibility: hidden; } }
+
+.actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; padding: 8px 12px; }
+.actions.sends { grid-template-columns: minmax(min-content, 1fr) minmax(0, 2fr); }
+.actions.sends .btn-words { display: grid; gap: 1px; justify-items: center; }
+.actions.sends small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.actions-ready { display: none; grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--tile); line-height: 1.2; color: var(--text-muted); }
+.actions-ready b { color: var(--text-primary); font-weight: 600; }
+.actions .to-name { display: none; }
+@media (min-height: 700px) { .actions-ready { display: block; } .actions { row-gap: 4px; } }
+.no-tabs .actions { padding-bottom: calc(8px + var(--in-b)); }
+/* One tap goes live: nobody should be able to overlook that. */
+.actions.taps-live { grid-template-columns: 1fr; grid-auto-flow: column; align-items: center; background: var(--status-live); color: var(--on-live); }
+.actions.taps-live > b { font-weight: 600; }
+.taps-live .segments { background: rgb(0 0 0 / .14); }
+.taps-live .segments button { min-height: 48px; padding: 4px 12px; color: inherit; }
+.taps-live .segments button[aria-pressed='true'] { background-color: var(--on-live); color: #fff; }
+.taps-live .btn { background: var(--on-live); border-color: transparent; color: #fff; }
+
+/* The keyboard leaves room for what is being looked for, and nothing else. */
+.keyboard .top, .keyboard .tabs, .keyboard .actions, .keyboard .head-lists { display: none; }
+.keyboard { padding-top: var(--in-t); }

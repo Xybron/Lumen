@@ -1,0 +1,99 @@
+/* No height for a list of its own, because someone enlarges the page or the phone is very small: everything above the live
+   buttons scrolls as one, and these say in two lines what goes live. */
+.small :is(.content, .audio) { grid-template-rows: minmax(0, 1fr) auto; }
+.small .list-scroll > .card { margin: 4px 0 0; }
+.small .list-scroll > .content-head { padding-inline: 0; }
+.small.keyboard .card { display: none; }
+.small .head-row > .picker:not(.wide) { max-width: 50%; }
+.small .top h1 { min-width: 0; }
+.small .top-line { line-height: 1.1; }
+.small .segments, .small .actions.taps-live { display: flex; flex-wrap: wrap; }
+.small .segments button, .small .taps-live :is(.segments, .btn) { flex: 1 0 auto; min-width: 44px; }
+.small .taps-live b { flex: 1 0 100%; }
+.small .actions { gap: 6px; padding-inline: 8px; }
+.small .actions :is(.btn, .segments button) { padding-inline: 4px; }
+.small .sends small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.small .picture-note { padding: 2px; font-size: min(var(--tiny), 14px); line-height: 1.25; overflow-wrap: anywhere; }
+.small .notice p { font-size: var(--tile); }
+
+/* A phone on its side: pick with the right thumb, take with the left. `--page` is the height people see. */
+.desk.side { grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr); padding-left: 0; }
+.side > .panes, .side > .pane { grid-area: 1 / 2 / 3 / 3; }
+.side > .tabs { grid-area: 1 / 1; flex-direction: column; min-width: calc(56px + var(--in-l)); min-height: 0; padding: 0 0 0 var(--in-l); border: 0; overflow: hidden auto; }
+.side > .tabs button { flex: 0 1 52px; min-width: 0; margin: 0 2px; padding: 0; }
+.side > .tabs svg { width: 18px; height: 18px; }
+.side > .top { grid-area: 2 / 1; position: relative; flex-direction: column; gap: 0; min-width: calc(56px + var(--in-l)); min-height: 0; padding: 0 0 var(--in-b) var(--in-l); border: 0; }
+.side.no-tabs > .top { grid-area: 1 / 1 / 3 / 2; justify-content: flex-end; }
+.side > .top :is(.lumen-mark, h1, .top-line) { display: none; }
+.side > .top .top-main { flex: 0 0 auto; }
+.side .top-row { flex-wrap: wrap; justify-content: center; gap: 0 4px; }
+.side .on-air { line-height: 12px; letter-spacing: 0; }
+/* The connection is a dot at the corner of the menu. In words it lies over the list. */
+.side .wire { position: absolute; right: 13px; bottom: calc(var(--in-b) + 26px); }
+.side .wire i { box-shadow: 0 0 0 2px var(--surface-1); }
+.side .wire span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.side .scenes { --bus: calc((var(--page) - 88px - 2.25rem - var(--in-b)) / 2 * 16 / 9); grid-template: minmax(0, 1fr) auto / calc(var(--bus) + 12px) minmax(0, 1fr); }
+.side .buses { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; min-height: 0; margin-right: -3px; padding: 8px 3px 3px 12px; overflow: hidden auto; }
+.side .bus-name { margin-bottom: 0; }
+.side .list-region { grid-area: 1 / 2 / 3 / 3; }
+.side .scenes .list-scroll { padding: 8px 12px calc(8px + var(--in-b)); }
+.side .actions { grid-column: 1; padding: 8px 0 calc(8px + var(--in-b)) 12px; }
+.side .actions .btn { min-height: 52px; padding: 6px 4px; }
+.side .actions.sends { grid-template-columns: minmax(min-content, 1fr) minmax(0, 1.8fr); }
+.side .actions-ready { display: none; }
+.side .tiles { --across: auto-fill; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
+.side .tile-name .is-preview { display: none; }
+.side .tiles.small { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+.side .actions.taps-live { display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 0 0 var(--in-b) 12px; padding: 4px 6px 6px; border-radius: var(--radius-control); font-size: var(--small); }
+.side .taps-live b { flex-basis: 100%; }
+.side .taps-live .segments { flex: 3 0 auto; }
+.side .taps-live .btn { flex: 1 0 auto; min-height: 44px; padding: 4px 10px; }
+.side .taps-live .segments button { min-height: 44px; padding: 0; font-size: var(--small); white-space: nowrap; }
+/* Room for one picture: Program. The buttons say what is ready. */
+.side .low { --bus: min(calc((var(--page) - 150px - var(--in-b)) * 16 / 9), 42vw); }
+.side .low .actions { grid-template-columns: minmax(0, 1fr); }
+.side .low .actions .btn { min-height: 48px; }
+.side .low .btn-words { flex-wrap: nowrap; gap: 4px; }
+.side .low .to-name { display: inline; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.side .content, .side .audio { grid-template: auto minmax(0, 1fr) auto / 252px minmax(0, 1fr); }
+.side .card { grid-area: 1 / 1 / 3 / 2; align-self: start; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; width: 246px; min-height: 0; max-height: calc(100% - 5px); margin: 5px 0 0 9px; padding: 3px; border: 0; background: none; }
+.side .card:not(.enlarged) { overflow: hidden auto; }
+.side .thumb { grid-column: 1 / -1; width: min(240px, calc((var(--page) - 140px) * 16 / 9)); height: auto; }
+.side .thumb.large .picture { left: 3px; top: 3px; width: min(calc(100vw - 92px - var(--in-l) - var(--in-r)), calc((var(--page) - 16px) * 16 / 9)); }
+.side .card-words { min-height: 44px; }
+.side .content-head { grid-area: 1 / 2; padding: 8px 12px 4px; }
+.side .content .list-region { grid-area: 2 / 2 / 4 / 3; }
+.side .audio .list-region { grid-area: 1 / 2 / 4 / 3; }
+.side .content .list-scroll, .side .audio .list-scroll { padding-bottom: calc(12px + var(--in-b)); }
+.side .content .actions { grid-area: 3 / 1; }
+.side .head-row, .side .head-lists { min-width: 0; }
+.desk.side.keyboard .card { display: none; }
+.desk.side.keyboard .content { grid-template-columns: 0 minmax(0, 1fr); }
+
+/* Tablets have room for larger buttons, and for all of the names. */
+.tablet .top, .wide .top { min-height: calc(56px + var(--in-t)); padding-left: 16px; }
+.tablet .actions, .wide .actions { grid-template-columns: minmax(0, 1fr) minmax(0, 166px) minmax(0, 246px); align-items: center; padding: 10px 16px; }
+.tablet .actions .btn, .wide .actions .btn { min-height: 56px; }
+.tablet .actions-ready, .wide .actions-ready { display: block; grid-column: 1; font-size: var(--name); }
+.tablet .actions.sends, .wide .actions.sends { grid-template-columns: minmax(0, 1fr) minmax(min-content, 137px) minmax(0, 275px); }
+.tablet .actions.sends .btn:first-child, .wide .actions.sends .btn:first-child { grid-column: 2; }
+.tablet .actions.taps-live, .wide .actions.taps-live { grid-template-columns: 1fr; }
+.tablet .content .actions, .wide .content .actions { padding-inline: 12px; }
+.tablet .no-tabs .actions { padding-bottom: calc(10px + var(--in-b)); }
+.tablet .buses, .wide .buses { grid-template-columns: repeat(2, minmax(0, 440px)); justify-content: center; padding: 10px 16px 6px; }
+.tablet .scenes .list-scroll, .wide .scenes .list-scroll { padding-inline: 16px; }
+.tablet .tiles, .wide .tiles { --across: 4; gap: 10px; }
+.tablet .tiles.small, .wide .tiles.small { --across: 6; }
+.tablet .tabs button, .wide .tabs button { max-width: 160px; }
+.tablet .tabs, .wide .tabs { justify-content: center; }
+.tablet .content, .tablet .audio, .wide:not(.two) .content, .wide:not(.two) .audio { width: 100%; max-width: 760px; margin: 0 auto; }
+
+/* Two panes: Scenes stay, and the tabs choose what is beside them. */
+.two > .panes { grid-template-columns: 58fr 42fr; }
+.two .pane { grid-template-rows: minmax(0, 1fr) auto; }
+.two .pane + .pane { border-left: 1px solid var(--border-hair); }
+.two .pane:first-child .actions, .two .pane:first-child .list-scroll { padding-bottom: calc(10px + var(--in-b)); }
+.two .actions.sends { grid-template-columns: minmax(min-content, 1fr) minmax(0, 2fr); }
+.two .actions.sends .btn:first-child { grid-column: auto; }

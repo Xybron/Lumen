@@ -48,7 +48,7 @@ test('Permanent deletion enforces access and active-output guards, removes priva
   const {CONTENT_FILE}=await import('../src/paths.js');await fs.writeFile(CONTENT_FILE,JSON.stringify(fixture()));
   await fs.mkdir(path.join(directory,'media/backgrounds'),{recursive:true});const media=path.join(directory,'media/backgrounds/keep.png');await fs.writeFile(media,'synthetic media');
   const {createNotes}=await import('../src/notes.js');let outputs=true;const snapshot={itemId:'root',blanked:false,playing:false};
-  const options={listener:{} as LocalListener,otherListeningActive:()=>false,relay:{getChannelSnapshot:()=>snapshot,hasOutputs:()=>outputs,injectRemote:()=>{},onLocalMessage:()=>()=>{}} as unknown as RelayHandle};
+  const options={listener:{} as LocalListener,otherListeningActive:()=>false,relay:{getChannelSnapshot:()=>snapshot,hasOutputs:()=>outputs,injectRemote:()=>{},onChannelState:()=>()=>{}} as unknown as RelayHandle};
   let notes=createNotes(options);const app=express();app.use(express.json());app.use('/api',(req,res,next)=>notes.router(req,res,next));
   const server=app.listen(0,'127.0.0.1');await new Promise<void>(resolve=>server.once('listening',resolve));
   t.after(async()=>{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));notes.close();identity.close();await fs.rm(directory,{recursive:true,force:true});});

@@ -30,6 +30,19 @@ test('captive portals and bad responses are offline; checking recovers automatic
   monitor.close();
 });
 
+test('whoever waits for the internet hears once when it goes and once when it is back', async () => {
+  let now = 0, healthy = true; const heard: string[] = [], wrong = console.error; console.error = () => {};
+  const monitor = new ConnectivityMonitor({ now: () => now, fetch: async () => { if (!healthy) throw new Error('No network'); return new Response(null, { status: 204 }); } });
+  const check = () => { now += 5_000; return monitor.check(); };
+  try {
+    monitor.subscribe(() => { throw new Error('One listener that fails'); });
+    const stop = monitor.subscribe(state => heard.push(state));
+    await check(); await check(); healthy = false; await check(); await check(); healthy = true; await check(); await check();
+    assert.deepEqual(heard, ['online', 'offline', 'online'], 'and the others hear it too when one of them fails');
+    stop(); healthy = false; assert.equal((await check()).state, 'offline'); assert.equal(heard.length, 3);
+  } finally { console.error = wrong; monitor.close(); }
+});
+
 test('concurrent and rapid manual retries share a bounded probe', async () => {
   let calls = 0;
   const monitor = new ConnectivityMonitor({ timeoutMs: 15, fetch: async (_url, init) => {

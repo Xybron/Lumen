@@ -129,6 +129,7 @@ data/media/backgrounds/*
 # Private activation and diagnostic credentials
 data/activation.json*
 data/remote-control/
+data/remote-links/
 *.diagnostic-accounts.json
 
 # Local operator content and development previews are not product source

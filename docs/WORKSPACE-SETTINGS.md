@@ -49,7 +49,8 @@ Shared preparation, team presence and People & access have been removed from
 navigation. Old `/team` links return to Settings. The app no longer mounts team
 presence in the background. Existing cloud/local records are preserved; this is
 not an account deletion or a workspace migration. AI assistance is outside this
-phase. See [Remote control](MOBILE-CONTROLLER.md) for temporary LAN helpers.
+phase. See [Remote links](REMOTE-LINKS.md) for helpers who control Lumen from
+their phones.
 
 ## Storage and authority
 

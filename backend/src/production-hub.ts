@@ -12,7 +12,6 @@ interface Peer {
   watching: Map<string, boolean>; publishing: Set<string>; alive: boolean;
   outputScope?: string;
   outputAudioEnabled?: boolean;
-  mobileProgram?: boolean;
   monitorOnly?: boolean;
   lastEngineState?: StudioStatus['state'];
   cookie?: string;
@@ -67,8 +66,8 @@ export class ProductionHub {
       const previousAudio = peer.outputAudioEnabled;
       if (snapshot) {
         const output = snapshot.outputs.find(item => item.id === peer.outputScope);
-        if (peer.outputScope !== 'program' && !peer.mobileProgram && !output) { peer.ws.close(1008, 'Output is no longer available'); peer.ws.terminate(); return; }
-        peer.outputAudioEnabled = !peer.mobileProgram && (peer.outputScope === 'program' || output?.audioEnabled === true);
+        if (peer.outputScope !== 'program' && !output) { peer.ws.close(1008, 'Output is no longer available'); peer.ws.terminate(); return; }
+        peer.outputAudioEnabled = peer.outputScope === 'program' || output?.audioEnabled === true;
       }
       if (value.t === 'connected' || value.t === 'status' || value.t === 'state') {
         const status = value.status as StudioStatus | undefined;
@@ -109,15 +108,7 @@ export class ProductionHub {
     if ([...PRIVATE_FEEDS, 'recording'].includes(outputId)) { ws.close(1008, 'Output is not shareable'); return; }
     this.connect(ws, { headers: {} } as IncomingMessage, outputId);
   }
-  /** Already-authenticated, scoped phone confidence monitor, deliberately not
-   * reachable through public output capabilities. Silent, 640 × 360 at 15 fps. */
-  attachMobileProgramViewer(ws: WebSocket) {
-    this.connect(ws, { headers: {} } as IncomingMessage, PROGRAM_MONITOR_OUTPUT_ID, true);
-  }
-  attachMobileSceneViewer(ws: WebSocket) {
-    this.connect(ws, { headers: {} } as IncomingMessage, 'multiview', true);
-  }
-  private connect(ws: WebSocket, req: IncomingMessage, outputScope?: string, mobileProgram = false) {
+  private connect(ws: WebSocket, req: IncomingMessage, outputScope?: string) {
     // First: a socket error without a listener ends the process.
     ws.on('error', () => ws.terminate());
     let frameWindow = Date.now(), frameCount = 0;
@@ -125,7 +116,7 @@ export class ProductionHub {
     let signedIn = false;
     try { if (!outputScope) { const user = userFromCookieHeader(req.headers.cookie); signedIn = !!user; operator = !!user && userCan(user, '*', 'author'); } } catch { /* anonymous output */ }
     const peer: Peer = { id: randomUUID(), ws, engine: !outputScope && this.isEngine(req), operator, signedIn,
-      watching: new Map(outputScope ? [[outputScope, false]] : []), publishing: new Set(), alive: true, ...(outputScope ? { outputScope } : {}), ...(mobileProgram ? { mobileProgram: true } : {}), ...(signedIn ? { cookie: req.headers.cookie } : {}), address: visitorAddress(req) };
+      watching: new Map(outputScope ? [[outputScope, false]] : []), publishing: new Set(), alive: true, ...(outputScope ? { outputScope } : {}), ...(signedIn ? { cookie: req.headers.cookie } : {}), address: visitorAddress(req) };
     if (peer.engine && this.engine) { ws.close(1008, 'Renderer already connected'); return; }
     if (!peer.engine && !outputScope && !signedIn) {
       const screens = [...this.peers.values()].filter(item => !item.engine && !item.outputScope && !item.signedIn && (item.address === null) === (peer.address === null));

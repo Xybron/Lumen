@@ -1,0 +1,32 @@
+/* The phone page. Colours and corners come from Lumen's tokens; the rest is made for a thumb, in the
+   dark, during a service. The system's own font, so nothing has to load. Sizes of text are in rem, and
+   heights are minimums, so larger text makes rows grow instead of cutting them. */
+:root {
+  --border-control: rgba(255, 255, 255, .36); --on-live: #2b120e;
+  --passage: 1.0625rem; --field: 1rem; --name: .9375rem; --tile: .8125rem; --small: .75rem; --tiny: .6875rem;
+  --in-t: env(safe-area-inset-top, 0px); --in-r: env(safe-area-inset-right, 0px); --in-b: env(safe-area-inset-bottom, 0px); --in-l: env(safe-area-inset-left, 0px);
+}
+html { overscroll-behavior: none; background: var(--bg-base); }
+/* iPhones enlarge text by themselves when turned on their side. On Android this would switch off the person's own text size. */
+@supports (-webkit-touch-callout: none) { html { -webkit-text-size-adjust: 100%; } }
+body { position: fixed; inset: 0; margin: 0; overflow: hidden; overscroll-behavior: none; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-feature-settings: normal; }
+.remote { position: fixed; inset: 0 0 auto; overflow: hidden; color: var(--text-primary); font-size: var(--name); line-height: 1.35; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.remote, .remote * { box-sizing: border-box; touch-action: manipulation; }
+.remote :where(h1, h2, p, ul, li, form) { margin: 0; padding: 0; list-style: none; }
+.remote :where(button, input) { font: inherit; color: inherit; margin: 0; }
+.remote :where(button) { appearance: none; -webkit-appearance: none; background: none; border: 0; padding: 0; cursor: pointer; text-align: start; }
+.remote :where(em) { font-style: normal; }
+.remote :where(svg) { flex-shrink: 0; display: block; }
+.remote input { -webkit-user-select: text; user-select: text; }
+.remote :focus { outline: 0; }
+.remote :where(button, [type='range']):focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* The video with all scenes has to be on the page to be decoded. Nobody sees it. */
+.park { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; overflow: hidden; opacity: .001; pointer-events: none; }
+.park video { width: 1px; height: 1px; }
+.lumen-mark { width: 16px; height: 16px; color: var(--accent); }
+
+.ring { display: inline-block; flex-shrink: 0; width: 18px; height: 18px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: ring .8s linear infinite; }
+@keyframes ring { to { transform: rotate(1turn); } }
+/* The tokens shorten every transition here instead of leaving it out, and colours would arrive a frame late in every layer. */
+@media (prefers-reduced-motion: reduce) { .remote, .remote * { transition-property: none; } }

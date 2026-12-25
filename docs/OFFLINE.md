@@ -43,7 +43,8 @@ station's connection. Team also reports its own sync state.
 | Presentations, private Notes drafts, saved songs, imported scripture | Available on the station |
 | Uploaded image, video and audio library, usage tracking and deletion protection | Available |
 | Studio, cameras, local display output, recording and clip exports | Available with the normal local devices/runtime requirements |
-| Mobile control, local Watch and network outputs | Available while devices can reach the station over the LAN |
+| Phones that are already in with a remote link, local Watch and network outputs | Available while devices can reach the station over the LAN |
+| Opening a remote link on a phone | Requires internet, except at this computer’s own address: see [Remote links](REMOTE-LINKS.md#without-internet) |
 | Local speech recognition | Available after installing a speech model on the station |
 | Cloud speech recognition and AI cleanup | Disabled with an explanation; drafts remain intact |
 | Online song search and fetching lyrics from web links | Disabled; saved songs and already loaded import previews remain usable |
@@ -93,8 +94,9 @@ cannot be recovered while offline.
 
 Turn off internet access while keeping the station running, then rehearse your
 presentation, Notes, media playback, output and recording. For phone control,
-keep both devices on the same local network. The desktop app must keep running
-for other browsers and devices to reach its station.
+open the remote link first, keep that page open and keep both devices on the same
+local network. The desktop app must keep running for other browsers and devices
+to reach its station.
 
 ## Regression checks
 

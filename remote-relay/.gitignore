@@ -1,0 +1,6 @@
+node_modules/
+.wrangler/
+# A build of the phone page for one address. Made again before every deploy.
+dist/
+.dev.vars*
+.env*

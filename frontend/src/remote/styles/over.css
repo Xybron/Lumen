@@ -1,0 +1,46 @@
+/* What lies over the page: notices, sheets and the sleep cover. Nothing below moves for them. */
+.notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; width: 100%; max-width: 460px; min-height: 48px; padding: 6px 6px 6px 14px; border: 1px solid rgb(255 255 255 / .16); border-radius: var(--radius-menu); background: #2a2c31; box-shadow: 0 8px 28px rgb(0 0 0 / .5); pointer-events: auto; animation: rise .16s ease-out; }
+.notice p { flex: 1 1 8rem; min-width: 0; padding: 4px 0; font-size: .875rem; line-height: 1.4; overflow-wrap: anywhere; }
+.notice .btn { flex-shrink: 0; background: #3a3d43; }
+.notice.waiting p { color: var(--status-pending); }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+
+#remote-sheets:empty { display: none; }
+.sheet-back { position: absolute; inset: 0; z-index: 10; display: grid; grid-template-rows: minmax(0, 1fr); align-items: end; justify-items: center; padding: calc(24px + var(--in-t)) var(--in-r) 0 var(--in-l); background: rgb(0 0 0 / .6); animation: appear .16s ease-out; }
+.sheet { display: grid; grid-template-rows: auto minmax(0, 1fr); width: 100%; max-width: 520px; max-height: 100%; border-radius: var(--radius-dialog) var(--radius-dialog) 0 0; background: var(--surface-2); box-shadow: var(--shadow-dialog); animation: rise .18s ease-out; }
+.sheet > header { display: flex; align-items: flex-start; gap: 8px; padding: 16px 8px 8px 20px; }
+.sheet > header > div { flex: 1; min-width: 0; padding-top: 4px; }
+.sheet h2 { overflow: hidden; text-overflow: ellipsis; font-size: var(--passage); font-weight: 600; line-height: 1.3; }
+.sheet header p { margin-top: 2px; font-size: var(--tile); color: var(--text-muted); overflow-wrap: anywhere; }
+.sheet-body { overflow: hidden auto; overscroll-behavior: contain; padding: 4px 20px calc(20px + var(--in-b)); }
+.sheet .segments { background: var(--bg-base); }
+@keyframes appear { from { opacity: 0; } }
+
+.choices { margin: 0 -8px; }
+.choices button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 6px 12px; border-radius: 10px; }
+.choices button:active { background: var(--surface-3); }
+.choices button[aria-pressed='true'] { background: var(--selection-fill); color: var(--accent); }
+.choices svg { color: var(--accent); }
+
+.menu-path { display: flex; align-items: center; gap: 12px; min-height: 48px; font-weight: 500; }
+.menu-path svg { color: var(--status-ready); }
+.menu-path small, .menu-switch small { display: block; font-size: var(--tile); font-weight: 400; line-height: 1.4; color: var(--text-muted); }
+.menu-switch { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 60px; padding: 8px 0; border-top: 1px solid var(--border-hair); }
+.menu-switch > span { flex: 1; }
+.menu-switch b { font-weight: 500; }
+.menu-switch i { position: relative; flex-shrink: 0; width: 48px; height: 28px; border: 1px solid var(--border-control); border-radius: 14px; background: var(--surface-3); }
+.menu-switch i::after { content: ''; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--text-primary); }
+.menu-switch[aria-checked='true'] i { background: var(--accent); border-color: transparent; }
+.menu-switch[aria-checked='true'] i::after { left: 23px; background: var(--accent-foreground); }
+.menu-label { margin: 12px 0 6px; padding-top: 12px; border-top: 1px solid var(--border-hair); font-size: var(--tile); font-weight: 500; color: var(--text-muted); }
+.segments + .menu-label { border-top: 0; padding-top: 0; }
+.menu-leave, .menu-sure { margin-top: 24px; }
+.menu-leave { width: 100%; }
+.menu-sure { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.menu-sure p { grid-column: 1 / -1; padding-bottom: 4px; font-size: var(--name); line-height: 1.5; color: var(--text-muted); }
+
+.sleep { position: absolute; inset: 0; z-index: 20; display: grid; place-content: center; justify-items: center; gap: 6px; width: 100%; background: var(--bg-base); text-align: center; }
+.sleep svg { margin-bottom: 8px; color: var(--text-muted); }
+.sleep b { font-size: 1.25rem; font-weight: 600; }
+.sleep span { color: var(--text-muted); }
+.sleep.gone { opacity: 0; }

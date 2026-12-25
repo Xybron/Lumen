@@ -34,7 +34,7 @@ export default defineConfig({
       '/worship/listening/stream': {target:backendSocket,ws:true},
       '/notes/listening/stream': {target:backendSocket,ws:true},
       '/studio/ws': { target: backendSocket, ws: true },
-      '/mobile/signal': { target: backendSocket, ws: true },
+      '/studio/remote': { target: backendSocket, ws: true },
     },
   },
 });

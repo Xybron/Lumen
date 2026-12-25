@@ -233,10 +233,15 @@ export class WorshipLibrary {
     return row ? JSON.parse(row.state) : { channelId,revision:0,versionId:'KJV',setlist:[],recent:[],live:null,blanked:false,theme:{background:'#0a0a0c',color:'#f4f4f5',size:'lg',align:'center'} };
   }
   workspaces(): WorshipWorkspace[] { return (this.db.prepare('SELECT state FROM worship_workspaces').all() as {state:string}[]).map(r=>JSON.parse(r.state)); }
-  command(channelId: string, revision: number, command: WorshipCommand): WorshipWorkspace {
-    return this.db.transaction(() => {
-      const state = this.workspace(channelId);
-      if (state.revision !== revision) throw new ProductionError(409,'This channel changed. Your view has been refreshed; please retry.');
+  /** For each channel, the revision before the first of the phone changes that nothing else has followed.
+   * What an operator sends says what to show, so it still applies when only phones came in between.
+   * A step doesn't: together with a phone's it would skip one. */
+  private phonesSince = new Map<string, number>();
+  command(channelId: string, revision: number, command: WorshipCommand, phone = false): WorshipWorkspace {
+    const saved = this.db.transaction(() => {
+      const state = this.workspace(channelId), since = this.phonesSince.get(channelId);
+      const onlyPhones = !phone && command.type !== 'step' && since !== undefined && revision >= since && revision < state.revision;
+      if (state.revision !== revision && !onlyPhones) throw new ProductionError(409,'This channel changed. Your view has been refreshed; please retry.');
       if (command.type === 'take') {
         state.live = this.cue(command.selection); state.blanked = false;
         state.recent = [state.live.selection,...state.recent.filter(r=>JSON.stringify(r)!==JSON.stringify(state.live!.selection))].slice(0,30);
@@ -252,7 +257,9 @@ export class WorshipLibrary {
           const { endVerse, ...start } = row;
           next = { ...start,...(endVerse != null ? { endVerse } : {}),kind:'scripture' };
         } else {
-          const song = this.song(sel.songId), index = song.sections.findIndex(s=>s.id===sel.sectionId)+command.direction;
+          const song = this.song(sel.songId), at = song.sections.findIndex(s=>s.id===sel.sectionId), index = at+command.direction;
+          // The song was edited while it was live. Its first part is not what comes next.
+          if (at<0) throw new ProductionError(409,'This part of the song was changed. Choose a part from the list.');
           if (index<0 || index>=song.sections.length) throw new ProductionError(409,'You have reached the end of this song.');
           next = { kind:'lyrics',songId:song.id,sectionId:song.sections[index].id };
         }
@@ -265,6 +272,14 @@ export class WorshipLibrary {
       this.db.prepare('INSERT OR REPLACE INTO worship_workspaces VALUES(?,?)').run(channelId,JSON.stringify(state));
       return state;
     })();
+    if (!phone) this.phonesSince.delete(channelId);
+    else if (!this.phonesSince.has(channelId)) this.phonesSince.set(channelId, saved.revision-1);
+    return saved;
+  }
+  /** Changes whenever a song does, however it was changed. */
+  songsStamp(): string {
+    const { songs, revisions, newest } = this.db.prepare('SELECT COUNT(*) AS songs,TOTAL(revision) AS revisions,MAX(updatedAt) AS newest FROM songs').get() as { songs:number; revisions:number; newest:string|null };
+    return `${songs}.${revisions}.${newest ?? ''}`;
   }
   matchLyricsLibrary(transcript: string, preferredIds: string[] = []) {
     const words = [...new Set(searchWords(transcript).filter(word => word.length > 1))].slice(-40);

@@ -6,7 +6,7 @@
       What Lumen keeps on your computer, what its online services store, and
       the choices you have.
     </p>
-    <p class="text-page-updated">Last updated 19 December 2026</p>
+    <p class="text-page-updated">Last updated 24 December 2026</p>
   </header>
 
   <section class="legal-summary" aria-labelledby="privacy-summary">
@@ -15,6 +15,7 @@
       <li>Your notes, songs, media, recordings and transcripts stay on your computer.</li>
       <li>Our servers keep your account email, your church’s name and location, and a record of each computer you activate.</li>
       <li>Lumen Listen sends live audio straight to AssemblyAI. AI writing help sends the text you choose to OpenAI through our server. We don’t keep either.</li>
+      <li>When someone controls Lumen from a remote link, what their phone and your computer send each other is encrypted, so our relay can’t read it.</li>
       <li>No ads, no analytics, no tracking cookies. We don’t sell your information.</li>
     </ul>
   </section>
@@ -33,6 +34,10 @@
     are saved in Lumen’s folder on your computer. We can’t see them, and they
     aren’t synced to our servers. Keeping backups of them is up to you, for
     example with a <strong>.lumen</strong> station export.
+  </p>
+  <p>
+    If you share remote links, the links and the list of phones that joined are
+    saved there too. They aren’t part of an export.
   </p>
 
   <h2 id="collect">3. Information we collect</h2>
@@ -56,6 +61,11 @@
     when moving Lumen to a new one. When Lumen renews its licence, it also
     sends its version and the type of computer, to check whether an update is
     required. We don’t store these.
+  </p>
+  <p>
+    If a computer shares remote links, we also keep the random address it uses
+    on our relay, and count how often it connects and how many codes it asks us
+    to email. The links themselves are never sent to us.
   </p>
   <h3>Upgrade requests</h3>
   <p>
@@ -118,8 +128,25 @@
   </p>
   <h3>Remote Control</h3>
   <p>
-    Remote Control works only over your local network. It doesn’t go through
-    our servers.
+    When you share a remote link, your computer connects to our relay, which
+    runs on Cloudflare, so that phones can find it. Everything a phone and your
+    computer send each other is encrypted on one and opened on the other, so
+    the relay can’t read it. On the same network they usually talk to each other
+    directly. Elsewhere, or when that isn’t possible, what they send, including
+    live pictures from Studio, travels through Cloudflare. To pass it on, the
+    relay handles IP addresses and the time and size of messages. We keep no
+    record of them.
+  </p>
+  <p>
+    If you let in only chosen people and one of them opens the link, your
+    computer sends us their email address and a code, and we email the code to
+    them. We don’t store the address or the code. To limit how many emails one
+    address can receive, we count them under a scrambled (hashed) version of it
+    for up to two days.
+  </p>
+  <p>
+    Versions of Lumen without remote links control it only over your local
+    network, and none of this applies to them.
   </p>
   <h3>Internet check</h3>
   <p>
@@ -134,6 +161,12 @@
     worship team, your church is responsible for letting them know and for any
     permissions your local law requires.
   </p>
+  <p>
+    When someone joins with a remote link, your computer keeps the name they
+    type, the kind of phone, when they joined and last used it, and their email
+    address if you let in only chosen people. We never receive that list. You
+    can remove a phone at any time under <strong>Share remote</strong>.
+  </p>
 
   <h2 id="website">6. This website</h2>
   <p>
@@ -141,11 +174,20 @@
     Cloudflare hosts it and processes IP addresses to deliver pages and
     installers and to protect against abuse.
   </p>
+  <p>
+    A remote link opens a page at remote.lumenlive.app. It has no analytics or
+    third-party scripts either. So that a phone doesn’t have to join again each
+    time, the page remembers it in the browser’s storage and in one necessary
+    cookie for each link, sealed so that only someone with the link can read it.
+    <strong>Leave</strong> on that page removes them, and so does clearing the
+    browser’s website data.
+  </p>
 
   <h2 id="emails">7. Emails</h2>
   <p>
     We send account emails, such as confirmation and password-reset codes,
-    through Resend. We don’t send marketing emails.
+    through Resend, and codes for people who open a remote link that a church
+    shared with their address. We don’t send marketing emails.
   </p>
 
   <h2 id="use">8. How we use information</h2>
@@ -170,8 +212,8 @@
     </thead>
     <tbody>
       <tr><td>Supabase</td><td>Accounts, sign-in, the licence database and server functions</td><td>Frankfurt, Germany</td></tr>
-      <tr><td>Cloudflare</td><td>This website and installer downloads</td><td>Global network</td></tr>
-      <tr><td>Resend</td><td>Account emails</td><td>United States</td></tr>
+      <tr><td>Cloudflare</td><td>This website, installer downloads and the relay for remote links</td><td>Global network</td></tr>
+      <tr><td>Resend</td><td>Account emails and remote link codes</td><td>United States</td></tr>
       <tr><td>AssemblyAI</td><td>Live transcription for Lumen Listen</td><td>United States</td></tr>
       <tr><td>OpenAI</td><td>AI writing assistance</td><td>United States</td></tr>
     </tbody>
@@ -195,6 +237,7 @@
     <li>Account, workspace and computer records: while your account is open. If you ask us to delete your account, we delete them within 30 days.</li>
     <li>Upgrade requests: while your account is open.</li>
     <li>Pro time and usage counters: while your account is open.</li>
+    <li>Remote links: a computer’s relay address until you release that computer; the count of codes sent to an address, up to two days.</li>
     <li>Support emails: as long as we need them to help you.</li>
     <li>Provider logs: for the periods those providers set.</li>
   </ul>

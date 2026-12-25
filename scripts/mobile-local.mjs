@@ -95,7 +95,7 @@ export async function startMobileDevelopment(directory = runtime) {
   try { await new Promise((resolve, reject) => { probe.once('error', reject); probe.listen(config.port, config.address, resolve); }); }
   catch { throw new Error('The mobile HTTPS port is unavailable; existing services were left running.'); }
   finally { if (probe.listening) await new Promise(resolve => probe.close(resolve)); }
-  await fs.access(path.join(root, 'frontend/dist/index.html')).catch(() => { throw new Error('Build the phone interface first: npm run build.'); });
+  await fs.access(path.join(root, 'frontend/dist/phone/index.html')).catch(() => { throw new Error('Build the phone page first: npm run build.'); });
   const backendRequire = createRequire(new URL('../backend/package.json', import.meta.url)), frontendRequire = createRequire(new URL('../frontend/package.json', import.meta.url));
   const env = { ...process.env, HOST: '127.0.0.1', PORT: '3000', LUMEN_DEV_BACKEND_PORT: '3000', LUMEN_MOBILE_HOST: config.address, LUMEN_MOBILE_PORT: String(config.port), LUMEN_MOBILE_ORIGIN: config.origin, LUMEN_MOBILE_TLS_KEY: config.key, LUMEN_MOBILE_TLS_CERT: config.cert };
   const children = [
@@ -106,7 +106,7 @@ export async function startMobileDevelopment(directory = runtime) {
   const close = () => { if (closing) return; closing = true; for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM'); };
   process.once('SIGINT', close); process.once('SIGTERM', close);
   for (const child of children) { child.once('error', close); child.once('exit', close); }
-  console.log(`\nStudio: http://127.0.0.1:5173/studio\nPhone controller: ${config.origin}/remote\nUse Studio → Mobile control to create a one-use pairing code.\nThe phone must trust your local CA; see docs/MOBILE-CONTROLLER.md.\nNo stream/recording starts automatically. Ctrl+C stops only these owned services.\n`);
+  console.log(`\nStudio: http://127.0.0.1:5173/studio\nPhones without internet: ${config.origin}\nMake a link in Studio with ⋯ › Share remote. “Connect without internet” there shows it for this address.\nThe phone must trust your local CA; see docs/REMOTE-LINKS.md.\nNo stream/recording starts automatically. Ctrl+C stops only these owned services.\n`);
   try { await Promise.all(children.map(child => new Promise(resolve => { if (child.exitCode !== null || child.signalCode !== null) resolve(); else child.once('exit', resolve); }))); }
   finally { process.off('SIGINT', close); process.off('SIGTERM', close); }
 }

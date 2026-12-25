@@ -91,6 +91,7 @@ jobs:
           npm --prefix frontend ci --no-audit --no-fund
           npm --prefix backend ci --no-audit --no-fund
           npm --prefix watch-relay ci --no-audit --no-fund
+          npm --prefix remote-relay ci --no-audit --no-fund
           npm --prefix cloud ci --no-audit --no-fund
 
       - name: Build Studio and backend
@@ -100,6 +101,11 @@ jobs:
         run: |
           npm test
           npm --prefix watch-relay test
+
+      - name: Test and check the relay for shared remote links
+        run: |
+          npm --prefix remote-relay test
+          npm --prefix remote-relay run check
 
       - name: Test and check cloud foundation
         run: |

@@ -123,6 +123,8 @@ export interface BroadcastCaptureOptions {
   createRecorder?: (stream: MediaStream, profile: BroadcastProfile) => BroadcastCaptureRecorder;
   upload: (id: string, sequence: number, data: Blob, signal: AbortSignal) => Promise<unknown>;
   onFailure: (id: string, message: string) => Promise<unknown> | void;
+  /** Everything the encoder delivers, as it comes. */
+  onDelivered?: (data: Blob) => void;
   maxQueuedBytes?: number;
   maxChunkBytes?: number;
   requestTimeoutMs?: number;
@@ -189,6 +191,7 @@ export class ProgramBroadcastCapture {
   }
   private queue(active: Capture, data: Blob) {
     if (active.stopped || this.current !== active || !data.size) return;
+    this.options.onDelivered?.(data);
     if (data.size > (this.options.maxChunkBytes ?? 8 * 1024 * 1024) || active.queued + data.size > (this.options.maxQueuedBytes ?? 16 * 1024 * 1024)) {
       this.fail(active, 'The streaming connection is too slow. Streaming stopped to protect Program and local recording.'); return;
     }

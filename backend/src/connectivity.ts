@@ -25,10 +25,17 @@ export class ConnectivityMonitor {
   private timer?: NodeJS.Timeout;
   private controller?: AbortController;
   private closed = false;
+  private listeners = new Set<(state: InternetState) => void>();
   constructor(private options: { fetch?: typeof fetch; now?: () => number; timeoutMs?: number } = {}) {}
   private now() { return (this.options.now ?? Date.now)(); }
   snapshot(): ConnectivitySnapshot {
     return { state: this.state, checkedAt: this.checkedAt === null ? null : new Date(this.checkedAt).toISOString(), checking: !!this.pending };
+  }
+  /** Hears when the internet goes or comes back. Returns how to stop. */
+  subscribe(listener: (state: InternetState) => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
+  private set(state: InternetState) {
+    const changed = state !== this.state; this.state = state; this.checkedAt = this.now();
+    if (changed) for (const listener of this.listeners) try { listener(state); } catch (error) { console.error('[connectivity] A listener failed:', error); }
   }
   start() {
     if (this.timer || this.closed) return;
@@ -53,12 +60,12 @@ export class ConnectivityMonitor {
         online = true;
       } catch { /* No reachable check endpoint. Preserve all local services. */ }
       finally { clearTimeout(timeout); controller.abort(); }
-      if (!this.closed) { this.state = online ? 'online' : 'offline'; this.checkedAt = this.now(); }
+      if (!this.closed) this.set(online ? 'online' : 'offline');
     })();
     this.pending = work.then(() => { this.pending = null; return this.snapshot(); });
     return this.pending;
   }
-  close() { this.closed = true; clearInterval(this.timer); this.controller?.abort(); }
+  close() { this.closed = true; clearInterval(this.timer); this.controller?.abort(); this.listeners.clear(); }
   async assertInternet() {
     if (this.state === 'offline' && (await this.check()).state === 'offline') {
       throw new ProductionError(503, 'This feature needs an internet connection. Your local library, editing and presentation remain available offline.');

@@ -1,0 +1,18 @@
+{
+  "name": "lumen-remote-relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.0.0" },
+  "scripts": {
+    "test": "node --test --test-timeout=300000 test/*.test.js",
+    "check": "node scripts/check.mjs",
+    "build": "node scripts/build.mjs",
+    "deploy:staging": "node scripts/deploy.mjs staging",
+    "deploy:production": "node scripts/deploy.mjs production"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "wrangler": "4.151.3"
+  }
+}

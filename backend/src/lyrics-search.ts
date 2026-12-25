@@ -32,7 +32,7 @@ interface Alternative { term: number; quality: number; corrected: boolean; prefi
 interface Token extends QueryWord { alternatives: Alternative[]; weight: number }
 interface RegionMatch { region: number; quality: number[]; corrected: boolean[]; prefix: boolean[]; positions: number[][] }
 interface Evaluation { coverage: number; count: number; typo: number; respelled: number; prefixes: number; run: number; runStart: number; span: number; score: number }
-interface Ranked { song: number; key: number[]; title: string; match: LyricsSearchHit['match'] }
+interface Ranked { song: number; key: number[]; title: string; match: () => LyricsSearchHit['match'] }
 const indexes = new WeakMap<Database.Database, LibraryIndex>();
 
 /** Call only after committing a song edit/import/deletion. Channel cue writes
@@ -459,9 +459,8 @@ export function searchLyrics(db: Database.Database, query: string): LyricsSearch
     if (title && title.value.count === n && (sequence.length <= 3 || title.value.run >= sequence.length - 1)) {
       const { value } = title, titleLength = index.regionLength[title.match.region];
       const exactness = value.run === sequence.length ? (sequence.length === titleLength && value.coverage >= 0.999 ? 0 : value.runStart === 0 ? 1 : 2) : 3;
-      const { highlights } = highlighted(index, title.match);
       ranked.push({ song, title: songTitle, partial: false, score: Number.POSITIVE_INFINITY, key: [0, Math.round(value.typo * 100), value.prefixes, exactness, Math.round(value.respelled * 100), value.span, characterLength(songTitle)],
-        match: { kind: 'title', sectionId: null, excerpt: songTitle, corrected: anyCorrected, highlights } });
+        match: () => ({ kind: 'title', sectionId: null, excerpt: songTitle, corrected: anyCorrected, highlights: highlighted(index, title.match).highlights }) });
       continue;
     }
     const lyrics = evaluated.filter(item => index.regionKind[item.match.region] === LYRICS)
@@ -475,10 +474,11 @@ export function searchLyrics(db: Database.Database, query: string): LyricsSearch
     const spread = 100 * coverage - 8 + 10 * (bestRun / sequence.length);
     const score = Math.max(strongest.value.score, spread);
     const shown = index.regionKind[strongest.match.region] === LYRICS ? strongest : lyrics[0] && (!title || lyrics[0].value.count >= title.value.count) ? lyrics[0] : title;
-    const match: LyricsSearchHit['match'] = shown && index.regionKind[shown.match.region] === LYRICS
-      ? { kind: 'lyrics', sectionId: index.regionSection[shown.match.region], ...highlighted(index, shown.match), corrected: anyCorrected }
-      : { kind: 'title', sectionId: null, excerpt: songTitle, corrected: anyCorrected, ...(shown ? { highlights: highlighted(index, shown.match).highlights } : {}) };
-    if (partial) match.partial = true;
+    // Made for the few that are returned: most of a common word's matches never are.
+    const match = (): LyricsSearchHit['match'] => ({
+      ...(shown && index.regionKind[shown.match.region] === LYRICS ? { kind: 'lyrics' as const, sectionId: index.regionSection[shown.match.region], ...highlighted(index, shown.match) }
+        : { kind: 'title' as const, sectionId: null, excerpt: songTitle, ...(shown && { highlights: highlighted(index, shown.match).highlights }) }),
+      corrected: anyCorrected, ...(partial && { partial: true }) });
     ranked.push({ song, title: songTitle, partial, score, key: [1, -Math.round(score * 100), Math.round(strongest.value.typo * 100)], match });
   }
   // A weak partial guess should not trail behind a clearly better answer.
@@ -488,7 +488,7 @@ export function searchLyrics(db: Database.Database, query: string): LyricsSearch
     .sort((left, right) => compare(left.key, right.key) || left.title.localeCompare(right.title) || index.songIds[left.song].localeCompare(index.songIds[right.song]))
     .slice(0, RESULT_LIMIT).flatMap(item => {
       const row = getSong.get(index.songIds[item.song]);
-      return row ? [{ song: decodeSong(row), match: item.match }] : [];
+      return row ? [{ song: decodeSong(row), match: item.match() }] : [];
     });
 }
 

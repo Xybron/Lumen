@@ -135,7 +135,7 @@ export function attachWebSocket(canProduce: () => boolean = () => true) {
       const m = meta.get(client);
       if (!m) continue;
       if (topic !== GLOBAL && m.explicitSubs && !m.topics.has(topic)) continue;
-      if (msg.t === 'agents' && !m.user) continue; // Capture-agent details are for operators.
+      if ((msg.t === 'agents' || msg.t === 'remote-links') && !m.user) continue; // Capture agents and phones are for operators.
       // It reconnects by itself and is sent the current state again.
       if (client.bufferedAmount > MAX_BUFFERED_BYTES) { client.terminate(); continue; }
       client.send(payload);
@@ -149,10 +149,20 @@ export function attachWebSocket(canProduce: () => boolean = () => true) {
     }
   }
 
+  // What is live on a channel, whoever put it there: a desktop window, a phone, a timer or
+  // the station itself. Heard after the screens have it, and never able to keep it from them.
+  const stateListeners = new Set<(channel: string, payload: Json) => void>();
+  function announceState(msg: Json) {
+    if (typeof msg.channel !== 'string' || !msg.channel || !msg.payload || typeof msg.payload !== 'object') return;
+    for (const listener of stateListeners) {
+      try { listener(msg.channel, msg.payload as Json); } catch (error) { console.error('[channel state]', (error as Error).message); }
+    }
+  }
+
   // VPS → local: deliver an inbound remote message to local clients + cache it.
-  function injectRemote(msg: Json) {
+  function injectRemote(msg: Json): boolean {
     const t = msg.t;
-    if (!canProduce() && ['state', 'tick', 'cmd', 'music', 'program', 'mobile-channel-state', 'timer-state'].includes(String(t))) return;
+    if (!canProduce() && ['state', 'tick', 'cmd', 'music', 'program', 'mobile-channel-state', 'timer-state'].includes(String(t))) return false;
     if (t === 'state') stateByTopic.set(topicOf(msg), msg);
     else if (t === 'music') lastMusic = msg;
     else if (t === 'content-updated') lastContentUpdated = msg;
@@ -160,6 +170,8 @@ export function attachWebSocket(canProduce: () => boolean = () => true) {
     else if (t === 'agents') lastAgents = msg;
     else if (t === 'mediastatus') lastMediaStatus = msg;
     deliverToLocal(msg);
+    if (t === 'state') announceState(msg);
+    return true;
   }
 
   function presencePayload(): Json {
@@ -329,6 +341,7 @@ export function attachWebSocket(canProduce: () => boolean = () => true) {
 
       deliverToLocal(msg, ws); // local fan-out (by topic)
       forwardLocal(msg); // mirror to the VPS bridge if one is attached
+      if (t === 'state') announceState(msg);
     }
 
     const interval = setInterval(() => {
@@ -365,6 +378,10 @@ export function attachWebSocket(canProduce: () => boolean = () => true) {
       forwardListeners.add(cb);
       return () => forwardListeners.delete(cb);
     },
+    onChannelState(cb) {
+      stateListeners.add(cb);
+      return () => stateListeners.delete(cb);
+    },
   };
   return handle;
 }
@@ -375,9 +392,11 @@ export interface RelayHandle {
   hasOutputs?: () => boolean;
   publishListeningChannel?(channel: string, payload: Record<string, unknown>): void;
   setAuthoritativeChannel(channel: string, payload: Record<string, unknown>): void;
-  injectRemote(msg: Record<string, unknown>): void;
+  /** False when nothing was sent, because this station may not go live now. */
+  injectRemote(msg: Record<string, unknown>): boolean;
   getChannelSnapshot?(channel: string): Record<string, unknown> | null;
   onLocalMessage(cb: (msg: Record<string, unknown>) => void): () => void;
+  onChannelState?(cb: (channel: string, payload: Record<string, unknown>) => void): () => void;
 }
 
 function sendJson(ws: WebSocket, msg: Json) {
