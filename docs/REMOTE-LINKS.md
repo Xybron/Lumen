@@ -91,6 +91,7 @@ the steps for iPhone and Android, and for the question Windows Firewall asks.
 | Phone: "No live picture on this phone" | Its network lets no direct connection through. The buttons still work |
 | Phone: "The computer is busy" | Pictures pause so that the recording, the stream and the screens keep running smoothly. They come back by themselves |
 | Computer: phones say "over the internet" in the building | The network may keep devices apart, as many guest networks do. On a Mac, allow Lumen under **System Settings → Privacy & Security → Local Network** |
+| Computer: "Lumen can't reach its remote service" | The internet works, but `remote.lumenlive.app` can't be reached. Lumen keeps trying. If it stays like this, the network may block that address: have it allowed, or use **Connect without internet** |
 | Computer: "Another computer uses this one's links" | Lumen's data was copied to a second computer. Choose **Start again** on one of them |
 
 ## How it works

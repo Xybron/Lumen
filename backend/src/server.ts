@@ -185,7 +185,11 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
     app.use('/api/timers', (_req, res) => res.status(503).json({ error: 'Timer storage could not be opened. Restart Lumen after restoring timers.json from a working station backup.' }));
   }
   // Phones with a link. Whatever goes wrong in there ends one phone's connection, never the station.
-  remote = await createRemoteStation({ access, workspace, production, worship, relay, content: stationContent, service: options.remote });
+  remote = await createRemoteStation({
+    access, workspace, production, worship, relay, content: stationContent, service: options.remote,
+    // What is known to be down needs no second look.
+    online: async () => connectivity.snapshot().state !== 'offline' && (await connectivity.check()).state === 'online',
+  });
   cleanup.push(() => remote!.close());
   cleanup.push(connectivity.subscribe(state => { if (state === 'online') remote!.nudge(); }));
   app.use('/api', remote.router);

@@ -11,10 +11,13 @@ const STORAGE_KEY = 'lumen.toolbar.v1';
 // Survive route changes even when browser storage is unavailable.
 const position = ref<Point | null>(null);
 const collapsed = ref(false);
+/** The window that `position` was chosen in. */
+let placedIn: { width: number; height: number } | null = null;
 let preferencesLoaded = false;
 
+const windowSize = () => ({ width: window.innerWidth, height: window.innerHeight });
 function saveLayout() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...position.value, collapsed: collapsed.value })); } catch { /* Optional preference. */ }
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...position.value, ...(position.value ? placedIn : null), collapsed: collapsed.value })); } catch { /* Optional preference. */ }
 }
 
 function loadLayout(legacyStorageKeys: string[]) {
@@ -28,6 +31,7 @@ function loadLayout(legacyStorageKeys: string[]) {
       if (!hasPosition && (saved.x !== undefined || saved.y !== undefined)) continue;
       collapsed.value = saved.collapsed;
       position.value = hasPosition ? { x: saved.x, y: saved.y } : null;
+      placedIn = hasPosition && saved.width > 0 && saved.height > 0 ? { width: saved.width, height: saved.height } : null;
       if (key !== STORAGE_KEY) saveLayout();
       break;
     } catch { /* Ignore malformed or unavailable preferences. */ }
@@ -78,8 +82,20 @@ export function useFloatingDock({ legacyStorageKeys, bottomInset, horizontalInse
       y: Math.max(12, Math.min(point.y, window.innerHeight - (rect?.height ?? 0) - bottomInset())),
     };
   }
+  /** The same place in a window of another size: beside the same part of it, and in the lower half as far from the bottom.
+   * With its distance from the top alone the dock stays behind in fullscreen, in front of a dialog's buttons. */
+  function followed(point: Point): Point {
+    const now = windowSize(), before = placedIn ?? now;
+    if (now.width === before.width && now.height === before.height) return point;
+    const half = (element.value?.getBoundingClientRect().width ?? 0) / 2;
+    return {
+      x: (point.x + half) * now.width / before.width - half,
+      y: point.y > before.height / 2 ? point.y + now.height - before.height : point.y,
+    };
+  }
+  function place(point: Point) { position.value = bounded(point); placedIn = windowSize(); }
   function fit() {
-    if (position.value && !drag) { position.value = bounded(position.value); saveLayout(); }
+    if (position.value && !drag) { place(followed(position.value)); saveLayout(); }
   }
   function scheduleFit() {
     cancelAnimationFrame(resizeFrame);
@@ -97,7 +113,7 @@ export function useFloatingDock({ legacyStorageKeys, bottomInset, horizontalInse
   }
   function move(event: PointerEvent) {
     if (!drag || event.pointerId !== drag.pointerId) return;
-    position.value = bounded({ x: drag.origin.x + event.clientX - drag.start.x, y: drag.origin.y + event.clientY - drag.start.y });
+    place({ x: drag.origin.x + event.clientX - drag.start.x, y: drag.origin.y + event.clientY - drag.start.y });
   }
   function finish(event?: PointerEvent, cancel = false) {
     if (!drag || (event && event.pointerId !== drag.pointerId)) return;
@@ -119,7 +135,7 @@ export function useFloatingDock({ legacyStorageKeys, bottomInset, horizontalInse
     if (!direction || !rect || drag) return;
     event.preventDefault(); event.stopPropagation();
     const step = event.shiftKey ? 40 : 10;
-    position.value = bounded({ x: rect.left + direction.x * step, y: rect.top + direction.y * step });
+    place({ x: rect.left + direction.x * step, y: rect.top + direction.y * step });
     saveLayout();
   }
   function escape(event: KeyboardEvent) { if (event.key === 'Escape' && drag) keyboard(event); }
@@ -137,7 +153,7 @@ export function useFloatingDock({ legacyStorageKeys, bottomInset, horizontalInse
     // A centered/reset dock still needs a concrete anchor when its label changes
     // in the next workspace. Preserve its on-screen position before removal.
     const rect = element.value?.getBoundingClientRect();
-    if (rect) position.value = { x: rect.left, y: rect.top };
+    if (rect) { position.value = { x: rect.left, y: rect.top }; placedIn = windowSize(); }
     saveLayout();
     mounted = false;
     observer?.disconnect(); cancelAnimationFrame(resizeFrame);

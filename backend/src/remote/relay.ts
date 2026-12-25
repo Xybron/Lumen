@@ -24,6 +24,8 @@ export interface RemoteRelayOptions extends RemoteWiring {
   version: string;
   /** createRemoteCloud(). It also hears which pass the relay turned down. */
   cloud: Pick<StationRemoteCloud, 'pass'>;
+  /** Whether anything else on the internet can be reached. Asked only when the relay can't be. */
+  online?(): Promise<boolean>;
   // For tests.
   resolveHost?: typeof internetFetch.resolveHost; times?: typeof RELAY_TIMES;
   /** The time of day. */
@@ -33,7 +35,7 @@ export interface RemoteRelayOptions extends RemoteWiring {
 
 interface Line { socket?: RelaySocket }
 
-export function createRemoteRelay({ origin, version, key, accept, cloud, resolveHost = internetFetch.resolveHost, times = RELAY_TIMES, now = Date.now, random = Math.random }: RemoteRelayOptions): RemoteRelay {
+export function createRemoteRelay({ origin, version, key, accept, cloud, online = async () => false, resolveHost = internetFetch.resolveHost, times = RELAY_TIMES, now = Date.now, random = Math.random }: RemoteRelayOptions): RemoteRelay {
   const boot = randomBytes(16).toString('base64url'), { hostname } = new URL(origin), listeners = new Set<() => void>();
   let service: RemoteRelay['service'] = { state: 'idle', issue: null };
   let wanted = false, closed = false, tries = 0, refused: string | undefined;
@@ -57,12 +59,17 @@ export function createRemoteRelay({ origin, version, key, accept, cloud, resolve
       mine.socket = openRelaySocket({
         origin, version, boot, key, accept, cloud, pass, times, now,
         onready: (said, relayTime) => { ice.on(said, relayTime); console.log('[remote] Connected to the relay.'); set('on'); },
-        onice: ice.answered, onend: lost,
+        onice: ice.answered, onend: end => ended(mine, end),
       });
     } catch (error) {
       const { issue, status } = (error ?? {}) as { issue?: RemoteIssue; status?: number };
-      if (line === mine) lost({ issue: issue ?? (error instanceof InternetUnavailableError ? 'internet' : 'service'), why: issue ? `cloud ${status}` : 'no connection', lasted: 0 });
+      ended(mine, { issue: issue ?? (error instanceof InternetUnavailableError ? 'internet' : 'service'), why: issue ? `cloud ${status}` : 'no connection', lasted: 0 });
     }
+  });
+  /** A church's filter can hide just the relay. Whoever reads "no internet" then looks for the fault in the wrong place. */
+  const ended = guard('the end of a connection', async (mine: Line, end: RelayEnd) => {
+    const elsewhere = end.issue === 'internet' && !end.lasted && await online().catch(() => false);
+    if (line === mine) lost(elsewhere ? { ...end, issue: 'service' } : end);
   });
   function lost({ issue, why, lasted, refused: pass = refused, least = 0 }: RelayEnd) {
     line = undefined; refused = pass; ice.off();

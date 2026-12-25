@@ -39,7 +39,7 @@ watch(() => store.made, showCode);
   <div class="dialog-body share-page">
     <RemoteServiceNotice @local="local?.show()" />
     <RemoteLinkFields :link="shown" :ends="ends" @change="fields => store.change(link, fields)" />
-    <div v-if="link.state === 'on' && link.url" ref="code" class="share-rule"><RemoteLinkCode :link="link" /></div>
+    <div v-if="link.state === 'on' && link.url" ref="code" class="share-rule"><RemoteLinkCode :link="link" @local="local?.show()" /></div>
     <RemotePhones :link="link" :now="now" />
     <Notice v-if="store.data?.direct.issue === 'mac-permission'" tone="info" title="Phones here use the internet" message="Your Mac doesn’t let Lumen use the local network yet. In System Settings › Privacy & Security › Local Network, turn on Lumen. If it’s already on, turn it off and on again."><template #actions><button type="button" :disabled="checking" @click="check">{{ checking ? 'Checking…' : 'Check again' }}</button></template></Notice>
     <section class="share-rule"><div class="share-rows">

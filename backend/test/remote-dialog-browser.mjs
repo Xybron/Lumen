@@ -3,6 +3,7 @@
 //   node backend/test/remote-dialog-browser.mjs            after npm run build
 //   LUMEN_TEST_ROOT=<folder with backend/dist and frontend/dist>   to test another build
 //   LUMEN_SCREENSHOT_DIR=<folder>                          to keep a picture of every state
+//   node backend/test/remote-dialog-browser.mjs dock       only the checks with this in their name
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import net from 'node:net';
@@ -160,7 +161,8 @@ const sizes = [[1440, 900], [1024, 640], [390, 844]];
 async function everySize(page, name) { if (!shots) return; for (const [width, height] of sizes) { await page.setViewportSize({ width, height }); await wait(120); await shot(page, `${name}-${width}`); } await page.setViewportSize({ width: 1440, height: 900 }); await wait(120); }
 
 // ── Checks ──────────────────────────────────────────────────────────────────
-const check = async (name, run) => { const began = Date.now(); await run(); console.log(`ok  ${name} (${((Date.now() - began) / 1000).toFixed(1)} s)`); };
+const only = process.argv[2] ?? '';
+const check = async (name, run) => { if (!name.includes(only)) return; const began = Date.now(); await run(); console.log(`ok  ${name} (${((Date.now() - began) / 1000).toFixed(1)} s)`); };
 
 /** From an empty station to a phone that is in, as someone does it the first time. */
 async function firstTime(browser, name) {
@@ -498,7 +500,7 @@ try {
     await menu(page); await upgrade(page).waitFor(); assert.equal(await dialog(page).count(), 0, 'The upgrade comes instead of an empty dialog');
     await page.getByRole('button', { name: 'Maybe later' }).click();
     const link = remote.link(); remote.phone(link, 'Grace'); remote.plan = false; remote.state.service.issue = 'plan'; remote.changed();
-    await open(page); await dialog(page).getByText('Remote links are paused').waitFor(); await shot(page, 'issue-plan');
+    await open(page); await dialog(page).getByText('Remote links are paused', { exact: true }).waitFor(); await shot(page, 'issue-plan');
     await inside(page, 'Main audio').click(); await upgrade(page).waitFor(); await shot(page, 'upgrade'); await page.getByRole('button', { name: 'Maybe later' }).click(); await upgrade(page).waitFor({ state: 'detached' });
     assert.deepEqual([await pressed(page, 'Main audio'), await notice(page).count()], [false, 0], 'It goes back, and one dialog about it is enough');
     await inside(page, 'Notes').click(); await until(() => !link.areas.includes('notes'), 'narrowing works');
@@ -515,9 +517,11 @@ try {
     const remote = station(), link = remote.link(), page = await window_(chrome, remote);
     await open(page);
     const box = dialog(page).locator('.dialog-body .lumen-notice').first();
-    for (const [issue, title, action] of [['internet', 'This computer has no internet', 'Connect without internet'], ['service', 'Lumen’s remote service isn’t answering'], ['activation', 'Lumen couldn’t confirm this computer', 'Open Account & billing'], ['storage', 'Lumen can’t save your remote links', 'Start again'], ['update', 'Update Lumen first'], ['other-computer', 'Another computer uses this one’s links', 'Start again']]) {
+    for (const [issue, title, action] of [['internet', 'This computer has no internet', 'Connect without internet'], ['service', 'Lumen can’t reach its remote service', 'Connect without internet'], ['activation', 'Lumen couldn’t confirm this computer', 'Open Account & billing'], ['storage', 'Lumen can’t save your remote links', 'Start again'], ['update', 'Update Lumen first'], ['other-computer', 'Another computer uses this one’s links', 'Start again']]) {
       remote.state.service.issue = issue; remote.changed(); await box.getByText(title).waitFor();
       assert.deepEqual(await box.getByRole('button').allInnerTexts(), action ? [action] : []); await shot(page, `issue-${issue}`);
+      const code = dialog(page).locator('.share-code'); await code.getByText('This code doesn’t work right now').waitFor(); await code.getByText(`${title}.`).waitFor();
+      assert.deepEqual(await code.getByRole('button').allInnerTexts(), action ? [action] : [], 'Beside the code there is the same way out');
     }
     await box.getByRole('button', { name: 'Start again' }).click(); await page.locator('.lumen-confirmation').waitFor(); await shot(page, 'start-again');
     remote.refuse = (_method, path) => path === 'new-key' ? { status: 503, json: { error: 'That didn’t work.' } } : null; await confirm(page, 'Start again'); await notice(page).getByText('That didn’t work.').waitFor(); remote.refuse = null;
@@ -546,6 +550,45 @@ try {
     // Links without the key that makes their address.
     remote.state.links[0].url = ''; remote.state.service.issue = 'storage'; remote.changed(); await until(() => inside(page, 'Copy link').isDisabled(), 'there is nothing to copy'); assert.equal(await dialog(page).locator('.share-code').count(), 0); await shot(page, 'no-key');
     remote.state.service.issue = 'activation'; remote.changed(); await box.getByRole('button', { name: 'Open Account & billing' }).click(); await page.waitForURL(/\/settings\?section=license/);
+    await page.context().close();
+  });
+
+  // A new link shows its code at once, and then the notice at the top is out of view.
+  await check('a code that leads nowhere says so itself, until it works', async () => {
+    const remote = station(), page = await window_(chrome, remote, { height: 720 });
+    remote.state.service = { state: 'connecting', issue: null }; await menu(page); await inside(page, 'Create link').click(); await inside(page, 'Copy link').waitFor();
+    const code = dialog(page).locator('.share-code'), ready = code.getByText('Scan this with your phone’s camera'), shut = code.getByText('This code doesn’t work right now');
+    await ready.waitFor(); await inside(page, 'Make the code bigger').click(); await inside(page, 'Make the code smaller').click();
+    remote.state.service = { state: 'offline', issue: 'service' }; remote.changed(); await shut.waitFor(); await wait(300);
+    const seen = await page.evaluate(() => { const view = document.querySelector('.share-remote-dialog .dialog-body').getBoundingClientRect(), box = selector => document.querySelector(`.share-remote-dialog ${selector}`).getBoundingClientRect();
+      return { notice: box('.lumen-notice').bottom > view.top, words: box('.share-code-title').top >= view.top && box('.share-code .share-chip').bottom <= view.bottom, blurred: getComputedStyle(document.querySelector('.share-qr img')).filter }; });
+    assert.deepEqual([seen.words, seen.blurred], [true, 'blur(3px)'], JSON.stringify(seen)); await everySize(page, 'code-shut');
+    await code.getByRole('button', { name: 'Connect without internet' }).click(); await inside(page, 'Set up on this computer').waitFor();
+    // Copying stays possible: the link works later, and the message can go out now.
+    await inside(page, 'Copy link').click(); assert.equal((await page.evaluate(() => window.copied)).length, 1);
+    remote.state.service = { state: 'on', issue: null }; remote.changed(); await ready.waitFor(); await wait(300);
+    assert.equal(await dialog(page).locator('.lumen-notice').count(), 0); await scan(dialog(page).locator('.share-code .share-qr'), remote.state.links[0].url);
+    await page.context().close();
+  });
+
+  await check('the dock stays below the dialog when the window grows, as in fullscreen', async () => {
+    const remote = station(); remote.link(); const page = await window_(chrome, remote, { height: 868 }), dock = page.getByRole('navigation', { name: 'Channel toolbar', exact: true });
+    const place = async () => { await wait(250); const { x, y, width, height } = await dock.boundingBox(), view = page.viewportSize(); return { below: Math.round(view.height - y - height), aside: Math.round(x + width / 2 - view.width / 2), top: Math.round(y) }; };
+    // Once someone has moved it, the dock has a place of its own. Here that is still the bottom edge.
+    await dock.getByRole('button', { name: 'Move toolbar', exact: true }).focus(); await page.keyboard.press('ArrowDown');
+    const before = await place(); await open(page);
+    for (const [width, height] of [[1512, 949], [1280, 720], [1920, 1080], [1440, 868]]) {
+      await page.setViewportSize({ width, height }); const now = await place();
+      assert.deepEqual([now.below, Math.abs(now.aside - before.aside) < 12], [before.below, true], `${width}×${height}: ${JSON.stringify([before, now])}`);
+      const footer = await inside(page, 'Copy link').boundingBox(); assert(footer.y + footer.height < now.top, `${width}×${height}: the dock is in front of Copy link`);
+      if (height === 949) await shot(page, 'dock-fullscreen');
+    }
+    // Also when Lumen was closed in between, and one that was put at the top stays there.
+    await page.setViewportSize({ width: 1512, height: 949 }); await place(); await page.reload(); await dock.waitFor();
+    // The status bar is measured a moment after the dock, which can cost it a pixel or two.
+    const later = await place(); assert(Math.abs(later.below - before.below) <= 4, JSON.stringify([before, later]));
+    const grip = await dock.getByRole('button', { name: 'Move toolbar', exact: true }).boundingBox(); await page.mouse.move(grip.x + 5, grip.y + 5); await page.mouse.down(); await page.mouse.move(grip.x + 5, 120, { steps: 5 }); await page.mouse.up();
+    const high = await place(); assert(high.top < 200); await page.setViewportSize({ width: 1440, height: 1080 }); assert.equal((await place()).top, high.top);
     await page.context().close();
   });
 

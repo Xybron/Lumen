@@ -38,13 +38,14 @@ export function requestNotes(request: RemoteRequest): string[] {
 }
 
 export type IssueAction = 'local' | 'plan' | 'activation' | 'start-again';
-export interface IssueWords { title: string; message: string; action?: { id: IssueAction; label: string } }
+/** `code` goes on after the title, beside the code that leads nowhere until then. */
+export interface IssueWords { title: string; message: string; code: string; action?: { id: IssueAction; label: string } }
 export const issueWords: Record<RemoteIssue, IssueWords> = {
-  internet: { title: 'This computer has no internet', message: 'Phones that are in and on the same network keep working. Everyone else can join when it’s back.', action: { id: 'local', label: 'Connect without internet' } },
-  service: { title: 'Lumen’s remote service isn’t answering', message: 'Phones that are in and on the same network keep working. Lumen keeps trying for the others.' },
-  plan: { title: 'Remote links are paused', message: 'Phones can’t control Lumen on your current plan. Your links are kept, and you can still turn them off.', action: { id: 'plan', label: 'See Lumen Pro' } },
-  activation: { title: 'Lumen couldn’t confirm this computer', message: 'Phones can’t connect until this computer’s activation is confirmed.', action: { id: 'activation', label: 'Open Account & billing' } },
-  storage: { title: 'Lumen can’t save your remote links', message: 'Make sure this computer has free space. If that doesn’t help, start again with new links.', action: { id: 'start-again', label: 'Start again' } },
-  update: { title: 'Update Lumen first', message: 'Phones can control Lumen again once the required update at the top of this window is installed.' },
-  'other-computer': { title: 'Another computer uses this one’s links', message: 'Lumen’s data was probably copied from one to the other, and a link can only open one of them. Start again to make new links here.', action: { id: 'start-again', label: 'Start again' } },
+  internet: { title: 'This computer has no internet', message: 'Phones that are in and on the same network keep working. Everyone else can join when it’s back.', code: 'The code works when it’s back.', action: { id: 'local', label: 'Connect without internet' } },
+  service: { title: 'Lumen can’t reach its remote service', message: 'Phones that are in and on the same network keep working. Lumen keeps trying for the others. If this stays, the network here may be blocking remote.lumenlive.app.', code: 'It keeps trying, and the code works as soon as it’s connected.', action: { id: 'local', label: 'Connect without internet' } },
+  plan: { title: 'Remote links are paused', message: 'Phones can’t control Lumen on your current plan. Your links are kept, and you can still turn them off.', code: 'The code works again with Lumen Pro.', action: { id: 'plan', label: 'See Lumen Pro' } },
+  activation: { title: 'Lumen couldn’t confirm this computer', message: 'Phones can’t connect until this computer’s activation is confirmed.', code: 'The code works once that’s done.', action: { id: 'activation', label: 'Open Account & billing' } },
+  storage: { title: 'Lumen can’t save your remote links', message: 'Make sure this computer has free space. If that doesn’t help, start again with new links.', code: 'Phones can’t join until it can.', action: { id: 'start-again', label: 'Start again' } },
+  update: { title: 'Update Lumen first', message: 'Phones can control Lumen again once the required update at the top of this window is installed.', code: 'Then the code works.' },
+  'other-computer': { title: 'Another computer uses this one’s links', message: 'Lumen’s data was probably copied from one to the other, and a link can only open one of them. Start again to make new links here.', code: 'The code opens the other one.', action: { id: 'start-again', label: 'Start again' } },
 };

@@ -193,8 +193,8 @@ test('links, phones and requests are described in few words', () => {
 });
 
 test('every problem has a title, a sentence and only an action that helps', () => {
-  for (const words of Object.values(issueWords)) assert(words.title && /[.]$/.test(words.message));
-  assert.deepEqual(Object.entries(issueWords).map(([issue, words]) => [issue, words.action?.id]), [['internet', 'local'], ['service', undefined], ['plan', 'plan'], ['activation', 'activation'], ['storage', 'start-again'], ['update', undefined], ['other-computer', 'start-again']]);
+  for (const words of Object.values(issueWords)) assert(words.title && /[.]$/.test(words.message) && /[.]$/.test(words.code));
+  assert.deepEqual(Object.entries(issueWords).map(([issue, words]) => [issue, words.action?.id]), [['internet', 'local'], ['service', 'local'], ['plan', 'plan'], ['activation', 'activation'], ['storage', 'start-again'], ['update', undefined], ['other-computer', 'start-again']]);
   for (const platform of ['MacIntel', 'Win32', 'Linux x86_64']) {
     for (const issue of ['not-set-up', 'no-network', 'address-changed', 'expired', 'replaced', 'damaged', 'port-busy', 'port-reserved'] as const) assert(localIssueWords(issue, platform).message);
     assert(firewallWords(platform).ask && firewallWords(platform).blocked);

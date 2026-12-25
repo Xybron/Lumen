@@ -318,6 +318,19 @@ test('a full upload makes every answer late, and nobody at the computer ends the
   assert.deepEqual([relay.requests.length, client.service.state], [1, 'on']);
 });
 
+test('the internet is only looked at when it may be down, and links that end meanwhile stay ended', async t => {
+  const relay = await fakeRelay(t); let looks = 0, known = (_: boolean) => {};
+  const online = () => { looks++; return new Promise<boolean>(resolve => { known = resolve; }); };
+  const said = (issue: RemoteIssue) => ({ cloud: { pass: async () => { throw Object.assign(new Error('No.'), { issue, status: 503 }); } }, online });
+  await logged(t, async () => {
+    const service = station(t, relay.origin, said('service')); service.client.want(true); await issue(service.client, 'service'); assert.equal(looks, 0);
+    const { client, states } = station(t, relay.origin, said('internet')); client.want(true); await until(() => looks === 1, 'the look');
+    assert.deepEqual([client.service, states], [{ state: 'connecting', issue: null }, ['connecting']], 'Nothing is said before it is known.');
+    client.want(false); known(true); await pause(200);
+    assert.deepEqual([client.service, looks], [{ state: 'idle', issue: null }, 1], 'It doesn’t try again by itself.');
+  });
+});
+
 test('each way it can go wrong has its own issue, and the next step that fits', async t => {
   const relay = await fakeRelay(t), quiet = net.createServer(socket => { socket.on('error', () => {}); }).listen(0, '127.0.0.1');
   await once(quiet, 'listening'); t.after(() => quiet.close());
@@ -332,6 +345,9 @@ test('each way it can go wrong has its own issue, and the next step that fits', 
     ['a lookup that hangs', 'internet', 'http://relay.invalid', { resolveHost: createInternetFetch({ lookup: never }).resolveHost }],
     ['someone else answers', 'internet', `https://127.0.0.1:${(portal.address() as AddressInfo).port}`, {}],
     ['the cloud can’t be reached', 'internet', relay.origin, said('internet', 503)],
+    ['a filter hides just the relay', 'service', 'http://relay.invalid', { resolveHost: createInternetFetch({ lookup: async () => { throw Object.assign(new Error('no'), { code: 'ENOTFOUND' }); } }).resolveHost, online: async () => true }],
+    ['a filter hides just the cloud', 'service', relay.origin, { ...said('internet', 503), online: async () => true }],
+    ['nobody knows whether there is internet', 'internet', relay.origin, { ...said('internet', 503), online: async () => { throw new Error('no'); } }],
     ['the cloud doesn’t have it yet', 'service', relay.origin, said('service', 503)],
     ['the cloud doesn’t know this computer', 'activation', relay.origin, said('activation', 403)],
     ['the cloud fails in a new way', 'service', relay.origin, { cloud: { pass: async () => { throw undefined; } } }],

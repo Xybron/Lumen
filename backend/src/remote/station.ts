@@ -32,11 +32,13 @@ export interface RemoteStationSetup {
   worship: RemoteDeskOptions['worship'];
   relay: RemoteDeskOptions['relay'] & Pick<RelayHandle, 'injectRemote'>;
   content: RemoteDeskOptions['content'];
+  /** The station's own check of the internet. */
+  online(): Promise<boolean>;
   /** Another relay and cloud, for tests. Only code can choose them: a setting could send phones somewhere else. */
   service?: { origin: string; request: RemoteCloudRequest };
 }
 
-export async function createRemoteStation({ access, workspace, production, worship, relay, content, service }: RemoteStationSetup): Promise<RemoteStation & Pick<RemoteDirect, 'handleUpgrade'>> {
+export async function createRemoteStation({ access, workspace, production, worship, relay, content, online, service }: RemoteStationSetup): Promise<RemoteStation & Pick<RemoteDirect, 'handleUpgrade'>> {
   // An administrator's own address wins. Otherwise someone at an installed station can set one up in Share remote.
   const source = await remoteGatewayFromEnv() ?? (process.env.LUMEN_DATA_DIR ? stationRemoteAccess(DATA_DIR) : undefined);
   const settings = new WorkspaceSettingsStore(DATA_DIR, workspace);
@@ -60,7 +62,7 @@ export async function createRemoteStation({ access, workspace, production, worsh
     ready: () => access.remoteReady(), assertPlan: access.assertRemote, used: () => access.remoteUsed(),
     allowed(id) { const user = stationUser(id); return !!user && userCan(user, '*', 'author'); },
     changed: () => { relay.injectRemote({ t: 'remote-links' }); },
-    relay: wiring => createRemoteRelay({ ...wiring, origin: service?.origin ?? REMOTE_ORIGIN, version: process.env.LUMEN_APP_VERSION || distribution.version, cloud }),
+    relay: wiring => createRemoteRelay({ ...wiring, origin: service?.origin ?? REMOTE_ORIGIN, version: process.env.LUMEN_APP_VERSION || distribution.version, cloud, online }),
     local: wiring => source ? createRemoteLocal({ ...wiring, pages: path.join(FRONTEND_DIST, 'phone'), source }) : null,
   });
   return {
