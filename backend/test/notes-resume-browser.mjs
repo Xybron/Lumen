@@ -46,7 +46,7 @@ try{
   page.on('request',request=>{if(request.method()==='POST'&&/\/(?:listening|engine\/start|recording\/start|command)$/.test(new URL(request.url()).pathname))outputActions.push(new URL(request.url()).pathname);});
   await page.goto(base);
   const dock=()=>page.getByRole('navigation',{name:'Channel toolbar',exact:true});
-  const channel=async(name,kind=name.toLowerCase())=>{ if(kind==='scripture'){await dock().getByRole('button',{name:'Open Scripture',exact:true}).click();return;} const label=kind[0].toUpperCase()+kind.slice(1); await dock().getByRole('button',{name:`Choose ${label} channel`,exact:true}).click(); await page.getByRole('menuitem',{name:`Switch to ${name}`,exact:true}).click(); };
+  const channel=async(name,kind=name.toLowerCase())=>{ if(kind==='scripture'||kind==='notes'){await dock().getByRole('button',{name:`Open ${name}`,exact:true}).click();return;} const label=kind[0].toUpperCase()+kind.slice(1); await dock().getByRole('button',{name:`Choose ${label} channel`,exact:true}).click(); await page.getByRole('menuitem',{name:`Switch to ${name}`,exact:true}).click(); };
   const dialog=()=>page.getByRole('dialog',{name:'Notes workspace',exact:true});
   const body=()=>dialog().getByLabel('Notes draft text',{exact:true});
   const transcript=()=>dialog().getByRole('group',{name:'Private transcript text',exact:true});
@@ -80,15 +80,6 @@ try{
   assert(Math.abs(await transcript().evaluate(el=>el.scrollTop)-saved.transcriptTop)<=2,'Review position does not drift to new speech after opening');
   await page.screenshot({path:path.join(artifacts,'resumed-notes.png')});
   checks.push('Studio return automatically reopens transcript, selected range, note caret, scroll positions and appearance state; new speech leaves review position stable');
-  await studio();
-  await dock().getByRole('button',{name:'Choose Notes channel',exact:true}).click();
-  await page.getByRole('menuitem',{name:'Manage notes',exact:true}).click();
-  await page.getByRole('complementary',{name:'Notes channels',exact:true}).waitFor();
-  assert.equal(await dialog().count(),0,'Manage opens the channel controls rather than its suspended editor');
-  await studio();await returnNotes();
-  assert.deepEqual(await selected(),ids.slice(8,12));
-  assert.equal(await body().inputValue(),message);
-  checks.push('Manage Notes opens channel controls directly and leaves its private editor ready to resume');
 
   await phrase(ids[10]).click({modifiers:['Shift']});
   assert.deepEqual(await selected(),ids.slice(8,11),'Shift-click after returning uses the original range anchor');
@@ -99,15 +90,19 @@ try{
   }
   checks.push('Same-route Presentation, Scripture and Lyrics round trips automatically reopen the same Notes workspace and selection');
 
-  await channel('Guest notes','notes');await dialog().waitFor({state:'hidden'});
-  await page.getByRole('button',{name:/^Open workspace:/}).first().click();await body().waitFor();
+  // The library lists every Notes channel; the dock returns to the note that was open, wherever it is stored.
+  await close();
+  await page.getByRole('button',{name:/^Open workspace: Guest message/}).click();await body().waitFor();
   assert.equal(await body().inputValue(),'Separate public message.');
   assert.equal(await transcript().getByRole('button').count(),0,'Another note has its own empty transcript');
   await dialog().getByRole('heading',{name:'Ready to capture the message',exact:true}).waitFor();
-  await returnNotes();assert.deepEqual(await selected(),ids.slice(8,11));
-  await channel('Guest notes','notes');await body().waitFor();assert.equal(await body().inputValue(),'Separate public message.');
-  await returnNotes();
-  checks.push('Independent Notes channels retain their own workspace without leaking transcript or selection state');
+  await studio();await channel('Notes');await body().waitFor();
+  assert.equal(await body().inputValue(),'Separate public message.','Returning reopens the note that was open, even one stored in another Notes channel');
+  await close();
+  await page.getByRole('button',{name:/^Open workspace: Resume my note/}).click();
+  await dialog().locator('.notes-workspace:not(.is-restoring)').waitFor();assert.equal(await body().inputValue(),message);
+  assert.deepEqual(await selected(),ids.slice(8,11),'Each note keeps its own selection');
+  checks.push('A note stored in another Notes channel reopens on return with its own transcript; each note keeps its own view');
 
   await studio();
   withNotes(notes=>notes.clearTranscript('notes','note',ids[9]));
@@ -145,10 +140,61 @@ try{
   await page.getByRole('button',{name:/^Open workspace:/}).first().waitFor();assert.equal(await dialog().count(),0,'The explicit close button does not schedule an automatic reopen');
   checks.push('Escape leaves Notes open; explicit Close keeps it closed until requested again');
 
+  await page.getByRole('button',{name:/^Open workspace: Resume my note/}).click();await body().waitFor();
+  await dialog().getByRole('button',{name:'Back to visual library',exact:true}).click();await dialog().waitFor({state:'hidden'});
+  await channel('Lyrics');await channel('Notes');
+  await page.getByRole('button',{name:/^Open workspace:/}).first().waitFor();await page.waitForTimeout(300);
+  assert.equal(await dialog().count(),0,'The back arrow also keeps the editor closed');
+  checks.push('The back arrow keeps Notes closed on return');
+
+  await page.getByRole('button',{name:/^Open workspace: Resume my note/}).click();await body().waitFor();
+  await dialog().getByRole('button',{name:'Statement layout',exact:true}).click();
+  await body().evaluate(el=>{el.focus();el.setSelectionRange(el.value.length,el.value.length);});
+  await page.keyboard.type(' Typed just before leaving.');
+  await channel('Scripture');await dialog().waitFor({state:'hidden'});
+  const stored=await (await request.get(`${base}/api/notes/channels/notes/items/note`)).json();
+  assert.equal(stored.draft.body,`${message} Typed just before leaving.`,'Leaving saves words typed moments before');
+  assert.equal(stored.draft.layout,'statement','Leaving saves the chosen style tab');
+  await channel('Notes');await dialog().locator('.notes-workspace:not(.is-restoring)').waitFor();
+  assert.equal(await body().inputValue(),`${message} Typed just before leaving.`,'The reopened editor shows the latest draft');
+  assert.equal(await dialog().getByRole('button',{name:'Statement layout',exact:true}).getAttribute('aria-pressed'),'true','The chosen style tab is selected again');
+  await studio();await channel('Notes');await dialog().locator('.notes-workspace:not(.is-restoring)').waitFor();
+  assert.equal(await dialog().locator('.notes-workspace').count(),1,'One editor after repeated returns');
+  checks.push('Words typed just before leaving and the chosen style tab are saved and shown again on return');
+  await close();
+
+  // Notes chosen again from an open note leads to the library, and never shows that note a second time.
+  const openNote=async()=>{await page.getByRole('button',{name:/^Open workspace: Resume my note/}).click();await dialog().locator('.notes-workspace:not(.is-restoring)').waitFor();};
+  const library=async label=>{await page.getByRole('button',{name:/^Open workspace:/}).first().waitFor();await page.waitForTimeout(400);assert.equal(await dialog().count(),0,label);};
+  await openNote();
+  await page.evaluate(()=>{window.notesShown=0;new MutationObserver(changes=>{for(const change of changes)for(const node of change.addedNodes)if(node instanceof Element&&(node.matches('.notes-workspace')||node.querySelector('.notes-workspace')))window.notesShown++;}).observe(document.body,{childList:true,subtree:true});});
+  await channel('Notes');await library('Choosing Notes again shows the library');
+  assert.equal(await page.evaluate(()=>window.notesShown),0,'The note does not blink shut and open again');
+  await studio();await channel('Notes');await library('A note left for the library stays closed on return');
+  checks.push('Choosing Notes again goes from an open note to the library and stays there');
+
+  await openNote();
+  await page.route('**/api/content',route=>route.abort());
+  await dock().getByRole('button',{name:'Open Scripture',exact:true}).click();
+  await page.locator('[data-sonner-toast]').first().waitFor();await page.unroute('**/api/content');
+  await dialog().locator('.notes-workspace:not(.is-restoring)').waitFor();
+  assert.equal(await body().inputValue(),`${message} Typed just before leaving.`,'A switch that fails leaves the operator in the same note');
+  checks.push('When another channel cannot be opened, the note comes back');
+
+  const visit=target=>page.evaluate(target=>document.querySelector('#app').__vue_app__.config.globalProperties.$router.push(target),target);
+  const editSlide=()=>page.getByRole('dialog',{name:'Edit slide',exact:true});
+  await dock().getByRole('link',{name:'Open Media library',exact:true}).click();await page.waitForURL(`${base}/media`);
+  await visit('/?channel=notes&slide=note&from=media');await editSlide().waitFor();await page.waitForTimeout(400);
+  assert.equal(await dialog().count(),0,'The note left open does not cover a slide opened from Media');
+  await page.keyboard.press('Escape');await editSlide().waitFor({state:'hidden'});await library('Closing that slide shows the library');
+  await studio();await channel('Notes');await dialog().locator('.notes-workspace:not(.is-restoring)').waitFor();
+  checks.push('A slide opened from Media is shown alone; the note is still there on the next return');
+  await close();
+
   assert.deepEqual((await content()).playlists,initialContent.playlists,'Resuming Notes never publishes or changes slide content');
   assert.deepEqual((await production()).program,initialProgram,'Resuming Notes never takes a scene');
   assert.deepEqual(outputActions,[],'Resuming starts no microphone, engine, recording or publish action');
-  await page.getByRole('button',{name:/^Open workspace:/}).first().click();await body().waitFor();await studio();
+  await page.getByRole('button',{name:/^Open workspace: Resume my note/}).click();await body().waitFor();await studio();
   const removed=await content();removed.playlists.find(playlist=>playlist.id==='notes-deck').items=[];
   assert.equal((await request.put(`${base}/api/content`,{data:removed})).status(),200);
   await channel('Notes');await page.getByRole('button',{name:'New creation',exact:true}).first().waitFor();

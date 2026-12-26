@@ -296,11 +296,13 @@ Notes and nested pickers. Choose Studio or another channel directly; Notes saves
 its private draft before switching and stays open if that save fails. Unfinished
 song and slide edits are kept privately for the current signed-in session and
 return when you reopen that editor. Switching workspaces does not publish them.
-The Notes dock always opens the visual library. Opening a particular card restores
-that workspace’s transcript panel, selected phrases, scroll positions and writing
-cursor for the current signed-in session. Opening or switching cards does not
-change Program. Use **Present now** to present the opened workspace; its slide
-controls stop at that workspace’s boundaries.
+Leaving Notes with a note open and coming back through the dock shows that note
+again, with its transcript panel, selected phrases, scroll positions and writing
+cursor. Closing the note, or choosing Notes in the dock once more, goes to the
+visual library, and Notes then opens there. This lasts until Lumen quits or the
+person signs out. A slide opened from Media is shown on its own, without the note.
+Opening or switching cards does not change Program. Use **Present now** to present
+the opened workspace; its slide controls stop at that workspace’s boundaries.
 
 In **Go Live**, each new stream starts with **Stream only** selected. Choose
 **Stream + record** to save Program video and Main audio on this station for

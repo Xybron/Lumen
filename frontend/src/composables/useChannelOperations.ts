@@ -8,6 +8,7 @@ import { usePresenceStore } from '@/stores/presence';
 import { useStudioStore } from '@/stores/studio';
 import { useWorshipStore } from '@/stores/worship';
 import { useSharedListeningStore } from '@/stores/shared-listening';
+import { useNotesEditorStore } from '@/stores/notes-editor';
 import { useConfirmation } from './useConfirmation';
 import { navigateWorkspace } from './useWorkspaceDock';
 import { channelGroup, channelGroupInfo, type ChannelGroup } from '@/lib/channel-groups';
@@ -19,7 +20,7 @@ export const channelManagementTarget = ref<string | null>(null);
 
 export function useChannelOperations() {
   const content = useContentStore(), engines = useEnginesStore(), identity = useIdentityStore(), presence = usePresenceStore();
-  const studio = useStudioStore(), worship = useWorshipStore(), listening = useSharedListeningStore(), router = useRouter();
+  const studio = useStudioStore(), worship = useWorshipStore(), listening = useSharedListeningStore(), notesEditors = useNotesEditorStore(), router = useRouter();
   const { confirmAction } = useConfirmation();
   const canEdit = (id: string) => identity.can(id, 'author') && !presence.controlledByOther(id);
   async function focus(id: string, options: { manage?: boolean } = {}) {
@@ -28,6 +29,8 @@ export function useChannelOperations() {
       if (content.loadError || !content.channels.some(channel => channel.id === id) || !identity.can(id, 'view')) {
         toast.error(content.loadError || 'This channel is no longer available.'); return;
       }
+      // Choosing Notes again with a note open goes to its library, so that note stays closed.
+      if (router.currentRoute.value.path === '/' && engines.focusedChannelId === id) notesEditors.forget(id);
       channelManagementTarget.value = options.manage ? id : null;
       engines.focusChannel(id);
       if (router.currentRoute.value.path !== '/') await router.push('/');

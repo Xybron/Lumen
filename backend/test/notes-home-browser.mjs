@@ -79,8 +79,9 @@ try{
  assert.equal(await workspace.getByLabel('Notes slide title',{exact:true}).inputValue(),'Selected teaching');
  assert.equal(await workspace.locator('.notes-workspace-title').textContent(),'Selected teaching');
  const renamedNote=withNotes(store=>store.get('notes','note'));assert.deepEqual(renamedNote.draft,{...before.note.draft,title:'Selected teaching'});assert.deepEqual(renamedNote.segments,before.note.segments);assert.equal(renamedNote.revision,before.note.revision+1);
- // The dock always returns home; reopening a specific card restores its private UI state.
- await dock.getByRole('button',{name:'Open Production Studio',exact:true}).click();await page.waitForURL(`${base}/studio`);await dock.getByRole('button',{name:'Open Notes',exact:true}).click();await library.waitFor();assert.equal(await workspace.count(),0);
+ // The dock returns to the note that was open; the back arrow leads home, and each card keeps its own view.
+ await dock.getByRole('button',{name:'Open Production Studio',exact:true}).click();await page.waitForURL(`${base}/studio`);await dock.getByRole('button',{name:'Open Notes',exact:true}).click();await until(()=>workspace.getByLabel('Notes slide title',{exact:true}).inputValue().then(title=>title==='Selected teaching'),'the open note is back');
+ await workspace.getByRole('button',{name:'Back to visual library',exact:true}).click();await library.waitFor();await until(()=>workspace.count().then(count=>count===0),'the library is home');
  await library.getByRole('button',{name:'Open workspace: Guest message',exact:true}).click();await workspace.getByRole('button',{name:'Create & share',exact:true}).waitFor();assert.equal(await workspace.getByLabel('Notes draft text',{exact:true}).inputValue(),'Independent legacy draft.');await workspace.getByRole('button',{name:'Back to visual library',exact:true}).click();
  await library.getByRole('button',{name:'Open workspace: Selected teaching',exact:true}).click();await until(()=>workspace.locator('.notes-phrase[aria-pressed=true]').count().then(n=>n===1),'selection restored per workspace');await workspace.getByRole('button',{name:'Back to visual library',exact:true}).click();
  assert.deepEqual(actions,[],'opening, switching and creating creatives never changes Program');

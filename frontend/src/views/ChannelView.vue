@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { X } from 'lucide-vue-next';
+import { useRoute } from 'vue-router';
 import { useMediaQuery } from '@vueuse/core';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 
@@ -18,16 +19,21 @@ import { useContentStore } from '@/stores/content';
 import { useEnginesStore } from '@/stores/engines';
 import { useIdentityStore } from '@/stores/identity';
 import { usePresenceStore } from '@/stores/presence';
+import { useNotesEditorStore } from '@/stores/notes-editor';
 import { useChannelKeyboard } from '@/composables/useChannelKeyboard';
 import { openKeyboardShortcuts } from '@/composables/useKeyboardShortcuts';
+import { workspaceNavigating } from '@/composables/useWorkspaceDock';
 import { orderPresentationGroups } from '@/lib/presentation-groups';
 import { notesRoot, notesSeries, replaceNotesSeries } from '@/lib/notes-slides';
+import { resolveSuspendedNote } from '@/lib/notes-editor-memory';
 import type { Item } from '@/types';
 
 const content = useContentStore();
 const engines = useEnginesStore();
 const identity = useIdentityStore();
 const presence = usePresenceStore();
+const notesEditors = useNotesEditorStore();
+const route = useRoute();
 
 // The focused channel drives the editor (kind, name, default new-slide type).
 const channel = computed(() => content.channels.find((c) => c.id === engines.focusedChannelId) ?? null);
@@ -41,7 +47,14 @@ const editing = ref<Item | null>(null);
 const editDestination = ref<{ channelId: string; playlistId: string } | null>(null);
 const editOpen = ref(false), creatingSlide = ref(false);
 const notesOpen = ref(false), notesRefreshKey = ref(0);
+// The channel the open Notes editor returns to; the note may live in another Notes channel.
+const notesHome = ref<string | null>(null);
 watch(notesOpen, open => { if (!open) notesRefreshKey.value++; });
+function setNotesOpen(open: boolean) {
+  notesOpen.value = open;
+  // Leaving through the dock closes every dialog; only a close the operator chose forgets the editor.
+  if (!open && !workspaceNavigating.value && notesHome.value) notesEditors.forget(notesHome.value);
+}
 const editingChannel = computed(() => content.channels.find(c => c.id === editDestination.value?.channelId) ?? null);
 const editingSeries = computed(() => {
   const items = content.playlists.find(playlist => playlist.id === editDestination.value?.playlistId)?.items;
@@ -74,16 +87,33 @@ function closeSheets() {
 function openPlaylists() { playlistsSheetOpen.value = true; }
 function openUpNext() { upNextSheetOpen.value = true; }
 
-function openEdit(item: Item, channelId = channel.value?.id) {
+function openEdit(item: Item, channelId = channel.value?.id): boolean {
   const destination = content.channels.find(c => c.id === channelId);
-  if (!destination || !identity.can(destination.id, 'author') || presence.controlledByOther(destination.id)) return;
+  if (!destination || !identity.can(destination.id, 'author') || presence.controlledByOther(destination.id)) return false;
   const playlist = content.playlistForChannel(destination.id);
-  if (!playlist?.items.some(slide => slide.id === item.id)) return;
+  if (!playlist?.items.some(slide => slide.id === item.id)) return false;
   editing.value = item.type === 'notes' ? notesRoot(playlist.items, item) : item;
   editDestination.value = { channelId: destination.id, playlistId: destination.playlistId };
   creatingSlide.value = false;
-  if (item.type === 'notes') notesOpen.value = true; else editOpen.value = true;
+  if (item.type !== 'notes') { editOpen.value = true; return true; }
+  notesHome.value = channel.value?.id ?? null;
+  if (notesHome.value) notesEditors.remember(notesHome.value, { channelId: destination.id, playlistId: destination.playlistId, itemId: editing.value.id });
+  notesOpen.value = true;
+  return true;
 }
+/** Show the Notes editor that was open when the operator left this channel. */
+function resumeNotes() {
+  // Wait for the dock's close pass to end, or it would dismiss the reopened editor.
+  if (workspaceNavigating.value || !content.loaded || !identity.ready || !identity.isAuthenticated) return;
+  // Media opens an exact slide or channel; the note left open must not cover it.
+  if (route.query.channel || route.query.slide) return;
+  const home = channel.value?.id;
+  const saved = home ? notesEditors.peek(home) : undefined;
+  if (!home || !saved || notesOpen.value || editOpen.value) return;
+  const item = resolveSuspendedNote(saved, content.channels, content.playlists);
+  if (!item || !openEdit(item, saved.channelId)) notesEditors.forget(home);
+}
+watch([() => channel.value?.id, workspaceNavigating, () => content.loaded, () => identity.ready, () => identity.isAuthenticated], resumeNotes, { immediate: true, flush: 'post' });
 /** A new slide opens as a draft and is only added when the operator saves it. */
 function openCreate(draft: Item, channelId = channel.value?.id) {
   const destination = content.channels.find(c => c.id === channelId);
@@ -172,7 +202,7 @@ onMounted(async () => {
     <Teleport v-if="!notesMode && upcomingTarget" :to="upcomingTarget"><UpNextRail /></Teleport>
 
     <EditItemDialog v-model:open="editOpen" :item="editing" :playlist-id="editDestination?.playlistId" :creating="creatingSlide" @save="saveEdit" />
-    <NotesWorkspaceDialog v-model:open="notesOpen" :channel="editingChannel" :item="editing" :series="editingSeries" :commit="commitNotes" />
+    <NotesWorkspaceDialog :open="notesOpen" :channel="editingChannel" :item="editing" :series="editingSeries" :commit="commitNotes" @update:open="setNotesOpen" />
     <SettingsDialog v-model:open="settingsOpen" />
 
   </div>
