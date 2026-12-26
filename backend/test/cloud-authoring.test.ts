@@ -61,6 +61,15 @@ test('every authoring request uses the reasoning model settings',()=>{
   assert.ok(request.max_completion_tokens>=(reasons?8000:1000),operation);
  }
 });
+test('cleaned notes speak to the congregation in every mode, and shortening is not forgotten',()=>{
+ for(const [action,task] of [['clean','Clean up punctuation'],['points','Turn the supplied notes into concise key points'],['concise','Shorten these notes']] as const){
+  const [system,user]=(authoringRequest('notes-cleanup',{text:'It is my duty to bring my family in line.',action}) as {messages:{role:string;content:string}[]}).messages;
+  assert.match(system.content,/speak to the people reading them/,action);assert.match(system.content,/it is your duty/,action);
+  assert.match(system.content,/Bible verses stay word for word/,action);assert.match(system.content,/true only of them, is never about the reader/,action);
+  assert.equal(system.content.split(task).length-1,action==='clean'?1:2,`${action} gives its task the right number of times`);
+  assert.equal(user.content,JSON.stringify({text:'It is my duty to bring my family in line.'}),'the notes stay data');
+ }
+});
 test('a job the provider fails gives its Pro time back; a delivered job keeps it',async()=>{
  const refunds:[number,boolean][]=[],signal=new AbortController();
  const handle=(fetcher:typeof fetch)=>createAuthoringHandler({authorize:async()=>({available:true}),key:async()=>'test',fetch:fetcher,refund:async(_d,_h,cost,spent)=>{refunds.push([cost,spent]);}});

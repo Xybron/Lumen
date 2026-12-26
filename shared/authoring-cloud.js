@@ -10,9 +10,21 @@ export function openAIChatSettings(tokens, effort = 'none') {
   return { model: AUTHORING_MODEL, store: false, reasoning_effort: effort, max_completion_tokens: tokens + (effort === 'none' ? 0 : REASONING_HEADROOM) };
 }
 export const LYRICS_PROMPT = 'Organize pasted song lyrics into projection sections. Include the first occurrence of EVERY distinct sung line, even when it is repeated later. Keep distinct verses. Do not write or paraphrase lyrics. Use only integer line indexes from the supplied lines (zero based), in original order. Return {"sections":[{"label":"Verse 1 or Chorus etc., or empty if uncertain","lines":[0,1]}]}. A section must contain actual lyrics; no empty sections.';
+// Cleaned notes go on screen, so a point the preacher makes as "I" is said to the people reading it.
+// The examples keep Bible verses and the preacher's own stories as they were spoken.
+const NOTES_AUDIENCE = `The notes go on a screen for the congregation, so speak to the people reading them. A preacher often says "I", "me" and "my" about something that is true for everyone listening. Say that to the reader: use "you", "your", "yours" and "yourself" through the whole thought, subject included, so that "I" and "you" never stand for the same person. Keep "we" and "our".
+Something that happened to the preacher, or is true only of them, is never about the reader. It stays in the first person, even beside a sentence that changes: a story or testimony, what they saw, did or said, their own wife, parents or church, a greeting or thanks, the topic they are preaching. Bible verses stay word for word, even when the preacher gives no reference, and so do words spoken by God or another person and prayers and declarations people say together. Where the preacher only guides the room, write it without "me" or leave it out: "turn with me to" becomes "turn to", and "look at me" or "give me two minutes" goes.
+Examples:
+"If God gives me dominion over my family, it is my duty." -> "If God gives you dominion over your family, it is your duty."
+"I cannot lead if I do not pray." -> "You cannot lead if you do not pray."
+"If I want joy I must forgive. I saw my father forgive his brother." -> "If you want joy, you must forgive. I saw my father forgive his brother."
+"I can do all things through Christ who strengthens me. So I can forgive my boss." -> "I can do all things through Christ who strengthens me. So you can forgive your boss."
+"Turn with me to Psalm 23, the Lord is my shepherd." -> "Turn to Psalm 23: 'The Lord is my shepherd.'"`;
 export function notesPrompt(action) {
-  const instruction = action === 'points' ? 'Turn the supplied notes into concise key points, one point per line, without bullet symbols.' : action === 'concise' ? 'Shorten these notes while preserving the main meaning and every key point.' : 'Clean up punctuation, grammar, filler and accidental repetition. Preserve the meaning, detail, voice and paragraph structure.';
-  return `${instruction} These are church service notes. Preserve scripture references, names, numbers and quoted words. Do not add teachings, facts, citations or conclusions. Keep the input language. Return {"text":"the edited notes"}.`;
+  const shorten = action === 'points' || action === 'concise';
+  const task = action === 'points' ? 'Turn the supplied notes into concise key points, one point per line, without bullet symbols.' : action === 'concise' ? 'Shorten these notes while preserving the main meaning and every key point.' : 'Clean up punctuation, grammar, filler and accidental repetition. Preserve the meaning, detail, tone and paragraph structure.';
+  // After this much about wording the model forgets to shorten, so those tasks are given twice.
+  return `${task} These are church service notes, often a transcript of the preacher.\n${NOTES_AUDIENCE}\nPreserve scripture references, names, numbers and quoted words. Do not add teachings, facts, citations or conclusions. Keep the input language.\n${shorten ? `The task again: ${task} ` : ''}Return {"text":"the edited notes"}.`;
 }
 const stringSchema={type:'string'}, strings={type:'array',items:stringSchema};
 export const recapOutputSchema={type:'object',additionalProperties:false,required:['title','preacher','mainScripture','serviceDate','sections','reviewNotes'],properties:{title:stringSchema,preacher:stringSchema,mainScripture:stringSchema,serviceDate:stringSchema,sections:{type:'array',items:{type:'object',additionalProperties:false,required:['kind','heading','paragraphs','points'],properties:{kind:{type:'string',enum:['summary','teachings','lesson','references','application','declaration','closing']},heading:stringSchema,paragraphs:strings,points:strings}}},reviewNotes:strings}};

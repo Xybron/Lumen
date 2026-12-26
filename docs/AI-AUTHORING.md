@@ -9,6 +9,12 @@ request is running, the result waits for review instead of replacing new typing.
 Leaving the editor cancels the request. Each AI request accepts up to 20,000
 characters; longer songs can be cleaned in selections.
 
+Cleaned notes speak to the congregation. A point the preacher makes in the first
+person ("my family") is said to the reader ("your family"). Bible verses, words
+quoted from someone, prayers and declarations said together, and what is true only
+of the preacher, such as a testimony, keep the first person. Dropping phrases into
+a note never calls AI: they arrive as spoken, and one **Clean up** covers them all.
+
 Lyrics cleanup uses AI for section boundaries. All distinct source lines remain
 in their original order. Exact normalized duplicate lines are removed, leaving
 the first occurrence. Different verses and negations are retained. The model
