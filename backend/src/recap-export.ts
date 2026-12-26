@@ -4,7 +4,8 @@ import { launchChromium } from './sandboxed-chromium.js';
 import { ProductionError } from './production-store.js';
 import { recapHTML } from '../../shared/recap.js';
 import { socialCaption, socialHTML } from '../../shared/social.js';
-import { renderFonts } from './render-fonts.js';
+import { creativePicture } from '../../shared/creative-styles.js';
+import { renderFonts, renderPicture } from './render-fonts.js';
 import type { NotesRecap, RecapBrand } from '../../shared/recap.js';
 
 // Stored ZIP entries keep downloads dependency-free and work with Finder and
@@ -33,8 +34,8 @@ export async function exportRecap(recap:NotesRecap,brand:RecapBrand,format:'imag
     if(signal?.aborted)throw Error('Cancelled');
     const page=await browser.newPage({viewport:{width:1920,height:1920},deviceScaleFactor:1});
     await page.route('**/*',route=>route.abort());
-    const fonts=await renderFonts();
-    await page.setContent(format==='social'?socialHTML(recap.social!,recap.content,recap.design,brand,{fonts}):recapHTML(recap.content,recap.design,brand,format,false,fonts),{waitUntil:'load'});
+    const [fonts,picture]=await Promise.all([renderFonts(),renderPicture(creativePicture(recap.design))]);
+    await page.setContent(format==='social'?socialHTML(recap.social!,recap.content,recap.design,brand,{fonts,picture}):recapHTML(recap.content,recap.design,brand,format,false,fonts,picture),{waitUntil:'load'});
     await page.waitForFunction(()=>!!(window as any).recapReady||!!(window as any).recapError,undefined,{timeout:30000});
     const state=await page.evaluate(()=>({error:(window as any).recapError,ready:(window as any).recapReady}));
     if(state.error)throw new ProductionError(400,state.error);

@@ -13,6 +13,7 @@ import { WorshipLibrary } from '../src/worship-library.js';
 import { ContentSchema, PlaylistSchema } from '../src/schema.js';
 import { writeArchiveFile, readArchiveFile } from '../src/data-transfer-codec.js';
 import { exportNotes } from '../src/notes-data-transfer.js';
+import { draftSocial } from '../src/notes-social.js';
 import { SourceSchema, LayerSchema } from '../src/production-schema.js';
 import { ProductionStore } from '../src/production-store.js';
 import { RecordingStore } from '../src/production-recordings.js';
@@ -55,6 +56,10 @@ async function seed(f: Awaited<ReturnType<typeof fixture>>) {
     design: { ...defaultRecapDesign, theme: 'aurora', footer: 'Synthetic church' },
     source: { text: 'A retained first phrase.', hash: createHash('sha256').update('A retained first phrase.').digest('hex'), phrases: 1 }, model: 'synthetic-model', generatedAt: now,
   }, undefined, true);
+  // One set has its Social cards and a background of its own; the other never wrote them.
+  const social = f.notes.getRecap('notes-channel', 'root-note')!;
+  f.notes.saveSocial('notes-channel', 'root-note', social.id!, draftSocial(social.content));
+  f.notes.saveRecap('notes-channel', 'root-note', 2, { content: social.content, design: { ...social.design, theme: 'groove', background: 'lagoon' } }, social.id);
   f.notes.get('deleted-channel', 'deleted-note', { body: 'An orphan must never be exported.' });
 }
 const contentAt = async (f: Awaited<ReturnType<typeof fixture>>) => ContentSchema.parse(JSON.parse(await fs.readFile(path.join(f.root, 'content.json'), 'utf8')));
@@ -86,6 +91,7 @@ test('Notes round-trip carries private drafts, active transcript, creative sets 
     assert.equal(await fs.readFile(path.join(target.root, image), 'utf8'), 'synthetic draft image');
     assert.deepEqual(target.notes.listRecaps(channel.id, playlist.items[0].id).map(s => s.title), ['Evening recap', 'Morning recap']);
     assert.deepEqual(target.notes.getRecap(channel.id, playlist.items[0].id), source.notes.getRecap('notes-channel', 'root-note'));
+    const moved = target.notes.getRecap(channel.id, playlist.items[0].id)!; assert.equal(moved.design.background, 'lagoon'); assert.deepEqual(moved.social!.scriptures!.refs, ['John 3:16']);
     assert.deepEqual(exportNotes(target.notes, beforeContent), beforeNotes, 'Existing documents are not overwritten');
     for (const key of ['program', 'routes', 'destinations', 'music', 'settings'] as const) assert.deepEqual(after[key], beforeContent[key]);
     const backup = new NotesStore(path.join(result.backupPath, 'notes.db'));

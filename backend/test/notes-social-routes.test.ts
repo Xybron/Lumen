@@ -54,12 +54,15 @@ test('the Social route drafts when AI fails, writes with AI when it can, and kee
   assert.equal(first.recap.social.origin, 'draft'); assert.equal(first.recap.revision, created.revision + 1); assert.deepEqual(first.recap.content, created.content);
   socialWorks = true;
   const written = await (await write(first.recap.revision)).json(); assert.equal(socialCalls, 2); assert.equal(written.notice, undefined);
+  assert.equal(written.recap.social.scriptures.refs[0], 'Genesis 1:26 — God gave man dominion');
   assert.equal(written.recap.social.origin, 'ai'); assert.deepEqual(written.recap.social.keys[0].refs, []); assert.deepEqual(written.recap.social.keys[1].refs, ['Psalm 145']);
   // Edits to the cards save with the set, and a new draft keeps the edited call to action.
   const edited = { ...written.recap.social, cta: { title: 'Watch on YouTube', detail: 'Grace Chapel' }, keys: [{ ...written.recap.social.keys[0], statement: 'Edited *point*' }] };
-  const saved = await fetch(`${url}/recap?set=${created.id}`, { method: 'PUT', headers: admin, body: JSON.stringify({ revision: written.recap.revision, content: created.content, design: { ...created.design, theme: 'riso', socialShape: 'story' }, social: edited }) });
+  const saved = await fetch(`${url}/recap?set=${created.id}`, { method: 'PUT', headers: admin, body: JSON.stringify({ revision: written.recap.revision, content: created.content, design: { ...created.design, theme: 'groove', background: 'lagoon', socialShape: 'story' }, social: { ...edited, scriptures: { title: 'Read *these*', refs: ['Psalm 145 — Everlasting'] } } }) });
   assert.equal(saved.status, 200); const savedRecap = (await saved.json()).recap;
-  assert.equal(savedRecap.social.keys[0].statement, 'Edited *point*'); assert.equal(savedRecap.design.socialShape, 'story');
+  assert.equal(savedRecap.social.keys[0].statement, 'Edited *point*'); assert.equal(savedRecap.design.socialShape, 'story'); assert.equal(savedRecap.design.background, 'lagoon');
+  assert.deepEqual(savedRecap.social.scriptures, { title: 'Read *these*', refs: ['Psalm 145 — Everlasting'] });
+  for (const change of [{ design: { ...created.design, theme: 'unknown' }, social: edited }, { design: { ...created.design, background: '../secret' }, social: edited }, { design: created.design, social: { ...edited, scriptures: { title: '', refs: Array(25).fill('Psalm 1') } } }, { design: created.design, social: { ...edited, keys: Array(4).fill(edited.keys[0]) } }]) assert.equal((await fetch(`${url}/recap?set=${created.id}`, { method: 'PUT', headers: admin, body: JSON.stringify({ revision: savedRecap.revision, content: created.content, ...change }) })).status, 422);
   const keep = await fetch(`${url}/recap?set=${created.id}`, { method: 'PUT', headers: admin, body: JSON.stringify({ revision: savedRecap.revision, content: { ...created.content, title: 'Retitled' }, design: defaultRecapDesign }) });
   assert.equal((await keep.json()).recap.social.keys[0].statement, 'Edited *point*', 'a save without the Social set keeps it');
   const bad = await fetch(`${url}/recap?set=${created.id}`, { method: 'PUT', headers: admin, body: JSON.stringify({ revision: savedRecap.revision + 1, content: created.content, design: defaultRecapDesign, social: { ...edited, hashtags: ['not a tag'] } }) });
@@ -67,4 +70,6 @@ test('the Social route drafts when AI fails, writes with AI when it can, and kee
   const redraft = await (await write(savedRecap.revision + 1, 'draft')).json(); assert.equal(socialCalls, 2);
   assert.equal(redraft.recap.social.origin, 'draft'); assert.deepEqual(redraft.recap.social.cta, { title: 'Watch on YouTube', detail: 'Grace Chapel' });
   assert.equal(redraft.recap.content.title, 'Retitled');
+  const rewritten = await (await write(redraft.recap.revision)).json(); assert.equal(socialCalls, 3); assert.equal(rewritten.recap.social.origin, 'ai');
+  for (const answer of [redraft, rewritten]) assert.deepEqual(answer.recap.social.scriptures, { title: 'Read *these*', refs: ['Psalm 145 — Everlasting'] }, 'writing the set again keeps an edited Scriptures page');
 });

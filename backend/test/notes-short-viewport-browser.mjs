@@ -66,6 +66,7 @@ try {
     if (request.method() === 'POST' && /\/(?:listening|engine\/start|recording\/start|command)$/.test(new URL(request.url()).pathname)) outputActions.push(request.url());
   });
   await page.goto(base);
+  await page.getByRole('button',{name:'Open Notes',exact:true}).click();
   await page.getByRole('button',{name:/^Open workspace:/}).first().click();
   const dialog = page.getByRole('dialog', { name: 'Notes workspace', exact: true });
   await dialog.getByLabel('Notes draft text', { exact: true }).waitFor();

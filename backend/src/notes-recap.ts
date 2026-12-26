@@ -6,6 +6,8 @@ import { textAIKey } from './authoring-assist.js';
 import { ProductionError } from './production-store.js';
 import { internetFetch } from './internet-fetch.js';
 import type { RecapContent } from '../../shared/recap.js';
+import { CREATIVE_THEMES } from '../../shared/creative-styles.js';
+import type { CreativeTheme } from '../../shared/recap.js';
 import { SocialContentSchema } from './notes-social.js';
 
 const text = (max:number) => z.string().max(max);
@@ -14,7 +16,8 @@ export const RecapContentSchema = z.object({
   sections:z.array(z.object({kind:z.enum(['summary','teachings','lesson','references','application','declaration','closing']),heading:text(140).min(1),paragraphs:z.array(text(6000).min(1)).max(20),points:z.array(text(2000).min(1)).max(30)}).strict()).min(1).max(30),
   reviewNotes:z.array(text(500)).max(20),
 }).strict().refine(value=>JSON.stringify(value).length<=80000,'The recap is too long.').refine(value=>value.sections.some(section=>section.paragraphs.length||section.points.length),'Add some recap content.');
-export const RecapDesignSchema = z.object({theme:z.enum(['verdant','aurora','ember','editorial','pinboard','headline','glow','riso','notebook','luxe']),shape:z.enum(['portrait','square','story','landscape']),socialShape:z.enum(['portrait','square','story']).default('portrait'),pdfOrientation:z.enum(['portrait','landscape']),logo:z.boolean(),pageNumbers:z.boolean(),footer:text(160)}).strict();
+// A background this station does not know shows as the style's own look, so a newer set still opens.
+export const RecapDesignSchema = z.object({theme:z.enum(CREATIVE_THEMES as readonly [CreativeTheme,...CreativeTheme[]]),background:z.string().regex(/^[a-z0-9-]{1,40}$/).optional(),shape:z.enum(['portrait','square','story','landscape']),socialShape:z.enum(['portrait','square','story']).default('portrait'),pdfOrientation:z.enum(['portrait','landscape']),logo:z.boolean(),pageNumbers:z.boolean(),footer:text(160)}).strict();
 export const RecapSaveSchema = z.object({revision:z.number().int().nonnegative().safe(),content:RecapContentSchema,design:RecapDesignSchema,social:SocialContentSchema.nullable().optional()}).strict();
 export const RecapGenerateSchema = z.object({revision:z.number().int().nonnegative().safe(),source:z.enum(['transcript','pasted']),newSet:z.boolean().default(false),segmentIds:z.array(z.number().int().positive().safe()).min(1).max(10000).optional(),text:text(160000).optional(),title:text(180).default(''),preacher:text(180).default(''),mainScripture:text(180).default(''),serviceDate:text(80).default('')}).strict();
 export async function generateRecap(source:string,metadata:Record<string,string>,options:{signal?:AbortSignal;fetch?:typeof fetch;key?:()=>Promise<string>;model?:string;remote?:CloudAuthoring}={}):Promise<{content:RecapContent;model:string;hash:string}> {

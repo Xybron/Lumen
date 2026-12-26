@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { NotesDraftSchema, type NotesStore } from './notes-store.js';
 import { RecapContentSchema, RecapDesignSchema } from './notes-recap.js';
+import { SocialContentSchema } from './notes-social.js';
 import type { Content } from './schema.js';
 
 const id = z.string().regex(/^[\w-]{1,160}$/);
@@ -15,7 +16,7 @@ export const PortableNotesSchema = z.object({
   creativeSets: z.array(z.object({
     id, revision: integer, updatedAt: z.string().datetime(), generatedAt: z.string().datetime(), model: z.string().max(300),
     source: z.object({ text: z.string().max(160000), hash: z.string().regex(/^[a-f\d]{64}$/), phrases: integer }).strict(),
-    content: RecapContentSchema, design: RecapDesignSchema,
+    content: RecapContentSchema, design: RecapDesignSchema, social: SocialContentSchema.nullable().optional(),
   }).strict()).max(1000),
 }).strict();
 export type PortableNotes = z.infer<typeof PortableNotesSchema>;

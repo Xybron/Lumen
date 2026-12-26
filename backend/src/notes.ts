@@ -273,21 +273,23 @@ export function createNotes(options:{recapOptions?:Parameters<typeof generateRec
     const key=JSON.stringify([a.channelId,a.itemId,recap.id]);
     if(socialJobs.has(key))throw new ProductionError(409,'This Social set is already being written.');
     const cta=recap.social?.cta??store.lastSocialCta(a.channelId)??DEFAULT_SOCIAL_CTA;
-    if(input.mode==='draft'){res.json({recap:store.saveSocial(a.channelId,a.itemId,recap.id!,draftSocial(recap.content,cta))});return;}
+    // AI does not write the Scriptures page, so a page someone edited stays as it is.
+    const save=(social:ReturnType<typeof draftSocial>)=>store.saveSocial(a.channelId,a.itemId,recap.id!,recap.social?.scriptures?{...social,scriptures:recap.social.scriptures}:social);
+    if(input.mode==='draft'){res.json({recap:save(draftSocial(recap.content,cta,new Date(),recap.source.text))});return;}
     const now=Date.now();for(const [id,times] of socialUsage)if(!times.some(time=>now-time<3600000))socialUsage.delete(id);
     const usage=(socialUsage.get(a.user.id)??[]).filter(time=>now-time<3600000);
     if(usage.length>=30)throw new ProductionError(429,'This operator has written 30 Social sets this hour. Please try again later.');
     const abort=new AbortController(),cancel=()=>{if(!res.writableEnded)abort.abort();};res.on('close',cancel);recapControllers.add(abort);socialJobs.add(key);socialUsage.set(a.user.id,[...usage,now]);
     try{
       let social:ReturnType<typeof draftSocial>,notice:string|undefined;
-      try{const result=await generateSocial(recap.content,{...options.recapOptions,signal:abort.signal});social=finishSocial(result.draft,recap.content,cta);}
+      try{const result=await generateSocial(recap.content,{...options.recapOptions,signal:abort.signal});social=finishSocial(result.draft,recap.content,cta,new Date(),recap.source.text);}
       catch(error){
         if(abort.signal.aborted)return;
         if(error instanceof ProductionError&&error.status===403)throw error;
-        social=draftSocial(recap.content,cta);notice='AI writing was not available, so this Social set was drafted from your recap. Edit any card, or try AI again later.';
+        social=draftSocial(recap.content,cta,new Date(),recap.source.text);notice='AI writing was not available, so this Social set was drafted from your recap. Edit any card, or try AI again later.';
       }
       await authorize(req,true);if(abort.signal.aborted)return;
-      res.json({recap:store.saveSocial(a.channelId,a.itemId,recap.id!,social),...(notice?{notice}:{})});
+      res.json({recap:save(social),...(notice?{notice}:{})});
     }finally{recapControllers.delete(abort);socialJobs.delete(key);res.removeListener('close',cancel);}
   }));
   router.post(`${prefix}/recap/export`,requireSession,route(async(req,res)=>{

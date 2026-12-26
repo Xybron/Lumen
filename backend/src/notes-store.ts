@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { ProductionError } from './production-store.js';
 import { BackgroundSchema, TypographySchema } from './schema.js';
+import { completeSocial } from './notes-social.js';
 import type { NotesRecap, RecapContent, RecapDesign, RecapSummary, NotesLibraryEntry, SocialContent } from '../../shared/recap.js';
 import type { NotesDocument, NotesDraft, NotesSegment } from '../../shared/notes.js';
 
@@ -112,7 +113,7 @@ export class NotesStore {
   }
   getRecap(channelId:string,itemId:string,id?:string):NotesRecap|null {
     const row=(id?this.db.prepare('SELECT id,payload FROM notes_creative_sets WHERE channelId=? AND itemId=? AND id=?').get(channelId,itemId,id):this.db.prepare('SELECT id,payload FROM notes_creative_sets WHERE channelId=? AND itemId=? ORDER BY rowid DESC LIMIT 1').get(channelId,itemId)) as {id:string;payload:string}|undefined;
-    return row?{...JSON.parse(row.payload),id:row.id}:null;
+    return row?completeSocial({...JSON.parse(row.payload),id:row.id}):null;
   }
   saveRecap(channelId:string,itemId:string,revision:number,change:{content:RecapContent;design:RecapDesign}&Partial<Pick<NotesRecap,'source'|'model'|'generatedAt'|'social'>>,id?:string,newSet=false):NotesRecap {
     this.ensure(channelId,itemId);

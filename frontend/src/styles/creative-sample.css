@@ -1,0 +1,8 @@
+/* Lettering for small samples of a creative design (the dialog, the Notes library).
+   Samples use the computer's own faces, like the rendered cards, then the same
+   bundled lookalikes (Windows). */
+@font-face{font-family:'Lumen Montserrat';src:url('/fonts/captions/Montserrat-Latin.woff2') format('woff2');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Lumen Serif';src:url('/fonts/captions/Fraunces-Italic-Latin.woff2') format('woff2');font-weight:100 900;font-style:italic;font-display:swap}
+@font-face{font-family:'Lumen Marker Lookalike';src:url('/fonts/captions/PermanentMarker-Regular.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Lumen Hand Lookalike';src:url('/fonts/captions/Kalam-Bold.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Lumen Didot Lookalike';src:url('/fonts/captions/PlayfairDisplay-Variable.ttf') format('truetype');font-display:swap}

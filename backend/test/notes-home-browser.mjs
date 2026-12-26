@@ -68,7 +68,7 @@ try{
  await workspace.getByRole('button',{name:'Transcript options',exact:true}).click();
  await checkMenu('transcript-menu');await page.keyboard.press('Escape');
  await workspace.getByRole('button',{name:'View creatives',exact:true}).click();await recap.getByRole('region',{name:'Share recap',exact:true}).waitFor();
- assert.equal(await recap.locator('.recap-delivery').count(),3);assert.equal(await recap.locator('.recap-mini-card strong').textContent(),creative.title);assert.equal(await recap.locator('.recap-mini-document strong').textContent(),creative.title);assert.equal(await recap.locator('.recap-share-heading,.recap-heading .recap-eyebrow,.recap-collection').count(),0);assert.equal(await recap.getByRole('combobox',{name:'Saved creative set',exact:true}).count(),0,'one set needs no selector');
+ assert.equal(await recap.locator('.recap-delivery').count(),4);assert.equal(await recap.locator('.recap-mini-card strong').last().textContent(),creative.title);assert.equal(await recap.locator('.recap-mini-document strong').textContent(),creative.title);assert.equal(await recap.locator('.recap-share-heading,.recap-heading .recap-eyebrow,.recap-collection').count(),0);assert.equal(await recap.getByRole('combobox',{name:'Saved creative set',exact:true}).count(),0,'one set needs no selector');
  await page.waitForTimeout(800);await page.screenshot({path:path.join(artifacts,'compact-sharing.png')});
  await recap.getByRole('button',{name:'Creative options',exact:true}).click();await checkMenu('creative-menu');await page.getByRole('menuitem',{name:'Transcript source',exact:true}).click();assert.equal(await recap.getByLabel('Original transcript',{exact:true}).textContent(),passages.join('\n\n'));
  await recap.getByRole('button',{name:'Close recap',exact:true}).click();
@@ -97,7 +97,7 @@ try{
  await workspace.getByRole('button',{name:'Present now',exact:true}).click();await workspace.getByRole('group',{name:'Presented workspace slides',exact:true}).waitFor();
  await workspace.getByRole('button',{name:'Next presented slide',exact:true}).click();assert(await workspace.getByRole('button',{name:'Next presented slide',exact:true}).isDisabled());assert(await workspace.getByRole('button',{name:'Previous presented slide',exact:true}).isEnabled());assert.equal(rendererStarts,1);
  await page.screenshot({path:path.join(artifacts,'workspace-presentation.png')});
- await workspace.getByRole('button',{name:'Back to visual library',exact:true}).click();await page.reload();await library.waitFor();assert.equal(await workspace.count(),0);assert.equal(await library.locator('.notes-creation-card').count(),4);
+ await workspace.getByRole('button',{name:'Back to visual library',exact:true}).click();await page.reload();await page.getByRole('button',{name:'Open Notes',exact:true}).click();await library.waitFor();assert.equal(await workspace.count(),0);assert.equal(await library.locator('.notes-creation-card').count(),4);
  // Permanent deletion uses a disposable station, never the operator's Notes.
  const beforeDelete=await getContent();
  await library.getByRole('button',{name:'Options for Selected teaching',exact:true}).click();
@@ -122,7 +122,7 @@ try{
  assert.equal(withNotes(store=>store.db.prepare('SELECT COUNT(*) AS n FROM notes_documents WHERE channelId=? AND itemId IN (?,?)').get('notes','note','child').n),0);
  assert.equal(withNotes(store=>store.listRecaps('notes','note').length),0);
  assert.deepEqual(withNotes(store=>store.get('legacy','note')),before.legacy,'Same ID in another channel is untouched');
- await page.reload();await library.waitFor();assert.equal(await library.locator('.notes-creation-card').count(),3);
+ await page.reload();await page.getByRole('button',{name:'Open Notes',exact:true}).click();await library.waitFor();assert.equal(await library.locator('.notes-creation-card').count(),3);
  assert.equal(await library.getByRole('button',{name:'Open workspace: Selected teaching',exact:true}).count(),0,'Deleted note stays deleted after reload');
  assert.deepEqual(errors,[]);console.log(JSON.stringify({ok:true,artifacts,checks:['single Notes entry','legacy workspaces preserved','compact neutral cards','default library','per-workspace resume','context and selected transcript generation','saved creative sets','generated title updates workspace and library','illustrated share previews','new blank creation','private navigation','scoped engine and presentation controls','responsive layouts','cancel deletion','delete grouped note','permanent deletion','no Trash or Undo','unrelated private data preserved']},null,2));
 }catch(error){if(page)await page.screenshot({path:path.join(artifacts,'failure.png')}).catch(()=>{});console.error(logs.slice(-1600));console.error(artifacts);throw error;}

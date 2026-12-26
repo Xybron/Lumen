@@ -833,22 +833,38 @@ view. **Create a new recap** opens a separate form; **Back to recap** returns to
 the previous workspace without discarding an unsubmitted transcript. Notes,
 Design and Share always open directly, without a generation form above them.
 
-**Design** offers Verdant, Aurora, Ember and Editorial styles; image formats are
-portrait, square, story and landscape. PDF study notes support portrait and
-landscape. Visual format cards show each shape and orientation. Image and PDF
-choices save independently. Style changes keep the selected page and scroll
-position, prepare the next design behind the current preview, then crossfade.
+**Design** offers 18 styles in three groups, Classic, Bold and Crafted, and each
+has several backgrounds: 96 looks in all. The study images come in portrait,
+square, story and landscape, the PDF in portrait and landscape, and the Social set
+in portrait, square and story. Visual format cards show each shape and orientation.
+Image and PDF choices save independently. Style changes keep the selected page and
+scroll position, prepare the next design behind the current preview, then crossfade.
 Rapid choices settle on the last selected style. Reduced Motion skips the fade.
 Long sections continue across readable pages rather than clipping.
+
+The **Social set** is six cards: a cover, three key points, **This week** and
+**Scriptures**, the list of passages used in the message. The station builds that
+list from the recap's references and fills it from the transcript; AI does not write
+it. It can be edited, taken out and put back in **Design**, and writing the set
+again keeps an edited list. Sets saved before 1.1.23 gain the third point and the
+list when they open. The church logo from Settings shows on the cards while
+**Show church logo** is on.
+
+Styles and backgrounds are listed in `shared/creative-styles.js`. Their pictures in
+the picker are drawn from the styles themselves: after changing a style, run
+`node scripts/render-creatives.mjs --only <style>`. Keep new style files as `.js`
+files directly in `shared/`, because the desktop packager copies only those.
 
 The recap browser regression also runs in the Mac runtime with
 `LUMEN_TEST_ELECTRON=1 node backend/test/notes-recap-browser.mjs` after building.
 It uses a disposable station and checks painted previews with and without a
 logo, style transitions, page retention, formats and actual image/PDF downloads.
+`node backend/test/creatives-browser.mjs` covers the picker, the Social set and the
+Design tab's layout in the same way.
 
-**Share** presents three equal choices: copy the complete text (WhatsApp or
-plain text, with optional emojis), download numbered PNGs in a ZIP, or download
-a PDF. Images and PDFs include a discreet **Created with** credit beside Lumen’s
+**Share** presents four equal choices: download the Social set with its caption,
+copy the complete text (WhatsApp or plain text, with optional emojis), download
+numbered PNGs in a ZIP, or download a PDF. Images and PDFs include a discreet **Created with** credit beside Lumen’s
 official mark and wordmark on every page. Copied text keeps **Created with Lumen**.
 Each **Preview** action opens its own text, image or PDF view. Text formatting
 has an **All share options** return action, and Design has **Ready to share**.

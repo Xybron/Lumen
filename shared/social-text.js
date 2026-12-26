@@ -49,3 +49,13 @@ export function initials(name) {
 export function referenceList(text, limit = 6) {
   return plainText(text).split(/\s*(?:;|,(?!\d)|·|•|\|| and | & )\s*/i).map(part => part.trim()).filter(Boolean).slice(0, limit);
 }
+const PLACE = /^(.+?)\s+(\d+(?::\d+(?:[–-]\d+)?(?:,\s*\d+(?:[–-]\d+)?)*)?)$/;
+/** One line of the Scriptures page: "Genesis 1:26 — God gives people dominion". The note is optional. */
+export function scriptureLine(line) {
+  const text = plainText(line), at = /\s+[—–-]\s+(?!\d)/.exec(text);
+  const ref = at ? text.slice(0, at.index) : text, match = PLACE.exec(ref);
+  return { ref, note: at ? text.slice(at.index + at[0].length) : '', book: match ? match[1] : ref, place: match ? match[2] : '' };
+}
+/** A numbered book stays on one line: 1 John never breaks after its number. */
+export const wholeBooks = text => String(text ?? '').replace(/(^|[;,(]\s*|\s)([123]) (?=\p{L})/gu, '$1$2\u00a0');
+export const referenceHTML = text => escapeHTML(wholeBooks(text));

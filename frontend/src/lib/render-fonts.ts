@@ -17,3 +17,15 @@ export function renderFonts(): Promise<Record<string, string>> {
   })).then(entries => Object.fromEntries(entries.filter(entry => entry !== null)));
   return cached;
 }
+const pictures = new Map<string, Promise<string>>();
+/** The built-in picture behind a design as a data URI, or '' for a style that draws its own. */
+export function renderPicture(name: string | null): Promise<string> {
+  if (!name) return Promise.resolve('');
+  const known = pictures.get(name);
+  if (known) return known;
+  const loading = fetch(`/backgrounds/${name}.jpg`).then(async response => response.ok ? dataURL(await response.arrayBuffer(), 'image/jpeg') : '').catch(() => '');
+  pictures.set(name, loading);
+  // A picture that did not load is asked for again next time.
+  void loading.then(value => { if (!value) pictures.delete(name); });
+  return loading;
+}

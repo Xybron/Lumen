@@ -40,6 +40,7 @@ export const FONT_STACKS = {
   didot: "'Lumen Didot','Lumen Didot Lookalike','Bodoni MT',Didot,Georgia,'Lumen Serif Ext',serif",
   poster: "'Lumen Poster',Impact,'Arial Black','Lumen Montserrat Ext',sans-serif",
   swiss: "'Helvetica Neue',Helvetica,Arial,'Lumen Montserrat Ext',sans-serif",
+  news: "'Times New Roman',Times,Georgia,serif",
 };
 /** The media type a bundled font file is embedded with. */
 export const fontType = path => path.endsWith('.ttf') ? 'font/ttf' : 'font/woff2';
@@ -58,5 +59,7 @@ export function fontFaceCSS(fonts = {}, groups = []) {
   for (const face of SYSTEM_FACES) {
     if (wanted.has(face.group)) css += `@font-face{font-family:'${face.family}';src:${face.names.map(name => `local('${name}')`).join(',')};font-style:${face.style ?? 'normal'};font-display:block}`;
   }
+  // Didot's stand-in draws small old-style figures unless asked for full-height ones.
+  if (wanted.has('didot')) css += '*{font-variant-numeric:lining-nums!important}';
   return css;
 }

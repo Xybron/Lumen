@@ -4,7 +4,8 @@ import { LoaderCircle } from 'lucide-vue-next';
 import { recapHTML } from '../../../../shared/recap.js';
 import { socialHTML } from '../../../../shared/social.js';
 import type { RecapBrand, RecapContent, RecapDesign, SocialContent } from '../../../../shared/recap.js';
-import { renderFonts } from '@/lib/render-fonts';
+import { creativePicture } from '../../../../shared/creative-styles.js';
+import { renderFonts, renderPicture } from '@/lib/render-fonts';
 
 const props = defineProps<{content:RecapContent;design:RecapDesign;brand:RecapBrand;format:'social'|'images'|'pdf';pageIndex:number;social?:SocialContent|null}>();
 const emit = defineEmits<{'update:pageIndex':[index:number];ready:[count:number];error:[message:string];overfull:[cards:number[]]}>();
@@ -57,8 +58,8 @@ function fail(id:number,message:string) {
 async function prepare() {
   if(disposed) return;
   const id=++sequence;
-  // Isolated previews cannot load app files, so the bundled faces travel inside.
-  const fonts=await renderFonts();
+  // Isolated previews cannot load app files, so the bundled faces and picture travel inside.
+  const [fonts,picture]=await Promise.all([renderFonts(),renderPicture(creativePicture(props.design))]);
   if(disposed || id!==sequence) return;
   try {
     const social=props.format === 'social' ? props.social : null;
@@ -67,7 +68,7 @@ async function prepare() {
       ? props.design.pdfOrientation === 'landscape' ? '1123 / 794' : '794 / 1123'
       : social ? {portrait:'4 / 5',square:'1 / 1',story:'9 / 16'}[props.design.socialShape ?? 'portrait']
       : {portrait:'4 / 5',square:'1 / 1',story:'9 / 16',landscape:'16 / 9'}[props.design.shape];
-    const html=social ? socialHTML(social,props.content,props.design,props.brand,{preview:true,fonts}) : recapHTML(props.content,props.design,props.brand,props.format as 'images'|'pdf',true,fonts);
+    const html=social ? socialHTML(social,props.content,props.design,props.brand,{preview:true,fonts,picture}) : recapHTML(props.content,props.design,props.brand,props.format as 'images'|'pdf',true,fonts,picture);
     previews.value.push({id,html,ratio,phase:'pending',count:0,page:0,ready:false,overfull:[]});
     deadline=setTimeout(() => fail(id,'The preview could not be prepared. Choose another style or reopen Design.'),15000);
   } catch(cause) {
@@ -111,7 +112,7 @@ onBeforeUnmount(() => {
       :title="preview.phase === 'active' ? 'Designed recap preview' : preview.phase === 'pending' ? 'Preparing recap preview' : 'Previous recap preview'"
       :class="['recap-preview-frame',`recap-preview-${preview.phase}`,{'recap-preview-reveal':preview.phase === 'active' && previews.some(item => item.phase === 'outgoing')}]"
       :aria-hidden="preview.phase !== 'active' || undefined"
-      :tabindex="preview.phase === 'active' ? 0 : -1" sandbox="allow-scripts" :srcdoc="preview.html" :style="{aspectRatio:preview.ratio}"
+      :tabindex="preview.phase === 'active' ? 0 : -1" sandbox="allow-scripts" :srcdoc="preview.html" :style="{aspectRatio:preview.ratio,'--ratio':preview.ratio}"
       @animationend="preview.phase === 'active' && finishTransition()" />
     <div v-if="!active&&!failed" class="recap-preview-loading" role="status" aria-label="Preparing preview"><LoaderCircle :size="20" class="recap-spin" /></div>
   </div>
