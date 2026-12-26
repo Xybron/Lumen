@@ -2,6 +2,7 @@
 import { computed, ref, watchEffect } from 'vue';
 import type { Background } from '@/types';
 import { mediaUrl } from '@/lib/api';
+import { backgroundCss } from '@/lib/background-art';
 
 const props = withDefaults(defineProps<{ background?: Background; listen?: boolean }>(), { listen: false });
 
@@ -9,7 +10,7 @@ const url = computed(() => mediaUrl(props.background?.src));
 const fit = computed(() => props.background?.fit ?? 'cover');
 const overlay = computed(() => props.background?.overlayOpacity ?? 0.35);
 const color = computed(() => props.background?.color ?? '#0a0a0c');
-const gradient = computed(() => props.background?.gradient);
+const gradient = computed(() => backgroundCss(props.background?.gradient));
 const video = ref<HTMLVideoElement | null>(null);
 watchEffect(() => {
   if (!video.value) return;

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue';
+import { onBackgroundReady } from '@/lib/background-art';
 import { POSTER_SCALE } from '@/lib/studio/poster-scale';
 import { timerNow, useTimers } from '@/lib/timer-client';
 import { drawTimer, timerMotionPreference } from '@/lib/timer-render';
@@ -14,7 +15,7 @@ const label = computed(() => timer.value && config.value ? timerWaiting(config.v
   : config.value.atZero === 'message' && timer.value.runtime.finished
   ? config.value.endMessage : timerText(config.value, timer.value.runtime, timers.now.value) : 'Timer');
 const posterScale = inject(POSTER_SCALE, null);
-let observer: ResizeObserver | undefined;
+let observer: ResizeObserver | undefined, stopWaiting: (() => void) | undefined;
 let frame = 0, wake: ReturnType<typeof setTimeout> | undefined, mounted = false;
 function cancelPaint() { cancelAnimationFrame(frame); frame = 0; clearTimeout(wake); wake = undefined; }
 function paint() {
@@ -39,10 +40,11 @@ watch([label, config, timer, () => props.only, () => props.color, () => posterSc
 onMounted(() => {
   mounted = true; observer = new ResizeObserver(paint); if (canvas.value) observer.observe(canvas.value);
   document.addEventListener('visibilitychange', paint); timerMotionPreference?.addEventListener('change', paint);
+  stopWaiting = onBackgroundReady(paint);
   void document.fonts.ready.then(paint); paint();
 });
 onUnmounted(() => {
-  mounted = false; observer?.disconnect(); cancelPaint();
+  mounted = false; observer?.disconnect(); stopWaiting?.(); cancelPaint();
   document.removeEventListener('visibilitychange', paint); timerMotionPreference?.removeEventListener('change', paint);
 });
 </script>

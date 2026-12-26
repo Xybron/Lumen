@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Camera, Images, BookOpen, Music2, FileText, Presentation, Timer, Monitor, Type } from 'lucide-vue-next';
+import { backgroundCss } from '@/lib/background-art';
 import type { SceneTemplate, TemplatePreviewZone } from '@/lib/studio/scene-templates';
 
 const props = withDefaults(defineProps<{
@@ -68,7 +69,7 @@ function stillFor(zone: TemplatePreviewZone) {
     <!-- Layer 2: Simulated live production preview (revealed on hover/focus or Example toggle) -->
     <div
       class="tpl-layer tpl-production"
-      :style="{ backgroundColor: template.background, backgroundImage: template.backgroundGradient || undefined }"
+      :style="{ background: backgroundCss(template.backgroundGradient, true) ?? template.background }"
     >
       <div
         v-for="zone in template.zones"

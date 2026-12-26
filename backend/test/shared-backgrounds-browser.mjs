@@ -40,7 +40,7 @@ try {
   const openSlide=async()=>{const card=page.getByRole('article',{name:/Slide \d+: Welcome/});await card.hover();await card.getByRole('button',{name:'Edit',exact:true}).click();};
   const slide=page.getByRole('dialog',{name:'Edit slide',exact:true});
   const gallery=label=>page.getByRole('dialog',{name:label,exact:true});
-  const options=async label=>gallery(label).getByRole('button',{name:/^Apply .* background$/}).evaluateAll(els=>els.map(el=>({name:el.getAttribute('aria-label'),background:el.querySelector('.background-preset-sample').style.background})));
+  const options=async label=>gallery(label).getByRole('button',{name:/^Apply .* background$/}).evaluateAll(els=>els.map(el=>({name:el.getAttribute('aria-label'),background:el.querySelector('.background-preset-sample>span').style.background})));
   const checkFit=async(label,width,height)=>{
     await page.setViewportSize({width,height});
     await page.getByRole('button',{name:label,exact:true}).click();
@@ -50,9 +50,13 @@ try {
     await page.keyboard.press('Escape');await gallery(label).waitFor({state:'hidden'});
     assert(await page.getByRole('button',{name:label,exact:true}).evaluate(el=>el===document.activeElement));
   };
+  // Lumen opens in Studio.
+  await dock.getByRole('button',{name:'Open Presentation',exact:true}).click();
   await openSlide();await slide.getByRole('button',{name:'Slide backgrounds',exact:true}).click();
   await gallery('Slide backgrounds').getByRole('button',{name:'Apply Aurora background',exact:true}).waitFor();
-  const sharedOptions=await options('Slide backgrounds');assert.equal(sharedOptions.length,28);
+  const sharedOptions=await options('Slide backgrounds');assert.equal(sharedOptions.length,30);
+  assert.equal(sharedOptions.filter(option=>option.background.includes('/backgrounds/small/')).length,29,'every background but Black shows its picture');
+  await until(()=>page.evaluate(async urls=>(await Promise.all(urls.map(url=>new Promise(done=>{const image=new Image();image.onload=()=>done(image.naturalWidth===480);image.onerror=()=>done(false);image.src=url;})))).every(Boolean),sharedOptions.flatMap(option=>option.background.match(/\/backgrounds\/small\/[\w-]+\.jpg/)??[])),'every thumbnail loads offline');
   await gallery('Slide backgrounds').getByRole('button',{name:'Apply Aurora background',exact:true}).click();
   assert.equal((await savedSlide()).background.color,'#831843','Choosing a presentation background stays private until Save');
   await page.keyboard.press('Escape');await slide.getByRole('button',{name:'Cancel',exact:true}).click();
@@ -80,7 +84,7 @@ try {
   await page.getByLabel('Channel background',{exact:true}).fill('#445566');await page.getByLabel('Channel background',{exact:true}).dispatchEvent('change');
   await until(async()=>{const c=await timerConfig();return c.background==='#445566'&&c.backgroundGradient===undefined;},'custom solid colour clears the gradient');
   await page.getByRole('button',{name:'Timer backgrounds',exact:true}).click();await gallery('Timer backgrounds').getByRole('button',{name:'Apply Prism background',exact:true}).click();await page.keyboard.press('Escape');
-  await until(async()=>(await timerConfig()).backgroundGradient?.includes('#2b3c4b'),'restore creative timer background');
+  await until(async()=>(await timerConfig()).backgroundGradient?.includes('#5d5a65'),'restore creative timer background');
   await page.reload();await dock.getByRole('button',{name:'Open Timers',exact:true}).click();await checkGradient(page.locator('.timer-preview canvas'),'timer gradient survives reload');
   const output=await context.newPage();await output.goto(base+'/live/timer');await output.locator('canvas[data-timer-channel="timer"]').waitFor();await checkGradient(output.locator('canvas[data-timer-channel="timer"]'),'direct timer output paints the gradient');await output.close();
   await page.getByRole('button',{name:'Use in Studio',exact:true}).click();const design=page.getByRole('group',{name:'Timer source design',exact:true});await design.waitFor();
@@ -100,15 +104,15 @@ try {
   assert.deepEqual(afterScene.program,beforeScene.program,'Background edits never publish to Program');
   assert.deepEqual(afterScene.outputs,beforeScene.outputs,'Background edits never change pinned output designs');
   const poster=page.locator('.preview-panel .scene-poster').first();
-  await until(()=>poster.evaluate(el=>el.style.backgroundImage.startsWith('linear-gradient(')),'Studio Preview shows the scene gradient');
+  await until(()=>poster.evaluate(el=>/^url\("\/backgrounds\/(small\/)?aurora\.jpg"\), linear-gradient\(/.test(el.style.backgroundImage)),'Studio Preview shows the scene picture, with its gradient behind it');
   await page.screenshot({path:path.join(artifacts,'studio-scene-background.png')});
   await checkFit('Scene backgrounds',1024,600);await page.setViewportSize({width:1440,height:900});
   await page.getByLabel('Scene background colour',{exact:true}).fill('#334455');
   await until(async()=>{const scene=await savedScene();return scene.background==='#334455'&&!scene.backgroundGradient;},'scene custom colour clears the gradient');
   await page.getByRole('button',{name:'Scene backgrounds',exact:true}).click();await gallery('Scene backgrounds').getByRole('button',{name:'Apply Prism background',exact:true}).click();await page.keyboard.press('Escape');
-  await until(async()=>(await savedScene()).backgroundGradient?.includes('#2b3c4b'),'Prism scene background saves');
+  await until(async()=>(await savedScene()).backgroundGradient?.includes('#5d5a65'),'Prism scene background saves');
   await page.reload();await page.getByRole('button',{name:'Edit scene settings',exact:true}).click();
   await until(async()=>/Prism/.test(await page.getByRole('button',{name:'Scene backgrounds',exact:true}).innerText()),'scene background survives reload');
-  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,artifacts,checks:['same 28 options in all four workspaces','offline browsing and saved designs','presentation draft/cancel/save','short and narrow picker reachability and focus','custom solid colour after gradient','timer persistence, direct output and both Studio modes','scene persistence, custom colour and Preview-only changes'],errors}));
+  assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,artifacts,checks:['same 30 options in all four workspaces','offline browsing and saved designs','presentation draft/cancel/save','short and narrow picker reachability and focus','custom solid colour after gradient','timer persistence, direct output and both Studio modes','scene persistence, custom colour and Preview-only changes'],errors}));
 } catch(error) {if(page)await page.screenshot({path:path.join(artifacts,'failure.png')}).catch(()=>{});console.error({artifacts,logs:logs.slice(-1500)});throw error;}
 finally {await browser?.close();server?.kill('SIGTERM');}

@@ -94,7 +94,7 @@ try{
   assert.equal((await dialog().getByLabel('Private transcript text',{exact:true}).getByRole('button').allTextContents()).join('\n\n'),closedDocument.segments.map(segment=>segment.text).join('\n\n'));
   await dialog().getByRole('button',{name:'Use Emerald theme',exact:true}).click();
   await dialog().getByRole('button',{name:'Update slide',exact:true}).click();
-  await until(async()=>(await content()).playlists.find(playlist=>playlist.id==='deck').items.find(item=>item.id==='note').background?.color==='#064e3b','linked Note appearance applied');
+  await until(async()=>(await content()).playlists.find(playlist=>playlist.id==='deck').items.find(item=>item.id==='note').background?.color==='#073426','linked Note appearance applied');
   assert.equal((await shared()).session.id,sourceSession.id,'Updating a linked Note retains the same shared session');
   assert.equal((await shared()).session.linkedNotes,1,'Updating never detaches the Note');
   assert.equal(await page.evaluate(()=>window.__captures[0].readyState),'live');

@@ -1,5 +1,6 @@
 import type { ProductionState, SceneLayer, StudioScene, StudioSource } from '../../../../shared/production';
 import type { Item } from '@/types';
+import { drawBackground, keepBackgrounds } from '../background-art';
 import { drawPresentationGraphics } from '../presentation-graphics';
 import { clearPresentationTextLayouts, drawPresentationGradient, drawPresentationText, hasStructuredPresentation, presentationFrame, PRESENTATION_FRAME, type PresentationFrame, type PresentationRenderContext } from '../presentation-slide';
 import { SourceBank, type MediaInput, type SceneSourceBank } from './sources';
@@ -139,7 +140,7 @@ export function drawPresentationItem(ctx: CanvasRenderingContext2D, item: Item, 
   ctx.fillStyle = bg?.color ?? (structured ? '#0a0a0c' : '#121820'); ctx.fillRect(0, 0, w, h);
   if (bg?.kind === 'image' && bg.src) drawFitted(ctx, bank.image(bg.src), 0, 0, w, h, bg.fit ?? 'cover');
   if (bg?.kind === 'video' && video) drawFitted(ctx, video, 0, 0, w, h, bg.fit ?? 'cover');
-  if (bg?.kind === 'gradient' && !drawPresentationGradient(ctx, bg.gradient, w, h)) {
+  if (bg?.kind === 'gradient' && !drawBackground(ctx, bg.gradient, w, h)) {
     const colors = bg.gradient?.match(/#[a-fA-F0-9]{6}/g) ?? ['#101923', '#243a40'];
     const gradient = ctx.createLinearGradient(0, 0, w, h);
     colors.forEach((color, i) => gradient.addColorStop(i / Math.max(1, colors.length - 1), color));
@@ -167,7 +168,7 @@ export function paintScene(canvas: HTMLCanvasElement, scene: StudioScene | null,
   ctx.setTransform(canvas.width / 1920, 0, 0, canvas.height / 1080, 0, 0);
   ctx.globalAlpha = 1; ctx.fillStyle = blank ? '#000000' : scene?.background ?? '#090b0e'; ctx.fillRect(0, 0, 1920, 1080);
   if (!scene || blank) return;
-  if (scene.backgroundGradient) drawPresentationGradient(ctx, scene.backgroundGradient, 1920, 1080);
+  if (scene.backgroundGradient) drawBackground(ctx, scene.backgroundGradient, 1920, 1080);
   paintLayers(ctx, scene.layers, bank, elapsedMs);
 }
 
@@ -187,7 +188,7 @@ export function paintMultiview(canvas: HTMLCanvasElement, scenes: readonly Studi
     ctx.save(); ctx.beginPath(); ctx.rect(x, y, MULTIVIEW_TILE_WIDTH, MULTIVIEW_TILE_HEIGHT); ctx.clip();
     ctx.translate(x, y); ctx.scale(MULTIVIEW_TILE_WIDTH / 1920, MULTIVIEW_TILE_HEIGHT / 1080);
     ctx.fillStyle = scene.background; ctx.fillRect(0, 0, 1920, 1080);
-    if (scene.backgroundGradient) drawPresentationGradient(ctx, scene.backgroundGradient, 1920, 1080);
+    if (scene.backgroundGradient) drawBackground(ctx, scene.backgroundGradient, 1920, 1080);
     paintLayers(ctx, scene.layers, bank, null);
     ctx.restore();
   });
@@ -497,6 +498,14 @@ interface HeldProgram {
   sources: StudioSource[];
 }
 
+/** What is on a screen first, then what can be taken next. */
+function* sceneBackgrounds(state: ProductionState) {
+  yield state.program?.backgroundGradient;
+  yield state.scenes.find(scene => scene.id === state.previewSceneId)?.backgroundGradient;
+  for (const output of state.outputs) yield output.scene?.backgroundGradient;
+  for (const scene of state.scenes) yield scene.backgroundGradient;
+}
+
 export class StudioCompositor {
   readonly audio = new AudioContext({ sampleRate: 48000 });
   readonly bank = new SourceBank(this.audio);
@@ -526,6 +535,7 @@ export class StudioCompositor {
     this.programCanvas.width = this.sceneCanvas.width = 1920;
     this.programCanvas.height = this.sceneCanvas.height = 1080;
     this.bank.sync(state.sources);
+    keepBackgrounds(sceneBackgrounds(state));
     this.bank.liveMediaFrame = this.liveFrame;
     this.tracking.sync(state);
     if (!this.bank.programCueReady(state.programCueGate) || !this.bank.programCuesReady(state.programCueGates)) {
@@ -591,6 +601,7 @@ export class StudioCompositor {
       }
     }
     this.state = state;
+    keepBackgrounds(sceneBackgrounds(state));
     this.syncSources();
     this.tracking.sync(state);
     this.previewPaintedAt = -Infinity;
@@ -673,7 +684,7 @@ export class StudioCompositor {
       if (bg.alpha <= 0.001) continue;
       bgCtx.setTransform(1, 0, 0, 1, 0, 0);
       bgCtx.globalAlpha = 1; bgCtx.fillStyle = bg.color; bgCtx.fillRect(0, 0, 1920, 1080);
-      if (bg.gradient) drawPresentationGradient(bgCtx, bg.gradient, 1920, 1080);
+      if (bg.gradient) drawBackground(bgCtx, bg.gradient, 1920, 1080);
       ctx.globalAlpha = bg.alpha;
       ctx.drawImage(this.sceneCanvas, 0, 0);
     }

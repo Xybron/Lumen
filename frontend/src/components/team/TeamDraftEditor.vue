@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { Plus, Trash2, ArrowUp, ArrowDown, Type, Layers, Code2 } from 'lucide-vue-next';
 import { isBackgroundGradient } from '../../../../shared/backgrounds.js';
+import { backgroundCss } from '@/lib/background-art';
 import { Notice } from '@/components/ui/notice';
 
 type DraftObject = Record<string, unknown>;
@@ -69,7 +70,7 @@ function previewStyle(entry: DraftObject) {
   <div class="team-draft-editor">
     <div class="team-draft-main">
       <div class="team-section-label"><span>{{ isScene ? 'Scene draft' : 'Content preview' }}</span><span>Not live</span></div>
-      <div class="team-draft-preview" :style="{ backgroundColor: isScene ? safeColor(document.background, '#151619') : '#161e20', backgroundImage: isScene && isBackgroundGradient(document.backgroundGradient) ? document.backgroundGradient : undefined }" aria-label="Shared draft preview">
+      <div class="team-draft-preview" :style="{ background: isScene && isBackgroundGradient(document.backgroundGradient) ? backgroundCss(document.backgroundGradient) : isScene ? safeColor(document.background, '#151619') : '#161e20' }" aria-label="Shared draft preview">
         <template v-if="isScene">
           <button v-for="(entry, index) in entries" v-show="entry.visible !== false" :key="String(entry.id ?? index)" type="button" class="team-preview-layer" :class="{ selected: selectedIndex === index }" :style="previewStyle(entry)" :aria-label="`Select ${text(entry, 'name', `layer ${index + 1}`)}`" @click="selectedIndex = index"><span>{{ entry.kind === 'source' ? text(entry, 'name', 'Station source') : text(entry, 'text') }}</span></button>
           <p v-if="!entries.length" class="team-preview-placeholder">Add a text layer to start your scene.</p>

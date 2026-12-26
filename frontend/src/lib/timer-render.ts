@@ -1,6 +1,6 @@
 import { timerParts, timerValue, timerWaiting } from '../../../shared/timers.js';
 import type { TimerConfig, TimerRuntime } from '../../../shared/timers';
-import { drawPresentationGradient } from './presentation-slide';
+import { drawBackground } from './background-art';
 
 const fonts = { modern: 'Inter, Arial, sans-serif', editorial: 'Georgia, serif', mono: '"Courier New", monospace' };
 export const timerMotionPreference = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -94,7 +94,7 @@ export function drawTimer(ctx: CanvasRenderingContext2D, config: TimerConfig, ru
   ctx.save();
   if (!only) {
     ctx.fillStyle = config.background; ctx.fillRect(0, 0, width, height);
-    if (config.backgroundGradient) drawPresentationGradient(ctx, config.backgroundGradient, width, height);
+    if (config.backgroundGradient) drawBackground(ctx, config.backgroundGradient, width, height);
   }
   const value = timerValue(config, runtime, now), parts = timerParts(config, runtime, now);
   const flip = flipFrame(ctx, config, runtime, now, parts, motion);

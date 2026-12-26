@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, inject } from 'vue';
+import { backgroundCss, SMALL_BACKGROUND } from '@/lib/background-art';
 import { channelText } from '@/lib/studio/channel-overlay';
 import { channelPosterLayout, notesPosterSlideLayout, scripturePosterLayout, lyricsPosterLayout } from '@/lib/studio/channel-poster-layout';
+import { POSTER_SCALE } from '@/lib/studio/poster-scale';
 import { textCss } from '@/lib/studio/text-style';
 import { presentationFrame } from '@/lib/presentation-slide';
 import type { Item } from '@/types';
@@ -28,6 +30,8 @@ const layout = computed(() => {
     props.overlay ? layer.fontSize : ({ sm: 42, md: 54, lg: 68, xl: 82, '2xl': 100 })[item.typography?.size ?? 'lg'],
     props.overlay ? layer.fontWeight : item.typography?.weight ?? 500, props.overlay ? layer : {});
 });
+const posterScale = inject(POSTER_SCALE, null);
+const small = computed(() => !!posterScale && props.layer.width * 19.2 * posterScale.value * window.devicePixelRatio <= SMALL_BACKGROUND);
 const visual = computed(() => ['image', 'video'].includes(props.item.type));
 const background = computed(() => props.item.background);
 const image = computed(() => {
@@ -41,7 +45,7 @@ const height = computed(() => frame.value.height);
 const scale = computed(() => props.overlay ? 1 : props.layer.width * 19.2 / frame.value.width);
 const align = computed(() => props.overlay ? props.layer.align : props.item.typography?.align ?? 'center');
 const backgroundStyle = computed(() => props.overlay ? {} : {
-  background: background.value?.kind === 'gradient' ? background.value.gradient : background.value?.color ?? '#121820',
+  background: background.value?.kind === 'gradient' ? backgroundCss(background.value.gradient, small.value) : background.value?.color ?? '#121820',
   color: props.item.color ?? '#ffffff',
 });
 const textClip = computed(() => {

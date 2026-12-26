@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
+import { backgroundCss, SMALL_BACKGROUND } from '@/lib/background-art';
 import { observePosterWidth, POSTER_SCALE, POSTER_WIDTH } from '@/lib/studio/poster-scale';
 import { sampleAnimation } from '@/lib/studio/animation';
 import { ensureScenePosterMedia, scenePosterMedia } from '@/lib/studio/scene-poster-media';
@@ -27,6 +28,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => unobserve?.());
 provide(POSTER_SCALE, scale);
+const background = computed(() => backgroundCss(props.scene.backgroundGradient, scale.value * POSTER_WIDTH * window.devicePixelRatio <= SMALL_BACKGROUND) ?? props.scene.background);
 // The immediate poster watcher evaluates layers (and timerId) during setup.
 const content = useContentStore();
 const layers = computed(() => props.scene.layers.filter(layer => {
@@ -70,7 +72,7 @@ function styleFor(layer: SceneLayer) {
 }
 </script>
 <template>
-  <div ref="root" class="scene-poster" :style="{ backgroundColor: scene.background, backgroundImage: scene.backgroundGradient || undefined }" aria-hidden="true">
+  <div ref="root" class="scene-poster" :style="{ background }" aria-hidden="true">
    <div class="scene-poster-stage" :style="{ transform: `scale(${scale})` }">
     <div v-for="layer in layers" :key="layer.id" class="poster-layer" :data-layer-id="layer.id" :style="styleFor(layer)">
       <div class="layer-fill" :style="{ background: layer.background, backgroundImage: layer.backgroundGradient || undefined, opacity: layer.fillOpacity ?? 1 }">

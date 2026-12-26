@@ -1,5 +1,6 @@
 import type { Channel, ChannelKind } from '@/types';
 import type { SceneLayer, StudioScene, StudioSource } from '../../../../shared/production';
+import { backgroundPresets } from '../background-presets';
 import { shortId } from '../ids';
 import { lyricsPreset } from './lyrics-design';
 import { scripturePreset } from './scripture-design';
@@ -84,37 +85,22 @@ export interface SlotResolver {
   bind: (slotKey: string, fallbackName: string, patch: Partial<SceneLayer>, placeholderLabel?: string) => SceneLayer;
 }
 
-// Curated gradients copied from background-presets.ts so built-in template scenes
-// pass ProductionSchema's isBackgroundGradient validator offline without media files.
+/** A built-in background by name, so templates and the picker never drift apart. */
+function builtIn(name: string) {
+  const preset = backgroundPresets.find(item => item.name === name)!;
+  return { color: preset.color, gradient: preset.gradient ?? null };
+}
 const BG = {
-  black: { color: '#101113', gradient: null },
-  obsidian: {
-    color: '#1c2026',
-    gradient: 'linear-gradient(125deg, #111519 0%, #282d35 24%, #3b414a 25%, #212731 27%, #191e27 48%, #30343b 49%, #1c222a 51%, #141920 77%, #282d34 100%)',
-  },
-  midnight: { color: '#172438', gradient: 'linear-gradient(135deg, #182b45 0%, #0b111e 100%)' },
-  nocturne: {
-    color: '#151629',
-    gradient: 'linear-gradient(115deg, #121c30 0%, #29213c 30%, #382743 46%, #201b30 65%, #0f1825 100%)',
-  },
-  aurora: {
-    color: '#09221c',
-    gradient: 'linear-gradient(35deg, #0c211e 0%, #234c40 22%, #376b58 38%, #17392f 54%, #0c211e 78%, #19332e 100%)',
-  },
-  editorial: {
-    color: '#242820',
-    gradient: 'linear-gradient(125deg, #30362a 0%, #252a22 34%, #20241e 34%, #171c18 100%)',
-  },
-  ember: {
-    color: '#201c1a',
-    gradient: 'linear-gradient(145deg, #73371f 0%, #4b2c21 24%, #241e1c 58%, #181717 100%)',
-  },
-  verdant: {
-    color: '#123a2b',
-    gradient: 'linear-gradient(125deg, #34442b 0%, #173c2c 22%, #123125 66%, #34422b 100%)',
-  },
-  slate: { color: '#161b22', gradient: null },
-} as const;
+  black: builtIn('Black'),
+  obsidian: builtIn('Obsidian'),
+  midnight: builtIn('Midnight'),
+  slate: builtIn('Slate'),
+  aurora: builtIn('Aurora'),
+  veil: builtIn('Veil'),
+  afterglow: builtIn('Afterglow'),
+  verde: builtIn('Verde'),
+  candlelight: builtIn('Candlelight'),
+};
 
 function baseLayer(patch: Partial<SceneLayer>): SceneLayer {
   return {
@@ -383,8 +369,8 @@ export const SCENE_TEMPLATES: readonly SceneTemplate[] = [
     category: 'split',
     description: 'Masked portrait camera on the left paired with live Sermon Notes on the right.',
     tags: ['split', 'portrait', 'camera', 'notes', 'sermon', 'teaching'],
-    background: BG.editorial.color,
-    backgroundGradient: BG.editorial.gradient,
+    background: BG.verde.color,
+    backgroundGradient: BG.verde.gradient,
     slots: [
       { key: 'camera', label: 'Camera', role: 'camera' },
       { key: 'notes', label: 'Notes', role: 'notes' },
@@ -514,8 +500,8 @@ export const SCENE_TEMPLATES: readonly SceneTemplate[] = [
     category: 'pip',
     description: 'Generous Scripture reading area paired with a compact portrait speaker card on the right.',
     tags: ['pip', 'scripture', 'camera', 'bible', 'preaching'],
-    background: BG.nocturne.color,
-    backgroundGradient: BG.nocturne.gradient,
+    background: BG.veil.color,
+    backgroundGradient: BG.veil.gradient,
     slots: [
       { key: 'scripture', label: 'Scripture', role: 'scripture' },
       { key: 'camera', label: 'Speaker camera', role: 'camera' },
@@ -586,8 +572,8 @@ export const SCENE_TEMPLATES: readonly SceneTemplate[] = [
     id: 'worship-fullscreen',
     name: 'Full-Screen Worship Lyrics',
     category: 'worship',
-    description: 'Curated Aurora gradient backdrop with large centered lyrics for the whole room.',
-    tags: ['worship', 'lyrics', 'full screen', 'songs', 'gradient'],
+    description: 'Northern lights behind large, centered lyrics for the whole room.',
+    tags: ['worship', 'lyrics', 'full screen', 'songs', 'aurora'],
     background: BG.aurora.color,
     backgroundGradient: BG.aurora.gradient,
     slots: [{ key: 'lyrics', label: 'Lyrics', role: 'lyrics' }],
@@ -609,8 +595,8 @@ export const SCENE_TEMPLATES: readonly SceneTemplate[] = [
     category: 'worship',
     description: 'Masked worship-band camera on the left paired with a dedicated multi-line lyrics column.',
     tags: ['worship', 'lyrics', 'split', 'camera', 'band', 'portrait'],
-    background: BG.nocturne.color,
-    backgroundGradient: BG.nocturne.gradient,
+    background: BG.afterglow.color,
+    backgroundGradient: BG.afterglow.gradient,
     slots: [
       { key: 'camera', label: 'Worship camera', role: 'camera' },
       { key: 'lyrics', label: 'Lyrics', role: 'lyrics' },
@@ -722,10 +708,10 @@ export const SCENE_TEMPLATES: readonly SceneTemplate[] = [
     id: 'service-countdown',
     name: 'Pre-Service Countdown',
     category: 'service',
-    description: 'Warm Ember backdrop with a welcome header, centered countdown timer, and subtitle.',
+    description: 'Candlelight behind a welcome header, centered countdown timer, and subtitle.',
     tags: ['timer', 'countdown', 'pre-service', 'welcome', 'start'],
-    background: BG.ember.color,
-    backgroundGradient: BG.ember.gradient,
+    background: BG.candlelight.color,
+    backgroundGradient: BG.candlelight.gradient,
     slots: [{ key: 'timer', label: 'Countdown timer', role: 'timer' }],
     zones: [
       { id: 'hdr', x: 16, y: 20, width: 68, height: 10, role: 'text', label: 'Welcome Label', variant: 'hero', sampleEyebrow: 'SERVICE BEGINS SOON' },
@@ -880,10 +866,10 @@ export const SCENE_TEMPLATES: readonly SceneTemplate[] = [
     id: 'service-title-card',
     name: 'Welcome / Closing Title Card',
     category: 'service',
-    description: 'Clean editorial title, subtitle, and accent bar over a curated Verdant gradient.',
+    description: 'Clean editorial title, subtitle, and accent bar over green marble.',
     tags: ['welcome', 'closing', 'title', 'card', 'text', 'graphic', 'service'],
-    background: BG.verdant.color,
-    backgroundGradient: BG.verdant.gradient,
+    background: BG.verde.color,
+    backgroundGradient: BG.verde.gradient,
     slots: [],
     zones: [
       { id: 'title', x: 10, y: 22, width: 80, height: 56, role: 'text', label: 'Title Card', variant: 'hero', sampleEyebrow: 'SUNDAY SERVICE', sampleTitle: 'Welcome Home.', sampleMeta: 'We’re glad you’re here today.' },

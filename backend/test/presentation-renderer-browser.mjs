@@ -123,7 +123,9 @@ try {
       paused: presentationElapsed({ elapsedMs: 60000, receivedAt: 10 }, 120000, false, 50000), running: presentationElapsed({ elapsedMs: 60000, receivedAt: 10 }, 120000, true, 1010) };
   });
   // The preview's CSS gradients and the Program canvas must agree on angle,
-  // non-uniform stops, named/rgb colours and translucent stops as well.
+  // non-uniform stops, named/rgb colours and translucent stops as well. This
+  // page has no station, so built-in backgrounds show the gradient that stands
+  // in for their picture; background-art-browser.mjs checks the pictures.
   const builtInGradients = await page.evaluate(() => window.PresentationTest.backgroundPresets.flatMap(preset => preset.gradient ? [preset.gradient] : []));
   for (const css of ['linear-gradient(135deg, #142536 0%, #653412 35%, #dca533 100%)', 'linear-gradient(to top right, rgb(12, 40, 80) 10%, #fe9854 80%)', 'linear-gradient(90deg, rgba(40,120,200,.5), #304050)', ...builtInGradients]) {
     await page.evaluate(css => {

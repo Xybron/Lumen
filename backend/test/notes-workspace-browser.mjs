@@ -123,18 +123,18 @@ try {
   await until(async()=>(await note()).draft.body==='PRIVATE rough thought that must not go live.','draft automatically persisted');
   assert.equal((await series())[0].body,'','Live preview and automatic draft save do not publish the text');
   await dialog().getByRole('button',{name:'Use Emerald theme',exact:true}).click();
-  await until(async()=>(await note()).draft.background?.color==='#064e3b','inline appearance autosaved privately');
-  assert.notEqual((await series())[0].background?.color,'#064e3b');
+  await until(async()=>(await note()).draft.background?.color==='#073426','inline appearance autosaved privately');
+  assert.notEqual((await series())[0].background?.color,'#073426');
   await dialog().getByRole('button',{name:'Slide backgrounds',exact:true}).click();
   const backgrounds=page.getByRole('dialog',{name:'Slide backgrounds',exact:true});
-  await backgrounds.getByRole('button',{name:'Apply Verdant background',exact:true}).waitFor();
-  assert.equal(await backgrounds.getByRole('button',{name:/^Apply .* background$/}).count(),28,'16 creative, 6 gradient and 6 essential backgrounds');
-  for(const name of ['Verdant','Aurora','Ember','Prism','Editorial']) {
+  await backgrounds.getByRole('button',{name:'Apply Verde background',exact:true}).waitFor();
+  assert.equal(await backgrounds.getByRole('button',{name:/^Apply .* background$/}).count(),30,'five groups of six backgrounds');
+  for(const name of ['Verde','Aurora','Candlelight','Prism','Slate']) {
     await backgrounds.getByRole('button',{name:`Apply ${name} background`,exact:true}).click();
     await until(()=>backgrounds.getByRole('button',{name:`Apply ${name} background`,exact:true}).getAttribute('aria-pressed').then(value=>value==='true'),'background selection updates');
-    const chosen=await backgrounds.getByRole('button',{name:`Apply ${name} background`,exact:true}).locator('.background-preset-sample').evaluate(el=>el.style.background);
+    const chosen=await backgrounds.getByRole('button',{name:`Apply ${name} background`,exact:true}).locator('.background-preset-sample>span').evaluate(el=>el.style.background);
     assert.notEqual(chosen,'');
-    await until(async()=>{const saved=(await note()).draft.background?.gradient;return !!saved&&await page.evaluate(({saved,chosen})=>{const sample=document.createElement('div');sample.style.background=saved;return sample.style.background===chosen;},{saved,chosen});},`${name} background saves privately`);
+    await until(async()=>{const saved=(await note()).draft.background?.gradient;return !!saved&&await page.evaluate(({saved,chosen})=>{const sample=document.createElement('div');sample.style.background=saved;return chosen.startsWith('url(')&&chosen.endsWith(sample.style.background);},{saved,chosen});},`${name} background saves privately`);
     assert.equal((await series())[0].body,'','Browsing backgrounds never publishes the draft');
   }
   await backgrounds.getByRole('button',{name:'Apply Aurora background',exact:true}).click();
@@ -156,7 +156,7 @@ try {
   await openNote('A message of hope');
   assert.match(await dialog().getByRole('button',{name:'Slide backgrounds',exact:true}).innerText(),/Aurora/,'A creative background survives reopening');
   await dialog().getByRole('button',{name:'Use Emerald theme',exact:true}).click();
-  await until(async()=>(await note()).draft.background?.color==='#064e3b','classic background still works after browsing');
+  await until(async()=>(await note()).draft.background?.color==='#073426','classic background still works after browsing');
   await page.screenshot({path:path.join(artifacts,'notes-appearance-inspector.png')});
   await closeNote();
   // Seed private speech through its durable store. These phrases are fixtures,
@@ -635,7 +635,7 @@ try {
   const published=await series(),firstIds=published.map(item=>item.id);
   assert.equal(firstIds[0],created.id);assert.notEqual(firstIds[1],created.id);
   assert.deepEqual(published.map(item=>item.body),[selected,'Care for the people around you.']);
-  assert(published.every(item=>item.groupId===created.groupId&&item.layout==='statement'&&item.background.color==='#064e3b'),'Generated slides stay in their note’s group with its applied design');
+  assert(published.every(item=>item.groupId===created.groupId&&item.layout==='statement'&&item.background.color==='#073426'),'Generated slides stay in their note’s group with its applied design');
   assert.doesNotMatch(JSON.stringify(await content()),/PRIVATE|Uncertain private/,'Only explicitly applied text enters presentation content');
   assert.equal(await update().isDisabled(),true,'An acknowledged unchanged draft does not keep offering another update');
   // Hold a draft write while the operator presses Update, then continues typing.

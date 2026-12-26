@@ -1,44 +1,53 @@
 import type { Background } from '@/types';
 
+export const BACKGROUND_GROUPS = ['Light', 'Flow', 'Glass', 'Places', 'Essentials'] as const;
 export interface BackgroundPreset {
   name: string;
-  group: 'Creative' | 'Gradients' | 'Essentials';
+  group: typeof BACKGROUND_GROUPS[number];
   color: string;
   gradient?: string;
+  /** Its picture in public/backgrounds. See background-art.ts. */
+  art?: string;
 }
 
-// Use the linear-gradient vocabulary shared by CSS previews and the Program
-// canvas. Keep the reading area dark, and store the complete style in the draft
-// so built-in backgrounds also travel in exported presentations, without files.
+// A background is saved as its gradient, never as a file. The gradient finds
+// the picture, and stands in for it until it has loaded, in older versions of
+// Lumen and on the phone remote. So never change one that has shipped: scenes
+// saved with it would lose their picture. Use the linear-gradient vocabulary in
+// shared/backgrounds.js, and keep the reading area dark enough for white text.
+// The pictures are drawn by scripts/render-backgrounds.mjs.
 export const backgroundPresets: readonly BackgroundPreset[] = [
-  { name: 'Verdant', group: 'Creative', color: '#123a2b', gradient: 'linear-gradient(125deg, #34442b 0%, #173c2c 22%, #123125 66%, #34422b 100%)' },
-  { name: 'Aurora', group: 'Creative', color: '#09221c', gradient: 'linear-gradient(35deg, #0c211e 0%, #234c40 22%, #376b58 38%, #17392f 54%, #0c211e 78%, #19332e 100%)' },
-  { name: 'Ember', group: 'Creative', color: '#201c1a', gradient: 'linear-gradient(145deg, #73371f 0%, #4b2c21 24%, #241e1c 58%, #181717 100%)' },
-  { name: 'Prism', group: 'Creative', color: '#171d2e', gradient: 'linear-gradient(125deg, #152535 0%, #1d3040 26%, #2b3c4b 26%, #1b293d 43%, #282238 43%, #342842 66%, #202431 66%, #121b27 100%)' },
-  { name: 'Nocturne', group: 'Creative', color: '#151629', gradient: 'linear-gradient(115deg, #121c30 0%, #29213c 30%, #382743 46%, #201b30 65%, #0f1825 100%)' },
-  { name: 'Editorial', group: 'Creative', color: '#242820', gradient: 'linear-gradient(125deg, #30362a 0%, #252a22 34%, #20241e 34%, #171c18 100%)' },
-  { name: 'Iridescence', group: 'Creative', color: '#182434', gradient: 'linear-gradient(118deg, #0c1726 0%, #254653 17%, #3e4262 30%, #243044 42%, #162332 62%, #344a47 82%, #151e2e 100%)' },
-  { name: 'Stained Glass', group: 'Creative', color: '#17212d', gradient: 'linear-gradient(128deg, #122e34 0%, #28505a 19%, #152836 19%, #203e50 35%, #172131 35%, #201d30 64%, #49364d 64%, #302439 82%, #161d2a 82%, #1d2e3a 100%)' },
-  { name: 'Gilded', group: 'Creative', color: '#24211d', gradient: 'linear-gradient(132deg, #191b1c 0%, #403b2b 16%, #675a39 23%, #39352a 31%, #1b2020 44%, #1a1d1e 73%, #3f392b 90%, #24231f 100%)' },
-  { name: 'Sapphire', group: 'Creative', color: '#13243c', gradient: 'linear-gradient(145deg, #0c1427 0%, #1d3658 22%, #335473 22%, #203b5b 28%, #13243d 28%, #162945 62%, #254762 62%, #193147 78%, #0e192d 100%)' },
-  { name: 'Velvet', group: 'Creative', color: '#2b1b30', gradient: 'linear-gradient(105deg, #1c1928 0%, #472d43 18%, #32233b 30%, #211c2e 49%, #36243c 67%, #57334a 82%, #241b2d 100%)' },
-  { name: 'Forest Light', group: 'Creative', color: '#172b26', gradient: 'linear-gradient(120deg, #0d201f 0%, #2a4938 19%, #46543b 26%, #233b2d 37%, #142824 54%, #1c3530 76%, #34483a 91%, #132521 100%)' },
-  { name: 'Canyon', group: 'Creative', color: '#322328', gradient: 'linear-gradient(155deg, #61402f 0%, #4a3230 22%, #332731 22%, #47303c 43%, #282432 43%, #302737 68%, #1d2230 68%, #141c27 100%)' },
-  { name: 'Polar Ribbon', group: 'Creative', color: '#152b36', gradient: 'linear-gradient(32deg, #101c2d 0%, #192b40 24%, #2b4b59 34%, #416263 40%, #294955 47%, #162b3e 58%, #1e3146 81%, #14202f 100%)' },
-  { name: 'Obsidian', group: 'Creative', color: '#1c2026', gradient: 'linear-gradient(125deg, #111519 0%, #282d35 24%, #3b414a 25%, #212731 27%, #191e27 48%, #30343b 49%, #1c222a 51%, #141920 77%, #282d34 100%)' },
-  { name: 'Rose Quartz', group: 'Creative', color: '#312632', gradient: 'linear-gradient(138deg, #2e2737 0%, #59414d 21%, #6b4e56 28%, #43313f 36%, #292331 54%, #343242 73%, #4c414b 85%, #221f2e 100%)' },
-  { name: 'Ocean', group: 'Gradients', color: '#123541', gradient: 'linear-gradient(135deg, #164653 0%, #102834 55%, #0b1826 100%)' },
-  { name: 'Dusk', group: 'Gradients', color: '#352137', gradient: 'linear-gradient(135deg, #553149 0%, #32243d 48%, #171b2e 100%)' },
-  { name: 'Copper', group: 'Gradients', color: '#432e24', gradient: 'linear-gradient(135deg, #61412b 0%, #382b24 45%, #1d1b1c 100%)' },
-  { name: 'Indigo', group: 'Gradients', color: '#252f54', gradient: 'linear-gradient(145deg, #35446b 0%, #24284c 48%, #14172a 100%)' },
-  { name: 'Moss', group: 'Gradients', color: '#273a2e', gradient: 'linear-gradient(135deg, #40513a 0%, #26372b 45%, #131f1c 100%)' },
-  { name: 'Rosewood', group: 'Gradients', color: '#462a35', gradient: 'linear-gradient(135deg, #653b43 0%, #3e2836 48%, #211b29 100%)' },
-  // Preserve the original definitions so saved drafts still match their names.
-  { name: 'Midnight', group: 'Essentials', color: '#172438', gradient: 'linear-gradient(135deg, #182b45 0%, #0b111e 100%)' },
-  { name: 'Royal', group: 'Essentials', color: '#312e81', gradient: 'linear-gradient(135deg, #37306b 0%, #161428 100%)' },
-  { name: 'Emerald', group: 'Essentials', color: '#064e3b' },
-  { name: 'Burgundy', group: 'Essentials', color: '#5b213d', gradient: 'linear-gradient(135deg, #64233e 0%, #25141e 100%)' },
-  { name: 'Slate', group: 'Essentials', color: '#29313c' },
+  { name: 'Aurora', group: 'Light', art: 'aurora', color: '#0b2d33', gradient: 'linear-gradient(0deg, #000007 0%, #1d5f54 25%, #0a4a48 50%, #070a24 75%, #030512 100%)' },
+  { name: 'First Light', group: 'Light', art: 'first-light', color: '#25174a', gradient: 'linear-gradient(175deg, #020414 0%, #080725 25%, #0a0e44 50%, #603191 75%, #412822 100%)' },
+  { name: 'Halo', group: 'Light', art: 'halo', color: '#171b4b', gradient: 'linear-gradient(155deg, #000035 0%, #283e7d 25%, #010417 50%, #332675 75%, #070031 100%)' },
+  { name: 'Sunbeam', group: 'Light', art: 'sunbeam', color: '#3b1e10', gradient: 'linear-gradient(155deg, #aa713f 0%, #5c3317 25%, #281209 50%, #2a120e 75%, #240c12 100%)' },
+  { name: 'Candlelight', group: 'Light', art: 'candlelight', color: '#2f1509', gradient: 'linear-gradient(0deg, #7a3e19 0%, #58260d 25%, #200b06 50%, #060103 75%, #060303 100%)' },
+  { name: 'Cosmos', group: 'Light', art: 'cosmos', color: '#151228', gradient: 'linear-gradient(160deg, #050a16 0%, #060612 25%, #291f3d 50%, #0a0e23 75%, #080b21 100%)' },
+  { name: 'Veil', group: 'Flow', art: 'veil', color: '#221a52', gradient: 'linear-gradient(10deg, #0b031e 0%, #102257 25%, #412c83 50%, #1e062e 75%, #00020b 100%)' },
+  { name: 'Silk', group: 'Flow', art: 'silk', color: '#4a0f17', gradient: 'linear-gradient(125deg, #000000 0%, #7a222a 25%, #450c16 50%, #32070e 75%, #50040f 100%)' },
+  { name: 'Tide', group: 'Flow', art: 'tide', color: '#0a3857', gradient: 'linear-gradient(160deg, #05131a 0%, #10516f 25%, #07324e 50%, #07345c 75%, #051b33 100%)' },
+  { name: 'Obsidian', group: 'Flow', art: 'obsidian', color: '#13171e', gradient: 'linear-gradient(165deg, #000000 0%, #262c36 25%, #0a0d13 50%, #0f1117 75%, #2e3745 100%)' },
+  { name: 'Afterglow', group: 'Flow', art: 'afterglow', color: '#4a1f3e', gradient: 'linear-gradient(155deg, #1d1453 0%, #0f0b2e 25%, #2b0f43 50%, #aa4844 75%, #c14330 100%)' },
+  { name: 'Verde', group: 'Flow', art: 'verde', color: '#133a2d', gradient: 'linear-gradient(70deg, #143d2f 0%, #1e4739 25%, #0b291f 50%, #103e2f 75%, #184133 100%)' },
+  { name: 'Fluted', group: 'Glass', art: 'fluted', color: '#532142', gradient: 'linear-gradient(125deg, #122360 0%, #28125a 25%, #281331 50%, #b53e3c 75%, #913030 100%)' },
+  { name: 'Lagoon', group: 'Glass', art: 'lagoon', color: '#09364c', gradient: 'linear-gradient(130deg, #108181 0%, #166c7f 25%, #020409 50%, #06365d 75%, #063b89 100%)' },
+  { name: 'Rose Window', group: 'Glass', art: 'rose-window', color: '#1d173b', gradient: 'linear-gradient(50deg, #10081b 0%, #050722 25%, #160e2f 50%, #30255f 75%, #7a6f83 100%)' },
+  { name: 'Refract', group: 'Glass', art: 'refract', color: '#142209', gradient: 'linear-gradient(130deg, #030503 0%, #050705 25%, #091108 50%, #2d4d0c 75%, #406113 100%)' },
+  { name: 'Orb', group: 'Glass', art: 'orb', color: '#241232', gradient: 'linear-gradient(135deg, #0a1557 0%, #0c0d35 25%, #0e0729 50%, #6b2836 75%, #00002c 100%)' },
+  { name: 'Prism', group: 'Glass', art: 'prism', color: '#28222c', gradient: 'linear-gradient(140deg, #161922 0%, #18181d 25%, #160911 50%, #5d5a65 75%, #000031 100%)' },
+  { name: 'Window Light', group: 'Places', art: 'window-light', color: '#3c1e0f', gradient: 'linear-gradient(80deg, #0f0706 0%, #170a07 25%, #2c130a 50%, #834620 75%, #3d1f0e 100%)' },
+  { name: 'Palm Shade', group: 'Places', art: 'palm-shade', color: '#1d3525', gradient: 'linear-gradient(145deg, #4d7a56 0%, #375b40 25%, #162b1f 50%, #0b1a13 75%, #030b09 100%)' },
+  { name: 'Arches', group: 'Places', art: 'arches', color: '#2b1229', gradient: 'linear-gradient(130deg, #451f30 0%, #4a2133 25%, #1e0d28 50%, #1a0920 75%, #2d0e26 100%)' },
+  { name: 'Canyon', group: 'Places', art: 'canyon', color: '#37160d', gradient: 'linear-gradient(110deg, #a14e28 0%, #3a160d 25%, #140706 50%, #35140b 75%, #5d2513 100%)' },
+  { name: 'Ridges', group: 'Places', art: 'ridges', color: '#2b2a47', gradient: 'linear-gradient(0deg, #060e1d 0%, #1a284f 25%, #5c475e 50%, #343053 75%, #00041e 100%)' },
+  { name: 'Dunes', group: 'Places', art: 'dunes', color: '#502922', gradient: 'linear-gradient(40deg, #b06631 0%, #90502e 25%, #33191b 50%, #381620 75%, #070418 100%)' },
+  // Midnight, Royal and Burgundy keep the gradients they always had, so notes
+  // and slides already on them take the new picture of the same name.
+  { name: 'Midnight', group: 'Essentials', art: 'midnight', color: '#172438', gradient: 'linear-gradient(135deg, #182b45 0%, #0b111e 100%)' },
+  { name: 'Royal', group: 'Essentials', art: 'royal', color: '#312e81', gradient: 'linear-gradient(135deg, #37306b 0%, #161428 100%)' },
+  { name: 'Emerald', group: 'Essentials', art: 'emerald', color: '#073426', gradient: 'linear-gradient(155deg, #137b59 0%, #0b523c 25%, #05291e 50%, #042118 75%, #01100a 100%)' },
+  { name: 'Burgundy', group: 'Essentials', art: 'burgundy', color: '#5b213d', gradient: 'linear-gradient(135deg, #64233e 0%, #25141e 100%)' },
+  { name: 'Slate', group: 'Essentials', art: 'slate', color: '#1f252d', gradient: 'linear-gradient(155deg, #4c596a 0%, #323b47 25%, #181d24 50%, #13171d 75%, #070a0e 100%)' },
   { name: 'Black', group: 'Essentials', color: '#101113' },
 ];
 
