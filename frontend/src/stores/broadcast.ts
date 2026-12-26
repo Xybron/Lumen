@@ -11,8 +11,7 @@ export const useBroadcastStore = defineStore('broadcast', () => {
   const identity = useIdentityStore(), open = ref(false), snapshot = shallowRef<BroadcastSnapshot | null>(null), error = ref(''), loading = ref(false), busy = ref('');
   const canOperate = computed(() => identity.ready && identity.isAuthenticated && identity.can('*', 'author'));
   const active = computed(() => busy.value === 'start' || !!snapshot.value?.session && ['starting', 'live', 'stopping'].includes(snapshot.value.session.state));
-  const internetRequired = computed(() => !!snapshot.value?.config.destinations.some(destination => destination.enabled)
-    || !!snapshot.value?.config.watch.enabled && snapshot.value.mode !== 'local-watch');
+  const internetRequired = computed(() => !!snapshot.value?.config.destinations.some(destination => destination.enabled));
   const offlineBlocked = computed(() => connectivity.internetUnavailable && internetRequired.value);
   const observedActiveId = ref<string | null>(null), unreachable = ref(false), dismissed = ref('');
   const restored = shallowRef<BroadcastNotice | null>(null);
@@ -42,9 +41,8 @@ export const useBroadcastStore = defineStore('broadcast', () => {
   }
   async function run(name: string, action: (signal: AbortSignal) => Promise<BroadcastSnapshot>) {
     if (!canOperate.value || busy.value) return false;
-    if (connectivity.internetUnavailable && (name === 'start' && internetRequired.value
-      || name.startsWith('retry:') && (name !== 'retry:watch' || snapshot.value?.mode !== 'local-watch'))) {
-      error.value = 'Internet is unavailable. Turn off online destinations to use local Watch, or record on this station.';
+    if (connectivity.internetUnavailable && (name === 'start' && internetRequired.value || name.startsWith('retry:'))) {
+      error.value = 'Internet is unavailable. You can still record on this station.';
       return false;
     }
     const token = generation, controller = new AbortController(); mutation = controller; busy.value = name; error.value = ''; clearTimer(); read?.abort(); readSequence++;
@@ -70,7 +68,7 @@ export const useBroadcastStore = defineStore('broadcast', () => {
     save: (config: BroadcastConfigInput) => identity.me?.isAdmin ? run('save', signal => broadcastApi.configure(config, signal)) : Promise.resolve(false),
     start: (record: boolean, title?: string) => run('start', signal => broadcastApi.start(record, title, signal)),
     stop: (stopRecording: boolean) => run('stop', signal => broadcastApi.stop(stopRecording, signal)),
-    retry: (id: BroadcastDestinationId | 'watch') => run(`retry:${id}`, signal => broadcastApi.retry(id, signal)),
-    stopDestination: (id: BroadcastDestinationId | 'watch') => run(`stop:${id}`, signal => broadcastApi.stopDestination(id, signal)),
+    retry: (id: BroadcastDestinationId) => run(`retry:${id}`, signal => broadcastApi.retry(id, signal)),
+    stopDestination: (id: BroadcastDestinationId) => run(`stop:${id}`, signal => broadcastApi.stopDestination(id, signal)),
   };
 });

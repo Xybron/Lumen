@@ -20,16 +20,15 @@ const props = defineProps<{ outputs: StudioOutput[]; scenes: StudioScene[]; pend
 const emit = defineEmits<{ add: []; rename: [id: string, name: string]; route: [id: string, sceneId: string | null]; blank: [id: string, blanked: boolean]; audio: [id: string]; hold: [id: string, held: boolean]; refresh: [id: string]; remove: [id: string] }>();
 interface DeliveryLink { outputId: string; url: string | null; localUrl: string | null; networkUrl: string | null; viewers: number }
 interface DeliveryStatus { running: boolean; host: string; port: number; interfaces: { address: string; label: string }[]; links: DeliveryLink[]; maxViewers: number; perLinkLimit: number }
-interface ExternalStatus { configured: boolean; verified: boolean; url: string | null; message: string; status?: string }
 const nativeDisplays = desktopDisplays();
 const studio = useStudioStore(), outputsUi = useOutputsStore(), identity = useIdentityStore();
 const operator = identity.me?.id;
 const canAct = () => !disposed && !!operator && identity.me?.id === operator && props.canOperate && identity.can('*', 'author');
 const root = ref<HTMLElement | null>(null);
 const { confirmAction } = useConfirmation();
-const open = ref(false), outputId = ref('program'), tab = ref<'display' | 'computer' | 'network' | 'external'>('computer');
-const delivery = ref<DeliveryStatus | null>(null), external = ref<ExternalStatus | null>(null), error = ref(''), busy = ref(false), copied = ref(false);
-const linkSound = ref(false), shareArea = ref<'computer' | 'network' | 'external'>('computer');
+const open = ref(false), outputId = ref('program'), tab = ref<'display' | 'computer' | 'network'>('computer');
+const delivery = ref<DeliveryStatus | null>(null), error = ref(''), busy = ref(false), copied = ref(false);
+const linkSound = ref(false), shareArea = ref<'computer' | 'network'>('computer');
 const setupId = useId();
 const manualWindows = ref(new Set<string>((() => {
   try { const saved = JSON.parse(localStorage.getItem('lumen.output.windows') || '[]'); return Array.isArray(saved) ? saved.filter(id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(id)) : []; }
@@ -51,7 +50,7 @@ const output = computed(() => props.outputs.find(item => item.id === outputId.va
 const name = computed(() => outputId.value === 'program' ? 'Program' : output.value?.name || 'Output');
 const link = computed(() => delivery.value?.links.find(item => item.outputId === outputId.value));
 const shareUrl = computed(() => {
-  const value = tab.value === 'external' ? external.value?.url : tab.value === 'network' ? link.value?.networkUrl : link.value?.localUrl || link.value?.url;
+  const value = tab.value === 'network' ? link.value?.networkUrl : link.value?.localUrl || link.value?.url;
   if (!value || !linkSound.value) return value;
   const url = new URL(value), fragment = new URLSearchParams(url.hash.slice(1)); fragment.set('audio', '1'); url.hash = fragment.toString(); return url.href;
 });
@@ -98,9 +97,8 @@ async function setup(id: string, area: typeof tab.value) {
   await action(async () => {
     if (area === 'display') { if (nativeDisplays) await findDisplays(); }
     else {
-      const [nextDelivery, nextExternal] = await Promise.all([studioRequest<DeliveryStatus>('/output-delivery'), studioRequest<ExternalStatus>('/output-delivery/external')]);
-      if (!canAct()) return;
-      delivery.value = nextDelivery; external.value = nextExternal;
+      const next = await studioRequest<DeliveryStatus>('/output-delivery');
+      if (canAct()) delivery.value = next;
     }
   });
   await nextTick();
@@ -188,7 +186,6 @@ async function revoke() {
   if (!await confirmAction({ title: 'Revoke this output link?', description: 'Current link viewers will disconnect. Creating a new link will give it a different key; your output routing and Main audio will not change.', confirmLabel: 'Revoke link', tone: 'danger' })) return;
   await action(async () => { delivery.value = await studioRequest(`/output-delivery/links/${encodeURIComponent(outputId.value)}`, { method: 'DELETE' }); outputsUi.changed(); });
 }
-async function verifyExternal() { await action(async () => { external.value = await studioRequest('/output-delivery/external/verify', { method: 'POST', body: '{}' }); }); }
 async function copyLink() {
   if (!canAct()) return;
   const value = shareUrl.value; if (!value) return;
@@ -284,27 +281,20 @@ defineExpose({ setup, reset, focusOutput });
         <h3 class="output-step-heading" tabindex="-1">Share a viewing link</h3><p class="output-section-intro">Let another device or app watch without giving it control.</p>
         <label class="output-setup-field output-share-content">What to share<select aria-label="Shared content" :value="outputId" :disabled="busy" @change="setup(($event.target as HTMLSelectElement).value, tab)"><option value="program">Program · {{ programName || 'Waiting for content' }}</option><option v-for="item in outputs" :key="item.id" :value="item.id">Screen: {{ item.name }}</option></select></label>
           <div class="output-setup-card">
-            <label class="output-setup-field">Share to<select aria-label="Sharing destination" :value="tab" :disabled="busy" @change="selectTab(($event.target as HTMLSelectElement).value as typeof shareArea)"><option value="computer">This computer · OBS or browser</option><option value="network">Local network · another device</option><option value="external">External · Program only</option></select></label>
-            <p class="output-setup-hint">{{ tab === 'computer' ? 'Use this link in OBS or a browser on this computer.' : tab === 'network' ? 'For devices on the same trusted Wi-Fi or Ethernet network.' : 'External sharing always sends Program and Main audio.' }}</p>
-            <template v-if="tab === 'computer' || tab === 'network'">
-              <label v-if="tab === 'network'" class="output-setup-field">Network interface<select :value="delivery?.host || '127.0.0.1'" :disabled="busy || !delivery" @change="network(($event.target as HTMLSelectElement).value)"><option value="127.0.0.1">Off · this computer only</option><option v-for="item in delivery?.interfaces || []" :key="item.address" :value="item.address">{{ item.label }}</option></select></label>
-              <p v-if="tab === 'network' && delivery && !delivery.interfaces.length" class="output-setup-hint" role="status">No network found. Connect Wi-Fi or Ethernet, then reopen setup.</p>
-              <div v-if="!hasPicture || studio.status.state !== 'running'" class="output-engine-readiness"><span>{{ !hasPicture ? 'Choose content in Studio or send it to Program first.' : 'Start the engine to send picture and audio.' }}</span><button v-if="hasPicture" class="s-button engine-control" aria-label="Start engine for outputs" :disabled="busy || studio.engineBusy || studio.status.state === 'starting'" @click="action(startEngine)">{{ studio.status.state === 'starting' ? 'Starting…' : 'Start engine' }}</button></div>
-              <div v-if="shareUrl" class="output-share-field" data-team-private><label :for="'output-link-' + tab">View-only link</label><div><input :id="'output-link-' + tab" :value="shareUrl" readonly spellcheck="false" @focus="($event.target as HTMLInputElement).select()" /><button class="s-button primary" :disabled="busy" @click="copyLink"><Check v-if="copied" :size="14" /><Copy v-else :size="14" />{{ copied ? 'Copied' : 'Copy' }}</button></div></div>
-              <div v-else class="output-primary-action"><span>{{ tab === 'network' && delivery?.host === '127.0.0.1' ? 'Choose a network to enable sharing.' : 'Create a view-only link for this output.' }}</span><button class="s-button primary" :disabled="busy || !delivery || (tab === 'network' && delivery.host === '127.0.0.1')" @click="createLink"><Link2 :size="14" />Create {{ tab === 'network' ? 'network' : 'output' }} link</button></div>
-              <template v-if="shareUrl">
-                <label class="output-sound-choice"><input v-model="linkSound" type="checkbox" :disabled="outputId !== 'program' && !output?.audioEnabled" /><span>Request sound on open<small v-if="outputId !== 'program' && !output?.audioEnabled">Enable this output’s audio first.</small></span></label>
-                <div v-if="link" class="output-link-actions"><span>{{ link.viewers }} viewing</span><button class="output-revoke" :disabled="busy" @click="revoke">Revoke link</button></div>
-              </template>
-            </template>
-            <template v-else>
-              <div class="output-external-state"><ShieldCheck :size="18" /><div><b>{{ external?.verified ? 'Private relay verified' : external?.configured ? 'Check your private relay' : 'Relay setup required' }}</b><p>{{ external?.verified ? 'Send Program using Go Live → Lumen Watch.' : external?.configured ? 'Verify the connection before sharing.' : 'Set up a private relay to share beyond your local network.' }}</p></div><button v-if="external?.configured" class="s-button" :disabled="busy" @click="verifyExternal"><RefreshCw :size="13" />{{ external.verified ? 'Check again' : 'Verify relay' }}</button></div>
-              <div v-if="shareUrl" class="output-share-field" data-team-private><label for="output-external-link">Private Program link</label><div><input id="output-external-link" :value="shareUrl" readonly spellcheck="false" @focus="($event.target as HTMLInputElement).select()" /><button class="s-button primary" :disabled="busy" @click="copyLink"><Check v-if="copied" :size="14" /><Copy v-else :size="14" />{{ copied ? 'Copied' : 'Copy' }}</button></div></div>
-              <label v-if="shareUrl" class="output-sound-choice"><input v-model="linkSound" type="checkbox" />Request sound on open</label>
+            <label class="output-setup-field">Share to<select aria-label="Sharing destination" :value="tab" :disabled="busy" @change="selectTab(($event.target as HTMLSelectElement).value as typeof shareArea)"><option value="computer">This computer · OBS or browser</option><option value="network">Local network · another device</option></select></label>
+            <p class="output-setup-hint">{{ tab === 'computer' ? 'Use this link in OBS or a browser on this computer.' : 'For devices on the same trusted Wi-Fi or Ethernet network.' }}</p>
+            <label v-if="tab === 'network'" class="output-setup-field">Network interface<select :value="delivery?.host || '127.0.0.1'" :disabled="busy || !delivery" @change="network(($event.target as HTMLSelectElement).value)"><option value="127.0.0.1">Off · this computer only</option><option v-for="item in delivery?.interfaces || []" :key="item.address" :value="item.address">{{ item.label }}</option></select></label>
+            <p v-if="tab === 'network' && delivery && !delivery.interfaces.length" class="output-setup-hint" role="status">No network found. Connect Wi-Fi or Ethernet, then reopen setup.</p>
+            <div v-if="!hasPicture || studio.status.state !== 'running'" class="output-engine-readiness"><span>{{ !hasPicture ? 'Choose content in Studio or send it to Program first.' : 'Start the engine to send picture and audio.' }}</span><button v-if="hasPicture" class="s-button engine-control" aria-label="Start engine for outputs" :disabled="busy || studio.engineBusy || studio.status.state === 'starting'" @click="action(startEngine)">{{ studio.status.state === 'starting' ? 'Starting…' : 'Start engine' }}</button></div>
+            <div v-if="shareUrl" class="output-share-field" data-team-private><label :for="'output-link-' + tab">View-only link</label><div><input :id="'output-link-' + tab" :value="shareUrl" readonly spellcheck="false" @focus="($event.target as HTMLInputElement).select()" /><button class="s-button primary" :disabled="busy" @click="copyLink"><Check v-if="copied" :size="14" /><Copy v-else :size="14" />{{ copied ? 'Copied' : 'Copy' }}</button></div></div>
+            <div v-else class="output-primary-action"><span>{{ tab === 'network' && delivery?.host === '127.0.0.1' ? 'Choose a network to enable sharing.' : 'Create a view-only link for this output.' }}</span><button class="s-button primary" :disabled="busy || !delivery || (tab === 'network' && delivery.host === '127.0.0.1')" @click="createLink"><Link2 :size="14" />Create {{ tab === 'network' ? 'network' : 'output' }} link</button></div>
+            <template v-if="shareUrl">
+              <label class="output-sound-choice"><input v-model="linkSound" type="checkbox" :disabled="outputId !== 'program' && !output?.audioEnabled" /><span>Request sound on open<small v-if="outputId !== 'program' && !output?.audioEnabled">Enable this output’s audio first.</small></span></label>
+              <div v-if="link" class="output-link-actions"><span>{{ link.viewers }} viewing</span><button class="output-revoke" :disabled="busy" @click="revoke">Revoke link</button></div>
             </template>
           </div>
           <p v-if="shareUrl" class="output-setup-hint"><ShieldCheck :size="13" />Anyone with this link can view the output.</p>
-          <details :key="tab" class="output-details"><summary>{{ tab === 'external' ? 'Relay details' : 'Sharing details' }}</summary><template v-if="tab === 'external'"><p>{{ external?.message || 'Configure your private HTTPS output relay first. Nothing is published automatically.' }}</p><p>External links use Program, including when opened from a pinned screen. Enable Lumen Watch in Go Live to start sending. Rotate the relay’s viewer key to revoke access.</p></template><template v-else><p>This link shows only the output. Viewers cannot control the station. Up to {{ delivery?.perLinkLimit || '—' }} viewers can use each link; revoking it disconnects them.</p><p>Playback starts muted unless sound is requested. The browser may still require a click to play sound. Output mute controls remain in effect.</p><p v-if="tab === 'network'">Use a trusted network. Keep the station private; do not forward the sharing port to the internet.</p></template></details>
+          <details :key="tab" class="output-details"><summary>Sharing details</summary><p>This link shows only the output. Viewers cannot control the station. Up to {{ delivery?.perLinkLimit || '—' }} viewers can use each link; revoking it disconnects them.</p><p>Playback starts muted unless sound is requested. The browser may still require a click to play sound. Output mute controls remain in effect.</p><p v-if="tab === 'network'">Use a trusted network. Keep the station private; do not forward the sharing port to the internet.</p></details>
 
       </section>
     </div>
@@ -366,10 +356,10 @@ defineExpose({ setup, reset, focusOutput });
 .output-engine-readiness{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border-radius:7px;background:var(--surface-2);font-size:12px;color:var(--text-muted);line-height:1.5}.output-engine-readiness .s-button{flex-shrink:0}
 .output-share-workspace{display:flex;flex-direction:column;gap:16px}.output-share-workspace>.output-step-heading{font-size:16px;font-weight:550}.output-section-intro{font-size:12px;line-height:1.6;color:var(--text-muted);margin-top:-10px}.output-share-content{margin-bottom:2px}
 .output-setup-hint{font-size:11px;color:var(--text-muted);line-height:1.6;display:flex;align-items:flex-start;gap:6px}.output-setup-hint svg{flex-shrink:0;margin-top:2px}.output-sound-choice{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-primary)}.output-sound-choice input{accent-color:var(--accent)}.output-sound-choice small{display:block;margin-top:3px;color:var(--text-muted);font-size:11px}.output-link-actions{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--text-muted)}.output-revoke{padding:4px 0;text-decoration:underline;text-underline-offset:3px}
-.output-details{font-size:11px;color:var(--text-muted);line-height:1.6}.output-details summary{cursor:pointer;list-style-position:inside;width:fit-content;padding:4px 0;color:var(--text-primary)}.output-details p{margin-top:9px;max-width:65ch}.output-external-state{display:flex;gap:10px;align-items:flex-start;color:var(--text-muted);padding:12px;background:var(--surface-2);border-radius:7px}.output-external-state>svg{flex-shrink:0;margin-top:2px}.output-external-state>div{flex:1;min-width:0}.output-external-state b{font-size:12px;color:var(--text-primary);font-weight:550}.output-external-state p{font-size:11px;line-height:1.6;margin-top:4px}
+.output-details{font-size:11px;color:var(--text-muted);line-height:1.6}.output-details summary{cursor:pointer;list-style-position:inside;width:fit-content;padding:4px 0;color:var(--text-primary)}.output-details p{margin-top:9px;max-width:65ch}
 .output-footer{flex-shrink:0;display:flex;flex-direction:column;gap:10px;padding:14px 24px;border-top:1px solid var(--border-hair);background:rgba(255,255,255,.018)}.output-overview-notice{margin-top:12px}.output-restore:disabled{opacity:.45}
 .shared-output-content :is(button,input,select,summary):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-@media(max-width:620px){.output-tabs-bar{padding:0 18px 14px}.output-footer{padding:12px 18px}.output-row{grid-template-columns:84px minmax(0,1fr);padding:14px;gap:12px}.output-row-thumb{width:84px}.program-output-card .output-thumb{width:96px}.output-scene-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.output-row-actions{grid-column:1/-1;justify-content:flex-start}.output-row-actions>.s-button{flex:1}.output-row-footer{grid-column:1/-1}.outputs-heading{align-items:flex-start}.outputs-heading p{max-width:28ch}.output-setup-card{padding:14px}.output-setup-title{display:grid;grid-template-columns:26px minmax(0,1fr);align-items:start}.output-refresh{grid-column:2;margin-left:0;justify-self:start}.output-display-grid{grid-template-columns:1fr}.output-display-tile{min-height:68px}.output-setup-navigation{gap:8px}.output-primary-action{flex-wrap:wrap}.output-screen-action{flex-direction:column;align-items:stretch}.output-content-summary{flex-wrap:wrap}.output-external-state{flex-wrap:wrap}.output-share-field>div{flex-wrap:wrap}.output-share-field input{flex-basis:100%}.output-share-field .s-button{margin-left:auto}.output-engine-readiness{flex-wrap:wrap}}
+@media(max-width:620px){.output-tabs-bar{padding:0 18px 14px}.output-footer{padding:12px 18px}.output-row{grid-template-columns:84px minmax(0,1fr);padding:14px;gap:12px}.output-row-thumb{width:84px}.program-output-card .output-thumb{width:96px}.output-scene-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.output-row-actions{grid-column:1/-1;justify-content:flex-start}.output-row-actions>.s-button{flex:1}.output-row-footer{grid-column:1/-1}.outputs-heading{align-items:flex-start}.outputs-heading p{max-width:28ch}.output-setup-card{padding:14px}.output-setup-title{display:grid;grid-template-columns:26px minmax(0,1fr);align-items:start}.output-refresh{grid-column:2;margin-left:0;justify-self:start}.output-display-grid{grid-template-columns:1fr}.output-display-tile{min-height:68px}.output-setup-navigation{gap:8px}.output-primary-action{flex-wrap:wrap}.output-screen-action{flex-direction:column;align-items:stretch}.output-content-summary{flex-wrap:wrap}.output-share-field>div{flex-wrap:wrap}.output-share-field input{flex-basis:100%}.output-share-field .s-button{margin-left:auto}.output-engine-readiness{flex-wrap:wrap}}
 @media(pointer:coarse){.shared-output-content .s-button,.shared-output-content .s-icon,.output-visibility,.output-back,.output-revoke{min-height:40px}.output-switch{height:26px;width:40px;padding:5px}.output-switch>span{width:14px;height:14px}}
 @media(prefers-reduced-motion:reduce){.output-switch>span,.output-more-settings>summary>svg:last-child{transition:none}}
 </style>

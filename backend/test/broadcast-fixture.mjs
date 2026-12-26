@@ -1,15 +1,12 @@
-// Constructor-only loopback relay injection for the isolated browser test.
+// Constructor-only loopback platforms for the isolated browser test.
 // Production environment validation and the normal server are unchanged.
 import express from 'express';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import tls from 'node:tls';
 import { localRtmpsReceivers } from './helpers/local-rtmps.mjs';
-import { createWatchRelay } from '../../watch-relay/server.mjs';
-import { createBroadcastRelay } from '../dist/broadcast-relay.js';
 import { CONTENT_FILE } from '../dist/paths.js';
 import { createProduction } from '../dist/production.js';
 import { createRemoteStation } from '../dist/remote/station.js';
@@ -31,17 +28,11 @@ if (!String(createProduction).includes('broadcastConnectTls') || !String(createP
 const port = Number(process.env.PORT ?? 3470), base = `http://127.0.0.1:${port}`;
 for (const directory of [DATA_DIR, INCOMING_DIR, ...MEDIA_KINDS.map(kind => path.join(MEDIA_DIR, kind))]) await fs.mkdir(directory, { recursive: true });
 initDb();
-// The private token stays in this process. Only the public origin is printed.
-const token = randomBytes(48).toString('hex');
-const relay = await createWatchRelay({ dataDir: path.join(DATA_DIR, 'watch-relay'), pushToken: token, allowedSlugs: ['live'] });
-await new Promise(resolve => relay.server.listen(0, '127.0.0.1', resolve));
-const relayOrigin = `http://127.0.0.1:${relay.server.address().port}`;
-const adapter = createBroadcastRelay({ baseUrl: relayOrigin, token, slug: 'live', allowLocalhostForTests: true });
 const receivers = await localRtmpsReceivers(path.join(DATA_DIR, 'local-rtmps'), { paths: { youtube: '/live2/fixture-youtube-key-loopback-only', facebook: '/rtmp/fixture-facebook-key-loopback-only', instagram: '/rtmp/fixture-instagram-key-loopback-only?s_bl=1&s_fbp=lhr11-1&s_prp=' } });
 const spawned = [], tlsDials = [];
 function broadcastSpawn(file, originalArguments, options) {
   const args = [...originalArguments], target = args.at(-1);
-  let kind = target === 'pipe:1' && args.includes('mpegts') && args.includes('-c:v') && args[args.indexOf('-i') + 1] === 'pipe:0' ? 'encoder' : target?.endsWith('index.m3u8') ? 'watch' : 'probe';
+  let kind = target === 'pipe:1' && args.includes('mpegts') && args.includes('-c:v') && args[args.indexOf('-i') + 1] === 'pipe:0' ? 'encoder' : 'probe';
   if (typeof target === 'string' && target.startsWith('rtmps:')) throw new Error('Native FFmpeg TLS must not be used for platform egress.');
   if (typeof target === 'string' && target.startsWith('rtmp:')) {
     if (new URL(target).hostname !== '127.0.0.1') throw new Error('Only a private loopback RTMP bridge is permitted.');
@@ -69,19 +60,8 @@ function broadcastConnectTls(options) {
 }
 const app = express(), server = http.createServer(app), messages = attachWebSocket(), worship = await createWorship(messages), agents = attachAgentSocket(messages);
 app.use(express.json({ limit: '20mb' }));
-// Only this already-guarded disposable fixture may combine local-mode cloning
-// with constructor-intercepted social egress. The real launcher has no network
-// bypass flag; every social TLS dial above is forced to a local test receiver.
-const localWatch = process.env.LUMEN_BROADCAST_FIXTURE_LOCAL_WATCH === 'yes';
-const localBroadcastDirectory = path.join(DATA_DIR, 'local-watch-runtime-broadcast');
-if (localWatch) {
-  if (!String(createProduction).includes('localWatch') || !String(createProduction).includes('initialConfigPath')) throw new Error('Build the local Watch clone integration before running this fixture.');
-  await fs.mkdir(localBroadcastDirectory, { mode: 0o700 });
-}
-const production = await createProduction({ backendUrl: base, configuredUrl: base, development: false }, worship.sceneCueGates, {
-  watchRelay: adapter, broadcastSpawn, broadcastConnectTls,
-  ...(localWatch ? { localWatch: true, broadcastDirectory: localBroadcastDirectory } : {}),
-});
+// Every social TLS dial above is forced to a local test receiver.
+const production = await createProduction({ backendUrl: base, configuredUrl: base, development: false }, worship.sceneCueGates, { broadcastSpawn, broadcastConnectTls });
 // Phones on a shared remote link, at this computer's own address: without a cloud and without a relay.
 const remote = Number(process.env.LUMEN_BROADCAST_REMOTE_LOAD) > 0 ? await createRemoteStation({
   access: { remoteReady: () => ({ ok: true }), assertRemote() {}, assertProduction() {}, remoteUsed() {} },
@@ -124,11 +104,11 @@ if (process.env.LUMEN_FIXTURE_STALL_FIRST_AUDIO === '1') {
 }
 app.use(express.static(FRONTEND_DIST)); app.get('*', (_request, response) => response.sendFile(path.join(FRONTEND_DIST, 'index.html')));
 await new Promise(resolve => server.listen(port, '127.0.0.1', resolve));
-console.log(JSON.stringify({ phase: 'broadcast-fixture-ready', base, relayOrigin }));
+console.log(JSON.stringify({ phase: 'broadcast-fixture-ready', base }));
 let stopping = false;
 async function stop() {
   if (stopping) return; stopping = true;
-  await remote?.close(); worship.close(); await production.close().catch(() => {}); await relay.close(); await receivers.close();
+  await remote?.close(); worship.close(); await production.close().catch(() => {}); await receivers.close();
   server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 6000).unref();
 }
 process.on('SIGTERM', () => { void stop(); }); process.on('SIGINT', () => { void stop(); });

@@ -17,12 +17,10 @@ import type { ShortsAI } from './clip-shorts.js';
 import type { ClipScriptureLibrary } from './clip-scripture.js';
 import { ProductionDataTransfer } from './production-data-transfer.js';
 import { MediaCatalog, createMediaCatalogRouter } from './media-catalog.js';
-import { createBroadcast, type BroadcastWatchRelay } from './broadcast.js';
+import { createBroadcast } from './broadcast.js';
 import type { BroadcastSpawn } from './broadcast-process.js';
-import { createWatchRelayFromEnv } from './broadcast-relay.js';
 import { ProductionHub } from './production-hub.js';
 import { createOutputDelivery } from './output-delivery.js';
-import { createExternalOutput } from './output-external.js';
 import { rendererFailureMessage, RendererStartupError, resolveRendererOrigin, waitForStationEngine, type RendererAttempt, type RendererOriginOptions } from './renderer-startup.js';
 import { createRendererDiagnosticsSampler, retainCurrentRendererDiagnostics } from './renderer-diagnostics.js';
 import { rendererHeartbeatSchema } from './renderer-heartbeat-schema.js';
@@ -46,12 +44,8 @@ function operator(req: Request, res: Response, next: NextFunction) {
 
 export async function createProduction(rendererOptions: Pick<RendererOriginOptions, 'backendUrl' | 'configuredUrl' | 'development'>,
   cueGates?: (channelIds:string[]) => Promise<NonNullable<ProductionState['programCueGates']>>,
-  dependencies: { watchRelay?: BroadcastWatchRelay | null; broadcastDirectory?: string; localWatch?: boolean; broadcastSpawn?: BroadcastSpawn; broadcastConnectTls?: (options: ConnectionOptions) => TLSSocket; assertProduction?: () => void; assertInternet?: () => Promise<void>; clipsAI?: ShortsAI; clipsScripture?: ClipScriptureLibrary;
+  dependencies: { broadcastSpawn?: BroadcastSpawn; broadcastConnectTls?: (options: ConnectionOptions) => TLSSocket; assertProduction?: () => void; assertInternet?: () => Promise<void>; clipsAI?: ShortsAI; clipsScripture?: ClipScriptureLibrary;
     channels?: () => Promise<{ id: string; name: string }[]> } = {}) {
-  if (dependencies.localWatch) {
-    const canonical = async (directory: string) => fs.realpath(directory).catch(() => path.resolve(directory));
-    if (!dependencies.broadcastDirectory || await canonical(dependencies.broadcastDirectory) === await canonical(path.join(DATA_DIR, 'broadcast'))) throw new ProductionError(422, 'Local Watch requires a separate temporary settings workspace.');
-  }
   const secret = randomBytes(32).toString('hex');
   const stationId = randomBytes(24).toString('hex');
   function isEngine(req: IncomingMessage) {
@@ -102,7 +96,6 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
     void recordings.interruptActive(reason).catch(error => console.error('[studio] Could not persist recording interruption:', error));
   }
   await store.init(); await recordings.init();
-  const externalOutput = createExternalOutput();
   const outputDelivery = await createOutputDelivery({ directory: path.join(DATA_DIR, 'outputs'), hub, getState: () => store.get() }).catch(() => {
     console.error('[outputs] Output sharing is unavailable; saved settings were preserved.');
     const router = Router();
@@ -129,9 +122,7 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
   });
   let announcedStream: StudioStatus['broadcast'];
   broadcast = await createBroadcast({
-    dir: dependencies.broadcastDirectory ?? path.join(DATA_DIR, 'broadcast'), watchRelay: dependencies.watchRelay === undefined ? createWatchRelayFromEnv() : dependencies.watchRelay,
-    localWatch: dependencies.localWatch,
-    initialConfigPath: dependencies.localWatch ? path.join(DATA_DIR, 'broadcast', 'broadcast-private.json') : undefined,
+    dir: path.join(DATA_DIR, 'broadcast'),
     spawn: dependencies.broadcastSpawn,
     connectTls: dependencies.broadcastConnectTls,
     onStatus: ({ session }) => {
@@ -142,11 +133,10 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
       publishStatus();
     },
     onFatal: id => hub.engineSend({ t: 'broadcast-stop', broadcast: { id, profile: broadcast?.snapshot().config.profile ?? '720p' } }),
-  }).catch(async error => {
+  }).catch(() => {
     // Broken broadcast settings must not stop local production or overwrite
     // stored credentials. The isolated Broadcast panel can report unavailable.
     console.error('[broadcast] Broadcast is unavailable. Check its private settings and station storage.');
-    if (dependencies.localWatch) { await clips.close(); hub.close(); throw error; }
     return null;
   });
   function broadcastService() {
@@ -314,8 +304,6 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
     }
     next();
   };
-  router.get('/studio/output-delivery/external', operator, outputControl, (_req, res) => res.json(externalOutput.status()));
-  router.post('/studio/output-delivery/external/verify', operator, outputControl, asyncRoute(async (_req, res) => { res.json(await externalOutput.verify()); }));
   router.use('/studio/output-delivery', operator, outputControl, outputDelivery.router);
   router.get('/studio/broadcast', operator, (_req, res, next) => {
     try { res.set('Cache-Control', 'private, no-store').json(broadcastSnapshot()); } catch (error) { next(error); }
@@ -364,9 +352,9 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
     } finally { broadcastChanging = false; }
   }));
   for (const action of ['retry', 'stop'] as const) router.post(`/studio/broadcast/destinations/:id/${action}`, operator, asyncRoute(async (req, res) => {
-    const id = z.enum(['facebook', 'youtube', 'instagram', 'watch']).parse(req.params.id);
+    const id = z.enum(['facebook', 'youtube', 'instagram']).parse(req.params.id);
     if (action === 'retry') {
-      if (broadcastRequiresInternet(broadcastSnapshot(), id)) await dependencies.assertInternet?.();
+      await dependencies.assertInternet?.();
       await broadcastService().retryDestination(id);
     }
     else await broadcastService().stopDestination(id);

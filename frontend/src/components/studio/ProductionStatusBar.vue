@@ -28,11 +28,8 @@ const recording = computed(() => recordingStatus(studio.status.recording, now.va
 const live = computed(() => liveStatus(broadcast.snapshot?.session, now.value, broadcast.busy === 'start'));
 const liveText = computed(() => !broadcast.snapshot && (broadcast.loading || studio.status.broadcast?.state === 'live') ? 'Checking' : live.value.text);
 const memoryText = computed(() => memoryLabel(memory.value));
-const destinations = computed(() => {
-  const session = broadcast.snapshot?.session;
-  return session ? [...session.destinations, session.watch].filter(sink => !['disabled', 'unconfigured'].includes(sink.state)) : [];
-});
-const destinationNames = { youtube: 'YouTube', facebook: 'Facebook', instagram: 'Instagram', watch: 'Lumen Watch' };
+const destinations = computed(() => (broadcast.snapshot?.session?.destinations ?? []).filter(sink => !['disabled', 'unconfigured'].includes(sink.state)));
+const destinationNames = { youtube: 'YouTube', facebook: 'Facebook', instagram: 'Instagram' };
 const destinationStates = { live: 'Sending', connecting: 'Connecting', retrying: 'Reconnecting', stopped: 'Stopped', error: 'Interrupted', disabled: 'Off', unconfigured: 'Off' };
 const stationLabel = computed(() => connection.value === 'online' ? 'Connected' : connection.value === 'connecting' ? 'Connecting' : 'Offline');
 const streamUnknown = computed(() => broadcast.notice?.key.endsWith('/unreachable') === true);

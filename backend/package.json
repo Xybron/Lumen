@@ -9,7 +9,6 @@
     "start": "node dist/server.js",
     "test": "tsx --test test/*.test.ts",
     "test:ai:quality": "tsx test/local-asr-quality.ts",
-    "test:watch:browser": "tsx test/watch-relay-browser.mjs",
     "test:studio": "node test/studio-browser.mjs",
     "test:studio:editing": "node test/studio-editing-browser.mjs",
     "test:studio:animation": "node test/studio-animation-browser.mjs",

@@ -6,7 +6,7 @@ import type { BroadcastSession } from '../../shared/broadcast';
 
 const createdAt = '2026-11-18T12:00:00Z', now = Date.parse(createdAt) + (2 * 3600 + 18 * 60 + 42) * 1000;
 const recording: StudioRecording = { id: 'r', name: 'Program', status: 'recording', createdAt, bytes: 1024, durationMs: 0 };
-const session: BroadcastSession = { id: 'b', profile: '1080p', state: 'live', startedAt: createdAt, chunks: 0, bytes: 0, destinations: [], watch: { id: 'watch', state: 'disabled', retries: 0, bytes: 0 } };
+const session: BroadcastSession = { id: 'b', profile: '1080p', state: 'live', startedAt: createdAt, chunks: 0, bytes: 0, destinations: [] };
 test('production clocks track independent start times and never invent zero durations for unknown timestamps', () => {
   assert.equal(elapsedProductionTime(createdAt, now), '02:18:42');
   assert.equal(elapsedProductionTime(createdAt, Date.parse(createdAt) - 1000), '00:00:00');

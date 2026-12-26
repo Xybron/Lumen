@@ -73,10 +73,8 @@ export class ConnectivityMonitor {
   }
 }
 
-export function broadcastRequiresInternet(snapshot: BroadcastSnapshot, destination?: string): boolean {
-  if (destination) return destination !== 'watch' || snapshot.mode !== 'local-watch';
-  return snapshot.config.destinations.some(item => item.enabled)
-    || (snapshot.config.watch.enabled && snapshot.mode !== 'local-watch');
+export function broadcastRequiresInternet(snapshot: BroadcastSnapshot): boolean {
+  return snapshot.config.destinations.some(item => item.enabled);
 }
 
 /** Only remote authoring and new cloud recognition sessions require Internet.

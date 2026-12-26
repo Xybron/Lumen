@@ -9,8 +9,8 @@ const backendOrigin = `http://127.0.0.1:${backendPort}`;
 const backendSocket = `ws://127.0.0.1:${backendPort}`;
 
 export default defineConfig({
-  // Each local Watch launcher owns its optimizer cache; simultaneous isolated
-  // tests must not invalidate a normal Studio development server's modules.
+  // The team rehearsal and isolated tests own their optimizer cache; they
+  // must not invalidate a normal Studio development server's modules.
   cacheDir: process.env.LUMEN_DEV_VITE_CACHE_DIR ?? 'node_modules/.vite',
   plugins: [vue(), tailwindcss()],
   // PowerSync ships module workers and WASM. Prebundling breaks their URLs.

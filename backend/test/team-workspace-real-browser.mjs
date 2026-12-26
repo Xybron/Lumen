@@ -1,4 +1,4 @@
-// Opt-in real LAB accounts + isolated local Program/Watch media checks.
+// Opt-in real LAB accounts + two isolated local stations.
 // No existing station configuration, account profiles or shared teams are edited.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -7,7 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { createWorkspaceWatchHarness } from './workspace-watch-harness.mjs';
+import { createWorkspaceStations } from './workspace-stations-harness.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const requireFrontend = createRequire(new URL('../../frontend/package.json', import.meta.url));
@@ -55,7 +55,7 @@ async function until(fn, label, timeout = 40000) {
 }
 function unwrap(result) { if (result.error) throw new Error(`LAB request rejected (${result.error.code ?? result.status}): ${safeError(result.error.message)}`); return result.data; }
 const clients = [], contexts = [];
-let browser, watch, stage = 'configuration';
+let browser, local, stage = 'configuration';
 async function resource(index, id) { return unwrap(await clients[index].from('lumen_resources').select('*').eq('id', id)).at(0); }
 async function joinRoom(client, workspaceId) {
   const channel = client.channel(`lumen-team:${workspaceId}`, { config: { private: true, broadcast: { ack: true, self: false }, presence: { key: randomUUID() } } });
@@ -158,14 +158,13 @@ try {
   check('Both own private Realtime rooms accept presence; both foreign workspace rooms explicitly reject access.');
   stage = 'disposable bound stations and separate browser accounts';
   browser = await chromium.launch({ executablePath: process.env.LUMEN_CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
-  watch = await createWorkspaceWatchHarness({ workspaceIds: report.workspaces.map(item => item.id), browser });
-  for (const station of watch.stations) secrets.add(new URL(station.privateUrl).hash.slice(5));
+  local = await createWorkspaceStations({ workspaceIds: report.workspaces.map(item => item.id), browser });
   const pages = [];
   for (let index = 0; index < 2; index++) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 960 } }); contexts.push(context);
     const page = await context.newPage(); pages.push(page); page.setDefaultTimeout(25000);
     page.on('pageerror', error => report.browserErrors.push(safeError(error)));
-    await uiLogin(page, index, watch.stations[index].base);
+    await uiLogin(page, index, local.stations[index].base);
     const options = await page.getByLabel('Team workspace', { exact: true }).locator('option').evaluateAll(elements => elements.map(element => element.value));
     assert.ok(options.includes(report.workspaces[index].id)); assert.ok(!options.includes(report.workspaces[1 - index].id));
     assert.equal(await page.locator('.team-resource').filter({ hasText: report.workspaces[1 - index].draftName }).count(), 0);
@@ -193,14 +192,14 @@ try {
   assert.deepEqual(await resource(1, report.workspaces[1].draftId), unchangedB);
   assert.equal(await pages[1].locator('.team-resource').filter({ hasText: report.workspaces[0].draftName }).count(), 0);
   await pages[0].reload();
-  await uiLogin(pages[0], 0, watch.stations[0].base);
+  await uiLogin(pages[0], 0, local.stations[0].base);
   await pages[0].locator('.team-resource').filter({ hasText: report.workspaces[0].draftName }).click();
   assert.equal(await pages[0].getByRole('complementary', { name: 'Draft properties' }).getByLabel('Content', { exact: true }).inputValue(), offlineText);
   check('An offline edit queues durably, syncs back to workspace A after reconnect and survives reload; workspace B stays unchanged.');
   stage = 'wrong station import and export guards';
-  const snapshot = await watch.stations[1].request.get(`${watch.stations[1].base}/api/studio`).then(response => response.json());
+  const snapshot = await local.stations[1].request.get(`${local.stations[1].base}/api/studio`).then(response => response.json());
   const page = await contexts[0].newPage(); page.setDefaultTimeout(25000);
-  await uiLogin(page, 0, watch.stations[1].base);
+  await uiLogin(page, 0, local.stations[1].base);
   await page.getByRole('button', { name: 'Workspace settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Team preferences' });
   await dialog.getByText('Station belongs to a different workspace', { exact: true }).waitFor();
@@ -210,12 +209,10 @@ try {
     await page.getByRole('button', { name, exact: true }).click();
     await page.getByRole('alert').filter({ hasText: 'This station belongs to a different workspace.' }).waitFor();
   }
-  assert.deepEqual(await watch.stations[1].request.get(`${watch.stations[1].base}/api/studio`).then(response => response.json()), snapshot);
+  assert.deepEqual(await local.stations[1].request.get(`${local.stations[1].base}/api/studio`).then(response => response.json()), snapshot);
   assert.deepEqual(await resource(1, report.workspaces[1].draftId), unchangedB);
   await page.close();
   check('Workspace A cannot copy drafts to or from a workspace B station; its scene, Program and Main audio remain unchanged.');
-  stage = 'real Program and Main audio over tenant Watch';
-  for (const label of await watch.runChecks()) check(label);
   for (let index = 0; index < 2; index++) {
     await pages[index].screenshot({ path: `/private/tmp/lumen-real-workspace-account-${index + 1}.png`, fullPage: true, mask: [pages[index].locator('[data-team-private]'), pages[index].locator('input[type=password]')] });
   }
@@ -226,14 +223,14 @@ try {
   check('Existing station scenes/content, saved stream keys, Main audio, workspace identity and saved output-link files are byte-for-byte unchanged.');
   report.status = 'passed'; report.finishedAt = new Date().toISOString(); await persist();
   console.log(`Real workspace isolation passed. Sanitized private report: ${reportPath}`);
-  console.log('Public Watch is intentionally public. VPS deployment and PowerSync source replication are not claimed by these local tests.');
+  console.log('VPS deployment and PowerSync source replication are not claimed by these local tests.');
 } catch (error) {
   report.status = 'failed'; report.failedStage = stage; report.message = safeError(error); report.finishedAt = new Date().toISOString();
   report.stationFilesUnchanged = JSON.stringify(await hashes()) === JSON.stringify(before);
   await persist(); console.error(`Workspace isolation failed at ${stage}: ${report.message}`); process.exitCode = 1;
 } finally {
   for (const context of contexts) await context.close().catch(() => {});
-  await watch?.close().catch(() => {});
+  await local?.close().catch(() => {});
   await browser?.close().catch(() => {});
   for (const client of clients) { await client.removeAllChannels().catch(() => {}); await client.auth.signOut({ scope: 'local' }).catch(() => {}); }
 }

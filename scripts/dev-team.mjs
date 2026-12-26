@@ -3,7 +3,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { assertLocalPortAvailable } from './dev-watch.mjs';
+import { assertLocalPortAvailable } from './local-port.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const backendRequire = createRequire(new URL('../backend/package.json', import.meta.url));

@@ -2,7 +2,7 @@
 import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import { LoadingSkeleton, Skeleton, SkeletonIndicator } from '@/components/ui/skeleton';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { Aperture, ArrowLeft, ArrowUpRight, Check, ChevronDown, Copy, CircleAlert, CircleCheck, CircleDot, CircleOff, Facebook, Film, Instagram, Radio, RefreshCw, Settings2, ShieldCheck, Square, Volume2, VolumeX, X, Youtube } from 'lucide-vue-next';
+import { Aperture, ArrowLeft, ArrowUpRight, Check, ChevronDown, CircleAlert, CircleCheck, CircleDot, CircleOff, Facebook, Film, Instagram, Radio, RefreshCw, Settings2, ShieldCheck, Square, Volume2, VolumeX, X, Youtube } from 'lucide-vue-next';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import StudioMonitor from '@/components/studio/StudioMonitor.vue';
 import { useBroadcastStore } from '@/stores/broadcast';
@@ -11,23 +11,21 @@ import type { BroadcastDestinationId, BroadcastProfile, BroadcastSinkState } fro
 import { PROGRAM_MONITOR_OUTPUT_ID } from '../../../../shared/program-monitor.js';
 import '@/styles/broadcast.css';
 import { Notice } from '@/components/ui/notice';
-import { toast } from 'vue-sonner';
 
 const broadcast = useBroadcastStore(), identity = useIdentityStore();
 const phase = ref<'main' | 'start' | 'stop'>('main');
 const recordWithStream = ref(false), stopRecording = ref(false), title = ref(''), saved = ref(false), readinessExpanded = ref(false);
 const panelBody = ref<HTMLElement | null>(null), stepHeading = ref<HTMLElement | null>(null);
 const formBaseline = ref(''), previewReady = ref(false);
-const expandedDestination = ref<BroadcastDestinationId | 'watch' | null>(null);
+const expandedDestination = ref<BroadcastDestinationId | null>(null);
 const socialIds = ['youtube', 'facebook', 'instagram'] as const;
 const socialNames = { youtube: 'YouTube', facebook: 'Facebook', instagram: 'Instagram' };
 const socialIcons = { youtube: Youtube, facebook: Facebook, instagram: Instagram };
-const form = reactive({ profile: '720p' as BroadcastProfile, youtube: { enabled: false, streamKey: '', clearKey: false }, facebook: { enabled: false, streamKey: '', clearKey: false }, instagram: { enabled: false, streamUrl: '', streamKey: '', clearKey: false }, watchEnabled: false });
+const form = reactive({ profile: '720p' as BroadcastProfile, youtube: { enabled: false, streamKey: '', clearKey: false }, facebook: { enabled: false, streamKey: '', clearKey: false }, instagram: { enabled: false, streamUrl: '', streamKey: '', clearKey: false } });
 let detach: (() => void) | undefined;
 onMounted(() => { detach = broadcast.attach(); });
 onBeforeUnmount(() => { detach?.(); clearSecrets(); });
 const config = computed(() => broadcast.snapshot?.config), preflight = computed(() => broadcast.snapshot?.preflight);
-const localWatch = computed(() => broadcast.snapshot?.mode === 'local-watch');
 const production = computed(() => broadcast.snapshot?.production);
 const recordingRunning = computed(() => !!production.value?.recording && ['starting', 'recording'].includes(production.value.recording.status));
 const recordingFinishing = computed(() => !!production.value?.recording && ['stopping', 'finalizing'].includes(production.value.recording.status));
@@ -42,10 +40,10 @@ const stopLabel = computed(() => recordingRunning.value && stopRecording.value ?
 const configFor = (id: BroadcastDestinationId) => config.value?.destinations.find(value => value.id === id);
 const settingsDisabled = computed(() => !identity.me?.isAdmin || broadcast.active || !!broadcast.busy);
 function clearSecrets() { for (const id of socialIds) { form[id].streamKey = ''; form[id].clearKey = false; } }
-function formState() { return JSON.stringify({ profile: form.profile, watchEnabled: form.watchEnabled, youtube: form.youtube.enabled, facebook: form.facebook.enabled, instagram: form.instagram.enabled, instagramUrl: form.instagram.streamUrl }); }
+function formState() { return JSON.stringify({ profile: form.profile, youtube: form.youtube.enabled, facebook: form.facebook.enabled, instagram: form.instagram.enabled, instagramUrl: form.instagram.streamUrl }); }
 function hydrate() {
   if (!config.value) return;
-  form.profile = config.value.profile; form.watchEnabled = config.value.watch.enabled;
+  form.profile = config.value.profile;
   for (const id of socialIds) form[id].enabled = !!configFor(id)?.enabled;
   form.instagram.streamUrl = configFor('instagram')?.streamUrl ?? '';
   clearSecrets(); formBaseline.value = formState();
@@ -64,34 +62,27 @@ watch([() => identity.me?.id, () => identity.me?.isAdmin], () => { clearSecrets(
 watch(() => broadcast.active, (active, wasActive) => { if (wasActive && !active) { recordWithStream.value = false; title.value = ''; } });
 watch(phase, async () => { await nextTick(); panelBody.value?.scrollTo({ top: 0 }); stepHeading.value?.focus({ preventScroll: true }); });
 const states: Record<BroadcastSinkState, string> = { disabled: 'Off', unconfigured: 'Not configured', connecting: 'Connecting', live: 'Sending', retrying: 'Reconnecting', stopped: 'Stopped', error: 'Needs attention' };
-function draftEnabled(id: BroadcastDestinationId | 'watch') { return id === 'watch' ? form.watchEnabled : form[id].enabled; }
-function changeEnabled(id: BroadcastDestinationId | 'watch', event: Event) {
+function draftEnabled(id: BroadcastDestinationId) { return form[id].enabled; }
+function changeEnabled(id: BroadcastDestinationId, event: Event) {
   if (settingsDisabled.value) return;
   const enabled = (event.target as HTMLInputElement).checked;
-  if (id === 'watch') form.watchEnabled = enabled; else form[id].enabled = enabled;
-  const configured = id === 'watch' ? config.value?.watch.configured : configFor(id)?.configured;
-  if (enabled && !configured) expandedDestination.value = id;
+  form[id].enabled = enabled;
+  if (enabled && !configFor(id)?.configured) expandedDestination.value = id;
 }
-const destinations = computed(() => ([...socialIds, 'watch'] as const).map(id => {
-  const enabled = id === 'watch' ? !!config.value?.watch.enabled : !!configFor(id)?.enabled;
-  const configured = id === 'watch' ? !!config.value?.watch.configured : !!configFor(id)?.configured;
-  const sink = id === 'watch' ? broadcast.snapshot?.session?.watch : broadcast.snapshot?.session?.destinations.find(value => value.id === id);
+const destinations = computed(() => socialIds.map(id => {
+  const enabled = !!configFor(id)?.enabled, configured = !!configFor(id)?.configured;
+  const sink = broadcast.snapshot?.session?.destinations.find(value => value.id === id);
   const state = sink?.state ?? (!enabled ? 'disabled' : configured ? 'stopped' : 'unconfigured');
-  const hasKey = id !== 'watch' && (configFor(id)?.hasKey ?? configured);
+  const hasKey = configFor(id)?.hasKey ?? configured;
   const urlChanged = id === 'instagram' && form.instagram.streamUrl !== (configFor(id)?.streamUrl ?? '');
-  const pending = urlChanged || draftEnabled(id) !== enabled || id !== 'watch' && (!!form[id].streamKey || form[id].clearKey);
-  const draftConfigured = id === 'watch' ? configured : !form[id].clearKey && (!!form[id].streamKey.trim() || hasKey) && (id !== 'instagram' || !!form.instagram.streamUrl.trim());
+  const pending = urlChanged || draftEnabled(id) !== enabled || !!form[id].streamKey || form[id].clearKey;
+  const draftConfigured = !form[id].clearKey && (!!form[id].streamKey.trim() || hasKey) && (id !== 'instagram' || !!form.instagram.streamUrl.trim());
   const idleLabel = !draftEnabled(id) ? 'Off' : draftConfigured ? 'Ready' : 'Setup needed';
   const showRuntime = broadcast.active || state === 'error' && enabled && !pending;
-  return { id, name: id === 'watch' ? 'Lumen Watch' : socialNames[id], icon: id === 'watch' ? Aperture : socialIcons[id], enabled, configured, hasKey, state, pending, error: sink?.error, retries: sink?.retries ?? 0,
-    label: showRuntime ? id === 'watch' && state === 'live' ? 'Live view ready' : states[state] : idleLabel,
+  return { id, name: socialNames[id], icon: socialIcons[id], enabled, configured, hasKey, state, pending, error: sink?.error, retries: sink?.retries ?? 0,
+    label: showRuntime ? states[state] : idleLabel,
     tone: showRuntime ? state : !draftEnabled(id) ? 'disabled' : draftConfigured ? 'ready' : 'unconfigured' };
 }));
-const watchUrl = computed(() => {
-  const value = broadcast.snapshot?.session?.watch.publicUrl || config.value?.watch.publicUrl;
-  if (!value) return '';
-  try { const url = new URL(value, location.origin); return ['http:', 'https:'].includes(url.protocol) ? url.href : ''; } catch { return ''; }
-});
 const enabledNames = computed(() => destinations.value.filter(value => value.enabled).map(value => value.name).join(', '));
 const enabledCount = computed(() => destinations.value.filter(value => value.enabled).length);
 const checkState = (check: { ok: boolean; severity?: string }) => check.ok ? 'ready' : check.severity === 'error' ? 'error' : check.severity === 'warning' || check.severity === 'info' || preflight.value?.ready ? 'warning' : 'error';
@@ -100,10 +91,9 @@ const detailChecks = computed(() => preflight.value?.checks.filter(check => chec
 const passedCount = computed(() => preflight.value?.checks.filter(check => check.ok).length ?? 0);
 const readinessLabel = computed(() => broadcast.active ? 'Stream needs attention' : dirty.value ? 'Setup has unsaved changes' : !enabledCount.value ? 'Choose a destination' : preflight.value?.ready ? attentionChecks.value.length ? 'Ready, with a reminder' : 'Ready to go live' : 'Setup needs attention');
 watch(() => production.value?.engineState, () => { previewReady.value = false; });
-async function copyWatchLink() { if (!watchUrl.value) return; try { await navigator.clipboard.writeText(watchUrl.value); toast.success('Watch link copied'); } catch { toast.error('Copy is unavailable in this browser. Open Watch and copy its address.'); } }
 async function saveSettings() {
   if (settingsDisabled.value || !dirty.value) return;
-  const success = await broadcast.save({ profile: form.profile, watch: { enabled: form.watchEnabled }, destinations: socialIds.map(id => ({ id, enabled: form[id].enabled, ...(id === 'instagram' ? { streamUrl: form.instagram.streamUrl.trim() } : {}), ...(!form[id].clearKey && form[id].streamKey.trim() ? { streamKey: form[id].streamKey.trim() } : {}), ...(form[id].clearKey ? { clearKey: true } : {}) })) });
+  const success = await broadcast.save({ profile: form.profile, destinations: socialIds.map(id => ({ id, enabled: form[id].enabled, ...(id === 'instagram' ? { streamUrl: form.instagram.streamUrl.trim() } : {}), ...(!form[id].clearKey && form[id].streamKey.trim() ? { streamKey: form[id].streamKey.trim() } : {}), ...(form[id].clearKey ? { clearKey: true } : {}) })) });
   if (success) { hydrate(); saved.value = true; }
 }
 async function prepareStart() { if (broadcast.busy || dirty.value) return; saved.value = false; const checks = await broadcast.check(); if (checks) phase.value = 'start'; }
@@ -125,11 +115,10 @@ function shortcuts(event: KeyboardEvent) { if (event.key === 'Enter' && (event.c
       <p v-if="broadcast.notice" class="broadcast-notice-inline" :data-tone="broadcast.notice.tone" :role="broadcast.notice.tone === 'info' ? 'status' : 'alert'">
         <Radio v-if="broadcast.notice.tone === 'info'" :size="16" /><CircleAlert v-else :size="16" /><span><b>{{ broadcast.notice.label }}</b> · {{ broadcast.notice.message }}</span>
       </p>
-      <aside v-if="localWatch" class="broadcast-local-notice" aria-label="Local Lumen Watch"><Aperture :size="15" aria-hidden="true" /><div><strong>Local Lumen Watch</strong><p>Watch is local to this computer. Enabled social destinations stream publicly when you publish in their live dashboard.</p></div></aside>
       <div ref="panelBody" class="broadcast-panel-body">
         <LoadingSkeleton v-if="broadcast.loading && !config" class="broadcast-workspace broadcast-skeleton" label="Connecting to this station…">
           <div class="broadcast-skeleton-column" aria-hidden="true"><Skeleton width="28%" :height="10" /><Skeleton height="auto" class="broadcast-skeleton-monitor" /><div v-for="n in 3" :key="n" class="broadcast-skeleton-row"><Skeleton :width="n === 2 ? '40%' : '60%'" :height="10" /><Skeleton :height="34" /></div></div>
-          <div class="broadcast-skeleton-column" aria-hidden="true"><Skeleton width="38%" :height="12" /><Skeleton width="72%" :height="8" /><div v-for="n in 4" :key="n" class="broadcast-skeleton-card"><Skeleton :width="32" :height="32" :radius="8" /><div><Skeleton width="55%" :height="12" /><Skeleton width="32%" :height="8" /></div><Skeleton :width="30" :height="17" :radius="9" /></div></div>
+          <div class="broadcast-skeleton-column" aria-hidden="true"><Skeleton width="38%" :height="12" /><Skeleton width="72%" :height="8" /><div v-for="n in 3" :key="n" class="broadcast-skeleton-card"><Skeleton :width="32" :height="32" :radius="8" /><div><Skeleton width="55%" :height="12" /><Skeleton width="32%" :height="8" /></div><Skeleton :width="30" :height="17" :radius="9" /></div></div>
         </LoadingSkeleton>
         <template v-else-if="config">
           <template v-if="phase === 'main'">
@@ -181,21 +170,17 @@ function shortcuts(event: KeyboardEvent) { if (event.key === 'Enter' && (event.c
                   </div>
                   <p v-if="destination.error && (broadcast.active || destination.state === 'error')" class="broadcast-destination-error">{{ destination.error }}</p>
                   <div class="broadcast-destination-toolbar">
-                    <button type="button" class="broadcast-text-button" :aria-label="`Configure ${destination.name} destination`" :aria-expanded="expandedDestination === destination.id" @click="expandedDestination = expandedDestination === destination.id ? null : destination.id"><Settings2 :size="12" />{{ destination.id === 'watch' ? 'Watch setup' : destination.hasKey ? 'Manage key' : 'Configure' }}<ChevronDown :size="12" :class="{ expanded: expandedDestination === destination.id }" /></button>
+                    <button type="button" class="broadcast-text-button" :aria-label="`Configure ${destination.name} destination`" :aria-expanded="expandedDestination === destination.id" @click="expandedDestination = expandedDestination === destination.id ? null : destination.id"><Settings2 :size="12" />{{ destination.hasKey ? 'Manage key' : 'Configure' }}<ChevronDown :size="12" :class="{ expanded: expandedDestination === destination.id }" /></button>
                     <div v-if="broadcast.active && destination.enabled" class="broadcast-destination-actions"><button v-if="['error', 'stopped'].includes(destination.state) && destination.configured" type="button" :aria-label="`Retry ${destination.name} destination`" :disabled="!!broadcast.busy" @click="broadcast.retry(destination.id)"><RefreshCw :size="12" />Retry</button><button v-if="['live', 'connecting', 'retrying'].includes(destination.state)" type="button" :aria-label="`Stop ${destination.name} destination`" :disabled="!!broadcast.busy" @click="broadcast.stopDestination(destination.id)"><Square :size="10" />Stop</button></div>
-                    <span v-else-if="destination.configured" class="broadcast-destination-saved"><Check :size="11" />{{ destination.id === 'watch' ? 'Relay configured' : 'Key saved' }}</span>
+                    <span v-else-if="destination.configured" class="broadcast-destination-saved"><Check :size="11" />Key saved</span>
                   </div>
                   <fieldset v-if="expandedDestination === destination.id" class="broadcast-destination-setup" :disabled="settingsDisabled">
-                    <template v-if="destination.id !== 'watch'">
-                      <label v-if="destination.id === 'instagram'" class="broadcast-field"><span>Stream URL</span><input v-model="form.instagram.streamUrl" type="url" aria-label="Instagram stream URL" autocomplete="off" spellcheck="false" placeholder="Paste the Stream URL from Instagram" maxlength="2048" /></label>
-                      <label class="broadcast-field"><span>Stream key<span>{{ destination.hasKey ? 'Saved on station' : 'Not configured' }}</span></span><input v-model="form[destination.id].streamKey" type="password" :aria-label="`${destination.name} stream key`" autocomplete="new-password" spellcheck="false" :placeholder="destination.hasKey ? 'Leave blank to keep the saved key' : 'Paste your stream key'" maxlength="2048" :disabled="settingsDisabled || form[destination.id].clearKey" /></label>
-                      <p class="broadcast-caption">Secure RTMPS connection. Keys are never sent back to this browser.</p>
-                      <p v-if="destination.id === 'instagram'" class="broadcast-caption">Copy both values from Instagram Live Producer. Replace a single-use key before each broadcast, or use a persistent key if your account offers one.</p>
-                      <label v-if="destination.hasKey" class="broadcast-checkbox"><input v-model="form[destination.id].clearKey" type="checkbox" :aria-label="`Remove saved ${destination.name} stream key`" />Remove saved key</label>
-                    </template>
-                    <template v-else><p class="broadcast-caption">{{ localWatch ? 'Local Watch is available while this launcher is running.' : config.watch.configured ? 'Watch relay is configured on this station.' : 'Public Watch is not configured on this station.' }}</p><p v-if="!localWatch" class="broadcast-caption">An administrator sets the public domain, relay and access credentials on the server.</p></template>
+                    <label v-if="destination.id === 'instagram'" class="broadcast-field"><span>Stream URL</span><input v-model="form.instagram.streamUrl" type="url" aria-label="Instagram stream URL" autocomplete="off" spellcheck="false" placeholder="Paste the Stream URL from Instagram" maxlength="2048" /></label>
+                    <label class="broadcast-field"><span>Stream key<span>{{ destination.hasKey ? 'Saved on station' : 'Not configured' }}</span></span><input v-model="form[destination.id].streamKey" type="password" :aria-label="`${destination.name} stream key`" autocomplete="new-password" spellcheck="false" :placeholder="destination.hasKey ? 'Leave blank to keep the saved key' : 'Paste your stream key'" maxlength="2048" :disabled="settingsDisabled || form[destination.id].clearKey" /></label>
+                    <p class="broadcast-caption">Secure RTMPS connection. Keys are never sent back to this browser.</p>
+                    <p v-if="destination.id === 'instagram'" class="broadcast-caption">Copy both values from Instagram Live Producer. Replace a single-use key before each broadcast, or use a persistent key if your account offers one.</p>
+                    <label v-if="destination.hasKey" class="broadcast-checkbox"><input v-model="form[destination.id].clearKey" type="checkbox" :aria-label="`Remove saved ${destination.name} stream key`" />Remove saved key</label>
                   </fieldset>
-                  <div v-if="destination.id === 'watch' && watchUrl && (draftEnabled('watch') || broadcast.active)" class="broadcast-watch"><span :title="watchUrl">{{ watchUrl.replace(/^https?:\/\//, '') }}</span><div class="broadcast-watch-actions"><button type="button" aria-label="Copy Lumen Watch link" @click="copyWatchLink"><Copy :size="12" />Copy link</button><a :href="watchUrl" target="_blank" rel="noopener noreferrer" aria-label="Open Lumen Watch"><ArrowUpRight :size="13" />Open</a></div></div>
                 </article>
               </div>
               <p v-if="draftEnabled('instagram')" class="broadcast-caption">Keep Instagram Live Producer open and click Go Live there once the preview appears. End the live video there before stopping its feed in Lumen.</p>
@@ -235,7 +220,7 @@ function shortcuts(event: KeyboardEvent) { if (event.key === 'Enter' && (event.c
           </section>
         </template>
         <Notice v-if="broadcast.snapshot?.session?.error" class="broadcast-error" :message="broadcast.snapshot.session.error" />
-        <Notice v-if="broadcast.offlineBlocked" class="broadcast-error" tone="warning" title="Offline" message="Online destinations need internet. Turn them off to use local Watch. Local recording remains available." />
+        <Notice v-if="broadcast.offlineBlocked" class="broadcast-error" tone="warning" title="Offline" message="Streaming needs internet. Local recording remains available." />
         <Notice v-if="broadcast.error" class="broadcast-error" :message="broadcast.error"><template #actions><button v-if="!config" type="button" @click="broadcast.refresh()">Retry</button></template></Notice>
       </div>
       <footer v-if="config" class="broadcast-panel-footer">

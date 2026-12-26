@@ -16,7 +16,7 @@ const base = `http://127.0.0.1:${port}`;
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(LUMEN_|VPS_|MEDIA_ENGINE_|ASSEMBLYAI_|OPENAI_|SUPABASE_|POWERSYNC_|VITE_|NODE_OPTIONS$|NODE_PATH$|ELECTRON_RUN_AS_NODE$)/i.test(key)));
 let server, browser, page, logs = '';
 const errors = [], starts = [], stops = [], saves = [];
-const snapshot = { config: { profile: '720p', recordOnStart: true, destinations: ['youtube', 'facebook', 'instagram'].map(id => ({ id, enabled: id === 'youtube', configured: true, hasKey: true })), watch: { enabled: false, configured: false } }, session: null,
+const snapshot = { config: { profile: '720p', recordOnStart: true, destinations: ['youtube', 'facebook', 'instagram'].map(id => ({ id, enabled: id === 'youtube', configured: true, hasKey: true })) }, session: null,
   preflight: { ready: true, estimatedUploadKbps: 3000, checks: [{ id: 'program', ok: true, message: 'Program is ready.' }] }, production: { engineState: 'offline', programName: 'Main', mainAudioName: 'Main audio', masterMuted: false, recording: null } };
 const recording = () => ({ id: 'isolated-recording', name: 'Rehearsal recording', status: 'recording', createdAt: new Date().toISOString(), durationMs: 12000, bytes: 12000 });
 async function until(fn, label, timeout = 15000) { const end = Date.now() + timeout; while (Date.now() < end) { try { if (await fn()) return; } catch {} await new Promise(r => setTimeout(r, 90)); } throw Error(`Timed out: ${label}`); }
@@ -48,7 +48,7 @@ try {
     const endpoint = url.pathname.slice('/api/studio/broadcast'.length);
     if (endpoint === '/preflight') return route.fulfill({ json: snapshot.preflight });
     if (endpoint === '/config') { const data = request.postDataJSON(); saves.push(data); snapshot.config.profile = data.profile; }
-    if (endpoint === '/start') { const data = request.postDataJSON(); starts.push(data); snapshot.session = { id: `session-${starts.length}`, profile: snapshot.config.profile, state: 'live', startedAt: new Date().toISOString(), chunks: 0, bytes: 0, destinations: [{ id: 'youtube', state: 'live', retries: 0, bytes: 0 }], watch: { id: 'watch', state: 'disabled', retries: 0, bytes: 0 } }; if (data.record && !snapshot.production.recording) snapshot.production.recording = { ...recording(), name: data.title || 'Rehearsal recording' }; }
+    if (endpoint === '/start') { const data = request.postDataJSON(); starts.push(data); snapshot.session = { id: `session-${starts.length}`, profile: snapshot.config.profile, state: 'live', startedAt: new Date().toISOString(), chunks: 0, bytes: 0, destinations: [{ id: 'youtube', state: 'live', retries: 0, bytes: 0 }] }; if (data.record && !snapshot.production.recording) snapshot.production.recording = { ...recording(), name: data.title || 'Rehearsal recording' }; }
     if (endpoint === '/stop') { const data = request.postDataJSON(); stops.push(data); snapshot.session.state = 'stopped'; if (data.stopRecording) snapshot.production.recording = null; }
     return route.fulfill({ json: snapshot });
   });

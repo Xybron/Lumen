@@ -43,12 +43,12 @@ station's connection. Team also reports its own sync state.
 | Presentations, private Notes drafts, saved songs, imported scripture | Available on the station |
 | Uploaded image, video and audio library, usage tracking and deletion protection | Available |
 | Studio, cameras, local display output, recording and clip exports | Available with the normal local devices/runtime requirements |
-| Phones that are already in with a remote link, local Watch and network outputs | Available while devices can reach the station over the LAN |
+| Phones that are already in with a remote link, and network outputs | Available while devices can reach the station over the LAN |
 | Opening a remote link on a phone | Requires internet, except at this computer’s own address: see [Remote links](REMOTE-LINKS.md#without-internet) |
 | Local speech recognition | Available after installing a speech model on the station |
 | Cloud speech recognition and AI cleanup | Disabled with an explanation; drafts remain intact |
 | Online song search and fetching lyrics from web links | Disabled; saved songs and already loaded import previews remain usable |
-| YouTube, Facebook, Instagram and hosted Watch | Require internet; stop controls and local recording remain usable |
+| YouTube, Facebook and Instagram | Require internet; stop controls and local recording remain usable |
 | Team sign-in, invitations, membership changes and fresh downloads | Require the client device's internet connection |
 | Previously synced team workspace edits | Retained locally and queued by the existing durable sync store; resume when authenticated connectivity returns |
 

@@ -19,6 +19,6 @@ export const broadcastApi = {
   configure: (config: BroadcastConfigInput, signal?: AbortSignal) => request<BroadcastSnapshot>('/config', signal, 'PUT', config),
   start: (record: boolean, title?: string, signal?: AbortSignal) => request<BroadcastSnapshot>('/start', signal, 'POST', { record, ...(title?.trim() ? { title: title.trim().slice(0, 100) } : {}) }, 75000),
   stop: (stopRecording: boolean, signal?: AbortSignal) => request<BroadcastSnapshot>('/stop', signal, 'POST', { stopRecording }, 20000),
-  retry: (id: BroadcastDestinationId | 'watch', signal?: AbortSignal) => request<BroadcastSnapshot>(`/destinations/${id}/retry`, signal, 'POST', {}),
-  stopDestination: (id: BroadcastDestinationId | 'watch', signal?: AbortSignal) => request<BroadcastSnapshot>(`/destinations/${id}/stop`, signal, 'POST', {}),
+  retry: (id: BroadcastDestinationId, signal?: AbortSignal) => request<BroadcastSnapshot>(`/destinations/${id}/retry`, signal, 'POST', {}),
+  stopDestination: (id: BroadcastDestinationId, signal?: AbortSignal) => request<BroadcastSnapshot>(`/destinations/${id}/stop`, signal, 'POST', {}),
 };

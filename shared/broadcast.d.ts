@@ -1,5 +1,4 @@
 export type BroadcastProfile = '720p' | '1080p';
-export type BroadcastMode = 'local-watch';
 export type BroadcastDestinationId = 'youtube' | 'facebook' | 'instagram';
 export type BroadcastSinkState = 'disabled' | 'unconfigured' | 'connecting' | 'live' | 'retrying' | 'stopped' | 'error';
 export interface BroadcastIncident {
@@ -21,16 +20,14 @@ export interface BroadcastConfig {
   recordOnStart: boolean;
   /** Instagram exposes its non-secret server URL and whether a separate key is saved. */
   destinations: Array<{ id: BroadcastDestinationId; enabled: boolean; configured: boolean; streamUrl?: string; hasKey?: boolean }>;
-  watch: { enabled: boolean; configured: boolean; publicUrl?: string };
 }
 export interface BroadcastConfigInput {
   profile?: BroadcastProfile;
   recordOnStart?: boolean;
   destinations?: Array<{ id: BroadcastDestinationId; enabled: boolean; streamUrl?: string; streamKey?: string; clearKey?: boolean }>;
-  watch?: { enabled: boolean };
 }
 export interface BroadcastSinkStatus {
-  id: BroadcastDestinationId | 'watch';
+  id: BroadcastDestinationId;
   state: BroadcastSinkState;
   retries: number;
   bytes: number;
@@ -46,7 +43,6 @@ export interface BroadcastSession {
   bytes: number;
   lastChunkAt?: string;
   destinations: BroadcastSinkStatus[];
-  watch: BroadcastSinkStatus & { publicUrl?: string };
   error?: string;
 }
 export interface BroadcastPreflight {
@@ -55,8 +51,6 @@ export interface BroadcastPreflight {
   estimatedUploadKbps: number;
 }
 export interface BroadcastSnapshot {
-  /** Marks a local Watch relay, without restricting public streaming destinations. Never a saved setting. */
-  mode?: BroadcastMode;
   config: BroadcastConfig;
   session: BroadcastSession | null;
   preflight: BroadcastPreflight;

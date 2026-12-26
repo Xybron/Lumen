@@ -38,10 +38,7 @@ const cameras = computed(() => (studio.state?.sources ?? []).filter(source => so
     warning: studio.inputWarnings[source.id]?.message ?? (fps !== undefined && fps < SMOOTH_CAMERA_FPS
       ? `Below ${SMOOTH_CAMERA_FPS} fps, movement looks choppy on every screen and in the stream. Open this camera’s Source settings on the computer it is plugged into to see why.` : '') };
 }));
-const destinations = computed(() => {
-  const session = broadcast.snapshot?.session;
-  return session ? [...session.destinations, session.watch].filter(sink => !['disabled', 'unconfigured'].includes(sink.state)) : [];
-});
+const destinations = computed(() => (broadcast.snapshot?.session?.destinations ?? []).filter(sink => !['disabled', 'unconfigured'].includes(sink.state)));
 async function copyReport() {
   const outputs = studio.state?.outputs ?? [];
   const report = buildHealthReport({ renderer: renderer.value, lastStreamFailure: lastFailure.value,
@@ -51,7 +48,7 @@ async function copyReport() {
   try { await navigator.clipboard.writeText(JSON.stringify(report, null, 2)); toast.success('Program health report copied. Paste it into your message.'); }
   catch { toast.error('Clipboard access is unavailable. Try again with Lumen in front.'); }
 }
-const sinkLabels = { youtube: 'YouTube', facebook: 'Facebook', instagram: 'Instagram', watch: 'Lumen Watch' };
+const sinkLabels = { youtube: 'YouTube', facebook: 'Facebook', instagram: 'Instagram' };
 const sinkStates = { live: 'Sending', retrying: 'Reconnecting', connecting: 'Connecting', stopped: 'Stopped', error: 'Interrupted', disabled: 'Off', unconfigured: 'Off' };
 let request: AbortController | undefined;
 async function refresh() {

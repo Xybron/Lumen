@@ -1,4 +1,4 @@
-// Generated camera -> Program -> stream encoder -> real FFmpeg HLS/RTMPS
+// Generated camera -> Program -> stream encoder -> real FFmpeg RTMPS
 // browser test. Generated media, temporary identity/data, no physical devices,
 // no platform credentials or external streaming endpoints are used.
 import assert from 'node:assert/strict';
@@ -21,9 +21,8 @@ const phoneCount = Number(process.env.LUMEN_BROADCAST_REMOTE_LOAD ?? 0);
 assert.ok(Number.isInteger(phoneCount) && phoneCount >= 0 && phoneCount <= 8, 'LUMEN_BROADCAST_REMOTE_LOAD is 0–8 phones on a remote link.');
 assert.ok(Number.isInteger(sampleSeconds) && sampleSeconds >= 2 && sampleSeconds <= 300, 'Rehearsal sample must be 2–300 seconds');
 const videoFile = path.join(directory, 'camera.y4m'), toneFile = path.join(directory, 'media', 'music', 'main-tone.wav');
-const errors = [], mutations = [], publicRequests = [], checks = [], privateKey = 'fixture-youtube-key-loopback-only', facebookKey = 'fixture-facebook-key-loopback-only', instagramKey = 'fixture-instagram-key-loopback-only?s_bl=1&s_fbp=lhr11-1&s_prp=', instagramUrl = 'rtmps://edgetee-upload-los4-1.xx.fbcdn.net:443/rtmp/';
-const publicConsole = [];
-let server, browser, phoneBrowser, admin, operator, viewer, anonymous, page, operatorPage, watchPage, relayOrigin, logs = '';
+const errors = [], mutations = [], checks = [], privateKey = 'fixture-youtube-key-loopback-only', facebookKey = 'fixture-facebook-key-loopback-only', instagramKey = 'fixture-instagram-key-loopback-only?s_bl=1&s_fbp=lhr11-1&s_prp=', instagramUrl = 'rtmps://edgetee-upload-los4-1.xx.fbcdn.net:443/rtmp/';
+let server, browser, phoneBrowser, admin, operator, anonymous, page, operatorPage, ready = false, logs = '';
 console.log(JSON.stringify({ phase: 'starting', directory, port }));
 await new Promise((resolve, reject) => { const probe = net.createServer(); probe.once('error', reject); probe.listen(port, '127.0.0.1', () => probe.close(resolve)); });
 async function until(fn, label, timeout = 45000) { const started = Date.now(); let last; while (Date.now() - started < timeout) { try { const value = await fn(); if (value) return value; } catch (error) { last = error; } await new Promise(resolve => setTimeout(resolve, 150)); } throw new Error(`Timed out: ${label}${last ? ` (${last.message})` : ''}`); }
@@ -43,7 +42,7 @@ async function stopServer() { const child = server; if (!child || child.exitCode
 async function instrument(target, allowTestCamera = false) {
   target.setDefaultTimeout(18000);
   await target.addInitScript(allowTestCamera => {
-    window.__broadcastCaptureRequests = 0; window.__broadcastCopied = [];
+    window.__broadcastCaptureRequests = 0;
     if (navigator.mediaDevices) {
       const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
       navigator.mediaDevices.getUserMedia = async constraints => {
@@ -52,7 +51,6 @@ async function instrument(target, allowTestCamera = false) {
         throw new DOMException('Only the generated test camera may be opened.', 'NotAllowedError');
       };
     }
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.__broadcastCopied.push({ text, active: navigator.userActivation.isActive }); } } });
   }, allowTestCamera);
   target.on('pageerror', error => errors.push(error.message)); target.on('dialog', async value => { errors.push(`Unexpected native ${value.type()} dialog`); await value.dismiss(); });
   target.on('request', request => { if (['POST', 'PUT', 'DELETE'].includes(request.method())) mutations.push({ method: request.method(), pathname: new URL(request.url()).pathname }); });
@@ -75,24 +73,21 @@ async function unifiedSetup(target, label) {
   assert.equal(await dialog(target).getByRole('region', { name: 'Recording for this stream', exact: true }).isVisible(), true, `${label}: recording intent or the current recording is visible without navigation`);
 }
 async function navigate(target, url) { await target.evaluate(async path => { await document.querySelector('#app').__vue_app__.config.globalProperties.$router.push(path); }, url); await until(() => new URL(target.url()).pathname === url, `Operator route ${url}`); }
-async function publicPixel(color) {
-  return until(async () => {
-    const values = await watchPage.locator('video').evaluate(video => {
-      if (video.readyState < 2 || video.paused || video.videoWidth < 100) return null;
-      const canvas = document.createElement('canvas'); canvas.width = 16; canvas.height = 9; const context = canvas.getContext('2d'); context.drawImage(video, 0, 0, 16, 9); return [...context.getImageData(8, 4, 1, 1).data].slice(0, 3);
-    });
-    if (!values) return false; const index = color === 'red' ? 0 : 2; return values[index] > values[(index + 1) % 3] + 80 && values[index] > values[(index + 2) % 3] + 80 && values;
-  }, `Public HLS browser displays the real ${color} Program picture`, 60000);
+function stereoEnergy(samples, label) {
+  assert.ok(samples.length > 5000); let energy = [0, 0];
+  for (let index = 0; index < samples.length; index += 8) { energy[0] += samples.readFloatLE(index) ** 2; energy[1] += samples.readFloatLE(index + 4) ** 2; }
+  energy = energy.map(value => Math.sqrt(value / (samples.length / 8))); assert.ok(energy[0] > .035 && energy[1] > .015, `${label} carries persistent stereo Main audio: ${energy}`); return energy;
 }
-async function verifyHlsAudio(profile = '720p') {
-  const remote = await (await fetch(`${relayOrigin}/api/watch/live`)).json(), playlist = await (await fetch(new URL(remote.playlistUrl, relayOrigin))).text();
-  const segment = playlist.split('\n').filter(value => /^segment-.*\.ts$/.test(value)).at(-1); assert.ok(segment);
-  const segmentUrl = new URL(segment, new URL(remote.playlistUrl, relayOrigin)), response = await fetch(segmentUrl); assert.equal(response.status, 200);
-  const filename = path.join(directory, 'actual-public-program.ts'); await fs.writeFile(filename, Buffer.from(await response.arrayBuffer()));
-  const probe = await ff(['-hide_banner', '-i', filename, '-t', '0.1', '-f', 'null', '-']); assert.match(probe.diagnostics, new RegExp(`Video: h264[^\\n]*${profile === '1080p' ? '1920x1080' : '1280x720'}`)); assert.match(probe.diagnostics, /Audio: aac[^\n]*stereo/);
-  const samples = (await ff(['-hide_banner', '-loglevel', 'error', '-i', filename, '-t', '0.5', '-vn', '-ac', '2', '-ar', '16000', '-f', 'f32le', '-'])).output;
-  assert.ok(samples.length > 5000); let energy = [0, 0]; for (let index = 0; index < samples.length; index += 8) { energy[0] += samples.readFloatLE(index) ** 2; energy[1] += samples.readFloatLE(index + 4) ** 2; }
-  energy = energy.map(value => Math.sqrt(value / (samples.length / 8))); assert.ok(energy[0] > .035 && energy[1] > .015, `Public HLS includes the persistent real Main audio: ${energy}`); return energy;
+/** What a platform's viewers see and hear now: the end of the file its receiver is still writing. */
+async function platformNow(name, number, color) {
+  const record = (await fixtureStats()).receivers.find(value => value.name === name && value.number === number), index = color === 'red' ? 0 : 2;
+  const decode = async args => (await ff(['-hide_banner', '-loglevel', 'error', '-i', path.join(directory, 'local-rtmps', record.filename), ...args, '-'])).output;
+  await until(async () => {
+    const pixel = (await decode(['-an', '-vf', 'fps=2,scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo'])).subarray(-3);
+    return pixel[index] > pixel[(index + 1) % 3] + 80 && pixel[index] > pixel[(index + 2) % 3] + 80;
+  }, `${name} carries the ${color} Program picture`, 60000);
+  const samples = await decode(['-vn', '-ac', '2', '-ar', '16000', '-f', 'f32le']);
+  return stereoEnergy(samples.subarray(samples.length - 64000), `${name} after the scene change`);
 }
 async function verifyPlatform(name, number, profile = '720p') {
   const record = await until(async () => (await fixtureStats()).receivers.find(value => value.name === name && value.number === number && value.bytes > 10000), `${name} receives actual FLV over local TLS`);
@@ -102,10 +97,7 @@ async function verifyPlatform(name, number, profile = '720p') {
   const pixel = (await ff(['-hide_banner', '-loglevel', 'error', '-i', filename, '-frames:v', '1', '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'])).output;
   assert.ok(pixel[0] > pixel[1] + 80 && pixel[0] > pixel[2] + 80, `${name} decodes the real red Program picture: ${[...pixel]}`);
   const samples = (await ff(['-hide_banner', '-loglevel', 'error', '-i', filename, '-t', '0.5', '-vn', '-ac', '2', '-ar', '16000', '-f', 'f32le', '-'])).output;
-  assert.ok(samples.length > 5000); let energy = [0, 0];
-  for (let index = 0; index < samples.length; index += 8) { energy[0] += samples.readFloatLE(index) ** 2; energy[1] += samples.readFloatLE(index + 4) ** 2; }
-  energy = energy.map(value => Math.sqrt(value / (samples.length / 8))); assert.ok(energy[0] > .035 && energy[1] > .015, `${name} carries persistent stereo Main audio: ${energy}`);
-  const motion = await verifyCameraMotion(filename, name);
+  const energy = stereoEnergy(samples, name), motion = await verifyCameraMotion(filename, name);
   return { name, profile, receivedBytes: record.receivedBytes, bytes: record.bytes, energy, ...motion };
 }
 
@@ -196,7 +188,7 @@ async function processProfile(expectedProfile = '720p') {
   assert.ok(['worker-h264', 'videotoolbox', 'mediafoundation', 'software'].includes(profile.encoder));
   if (process.env.LUMEN_EXPECT_BROADCAST_WORKER === '1') assert.equal(profile.encoder, 'worker-h264', 'dedicated worker delivers H.264');
   if (profile.encoder === 'worker-h264') assert.equal(processes.find(p => p.kind === 'encoder')?.codec, 'copy', 'FFmpeg passes worker video through without a second video encode');
-  assert.equal(stats.spawned.filter(value => value.kind === 'encoder' && value.running).length, 1, 'YouTube, Facebook and Watch share exactly one running encoder, excluding capability probes');
+  assert.equal(stats.spawned.filter(value => value.kind === 'encoder' && value.running).length, 1, 'All platforms share exactly one running encoder, excluding capability probes');
   if (process.env.LUMEN_FIXTURE_BLOCK_WORKER === '1') assert.equal(profile.capture.videoEncoder, 'compatibility');
   return profile;
 }
@@ -209,11 +201,11 @@ try {
   await ff(['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=4', '-af', 'pan=stereo|c0=2*c0|c1=c0', '-c:a', 'pcm_s16le', toneFile]);
   const sourceHashes = [digest(await fs.readFile(videoFile)), digest(await fs.readFile(toneFile))];
   server = spawn(process.execPath, ['backend/test/broadcast-fixture.mjs'], { cwd: root, env: { ...process.env, PORT: String(port), LUMEN_DATA_DIR: directory, LUMEN_BROADCAST_FIXTURE: 'yes' }, stdio: ['ignore', 'pipe', 'pipe'] });
-  server.stdout.on('data', value => { logs += value; for (const line of value.toString().split('\n')) { try { const message = JSON.parse(line); if (message.phase === 'broadcast-fixture-ready') relayOrigin = message.relayOrigin; } catch { /* Ordinary fixture startup diagnostics. */ } } }); server.stderr.on('data', value => { logs += value; });
-  await until(async () => relayOrigin && (await fetch(`${base}/api/content`, { signal: AbortSignal.timeout(1500) })).ok, 'disposable station and independent loopback relay start');
+  server.stdout.on('data', value => { logs += value; ready ||= logs.includes('"broadcast-fixture-ready"'); }); server.stderr.on('data', value => { logs += value; });
+  await until(async () => ready && (await fetch(`${base}/api/content`, { signal: AbortSignal.timeout(1500) })).ok, 'disposable station and its loopback platforms start');
   browser = await chromium.launch({ channel: 'chrome', executablePath: process.env.LUMEN_CHROME_PATH, headless: true,
     args: ['--autoplay-policy=no-user-gesture-required', '--force-color-profile=srgb', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${videoFile}`] });
-  admin = await browser.newContext({ viewport: { width: 1512, height: 982 } }); operator = await browser.newContext({ viewport: { width: 1512, height: 982 } }); viewer = await browser.newContext({ viewport: { width: 1440, height: 1000 } }); anonymous = await browser.newContext();
+  admin = await browser.newContext({ viewport: { width: 1512, height: 982 } }); operator = await browser.newContext({ viewport: { width: 1512, height: 982 } }); anonymous = await browser.newContext();
   await json(await admin.request.post(`${base}/api/auth/login`, { data: { username: 'admin', password: 'admin' } }));
   const created = await json(await admin.request.post(`${base}/api/users`, { data: { username: 'broadcastoperator', displayName: 'Media operator', password: 'fixture-operator-password' } }));
   await json(await admin.request.post(`${base}/api/users/${created.user.id}/grants`, { data: { channelId: '*', role: 'author' } }));
@@ -255,6 +247,7 @@ try {
   await page.screenshot({ path: path.join(directory, 'go-live-readiness-blocked.png'), fullPage: true });
   await dialog(page).getByRole('region', { name: 'Confirm stream start', exact: true }).waitFor();
   await dialog(page).getByRole('button', { name: 'Back to setup', exact: true }).click();
+  assert.deepEqual(await dialog(page).locator('[data-destination]').evaluateAll(elements => elements.map(element => element.dataset.destination)), ['youtube', 'facebook', 'instagram'], 'Go Live offers the three platforms and nothing else');
   await dialog(page).getByRole('button', { name: 'Configure YouTube destination', exact: true }).click();
   await dialog(page).getByLabel('YouTube stream key', { exact: true }).fill(privateKey);
   await dialog(page).getByLabel('Enable YouTube destination', { exact: true }).check();
@@ -267,15 +260,13 @@ try {
   assert.equal(await dialog(page).getByLabel('Instagram stream key', { exact: true }).getAttribute('type'), 'password');
   await panelBounds(page, 'Instagram expanded setup');
   await page.screenshot({ path: path.join(directory, 'go-live-instagram-setup.png'), fullPage: true });
-  await dialog(page).getByRole('button', { name: 'Configure Lumen Watch destination', exact: true }).click();
-  await dialog(page).getByLabel('Enable Lumen Watch destination', { exact: true }).check();
-  assert.equal((await snapshot()).config.watch.enabled, false, 'Inline destination controls remain local edits until saved');
+  assert.equal((await snapshot()).config.destinations.some(destination => destination.enabled), false, 'Inline destination controls remain local edits until saved');
   assert.equal(await dialog(page).getByRole('button', { name: 'Review stream', exact: true }).isDisabled(), true, 'Unsaved setup cannot silently become the live destination set');
   await dialog(page).getByLabel('Stream quality', { exact: true }).selectOption('1080p');
   await dialog(page).getByRole('radio', { name: 'Stream and record', exact: true }).check();
   await new Promise(resolve => setTimeout(resolve, 6500));
   assert.equal(await dialog(page).getByLabel('Stream quality', { exact: true }).inputValue(), '1080p', 'Background polling preserves unsaved quality');
-  assert.equal(await dialog(page).getByLabel('Enable Lumen Watch destination', { exact: true }).isChecked(), true);
+  assert.equal(await dialog(page).getByLabel('Enable Facebook destination', { exact: true }).isChecked(), true);
   assert.equal(await dialog(page).getByRole('radio', { name: 'Stream and record', exact: true }).isChecked(), true, 'Polling preserves explicit consent within the current attempt');
   if (!await dialog(page).getByLabel('YouTube stream key', { exact: true }).isVisible()) await dialog(page).getByRole('button', { name: 'Configure YouTube destination', exact: true }).click();
   assert.equal(await dialog(page).getByLabel('YouTube stream key', { exact: true }).inputValue(), privateKey, 'Background polling preserves the unsaved write-only key');
@@ -286,7 +277,7 @@ try {
   assert.equal((await snapshot()).config.profile, '720p', 'Quality remains saved at the original profile until explicit Save setup');
   assert.equal((await snapshot()).config.recordOnStart, false, 'Per-stream consent never changes a saved default');
   await dialog(page).getByLabel('Stream quality', { exact: true }).selectOption('720p');
-  await dialog(page).getByRole('button', { name: 'Save setup', exact: true }).click(); await until(async () => { const value = await snapshot(); return value.config.watch.enabled && value.config.destinations.every(destination => destination.configured && destination.enabled); }, 'masked inline destination setup is saved');
+  await dialog(page).getByRole('button', { name: 'Save setup', exact: true }).click(); await until(async () => { const value = await snapshot(); return value.config.destinations.every(destination => destination.configured && destination.enabled); }, 'masked inline destination setup is saved');
   await dialog(page).getByText('Setup saved', { exact: true }).waitFor();
   assert.equal(await dialog(page).getByRole('button', { name: 'Save setup', exact: true }).count(), 0, 'Save setup disappears after the explicit save is acknowledged');
   assert.equal(await dialog(page).getByLabel('YouTube stream key', { exact: true }).inputValue(), ''); assert.ok(!JSON.stringify(await snapshot()).includes(privateKey)); assert.ok(!JSON.stringify(await snapshot()).includes(facebookKey));
@@ -304,17 +295,15 @@ try {
   await readinessDetails.click(); await dialog(page).getByRole('button', { name: 'Hide readiness details', exact: true }).click();
   await panelBounds(page, 'Desktop saved ready setup');
   await page.screenshot({ path: path.join(directory, 'go-live-ready-desktop.png'), fullPage: true });
-  await dialog(page).getByRole('button', { name: 'Copy Lumen Watch link', exact: true }).click();
-  assert.deepEqual(await page.evaluate(() => window.__broadcastCopied.at(-1)), { text: `${relayOrigin}/watch/live`, active: true });
   const startWrites = mutations.filter(value => value.pathname.endsWith('/broadcast/start')).length;
   await dialog(page).getByRole('radio', { name: 'Stream only', exact: true }).check();
   await dialog(page).getByRole('button', { name: 'Review stream', exact: true }).click(); await dialog(page).getByRole('heading', { name: 'Ready to go live?', exact: true }).waitFor();
   await dialog(page).getByRole('heading', { name: 'No local recording', exact: true }).waitFor();
   assert.equal(await dialog(page).getByLabel('Service recording name', { exact: true }).count(), 0, 'Unchecked recording hides the recording-name field');
-  assert.equal((await status()).state, 'offline', 'Setup, sharing and review leave the offline engine untouched');
+  assert.equal((await status()).state, 'offline', 'Setup and review leave the offline engine untouched');
   await page.screenshot({ path: path.join(directory, 'go-live-review-no-recording.png'), fullPage: true });
   await dialog(page).getByRole('button', { name: 'Back to setup', exact: true }).click(); assert.equal(mutations.filter(value => value.pathname.endsWith('/broadcast/start')).length, startWrites);
-  checks.push('One Go Live setup view exposes quality and per-session recording without tabs; recording is an explicit per-stream choice, unsaved keys/toggles/quality survive polling, inline changes require explicit Save setup, all three platform keys stay write-only, readiness blocks missing destinations, and review/share never starts publishing; all platform traffic is constructor-rewritten to isolated loopback TLS receivers');
+  checks.push('One Go Live setup view exposes quality and per-session recording without tabs; recording is an explicit per-stream choice, unsaved keys/toggles/quality survive polling, inline changes require explicit Save setup, all three platform keys stay write-only, readiness blocks missing destinations, and review never starts publishing; all platform traffic is constructor-rewritten to isolated loopback TLS receivers');
   await dialog(page).getByRole('radio', { name: 'Stream and record', exact: true }).check();
   await dialog(page).getByRole('button', { name: 'Review stream', exact: true }).click();
   await dialog(page).getByRole('heading', { name: 'Recording will start on this station', exact: true }).waitFor();
@@ -346,8 +335,8 @@ try {
       startupSamples.push({ at: sampledAt, status: diagnostic.status, timing: diagnostic.renderer?.timing, rendererBroadcast: diagnostic.renderer?.broadcast, broadcast: diagnostic.broadcast });
       await fs.writeFile(path.join(directory, 'stream-startup.json'), JSON.stringify(startupSamples, null, 2));
     }
-    return value.session?.watch.state === 'live' && value.session.destinations.every(destination => destination.state === 'live') && value.session.chunks > 0 && value;
-  }, 'managed Program reaches all three actual local RTMPS receivers and the independent Watch relay', 90000);
+    return value.session?.destinations.every(destination => destination.state === 'live') && value.session.chunks > 0 && value;
+  }, 'managed Program reaches all three actual local RTMPS receivers', 90000);
   assert.ok(active.session.destinations.every(destination => destination.retries === 0), 'No real TLS destination repeatedly reconnects');
   const tlsStats = await fixtureStats(); assert.equal(tlsStats.tlsDials.length, 3); assert.ok(tlsStats.tlsDials.every(value => value.connected && value.authorized && value.certificateVerification && !value.errorCode), 'All three platform egress connections retain real CA/hostname verification');
   assert.equal(active.production.recording.name, 'Broadcast service fixture'); const recordingId = active.production.recording.id;
@@ -360,7 +349,7 @@ try {
     checks.push('Required update banner appears during live projection, recording and streaming without replacing Studio');
   }
 
-  await until(async () => await dialog(page).locator('[data-destination="watch"]').getAttribute('data-state') === 'live', 'operator status reflects actual HLS readiness');
+  await until(async () => (await dialog(page).locator('[data-destination]').evaluateAll(elements => elements.map(element => element.dataset.state))).join() === 'live,live,live', 'operator status reflects every platform receiving media');
   assert.equal(await dialog(page).getByRole('button', { name: 'Preview Program', exact: true }).count(), 0, 'Automatic Program preview needs no extra toggle or click');
   await until(async () => await dialog(page).locator('.broadcast-program-monitor video').evaluate(video => video.readyState >= 2 && video.muted && video.videoWidth > 100), 'actual Program monitor connects automatically and muted');
   assert.deepEqual(await dialog(page).locator('.broadcast-program-monitor video').evaluate(video => [video.videoWidth, video.videoHeight]), [640, 360], 'The muted operator monitor is lightweight and does not decode the full Program output');
@@ -379,8 +368,6 @@ try {
   await close(); await page.getByTitle('Mute monitoring', { exact: true }).click();
   await navigate(page, '/'); await page.getByRole('button', { name: 'Open Go Live controls', exact: true }).waitFor(); await open();
   await until(async () => await dialog(page).locator('.broadcast-program-monitor video').evaluate(video => video.readyState >= 2 && video.muted && video.videoWidth > 100), 'Reopening Go Live automatically reconnects the muted Program preview');
-  watchPage = await viewer.newPage(); watchPage.on('pageerror', error => errors.push(error.message)); watchPage.on('request', request => publicRequests.push(request.url())); watchPage.on('console', message => { if (['error', 'warning'].includes(message.type())) publicConsole.push(message.text()); }); await watchPage.bringToFront(); await watchPage.goto(`${relayOrigin}/watch/live`);
-  await publicPixel('red');
   // Phones do their own work. In the Chrome that supplies the camera they would slow the camera down, which real ones can't.
   phoneBrowser = phoneCount ? await chromium.launch({ channel: 'chrome', executablePath: process.env.LUMEN_CHROME_PATH, headless: true, args: ['--autoplay-policy=no-user-gesture-required'] }) : null;
   const phones = phoneCount ? await openRemotePhones({ browser: phoneBrowser, count: phoneCount, until, send: async (path, data) => json(await admin.request.post(`${base}/api/${path}`, { data })) }) : null;
@@ -389,7 +376,7 @@ try {
   if (phones) {
     const pictures = await phonePictures, { renderer } = await json(await admin.request.get(`${base}/api/studio/diagnostics`));
     console.log(JSON.stringify({ phase: 'phones', pictures, renderer: renderer.phones, projector: projectionMotion }, null, 1));
-    checks.push(`${phoneCount} phone(s) on a remote link show Program and the scenes alongside projection, recording and local RTMPS/HLS streaming: ${pictures.map(rates => rates.join('/')).join(', ')} pictures a second`);
+    checks.push(`${phoneCount} phone(s) on a remote link show Program and the scenes alongside projection, recording and local RTMPS streaming: ${pictures.map(rates => rates.join('/')).join(', ')} pictures a second`);
     await phoneBrowser.close();
   }
   if (process.env.LUMEN_REHEARSAL_COMPETING_ENCODE === '1') {
@@ -399,19 +386,18 @@ try {
   }
   const profile = await processProfile();
   const platforms = await Promise.all(['youtube', 'facebook', 'instagram'].map(name => verifyPlatform(name, 1)));
-  assert.equal(await watchPage.locator('video').evaluate(video => !window.Hls?.isSupported() || video.currentSrc.startsWith('blob:')), true, 'A capable MSE player is preferred over Chromium’s unreliable native HLS maybe claim');
-  const energy = await verifyHlsAudio(); await watchPage.screenshot({ path: path.join(directory, 'broadcast-independent-public-live.png'), fullPage: true });
-  assert.equal((await viewer.request.get(`${relayOrigin}/api/studio`)).status(), 404); assert.equal((await anonymous.request.get(`${base}/api/studio/broadcast`)).status(), 401);
-  checks.push(`All three real loopback RTMPS/FLV destinations plus HLS decode 720p H.264/AAC and stereo Main audio (${energy.map(value => value.toFixed(3)).join('/')}) with zero retries, one shared encode and a 720p streaming input; automatic muted monitor releases/reconnects`);
-  await command({ type: 'take', sceneId: 'blue_program' }); await publicPixel('blue'); const switched = await production(); assert.equal(switched.mainAudioSourceId, before.mainAudioSourceId); assert.deepEqual(switched.sources, before.sources); await verifyHlsAudio();
-  await dialog(page).getByRole('button', { name: 'Stop Lumen Watch destination', exact: true }).click();
-  await until(async () => (await snapshot()).session.watch.state === 'stopped', 'destination-only stop is honest'); assert.equal((await status()).recording.id, recordingId);
-  await dialog(page).locator('.broadcast-notice-inline').getByText(/Lumen Watch was stopped.*Still sending to YouTube and Facebook and Instagram/).waitFor();
-  await dialog(page).getByRole('button', { name: 'Retry Lumen Watch destination', exact: true }).click(); await until(async () => (await snapshot()).session.watch.state === 'live', 'retry reconnects the real HLS relay', 60000);
+  assert.equal((await anonymous.request.get(`${base}/api/studio/broadcast`)).status(), 401);
+  checks.push(`All three real loopback RTMPS/FLV destinations decode 720p H.264/AAC and stereo Main audio (${platforms[0].energy.map(value => value.toFixed(3)).join('/')}) with zero retries, one shared encode and a 720p streaming input; automatic muted monitor releases/reconnects`);
+  await command({ type: 'take', sceneId: 'blue_program' }); await platformNow('youtube', 1, 'blue'); const switched = await production(); assert.equal(switched.mainAudioSourceId, before.mainAudioSourceId); assert.deepEqual(switched.sources, before.sources);
+  const instagram = async () => (await snapshot()).session.destinations.find(destination => destination.id === 'instagram').state;
+  await dialog(page).getByRole('button', { name: 'Stop Instagram destination', exact: true }).click();
+  await until(async () => await instagram() === 'stopped', 'destination-only stop is honest'); assert.equal((await status()).recording.id, recordingId);
+  await dialog(page).locator('.broadcast-notice-inline').getByText(/Instagram was stopped.*Still sending to YouTube and Facebook/).waitFor();
+  await dialog(page).getByRole('button', { name: 'Retry Instagram destination', exact: true }).click(); await until(async () => await instagram() === 'live', 'retry opens a new connection to the platform', 60000);
   assert.equal((await status()).recording.id, recordingId); assert.deepEqual((await production()).sources, before.sources);
-  const ongoing = await snapshot(); assert.ok(ongoing.session.destinations.every(destination => destination.state === 'live' && destination.retries === 0), 'Watch Stop/Retry never disrupts any active platform');
-  const fanout = await fixtureStats(); assert.equal(fanout.spawned.filter(value => value.kind === 'encoder').length, 1); assert.equal(fanout.spawned.filter(value => value.kind === 'youtube').length, 1); assert.equal(fanout.spawned.filter(value => value.kind === 'facebook').length, 1); assert.equal(fanout.spawned.filter(value => value.kind === 'instagram').length, 1);
-  checks.push('Manual Studio scene switching reaches the public HLS picture while Main audio persists; stopping/retrying one destination leaves the independent recording and production sources running');
+  const ongoing = await snapshot(); assert.ok(ongoing.session.destinations.every(destination => destination.state === 'live' && destination.retries === 0), 'Stopping and retrying one platform never disrupts another');
+  const fanout = await fixtureStats(); assert.equal(fanout.spawned.filter(value => value.kind === 'encoder').length, 1); assert.equal(fanout.spawned.filter(value => value.kind === 'youtube').length, 1); assert.equal(fanout.spawned.filter(value => value.kind === 'facebook').length, 1); assert.equal(fanout.spawned.filter(value => value.kind === 'instagram').length, 2, 'Only the retried platform connects again');
+  checks.push('Manual Studio scene switching reaches the platforms while Main audio persists; stopping/retrying one destination leaves the independent recording and production sources running');
   await close(page);
   operatorPage = await operator.newPage(); await instrument(operatorPage); await operatorPage.goto(`${base}/studio`); await open(operatorPage);
   assert.equal(await dialog(operatorPage).getByRole('navigation').count(), 0);
@@ -420,7 +406,7 @@ try {
   await dialog(operatorPage).getByRole('region', { name: 'Confirm stream end', exact: true }).waitFor();
   assert.equal(await dialog(operatorPage).getByRole('radio', { name: 'Keep recording when ending stream', exact: true }).isChecked(), true);
   await dialog(operatorPage).getByRole('button', { name: 'End stream only', exact: true }).click(); await until(async () => (await snapshot()).session.state === 'stopped', 'operator ends the broadcast with default keep-recording');
-  assert.equal((await status()).recording.id, recordingId); assert.equal((await status()).state, 'running'); await until(async () => (await (await fetch(`${relayOrigin}/api/watch/live`)).json()).status === 'offline', 'independent public relay visibly goes Offline');
+  assert.equal((await status()).recording.id, recordingId); assert.equal((await status()).state, 'running');
   assert.deepEqual(await production(), switched);
   await page.bringToFront(); await page.locator('.stream-alert').getByText('Stream ended', { exact: true }).waitFor();
   await operatorPage.bringToFront();
@@ -438,17 +424,16 @@ try {
   assert.equal(await dialog(operatorPage).getByLabel('Service recording name', { exact: true }).count(), 0);
   assert.equal(await dialog(operatorPage).locator('.broadcast-program-monitor video').count(), 0, 'Entering confirmation releases the automatic monitor');
   await dialog(operatorPage).getByRole('button', { name: 'Go live · keep recording', exact: true }).click();
-  await until(async () => (await snapshot()).session.watch.state === 'live', 'second session reuses the already-running local recording', 60000); assert.equal((await status()).recording.id, recordingId);
+  await until(async () => (await snapshot()).session.destinations.every(destination => destination.state === 'live'), 'second session reuses the already-running local recording', 60000); assert.equal((await status()).recording.id, recordingId);
   const fullSize = await until(async () => (await fixtureStats()).receivers.find(value => value.name === 'youtube' && value.number === 2 && value.bytes > 10000), '1080p platform receives media');
   const fullProbe = await ff(['-hide_banner', '-i', path.join(directory, 'local-rtmps', fullSize.filename), '-t', '0.1', '-f', 'null', '-']);
   assert.match(fullProbe.diagnostics, /Video: h264[^\n]*1920x1080/);
   assert.match(fullProbe.diagnostics, /Audio: aac[^\n]*stereo/);
   const projectionMotion1080 = await sampleProjector('1080p');
   const profile1080 = await processProfile('1080p');
-  const platforms1080 = await Promise.all(['youtube', 'facebook', 'instagram'].map(name => verifyPlatform(name, 2, '1080p')));
-  const fullHdEnergy = await verifyHlsAudio('1080p');
+  const platforms1080 = await Promise.all([['youtube', 2], ['facebook', 2], ['instagram', 3]].map(([name, number]) => verifyPlatform(name, number, '1080p')));
   assert.ok((await snapshot()).session.destinations.every(destination => destination.state === 'live' && destination.retries === 0), 'All 1080p loopback destinations stay live without retrying throughout the motion sample');
-  checks.push(`${sampleSeconds}s of moving Program projection, local recording, three loopback RTMPS destinations and independent HLS at 1080p; generated stereo Main audio ${fullHdEnergy.map(value => value.toFixed(3)).join('/')}`);
+  checks.push(`${sampleSeconds}s of moving Program projection, local recording, three loopback RTMPS destinations at 1080p; generated stereo Main audio ${platforms1080[0].energy.map(value => value.toFixed(3)).join('/')}`);
   const minimumRecordingMs = Date.now() - Date.parse(active.production.recording.createdAt);
   await dialog(operatorPage).getByRole('button', { name: 'End stream', exact: true }).click(); await dialog(operatorPage).getByRole('radio', { name: 'Stop recording when ending stream', exact: true }).check(); await dialog(operatorPage).getByRole('button', { name: 'End stream & recording', exact: true }).click();
   await until(async () => (await snapshot()).session.state === 'stopped' && !(await status()).recording, 'explicit stop-both ends the recording without stopping Studio');
@@ -466,7 +451,7 @@ try {
   assert.ok(Number.isFinite(recordingMeanVolumeDb) && recordingMeanVolumeDb > -45, 'The complete recording contains the generated Main audio');
   assert.deepEqual(recordingSilence, [], 'No generated-tone silence longer than 250 ms occurs across either stream, receiver connection or stream restart');
   const recordedMotion = await verifyCameraMotion(savedRecording, 'local Program recording');
-  const finalFanout = await fixtureStats(); assert.equal(finalFanout.spawned.filter(value => value.kind === 'encoder').length, 2, 'Each of two broadcast sessions has one actual encoder'); assert.equal(finalFanout.spawned.filter(value => value.kind === 'youtube').length, 2); assert.equal(finalFanout.spawned.filter(value => value.kind === 'facebook').length, 2); assert.equal(finalFanout.spawned.filter(value => value.kind === 'instagram').length, 2);
+  const finalFanout = await fixtureStats(); assert.equal(finalFanout.spawned.filter(value => value.kind === 'encoder').length, 2, 'Each of two broadcast sessions has one actual encoder'); assert.equal(finalFanout.spawned.filter(value => value.kind === 'youtube').length, 2); assert.equal(finalFanout.spawned.filter(value => value.kind === 'facebook').length, 2); assert.equal(finalFanout.spawned.filter(value => value.kind === 'instagram').length, 3);
   assert.deepEqual(await production(), fullHdState); assert.equal((await status()).state, 'running'); assert.deepEqual([digest(await fs.readFile(videoFile)), digest(await fs.readFile(toneFile))], sourceHashes);
   checks.push('Confirmation explicitly names the existing recording, hides the new-name field and preserves it on restart; explicit Stop both produces a real seekable video/audio recording while Studio, scene state, original media and Main audio remain intact');
   for (const [width, height] of [[1024, 768], [390, 844]]) {
@@ -487,14 +472,13 @@ try {
   await operatorPage.screenshot({ path: path.join(directory, 'program-health-last-interruption-390.png'), fullPage: true });
   checks.push('Program health displays a saved interruption with queue/wait measurements inside the phone viewport');
   if (process.env.LUMEN_REHEARSAL_COMPETING_ENCODE === '1') await page.evaluate(() => window.__competingEncode.stop());
-  assert.ok(publicRequests.every(url => url.startsWith(relayOrigin) || url.startsWith('blob:')), 'Public playback never depends on the station origin or an external CDN'); assert.deepEqual(errors, []);
+  assert.deepEqual(errors, []);
   assert.equal(await page.evaluate(() => window.__broadcastCaptureRequests), 1, 'Only the explicit camera connection acquires capture');
   assert.equal(await operatorPage.evaluate(() => window.__broadcastCaptureRequests), 0, 'Monitoring and publishing never acquire a camera implicitly');
-  const report = { ok: true, directory, relayOrigin, sampleSeconds, competingEncode: process.env.LUMEN_REHEARSAL_COMPETING_ENCODE === '1', checks, projectionMotion, projectionMotion1080, platforms, platforms1080, encoder: profile.processes.filter(value => value.kind === 'encoder'), encoder1080: profile1080.processes.filter(value => value.kind === 'encoder'), recording: { id: recording.id, bytes: recording.bytes, durationMs: recording.durationMs, completeDecode: true, decodedDurationMs: recordingDecodedMs, minimumRecordingMs, decodedFrames: recordingDecodedFrames, meanVolumeDb: recordingMeanVolumeDb, silenceOver250Ms: recordingSilence, ...recordedMotion }, errors, publicRequests: publicRequests.length };
+  const report = { ok: true, directory, sampleSeconds, competingEncode: process.env.LUMEN_REHEARSAL_COMPETING_ENCODE === '1', checks, projectionMotion, projectionMotion1080, platforms, platforms1080, encoder: profile.processes.filter(value => value.kind === 'encoder'), encoder1080: profile1080.processes.filter(value => value.kind === 'encoder'), recording: { id: recording.id, bytes: recording.bytes, durationMs: recording.durationMs, completeDecode: true, decodedDurationMs: recordingDecodedMs, minimumRecordingMs, decodedFrames: recordingDecodedFrames, meanVolumeDb: recordingMeanVolumeDb, silenceOver250Ms: recordingSilence, ...recordedMotion }, errors };
   await fs.writeFile(path.join(directory, 'report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
 } catch (error) {
-  for (const [target, name] of [[page, 'broadcast-failure.png'], [operatorPage, 'broadcast-operator-failure.png'], [watchPage, 'broadcast-watch-failure.png']]) if (target && !target.isClosed()) await target.screenshot({ path: path.join(directory, name), fullPage: true }).catch(() => {});
-  const publicVideo = watchPage && !watchPage.isClosed() ? await watchPage.locator('video').evaluate(video => ({ paused: video.paused, time: video.currentTime, duration: video.duration, width: video.videoWidth, height: video.videoHeight, ready: video.readyState, network: video.networkState, src: video.currentSrc, visibility: document.visibilityState, native: video.canPlayType('application/vnd.apple.mpegurl'), hls: window.Hls?.isSupported(), error: video.error?.message, buffered: Array.from({ length: video.buffered.length }, (_, index) => [video.buffered.start(index), video.buffered.end(index)]) })).catch(() => null) : null;
-  await fs.writeFile(path.join(directory, 'server.log'), logs); const transport = admin ? await fixtureStats().catch(() => null) : null, broadcast = admin ? await snapshot().catch(() => null) : null; await fs.writeFile(path.join(directory, 'transport-failure.json'), JSON.stringify({ broadcast, transport }, null, 2)); console.error(JSON.stringify({ ok: false, directory, error: error.stack, errors, mutations, publicConsole, publicVideo, publicRequests: publicRequests.slice(-15), checks, broadcast, transport, logs: logs.replaceAll(privateKey, '[REDACTED]').replaceAll(facebookKey, '[REDACTED]').replaceAll(instagramKey, '[REDACTED]').slice(-12000) }, null, 2)); process.exitCode = 1;
+  for (const [target, name] of [[page, 'broadcast-failure.png'], [operatorPage, 'broadcast-operator-failure.png']]) if (target && !target.isClosed()) await target.screenshot({ path: path.join(directory, name), fullPage: true }).catch(() => {});
+  await fs.writeFile(path.join(directory, 'server.log'), logs); const transport = admin ? await fixtureStats().catch(() => null) : null, broadcast = admin ? await snapshot().catch(() => null) : null; await fs.writeFile(path.join(directory, 'transport-failure.json'), JSON.stringify({ broadcast, transport }, null, 2)); console.error(JSON.stringify({ ok: false, directory, error: error.stack, errors, mutations, checks, broadcast, transport, logs: logs.replaceAll(privateKey, '[REDACTED]').replaceAll(facebookKey, '[REDACTED]').replaceAll(instagramKey, '[REDACTED]').slice(-12000) }, null, 2)); process.exitCode = 1;
 } finally { for (const each of [phoneBrowser, browser]) await each?.close().catch(() => {}); await stopServer(); }

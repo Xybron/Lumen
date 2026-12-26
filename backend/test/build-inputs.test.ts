@@ -15,14 +15,14 @@ const git = (...args: string[]) => spawnSync('git', args, { cwd: root, encoding:
 test('private keys, certificates and environment files stay out of Git', { skip: git('rev-parse').status !== 0 }, async () => {
   for (const file of ['signing.pem', 'desktop/build/lumen.key', 'AuthKey.p8', 'cert.p12', 'cert.pfx', 'developer.cer', 'a.mobileprovision', '.env', '.env.production', 'cloud/.env.staging', 'data/remote-control/tls/ca.json'])
     assert.equal(git('check-ignore', '-q', '--no-index', file).status, 0, `${file} is ignored`);
-  for (const file of ['watch-relay/.env.example', 'backend/src/server.ts', 'downloads-site/content/releases.json'])
+  for (const file of ['cloud/.env.example', 'backend/src/server.ts', 'downloads-site/content/releases.json'])
     assert.equal(git('check-ignore', '-q', '--no-index', file).status, 1, `${file} is not ignored`);
 });
 test('the credential check finds keys without flagging code that mentions them', async () => {
   // Imported by URL: the script has no type declarations.
   const { secretName, secretText } = await import(new URL('../../scripts/check-secrets.mjs', import.meta.url).href);
   for (const name of ['a/b.pem', 'x.P12', '.env', 'cloud/.env.production']) assert.ok(secretName(name), name);
-  for (const name of ['.env.example', 'watch-relay/.env.example', 'src/environment.ts', 'src/key.ts']) assert.ok(!secretName(name), name);
+  for (const name of ['.env.example', 'cloud/.env.example', 'src/environment.ts', 'src/key.ts']) assert.ok(!secretName(name), name);
   const kind = 'PRIVATE KEY';
   assert.ok(secretText(`-----BEGIN ${kind}-----\n${'MIIE'.repeat(16)}\n`));
   assert.ok(secretText('token = "' + 'ghp_' + 'a1'.repeat(18) + '"'));
@@ -55,8 +55,7 @@ test('the development speech setup pins the same files as the packaged app', asy
   assert.equal(pins.length, 2);
   for (const [, url, hash] of pins) { assert.ok(packaged.includes(url), url); assert.ok(packaged.includes(hash), `${url} has the packaged checksum`); }
 });
-test('the relay image and every GitHub action are pinned', async () => {
-  assert.match(await read('watch-relay/Dockerfile'), /^FROM node:22-alpine@sha256:[a-f0-9]{64}$/m);
+test('every GitHub action is pinned', async () => {
   const folder = path.join(root, '.github/workflows');
   for (const name of await fs.readdir(folder)) for (const [, ref] of (await fs.readFile(path.join(folder, name), 'utf8')).matchAll(/uses: \S+@(\S+)/g)) assert.match(ref, /^[a-f0-9]{40}$/, name);
 });

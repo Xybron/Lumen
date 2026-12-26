@@ -16,7 +16,7 @@ outbox and conflicts. Switching accounts invalidates in-flight account work.
 
 The team preferences dialog shows the workspace ID and a copy action. Switching
 the team selector changes collaborative preparation only: it does not retarget
-Studio, select another Program, change Main audio or repoint Watch.
+Studio, select another Program or change Main audio.
 
 ## A local station has one immutable workspace
 
@@ -55,43 +55,13 @@ directory. Do not rename a UUID or reuse another team's saved stream keys.
 Changing an environment variable is not an ownership transfer. This phase has
 no self-service station-claim/migration wizard.
 
-## Shared Lumen Watch relay
-
-The relay's explicit tenant mode uses a private server-side registry with a
-distinct publishing key and, where private outputs exist, a distinct viewer key
-for each workspace. See [relay setup](../watch-relay/README.md). The registry is
-provisioned by the service administrator **after verifying workspace ownership**;
-there is no public unauthenticated tenant-provisioning endpoint.
-
-```text
-Public Watch:     /watch/<workspace-uuid>/live
-Private Program:  /output/<workspace-uuid>/program#key=<viewer-key>
-```
-
-In tenant mode, stream state, media files, replay fences, viewer cookies and
-authorization are workspace-scoped. Two churches can both use `live` and
-`program` without colliding. Workspace A's publisher/viewer key cannot authorize
-workspace B, and tenant routes never fall back to a global token. Legacy
-unscoped stream/API/HLS routes are disabled in tenant mode. Private media still
-requires authorization on every status, playlist and segment route.
-
-Configure the station's normal HTTPS Watch relay and **the same server-side
-`LUMEN_WORKSPACE_ID`**; the adapter builds scoped URLs automatically. Protected
-Program verification checks the returned workspace ID and exact scoped URL
-before exposing a link. A typo cannot downgrade into an unscoped publisher.
-Facebook/YouTube settings and keys stay station-private and are not uploaded to
-team drafts or the sync outbox. Public Watch is public by intent; do not put
-private material there. Use the separately protected Program link when needed.
-
-The ordinary `npm run dev:watch` launcher remains a standalone, loopback-only
-rehearsal with its one-use private IPC credential and existing local Watch URL.
-It is not a shared tenant relay. Test tenant mode with disposable registry keys
-and stations, not by replacing your church's live configuration.
+Streaming settings and keys stay station-private and are not uploaded to team
+drafts or the sync outbox.
 
 ## Scope and release limits
 
-No LAB schema, account, cloud billing, DNS or production relay configuration is
-changed by this implementation. No paid service is required by the new code.
+No LAB schema, account, cloud billing or DNS configuration is changed by this
+implementation. No paid service is required by the new code.
 It does not make the legacy local production backend a public multi-tenant
 gateway: keep it private. Public Studio deployment still needs a separately
 reviewed authenticated station-authority service, station provisioning and
@@ -99,7 +69,4 @@ operational hardening. Team collaboration remains the opt-in rehearsal described
 in [local team testing](LOCAL-TEAM-TESTING.md); PowerSync source replication still
 needs the previously documented direct database connectivity.
 
-Tests cover different workspaces with identical stream names, credential and
-cookie cross-access denial, protected media, replay/restart isolation, safe
-station startup and stale account/team import guards. Real relay browser tests
-use generated media and disposable local keys; they are not a public VPS rollout.
+Tests cover safe station startup and stale account/team import guards.

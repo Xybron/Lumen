@@ -104,17 +104,10 @@ test('public status is cache-free and cannot trigger probes; manual check requir
   } finally { monitor.close(); await new Promise<void>(resolve => server.close(() => resolve())); }
 });
 
-test('Internet guards preserve local Watch starts and retries, and protect social or hosted Watch destinations', () => {
-  const snapshot: BroadcastSnapshot = { mode: 'local-watch', config: { profile: '720p', recordOnStart: false, destinations: [], watch: { enabled: true, configured: true } }, session: null, preflight: { ready: true, checks: [], estimatedUploadKbps: 0 } };
+test('going live needs the internet as soon as a destination is on', () => {
+  const snapshot: BroadcastSnapshot = { config: { profile: '720p', recordOnStart: false, destinations: [{ id: 'youtube', enabled: false, configured: true }] },
+    session: null, preflight: { ready: true, checks: [], estimatedUploadKbps: 0 } };
   assert.equal(broadcastRequiresInternet(snapshot), false);
-  assert.equal(broadcastRequiresInternet(snapshot, 'watch'), false);
-  assert.equal(broadcastRequiresInternet(snapshot, 'youtube'), true);
-  snapshot.config.destinations.push({ id: 'youtube', enabled: true, configured: true });
+  snapshot.config.destinations[0].enabled = true;
   assert.equal(broadcastRequiresInternet(snapshot), true);
-  snapshot.config.destinations[0].enabled = false;
-  delete snapshot.mode;
-  assert.equal(broadcastRequiresInternet(snapshot), true);
-  assert.equal(broadcastRequiresInternet(snapshot, 'watch'), true);
-  snapshot.config.watch.enabled = false;
-  assert.equal(broadcastRequiresInternet(snapshot), false);
 });

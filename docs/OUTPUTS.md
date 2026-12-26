@@ -66,76 +66,18 @@ church network. **Do not port-forward or tunnel this listener or Studio's
 backend to the internet.** Studio's main listener remains unchanged. LAN is not
 automatically reopened after restarting the backend.
 
-## Secure external Program
-
-Internet sharing uses the separate HTTPS Watch relay, not a LAN/localhost URL.
-The UI shows **Relay setup required** until private-relay configuration exists,
-and returns a link only after **Verify relay** confirms the protected endpoint.
-This code does not deploy hosting, change DNS or expose ports on your behalf.
-
-On the relay, use a dedicated private slug, separate from public Watch:
-
-```dotenv
-LUMEN_WATCH_SLUGS=live,program
-LUMEN_WATCH_PRIVATE_SLUGS=program
-LUMEN_WATCH_VIEWER_TOKEN=<a fresh high-entropy viewer key, different from the push token>
-```
-
-On the station backend, keep the normal public Watch publishing configuration
-and add the protected destination:
-
-```dotenv
-LUMEN_WATCH_RELAY_URL=https://stream-lumen.xybron.com
-LUMEN_WATCH_RELAY_SLUG=live
-LUMEN_WATCH_RELAY_TOKEN=<existing relay publishing token>
-LUMEN_OUTPUT_RELAY_SLUG=program
-LUMEN_OUTPUT_VIEWER_TOKEN=<same private viewer key as the relay>
-```
-
-`LUMEN_OUTPUT_RELAY_URL` and `LUMEN_OUTPUT_RELAY_TOKEN` can select a different
-relay; otherwise the existing Watch relay URL/publishing token are used. Keep
-these environment files outside Git, protected by the OS. Do not put keys in
-frontend environment variables. Use the relay README's HTTPS reverse-proxy and
-service setup; no paid add-on is required by this implementation, but hosting
-and bandwidth still follow your existing provider's limits.
-
-Choose **External → Verify relay**, copy the private Program link, then use the
-normal **Go Live** confirmation with **Lumen Watch enabled** to send Program.
-Nothing streams automatically, enables Facebook/YouTube, starts recording or
-rewrites saved destinations. This first version sends the private output while
-the Watch destination is sending; it is not a separate relay-only start button.
-It has the normal HLS buffering delay, unlike local WebRTC outputs.
-
-The existing encoded HLS is reused for a bounded independent private publisher;
-there is no second encoder. A failing private relay cannot block public Watch,
-Facebook or YouTube. Before any private media is pushed, its endpoint must prove
-that the dedicated slug is protected. All protected status, manifests and
-segments require a viewer session. Public Watch remains public and separate.
-
-The external link exchanges its fragment key for a one-hour HttpOnly, Secure,
-SameSite cookie and renews while its original page remains open. Rotate the
-viewer key on both relay and station and restart the respective services to
-revoke all external links/sessions. Previously downloaded media can remain in a
-player's bounded buffer briefly; this is not DRM. Per-recipient keys/accounts
-are not provided in this phase. Private responses use no-store caching.
-
 ## Verification
 
 ```sh
 npm run build
 npm --prefix backend test
-npm --prefix watch-relay test
 npm run test:outputs
-LUMEN_TEST_OUTPUT_BROWSER=1 npm --prefix watch-relay test
 ```
 
 Tests use disposable stations, generated picture/audio and local test tokens,
 never real production settings. Display tests simulate display enumeration and
 exercise a real output window; final physical-monitor/projector placement and
 cross-device LAN/firewall behavior must be checked on the target hardware.
-The secure relay browser test decodes actual generated H.264/AAC, but is not a
-claim that your public domain/VPS has been deployed or tested.
 
 References: [Window Management](https://w3c.github.io/window-management/),
-[Fullscreen](https://developer.mozilla.org/en-US/docs/Web/API/Element/requestFullscreen),
-[Watch relay setup](../watch-relay/README.md).
+[Fullscreen](https://developer.mozilla.org/en-US/docs/Web/API/Element/requestFullscreen).

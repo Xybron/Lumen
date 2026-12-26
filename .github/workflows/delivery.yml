@@ -90,17 +90,14 @@ jobs:
           npm ci --no-audit --no-fund
           npm --prefix frontend ci --no-audit --no-fund
           npm --prefix backend ci --no-audit --no-fund
-          npm --prefix watch-relay ci --no-audit --no-fund
           npm --prefix remote-relay ci --no-audit --no-fund
           npm --prefix cloud ci --no-audit --no-fund
 
       - name: Build Studio and backend
         run: npm run build
 
-      - name: Test backend and independent Watch relay
-        run: |
-          npm test
-          npm --prefix watch-relay test
+      - name: Test backend
+        run: npm test
 
       - name: Test and check the relay for shared remote links
         run: |

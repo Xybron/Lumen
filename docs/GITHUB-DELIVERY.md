@@ -7,8 +7,8 @@ Supabase project, a paid branch, or a paid Cloudflare subscription.
 ## What is deployed
 
 The `cloud/` package is an isolated Cloudflare foundation. It is **not** the
-current Studio server, a production workstation, the Watch video relay, or a
-finished collaborative editor. The local backend still owns Program, scenes,
+current Studio server, a production workstation or a finished collaborative
+editor. The local backend still owns Program, scenes,
 Main audio, connected devices, stream keys, recordings and media processing.
 This workflow does not copy the church's runtime data to the cloud, apply
 database migrations or start streams. Cloudflare Workers cannot replace the
@@ -181,8 +181,8 @@ would bypass the intended single release path and waste build minutes.
   pushes, package publishing or desktop release downloads in this workflow.
 - Existing lockfiles are installed with `npm ci`; action implementations are
   pinned to verified official full commit SHAs, not moving tags.
-- Tests cover the frontend/backend build, backend unit/integration suite,
-  independent Watch relay, cloud foundation and isolated PowerSync scaffold.
+- Tests cover the frontend/backend build, backend unit/integration suite, cloud
+  foundation and isolated PowerSync scaffold.
   The PowerSync checks validate generated credentials, pinned manifests and
   Compose configuration; they do not start containers or connect to LAB.
   Hardware/browser end-to-end
@@ -215,11 +215,9 @@ From the repository root:
 npm ci
 npm --prefix frontend ci
 npm --prefix backend ci
-npm --prefix watch-relay ci
 npm --prefix cloud ci
 npm run build
 npm test
-npm --prefix watch-relay test
 npm --prefix cloud test
 npm --prefix cloud run check
 node --test infra/powersync/scaffold.test.mjs

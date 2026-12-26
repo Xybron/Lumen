@@ -23,7 +23,7 @@ const label = computed(() => disconnected.value ? 'Station not responding' : con
       <p v-if="disconnected">This window can’t reach the Lumen station, so saving and live controls are paused until it answers. This is separate from the internet. If it lasts more than a minute, quit and reopen Lumen on the production computer.</p>
       <p v-else-if="connection.internetStatus === 'checking'">Checking the station’s internet connection. Your local workspace remains available.</p>
       <p v-else>Presentations, Notes, saved lyrics and scripture, uploaded media, Studio, recording and local outputs work without internet.</p>
-      <p v-if="!disconnected">Cloud listening, intelligent cleanup, online lyrics, social streaming and opening a remote link need internet. Local listening works once its model is installed. Phones already connected on the same network keep working, and local Watch needs a connection to the station’s network.</p>
+      <p v-if="!disconnected">Cloud listening, intelligent cleanup, online lyrics, social streaming and opening a remote link need internet. Local listening works once its model is installed. Phones already connected on the same network keep working.</p>
       <p v-if="!disconnected && !connection.browserOnline">This device also reports no internet. Cloud team features will resume when it reconnects.</p>
       <button type="button" :disabled="connection.checking" @click="connection.refresh()"><RefreshCw :size="13" />{{ connection.checking ? 'Checking…' : 'Check again' }}</button>
     </PopoverContent>

@@ -14,7 +14,7 @@ test('Broadcast routes protect stream keys and never mutate production on config
   const { createUser, login, setGrant } = await import('../src/auth.js');
   const { createProduction } = await import('../src/production.js');
   const { createMediaRouter } = await import('../src/media-routes.js');
-  const service = await createProduction({ backendUrl: 'http://127.0.0.1:1', development: false }, undefined, { watchRelay: null });
+  const service = await createProduction({ backendUrl: 'http://127.0.0.1:1', development: false });
   const app = express(); app.use(express.json()); app.use('/api', service.router);
   app.use('/api', createMediaRouter({} as Parameters<typeof createMediaRouter>[0]));
   const server = await new Promise<ReturnType<typeof app.listen>>((resolve, reject) => { const instance = app.listen(0, '127.0.0.1', () => resolve(instance)); instance.once('error', reject); });
@@ -36,7 +36,7 @@ test('Broadcast routes protect stream keys and never mutate production on config
     assert.equal((await request('/studio/broadcast', 'GET', undefined, '')).status, 401);
     assert.equal((await request('/studio/broadcast', 'GET', undefined, readerCookie)).status, 403);
     assert.equal((await request('/studio/broadcast', 'GET', undefined, authorCookie)).status, 200);
-    for (const endpoint of ['/studio/broadcast/start', '/studio/broadcast/stop', '/studio/broadcast/destinations/watch/retry']) assert.equal((await request(endpoint, 'POST', {}, '')).status, 401);
+    for (const endpoint of ['/studio/broadcast/start', '/studio/broadcast/stop', '/studio/broadcast/destinations/youtube/retry']) assert.equal((await request(endpoint, 'POST', {}, '')).status, 401);
   });
   await t.test('only administrators configure secrets, responses are redacted and private files are restricted', async () => {
     const settings = { profile: '720p', recordOnStart: true, destinations: [{ id: 'youtube', enabled: true, streamKey: 'fixture-never-publish-this-private-key' }] };
@@ -57,11 +57,11 @@ test('Broadcast routes protect stream keys and never mutate production on config
     const response = await request('/studio/broadcast/start', 'POST', { record: false }); assert.equal(response.status, 409, 'A prepared Program is required, so the encoder/network must not start.');
     assert.equal((await snapshot()).session, null);
   });
-  await t.test('unconfigured independent Watch fails preflight and engine-only ingest is not a public upload API', async () => {
+  await t.test('Go Live needs a destination, and engine-only ingest is not a public upload API', async () => {
     for (const action of ['stop', 'retry']) assert.equal((await request(`/studio/broadcast/destinations/instagram/${action}`, 'POST', {})).status, 409, 'Instagram controls reach the service and report no active session, rather than rejecting the platform');
-    assert.equal((await request('/studio/broadcast/config', 'PUT', { destinations: [{ id: 'youtube', enabled: false }], watch: { enabled: true } })).status, 200);
+    assert.equal((await request('/studio/broadcast/config', 'PUT', { destinations: [{ id: 'youtube', enabled: false }] })).status, 200);
     const preflight = await (await request('/studio/broadcast/preflight')).json();
-    assert.equal(preflight.ready, false); assert.equal(preflight.checks.find((item: { id: string }) => item.id === 'watch').ok, false);
+    assert.equal(preflight.ready, false); assert.equal(preflight.checks.find((item: { id: string }) => item.id === 'destinations').ok, false);
     assert.equal((await request('/studio/engine/broadcast/forged/chunks/0', 'PUT', { bytes: 'not-media' })).status, 401);
     assert.equal((await request('/studio/engine/broadcast/forged/error', 'POST', { error: 'forged' })).status, 401);
     assert.equal((await request('/studio/broadcast/stop', 'POST', { stopRecording: false })).status, 200);

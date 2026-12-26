@@ -942,15 +942,7 @@ Failed attempts and technical details are available to operators at
 `/api/studio/diagnostics`; the workspace shows a short recovery message.
 Reverse proxies must forward both `/ws` and `/studio/ws` WebSocket upgrades.
 
-### Go Live and independent Lumen Watch
-
-To test your actual Studio Program and Main audio with Watch on this computer,
-stop `npm run dev` and run **`npm run dev:watch`** instead. It adds local Watch
-alongside Facebook, YouTube and Instagram, using your normal station data and a private
-temporary copy of your saved streaming setup/keys. Choose destinations and
-confirm Go Live as usual; social platforms stream publicly while Watch stays
-local. Your normal saved streaming settings remain unchanged. See the
-[local Studio + Watch instructions](watch-relay/README.md#run-studio-and-watch-together-locally).
+### Go Live
 
 The station allows only one backend at a time, even on different ports. Startup
 automatically recovers a runtime lock only when its recorded process is confirmed
@@ -969,19 +961,18 @@ Program. This never chooses another scene or changes Main audio routing.
 
 The compact button keeps the session timer across channel/Studio switches.
 The panel automatically shows a muted Program preview when the engine is running.
-It includes per-destination health, retry/stop controls and a copyable independent
-Watch link. Settings are locked
+It includes per-destination health and retry/stop controls. Settings are locked
 while broadcasting. Ending defaults to **Keep recording**; choosing **Stop
 stream and recording** explicitly ends both. The engine cannot be stopped
 while recording or broadcasting.
 
 Streaming is real H.264/AAC encoding of the compositor's Program stream,
 not capture of the operator interface or the legacy channel page. One network
-encode feeds independently bounded RTMPS remuxers and rolling HLS. Recording
-retains its separate WebM encoder/storage path. A destination disconnect, slow
-network queue or relay error cannot backpressure the renderer or stop local
-recording. Studio/source/browser failures can still affect both; keep capture
-tabs and the station awake, and check CPU, available disk and uplink headroom.
+encode feeds independently bounded RTMPS remuxers. Recording retains its separate
+WebM encoder/storage path. A destination disconnect or slow network queue cannot
+backpressure the renderer or stop local recording. Studio/source/browser failures
+can still affect both; keep capture tabs and the station awake, and check CPU,
+available disk and uplink headroom.
 Post-production work remains deferred while the production engine is active.
 
 720p streaming captures a dedicated 1280×720 feed instead of encoding 1080p and
@@ -1021,8 +1012,8 @@ figure in readiness is an estimate, not a measured available connection speed.
 
 After `npm run build`, run
 `LUMEN_REHEARSAL_SECONDS=60 LUMEN_REHEARSAL_COMPETING_ENCODE=1 node backend/test/broadcast-browser.mjs`
-for a generated-media rehearsal with three loopback TLS destinations, Watch,
-local recording and a second 1080p encode. It writes a report and startup samples
+for a generated-media rehearsal with three loopback TLS destinations, local
+recording and a second 1080p encode. It writes a report and startup samples
 to its temporary directory and never publishes to real accounts. This is not a
 TikTok or internet-bandwidth benchmark. `node backend/test/broadcast-encoder-benchmark.mjs`
 compares worker encoder availability and process CPU using generated media;
@@ -1030,7 +1021,7 @@ failed encoders producing no media are not valid performance comparisons.
 
 `LUMEN_STRESS_CAMERA=1 LUMEN_STARTUP_CYCLES=10 LUMEN_STRESS_SECONDS=900 node backend/test/broadcast-stress.mjs`
 checks ten cold starts followed by a fifteen-minute run with generated camera
-input, monitoring, three social receivers, Watch and 1080p recording. Add
+input, monitoring, three social receivers and 1080p recording. Add
 `LUMEN_STRESS_COMPETING_ENCODE=1` for an additional synthetic 1080p encoder.
 It checks that stream cadence stays at 30 fps and the configured
 720p bitrate is retained, saving periodic diagnostics and final media checks.
@@ -1052,10 +1043,9 @@ TLS write stall. Connection errors are reduced to safe categories, not private
 URLs or stream keys. Repeated failures pause automatic retries; if every
 destination has failed, network encoding stops while local recording continues.
 
-Lumen sends Facebook, YouTube and Instagram directly from the station and
-publishes HLS to the independent Watch relay. **Upload use adds up across enabled
-destinations**; the displayed estimate is not an internet speed test. A single
-cloud upload with social restreaming, adaptive-bitrate viewing and Windows/Linux
+Lumen sends Facebook, YouTube and Instagram directly from the station.
+**Upload use adds up across enabled destinations**; the displayed estimate is not
+an internet speed test. A single cloud upload with social restreaming and Linux
 hardware encoding are not implemented. Social status **Sending** confirms encoder output,
 not that a platform has published an event; configure the provider's event,
 visibility/auto-start and live permissions in its dashboard. Account OAuth,
@@ -1078,23 +1068,6 @@ diagnostics. The fixed RTMPS authorities cannot be replaced with user-provided
 URLs. Existing legacy sidecar credentials are preserved, but the simulated
 sidecar streaming start/config/stop endpoints now return 410; use Go Live.
 
-Lumen Watch is a separate public-only HLS service, not a YouTube/Facebook embed.
-Deployment examples target **https://stream-lumen.xybron.com/watch/live**, while
-the application remains at **https://lumen.xybron.com**. Nothing in a local build
-creates DNS records, deploys to a VPS or starts an actual public broadcast.
-See [the Watch relay deployment guide](watch-relay/README.md) for Docker, direct
-Node.js, systemd and TLS-proxy examples. The relay package needs its own `npm ci`.
-
-After provisioning the relay, configure the private station environment with
-`LUMEN_WATCH_RELAY_URL`, `LUMEN_WATCH_RELAY_SLUG` and
-`LUMEN_WATCH_RELAY_TOKEN`, matching the relay's private publish token. Do not put
-the token in a public watch URL or browser bundle. The publisher requires HTTPS,
-pins public DNS addresses and rejects redirects/private addresses. Watch stays
-unconfigured until these settings exist. Do not publish the local station API
-as a substitute. Remote viewers get only the Watch page and current HLS window;
-media becomes Offline when stopped/stale and expires from the relay. This is
-live-only delivery, not a VOD archive or private viewer-account system.
-
 ### Verification
 
 ```bash
@@ -1107,8 +1080,7 @@ npm run test:clips # build + recordings library, multitrack editing/imports, sav
 npm run test:clips:previews # build + real filmstrips/waveforms, trim alignment, visible-only loading and preview safety
 npm run test:clips:transitions # build + transition preview/render parity, audio fades and five real export formats
 npm run test:clips:delivery # build + bulk transitions, destination-first saves, progress overlay and temporary-file delivery
-npm run test:broadcast # build + actual Program/Main audio stream, simultaneous recording, independent Watch and Go Live UI
-npm run test:watch # standalone relay security and real HLS playback (install watch-relay dependencies first)
+npm run test:broadcast # build + actual Program/Main audio stream, simultaneous recording and Go Live UI
 npm run test:studio:animation # build + editor, live animation and recorded-motion regression
 npm run test:studio:presets # build + reusable library, copy isolation, persistence and shared-controller regression
 npm run test:workspaces # build + sign-in, scene navigation and desktop/tablet/touch layouts

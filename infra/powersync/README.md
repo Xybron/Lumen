@@ -126,7 +126,7 @@ and reconcile later. Free Supabase can itself pause after inactivity.
 ## VPS information still needed
 
 - Existing VPS provider/plan, OS, CPU architecture, vCPU count, RAM and free disk.
-- Spare resources while the app and Watch relay are active, plus bandwidth cap.
+- Spare resources while the app is active, plus bandwidth cap.
 - Whether Docker has working outbound IPv6 to LAB's direct DB endpoint.
 - An approved staging hostname and existing TLS/reverse-proxy arrangement.
 - A way to inspect/deploy to that VPS using project-scoped access; share no root
@@ -136,8 +136,8 @@ and reconcile later. Free Supabase can itself pause after inactivity.
 The evaluation caps Node's old-space heap at 512 MiB and the service container at
 768 MiB; PostgreSQL is capped at 512 MiB. Those are conservative **test limits**,
 not production sizing or an uptime guarantee. Start with roughly 2 GiB spare RAM
-and measure a representative team/workload alongside the Watch relay. No new
-server purchase should be inferred from that suggestion.
+and measure a representative team/workload. No new server purchase should be
+inferred from that suggestion.
 
 ## References (checked 20 October 2026)
 

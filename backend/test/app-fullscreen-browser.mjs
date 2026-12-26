@@ -97,8 +97,7 @@ try {
   // Simulate station reports only; this fixture never connects to a streaming platform.
   const snapshot = await (await context.request.get(`${base}/api/studio/broadcast`)).json();
   const session = snapshot.session = { id: 'notice-test', profile: '720p', state: 'live', startedAt: new Date().toISOString(),
-    chunks: 1, bytes: 1, destinations: ['youtube', 'facebook'].map(id => ({ id, state: 'live', retries: 0, bytes: 1 })),
-    watch: { id: 'watch', state: 'disabled', bytes: 0, retries: 0 } };
+    chunks: 1, bytes: 1, destinations: ['youtube', 'facebook'].map(id => ({ id, state: 'live', retries: 0, bytes: 1 })) };
   let offline = false;
   await page.route('**/api/studio/broadcast', route => offline ? route.abort('failed') : route.fulfill({ json: snapshot }));
   const refresh = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));

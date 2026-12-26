@@ -270,10 +270,7 @@ try {
   const bounds = await dialog.boundingBox(); assert.ok(bounds.x >= -1 && bounds.x + bounds.width <= 391, 'Output dialog fits the mobile viewport.');
   assert.equal(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true, 'Output setup has no horizontal overflow.');
   assert.ok(await dialog.getAttribute('aria-labelledby')); assert.ok(await dialog.getAttribute('aria-describedby'));
-  await dialog.getByLabel('Sharing destination', { exact: true }).selectOption('external');
-  await dialog.getByText('Relay setup required', { exact: true }).waitFor();
-  assert.equal(await dialog.getByRole('button', { name: 'Verify relay', exact: true }).count(), 0, 'No real external relay was inherited by the fixture.');
-  await dialog.getByLabel('Sharing destination', { exact: true }).selectOption('computer');
+  assert.deepEqual(await dialog.getByLabel('Sharing destination', { exact: true }).locator('option').allTextContents(), ['This computer · OBS or browser', 'Local network · another device']);
   await page.screenshot({ path: '/private/tmp/lumen-output-links-mobile.png', fullPage: true, mask: [page.locator('[data-team-private]')] });
   await dialog.getByRole('tab', { name: 'Screens', exact: true }).click();
   await dialog.getByRole('button', { name:'Set up Auditorium display',exact:true }).click();
@@ -284,7 +281,7 @@ try {
   await dialog.getByRole('tab', { name: 'Share a link', exact: true }).click();
   for (let count = 0; count < 12; count++) { await page.keyboard.press('Tab'); assert.equal(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]')), true, 'Modal focus remains inside output setup.'); }
   assert.equal(routing(await get()), settingsBefore);
-  check('390px output setup fits, has accessible modal labeling/focus containment and clearly reports unconfigured external sharing');
+  check('390px output setup fits, has accessible modal labeling/focus containment and offers the two local ways to share');
   stage = 'native screen setup';
   const desktopContext = await browser.newContext({viewport:{width:1280,height:800}});
   await desktopContext.addInitScript(() => {

@@ -45,7 +45,7 @@ export function broadcastFailureMessage(code: BroadcastFailureCode): string {
     network: 'The destination connection failed. Check internet access, firewall and the platform ingest service.',
     encoder: 'The stream encoder could not initialize. Try 720p or restart only the stream.',
     input: 'The stream media could not be read. Restart only the stream; Studio and recording are unchanged.',
-    storage: 'Watch packaging stopped because station storage is full. Free some storage before retrying.',
+    storage: 'Streaming stopped because station storage is full. Free some storage before retrying.',
     backpressure: 'The destination could not keep up. Check available upload bandwidth before retrying.',
     unknown: 'The destination stopped without a confirmed connection. Check its live dashboard and stream setup before retrying.' })[code];
 }
@@ -96,11 +96,6 @@ export function broadcastRtmpBridgeArguments(local: string, secureTcUrl: string)
   if (destination.protocol !== 'rtmp:' || destination.hostname !== '127.0.0.1' || !destination.port || destination.username || destination.password || destination.hash
     || !prefix || upstream.search || upstream.pathname !== prefix.slice(0, -1) || !destination.pathname.startsWith(prefix)) throw new Error('Invalid private streaming connection.');
   return [...broadcastRemuxInput(), '-protocol_whitelist', 'rtmp,tcp', '-rw_timeout', '8000000', '-rtmp_tcurl', secureTcUrl, '-flvflags', 'no_duration_filesize', '-f', 'flv', local];
-}
-export function broadcastHlsArguments(directory: string): string[] {
-  return [...broadcastRemuxInput(), '-f', 'hls', '-hls_time', '2', '-hls_list_size', '6', '-hls_delete_threshold', '2', '-hls_start_number_source', 'epoch_us',
-    '-hls_flags', 'delete_segments+temp_file+independent_segments+discont_start', '-hls_segment_type', 'mpegts',
-    '-hls_segment_filename', `${directory}/segment-%08d.ts`, `${directory}/index.m3u8`];
 }
 export function timeout<T>(promise: Promise<T>, ms: number, message = 'The operation timed out.'): Promise<T> {
   return new Promise((resolve, reject) => {

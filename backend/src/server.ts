@@ -53,7 +53,6 @@ export interface LumenServerOptions {
   host?: string;
   rendererUrl?: string;
   development?: boolean;
-  productionDependencies?: Parameters<typeof createProduction>[2];
   connectivity?: ConstructorParameters<typeof ConnectivityMonitor>[0];
   /** Where phones with a link reach this station, for tests. */
   remote?: RemoteStationSetup['service'];
@@ -137,7 +136,7 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
     backendUrl: `http://${localHost}:${PORT}`,
     configuredUrl: configuredRenderer,
     development: options.development ?? (process.argv[1]?.endsWith('.ts') ?? false),
-  }, worship.sceneCueGates, { ...options.productionDependencies, assertProduction: access.assertProduction, assertInternet: () => connectivity.assertInternet(),
+  }, worship.sceneCueGates, { assertProduction: access.assertProduction, assertInternet: () => connectivity.assertInternet(),
     channels: async () => (await stationContent()).channels,
     clipsAI: { remote: authoringRemote, assertAI: () => access.assertFeature('ai-writing') }, clipsScripture: worship.library });
   cleanup.push(() => production.close());

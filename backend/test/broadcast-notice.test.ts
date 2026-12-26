@@ -5,8 +5,7 @@ import { streamNotice, restoredNotice, broadcastControlState } from '../../front
 
 function session(): BroadcastSession {
   return { id: 'service', profile: '720p', state: 'live', startedAt: '', chunks: 1, bytes: 1024,
-    destinations: [{ id: 'youtube', state: 'live', retries: 0, bytes: 512 }, { id: 'facebook', state: 'live', retries: 0, bytes: 512 }],
-    watch: { id: 'watch', state: 'disabled', retries: 0, bytes: 0 } };
+    destinations: [{ id: 'youtube', state: 'live', retries: 0, bytes: 512 }, { id: 'facebook', state: 'live', retries: 0, bytes: 512 }] };
 }
 test('On Air requires a connected destination, not a start request or an active session alone', () => {
   assert.equal(broadcastControlState(null, '', null).label, 'Go Live');
@@ -17,8 +16,6 @@ test('On Air requires a connected destination, not a start request or an active 
   assert.equal(broadcastControlState(value, '', null).onAir, false);
   value.destinations[0].state = 'live';
   assert.equal(broadcastControlState(value, '', null).label, 'On Air');
-  value.destinations = []; value.watch.state = 'live';
-  assert.equal(broadcastControlState(value, '', null).onAir, true, 'Watch-only broadcasts can be On Air');
   assert.equal(broadcastControlState(value, 'stop', null).label, 'Ending…');
   value.state = 'stopped';
   assert.equal(broadcastControlState(value, '', null).label, 'Go Live');

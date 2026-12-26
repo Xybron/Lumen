@@ -192,3 +192,15 @@ test('an abruptly killed lease holder releases its OS lease and the next startup
     owner = await acquireStationLock(f.directory); assert.equal(JSON.parse(await fs.readFile(f.filename, 'utf8')).pid, process.pid); await f.unchanged();
   } finally { await owner?.release(); await stopChildren([child]); await fs.rm(f.directory, { recursive: true, force: true }); }
 });
+
+test('station lock is exclusive across aliases, conservative for malformed locks, and releases only its owner', async () => {
+  const directory = await testTempDir('lumen-station-lock-'), alias = path.join(directory, 'alias'), station = path.join(directory, 'station');
+  await fs.mkdir(station); await fs.symlink(station, alias); const filename = path.join(station, '.lumen-runtime.lock');
+  try {
+    const owner = await acquireStationLock(station); assert.equal((await fs.stat(filename)).mode & 0o777, 0o600);
+    await assert.rejects(acquireStationLock(alias), /already in use/); await owner.release(); await owner.release();
+    const second = await acquireStationLock(alias); await fs.unlink(filename); await fs.writeFile(filename, 'replacement-lock', { mode: 0o600 });
+    await second.release(); assert.equal(await fs.readFile(filename, 'utf8'), 'replacement-lock');
+    await assert.rejects(acquireStationLock(station), /already in use/); assert.equal(await fs.readFile(filename, 'utf8'), 'replacement-lock');
+  } finally { await fs.rm(directory, { recursive: true, force: true }); }
+});

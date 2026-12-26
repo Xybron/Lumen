@@ -38,13 +38,13 @@ it must not be exposed publicly or used as a deployed authentication gateway.
 
 ## What is shared, and what is not
 
-Workspace UUIDs also provide the namespace for provisioned stations and shared
-Watch hosting. **Team preferences → Workspace identity** shows the current
-team UUID and read-only station binding status. A provisioned station rejects
-draft transfers to/from a different selected team; a cloud team switch never
-retargets Studio, Watch or Main audio. The backend must be restarted to load a
-new identity endpoint/configuration. Binding and hosting setup remain explicit
-administrator steps; see [workspace isolation](TENANCY.md).
+Workspace UUIDs also provide the namespace for provisioned stations. **Team
+preferences → Workspace identity** shows the current team UUID and read-only
+station binding status. A provisioned station rejects draft transfers to/from a
+different selected team; a cloud team switch never retargets Studio or Main
+audio. The backend must be restarted to load a new identity
+endpoint/configuration. Binding remains an explicit administrator step; see
+[workspace isolation](TENANCY.md).
 
 Shared documents contain text, scripture references, lyric sections, slide
 ordering and text/shape design geometry. `Copy selected station drafts` is an
@@ -185,7 +185,7 @@ PowerSync source replication and authenticated checkpoint/revocation testing
 still require direct database connectivity. No fake Auth rows are inserted into
 LAB, and no global confirmation or session safeguards are bypassed for tests.
 
-### Separate-workspace and Watch isolation rehearsal
+### Separate-workspace isolation rehearsal
 
 With the same dedicated accounts and `dev:team` running:
 
@@ -201,13 +201,6 @@ room denial, with successful own-workspace operations as positive controls.
 Two isolated browser contexts open the actual UI, verify station bindings and
 exercise an offline edit through the durable outbox and HTTPS reconnect path.
 Copying drafts to or from a differently provisioned station must fail.
-
-Disposable stations then render different Program pictures and generated Main
-audio tones into a disposable tenant-aware local Watch relay. Playback checks
-decode both actual pictures and audio frequencies, reject cross-workspace
-publishing/viewer keys and cookies (including private playlists/segments), and
-verify stopping one stream leaves the other live. Public Watch links remain
-intentionally public; private Program links require scoped viewer credentials.
 
 Only QA cloud workspaces/drafts are retained for repeat runs. Local test servers,
 streams and temporary station data are cleaned up. Existing `data/` and

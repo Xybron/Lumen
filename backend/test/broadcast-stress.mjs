@@ -15,7 +15,7 @@ const port = Number(process.env.LUMEN_BROADCAST_TEST_PORT ?? 3471), base = `http
 const cycles = Number(process.env.LUMEN_STARTUP_CYCLES ?? 10), seconds = Number(process.env.LUMEN_STRESS_SECONDS ?? 900);
 assert.ok(Number.isInteger(cycles) && cycles >= 1 && cycles <= 50);
 assert.ok(Number.isInteger(seconds) && seconds >= 0 && seconds <= 3600);
-let server, browser, cameraPage, cookie = '', logs = '', relayOrigin;
+let server, browser, cameraPage, cookie = '', logs = '', ready = false;
 const camera = process.env.LUMEN_STRESS_CAMERA === '1';
 const competingEncode = camera && process.env.LUMEN_STRESS_COMPETING_ENCODE === '1';
 const samples = [], starts = [], report = { directory, cycles, seconds, camera,
@@ -95,9 +95,9 @@ try {
     '-t', '10', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ac', '2', '-b:a', '192k', path.join(mediaDirectory, 'stress.mp4')]);
   if (camera) await media(['-hide_banner', '-loglevel', 'error', '-y', '-i', path.join(mediaDirectory, 'stress.mp4'), '-t', '3', '-an', '-vf', 'scale=960:540', '-pix_fmt', 'yuv420p', path.join(directory, 'camera.y4m')]);
   server = spawn(process.execPath, ['backend/test/broadcast-fixture.mjs'], { cwd: root, env: { ...process.env, PORT: String(port), LUMEN_DATA_DIR: directory, LUMEN_BROADCAST_FIXTURE: 'yes' }, stdio: ['ignore', 'pipe', 'pipe'] });
-  server.stdout.on('data', chunk => { logs += chunk; for (const line of chunk.toString().split('\n')) try { const m = JSON.parse(line); if (m.phase === 'broadcast-fixture-ready') relayOrigin = m.relayOrigin; } catch {} });
+  server.stdout.on('data', chunk => { logs += chunk; ready ||= logs.includes('"broadcast-fixture-ready"'); });
   server.stderr.on('data', chunk => { logs += chunk; });
-  await until(() => { if (server.exitCode !== null) throw new Error(`Fixture exited: ${logs}`); return relayOrigin; }, 'fixture starts');
+  await until(() => { if (server.exitCode !== null) throw new Error(`Fixture exited: ${logs}`); return ready; }, 'fixture starts');
   const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: 'admin' }) });
   assert.equal(login.status, 200); cookie = login.headers.get('set-cookie').split(';')[0];
   const state = await api('/api/studio');
@@ -114,7 +114,7 @@ try {
   await api('/api/studio/broadcast/config', 'PUT', { profile: '720p', recordOnStart: true, destinations: [
     { id: 'youtube', enabled: true, streamKey: 'fixture-youtube-key-loopback-only' },
     { id: 'facebook', enabled: true, streamKey: 'fixture-facebook-key-loopback-only' },
-    { id: 'instagram', enabled: true, streamUrl: 'rtmps://edgetee-upload-los4-1.xx.fbcdn.net:443/rtmp/', streamKey: 'fixture-instagram-key-loopback-only?s_bl=1&s_fbp=lhr11-1&s_prp=' }], watch: { enabled: true } });
+    { id: 'instagram', enabled: true, streamUrl: 'rtmps://edgetee-upload-los4-1.xx.fbcdn.net:443/rtmp/', streamKey: 'fixture-instagram-key-loopback-only?s_bl=1&s_fbp=lhr11-1&s_prp=' }] });
   if (camera) await openCamera();
   console.log(JSON.stringify({ phase: 'ready', directory, base, cycles, seconds, media: path.join(mediaDirectory, 'stress.mp4') }));
   for (let cycle = 1; cycle <= cycles; cycle++) {
@@ -124,7 +124,7 @@ try {
       if (Date.now() - lastSample < 1000) return false;
       lastSample = Date.now(); const s = await sample(`startup-${cycle}`);
       assert.notEqual(s.session.state, 'error', `Startup ${cycle}: ${s.session.error}; capture ${JSON.stringify(s.capture)}; audio ${s.audioState}/${s.audioTime}`);
-      return s.session.state === 'live' && [...s.session.destinations, s.session.watch].every(d => d.state === 'live' && d.retries === 0) && s.status.recording?.bytes > 0
+      return s.session.state === 'live' && s.session.destinations.every(d => d.state === 'live' && d.retries === 0) && s.status.recording?.bytes > 0
         && (!camera || s.status.sources.stress_camera === 'ready') && s.status.levels.master > 0.01;
     }, `cold start ${cycle}`, 45000);
     if (process.env.LUMEN_FIXTURE_STALL_FIRST_AUDIO === '1') assert.equal(samples.at(-1).mediaStartup?.attempts, 2, 'The stalled first audio engine was rebuilt before capture began');
@@ -141,7 +141,7 @@ try {
   while (Date.now() - began < seconds * 1000) {
     await sleep(Math.min(10000, seconds * 1000 - (Date.now() - began)));
     const s = await sample('sustained');
-    assert.equal(s.session.state, 'live'); assert.ok([...s.session.destinations, s.session.watch].every(d => d.state === 'live' && d.retries === 0));
+    assert.equal(s.session.state, 'live'); assert.ok(s.session.destinations.every(d => d.state === 'live' && d.retries === 0));
     assert.equal(s.capture.capture.effectiveFrameRate, 30, 'Stream cadence stays at the selected 30 fps');
     assert.equal(s.capture.capture.videoBitsPerSecond, 2500000); assert.equal(s.capture.capture.width, 1280); assert.equal(s.capture.capture.height, 720);
     assert.equal(s.status.recording?.status, 'recording'); assert.equal(s.audioState, 'running');
