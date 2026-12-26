@@ -68,7 +68,7 @@ const floatingMultiviewSurface = computed(() => operatorSurface.value && route.n
 const canDockMultiview = computed(() => route.name === 'dashboard' && identity.ready && identity.isAuthenticated && identity.can('*', 'author'));
 watch(canDockMultiview, eligible => multiview.setDockEligible(eligible), { immediate: true });
 watch(updateHeight, height => multiview.setUpdateBannerHeight(height), { immediate: true });
-const dockVisible = computed(() => identity.ready && identity.isAuthenticated && (channelOrStudio.value || route.name === 'media'));
+const dockVisible = computed(() => !launchWaitsFor.value && identity.ready && identity.isAuthenticated && (channelOrStudio.value || route.name === 'media'));
 watch(dockVisible, visible => { workspaceDockVisible.value = visible; }, { immediate: true });
 const preserveStudio = computed(() => channelOrStudio.value || route.name === 'media' || route.name === 'settings' ||
   (['switch', 'recordings', 'clip-editor', 'shorts-studio', 'short-editor'].includes(String(route.name)) && !!mediaReturnPath(route.query)));
@@ -82,7 +82,7 @@ const broadcastSurface = computed(() => identity.ready && identity.isAuthenticat
   <UpdateBanner v-if="operatorSurface && identity.isAuthenticated" @height="updateHeight=$event"/>
   <div class="application-workspace">
   <LoginGate v-if="launchWaitsFor === 'sign-in'" />
-  <p v-else-if="launchWaitsFor" class="application-connecting" role="status">Connecting to this station…</p>
+  <p v-else-if="launchWaitsFor === 'station'" class="application-connecting" role="status">Connecting to this station…</p>
   <RouterView v-slot="{ Component }">
     <!-- Keep the decoded Studio monitors available while editing channels or media,
          including the usage destinations opened from Media.

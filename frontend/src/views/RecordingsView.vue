@@ -254,7 +254,7 @@ onBeforeUnmount(() => { saveNavigation(navigationCollection); if (workspace.valu
   <main v-else class="clips-app recording-library" data-testid="recording-library">
     <WorkspaceHeader>
       <div class="clips-header-location library-header-location"><span class="clips-header-divider" /><Clapperboard :size="15" /><span>Post-production</span></div>
-      <div class="clips-header-actions"><span class="clips-safe-label"><ShieldCheck :size="14" />Separate from live production</span><RouterLink :to="mediaReturn ?? (identity.can('*', 'author') ? '/studio' : '/')" class="clip-button clip-button-quiet"><ArrowLeft :size="14" /><span>{{ mediaReturn ? 'Back to Media' : identity.can('*', 'author') ? 'Back to Studio' : 'Back to Lumen' }}</span></RouterLink></div>
+      <div class="clips-header-actions"><span class="clips-safe-label"><ShieldCheck :size="14" />Separate from live production</span><RouterLink :to="mediaReturn ?? identity.home" class="clip-button clip-button-quiet"><ArrowLeft :size="14" /><span>{{ mediaReturn ? 'Back to Media' : identity.home === '/studio' ? 'Back to Studio' : 'Back to Lumen' }}</span></RouterLink></div>
     </WorkspaceHeader>
     <div class="library-workspace" :class="{ 'library-sidebar-collapsed': !sidebarOpen }">
       <aside class="library-sidebar" aria-label="Recording collections">

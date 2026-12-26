@@ -98,5 +98,9 @@ export const useIdentityStore = defineStore('identity', () => {
     return best >= PERM_MIN[perm];
   }
 
-  return { me, grants, ready, isAuthenticated, load, ensureLoaded, login, logout, acceptProfile, can };
+  // The page this person starts on and goes back to: Studio for people who can
+  // operate it, the channel page for everyone else.
+  const home = computed(() => can('*', 'author') ? '/studio' : '/');
+
+  return { me, grants, ready, isAuthenticated, home, load, ensureLoaded, login, logout, acceptProfile, can };
 });

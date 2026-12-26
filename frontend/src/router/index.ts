@@ -101,15 +101,15 @@ export const router = createRouter({
   ],
 });
 
-/** What a fresh launch still waits for before its first page opens. App shows it. */
-export const launchWaitsFor = ref<'station' | 'sign-in' | null>(null);
+/** What a person still waits for before their first page opens: the station, a
+ * sign-in or, after signing in where someone else left Studio, the page itself. */
+export const launchWaitsFor = ref<'station' | 'sign-in' | 'page' | null>(null);
 let latest: RouteLocationNormalized | undefined;
 
-// A fresh launch starts in Studio for people who can operate it and on the
-// channel page for everyone else. It opens no page until their role is known,
-// so nobody starts on one that turns them away. The channel dock still
-// navigates to the dashboard in-session, and explicit channel/media links keep
-// their destination.
+// A fresh launch starts on the person's own page, see `home` in the identity
+// store. It opens no page until their role is known, so nobody starts on one
+// that turns them away. The channel dock still navigates to the dashboard
+// in-session, and explicit channel/media links keep their destination.
 router.beforeEach(async (to, from) => {
   latest = to;
   if (from !== START_LOCATION || to.path !== '/' || Object.keys(to.query).length || to.hash) return;
@@ -124,6 +124,6 @@ router.beforeEach(async (to, from) => {
     launchWaitsFor.value = 'sign-in';
     await until(() => identity.isAuthenticated).toBe(true);
   }
-  if (latest === to && identity.can('*', 'author')) return { name: 'studio', replace: true };
+  if (latest === to && identity.home !== to.path) return { path: identity.home, replace: true };
 });
 router.afterEach((_to, _from, failure) => { if (!failure) launchWaitsFor.value = null; });

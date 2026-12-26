@@ -158,7 +158,8 @@ onBeforeUnmount(() => { disposed = true; generation++; readController?.abort(); 
     <WorkspaceHeader />
     <div class="settings-layout">
       <aside class="settings-sidebar" aria-label="Settings navigation">
-        <RouterLink to="/studio" class="settings-back"><ArrowLeft :size="14" />Back to Studio</RouterLink>
+        <!-- Hidden until the role is known, so its label never changes in front of people. -->
+        <RouterLink :to="identity.home" class="settings-back" :class="{ invisible: !identity.ready && identity.home === '/' }"><ArrowLeft :size="14" />{{ identity.home === '/studio' ? 'Back to Studio' : 'Back to channels' }}</RouterLink>
         <div class="settings-workspace-identity"><span class="settings-monogram">{{ initials }}</span><div><strong>{{ workspace?.workspace.name || 'Church workspace' }}</strong><small>Workspace settings</small></div></div>
         <nav aria-label="Settings sections"><div v-for="group in navigation" :key="group.label" class="settings-nav-group"><p>{{ group.label }}</p><button v-for="item in group.sections" :key="item.id" type="button" class="settings-nav-item" :aria-current="section === item.id ? 'page' : undefined" :data-settings-section="item.id" @click="selectSection(item.id)"><span class="settings-nav-icon"><component :is="item.icon" :size="16" /></span><span>{{ item.label }}</span><span v-if="item.id === 'overview' && dirty" class="settings-unsaved-dot" aria-label="Unsaved changes" /></button></div></nav>
         <label class="settings-mobile-navigation">Settings section<select aria-label="Settings section" :value="section" @change="selectMobileSection"><optgroup v-for="group in navigation" :key="group.label" :label="group.label"><option v-for="item in group.sections" :key="item.id" :value="item.id">{{ item.label }}{{ item.id === 'overview' && dirty ? ' · Unsaved changes' : '' }}</option></optgroup></select></label>

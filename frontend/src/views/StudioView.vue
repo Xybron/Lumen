@@ -39,6 +39,7 @@ import { useOutputsStore } from '@/stores/outputs';
 import { useStudioStore } from '@/stores/studio';
 import { useBroadcastStore } from '@/stores/broadcast';
 import { useIdentityStore } from '@/stores/identity';
+import { launchWaitsFor } from '@/router';
 import { useContentStore } from '@/stores/content';
 import { studioApi } from '@/lib/studio/api';
 import { useAnimationPreview } from '@/composables/useAnimationPreview';
@@ -282,6 +283,18 @@ const liveEdited = computed(() => selected.value?.id === studio.state?.program?.
 async function init() { void content.ensureLoaded(); void studio.refreshRecordings(); await studio.ensureLoaded(); }
 onMounted(async () => { await identity.ensureLoaded(); if (identity.isAuthenticated) await init(); });
 watch(() => identity.isAuthenticated, value => { if (value && identity.ready) void init(); });
+// Whoever signs in after someone signed out here did not choose Studio. If it is
+// closed to them, the sign-in form stays until their own page replaces it. A
+// remembered sign-in that had already ended (not yet `ready`) is not a sign-out.
+let signedOutHere = false;
+watch(() => identity.ready && identity.isAuthenticated, async signedIn => {
+  const nextPerson = signedIn && signedOutHere;
+  signedOutHere = !signedIn;
+  if (!nextPerson || canOperate.value) return;
+  launchWaitsFor.value = 'page';
+  await router.replace(identity.home).catch(() => { /* Studio explains why it is closed. */ });
+  launchWaitsFor.value = null;
+});
 let returningToStudio = false;
 onDeactivated(() => {
   returningToStudio = true;
@@ -474,7 +487,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
 </script>
 
 <template>
-  <LoginGate v-if="identity.ready && !identity.isAuthenticated" />
+  <LoginGate v-if="identity.ready && (!identity.isAuthenticated || launchWaitsFor)" />
   <div v-else-if="identity.ready && !canOperate" class="studio-loading"><h1>Studio access</h1><p>Your account needs an author or owner role for all channels.</p><button class="s-button" @click="router.push('/')">Back to Present</button></div>
   <div v-else class="studio-app" :class="{ 'inspector-collapsed': inspectorCollapsed, 'scenes-collapsed': scenesCollapsed }" :style="{ '--studio-header-height': headerHeight + 'px', '--studio-footer-height': statusHeight + 'px' }" @keydown.capture="clipboardKeydown" @copy.capture="clipboardEvent" @paste.capture="clipboardEvent">
     <WorkspaceHeader ref="studioHeader">

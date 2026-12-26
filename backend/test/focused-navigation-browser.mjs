@@ -208,16 +208,31 @@ try {
   assert.equal(await output.getByLabel('Shared Program controls', { exact: true }).count(), 0, 'Public Program has no operator controls');
   assert.equal(await output.getByTestId('production-statusbar').count(), 0, 'Public Program has no operator status strip');
 
-  // Everyone's first page. The role arrives late here, as from a slow station,
-  // so a page that opens without waiting for it shows up on every run.
+  // Everyone's own page: where they start, and where home leads. The role arrives
+  // late here, as from a slow station, so a page that opens without waiting for it
+  // shows up on every run.
   const recordPages = () => {
-    const pages = window.pagesSeen = [], names = { '.studio-loading': 'Studio access', '.studio-app': 'Studio', '.settings-app': 'Settings', '.lumen-main': 'Channel' };
+    const pages = window.pagesSeen = [], names = { '.lumen-login': 'Sign-in form', '.studio-loading': 'Studio access', '.studio-app': 'Studio', '.settings-app': 'Settings', '.lumen-main': 'Channel' };
     new MutationObserver(() => {
       const shown = Object.keys(names).find(selector => document.querySelector(selector));
       if (shown && pages.at(-1) !== names[shown]) pages.push(names[shown]);
     }).observe(document, { childList: true, subtree: true });
   };
   const arrival = async tab => ({ address: new URL(tab.url()).pathname, pages: await tab.evaluate(() => window.pagesSeen) });
+  // The dock shows once the role is known: from then on the page has settled.
+  const settled = tab => tab.getByRole('navigation', { name: 'Channel toolbar', exact: true }).waitFor();
+  const signIn = async (tab, username, password) => {
+    await tab.getByLabel('Username', { exact: true }).fill(username);
+    await tab.getByLabel('Password', { exact: true }).fill(password);
+    await tab.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await settled(tab);
+  };
+  const signOut = async tab => {
+    await tab.getByRole('button', { name: /^Account menu for / }).click();
+    await tab.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
+    await tab.getByRole('dialog', { name: 'Sign out?', exact: true }).getByRole('button', { name: 'Sign out', exact: true }).click();
+    await tab.locator('.lumen-login').waitFor();
+  };
   const start = async (username, password, { form = false } = {}) => {
     const person = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     if (!form) assert.equal((await person.request.post(`${base}/api/auth/login`, { data: { username, password } })).status(), 200);
@@ -225,13 +240,7 @@ try {
     await person.route('**/api/auth/me', async route => { await new Promise(resolve => setTimeout(resolve, 300)); await route.continue().catch(() => {}); });
     const tab = await person.newPage(); tab.on('pageerror', error => errors.push(error.message));
     await tab.goto(base);
-    if (form) {
-      await tab.getByLabel('Username', { exact: true }).fill(username);
-      await tab.getByLabel('Password', { exact: true }).fill(password);
-      await tab.getByRole('button', { name: 'Sign in', exact: true }).click();
-    }
-    // The dock shows once the role is known: from here on the page has settled.
-    await tab.getByRole('navigation', { name: 'Channel toolbar', exact: true }).waitFor();
+    if (form) await signIn(tab, username, password); else await settled(tab);
     return tab;
   };
   for (const [username, grants] of [['viewer', []], ['scripture-author', [['scripture', 'author']]], ['author', [['*', 'author']]]]) {
@@ -240,37 +249,63 @@ try {
     const { user } = await created.json();
     for (const [channelId, role] of grants) assert.equal((await request.post(`${base}/api/users/${user.id}/grants`, { data: { channelId, role } })).status(), 200);
   }
-  const studioFirst = { address: '/studio', pages: ['Studio'] }, channelFirst = { address: '/', pages: ['Channel'] };
-  for (const [username, password, expected] of [['admin', 'admin', studioFirst], ['author', 'test-pass', studioFirst], ['scripture-author', 'test-pass', channelFirst], ['viewer', 'test-pass', channelFirst]])
+  const studio = { address: '/studio', page: 'Studio', back: 'Back to Studio' }, channels = { address: '/', page: 'Channel', back: 'Back to channels' };
+  for (const [username, password, home] of [['admin', 'admin', studio], ['author', 'test-pass', studio], ['scripture-author', 'test-pass', channels], ['viewer', 'test-pass', channels]])
     for (const form of [false, true]) {
-      const tab = await start(username, password, { form });
-      assert.deepEqual(await arrival(tab), expected, `First page of ${username}, ${form ? 'from the sign-in form' : 'already signed in'}`);
+      const tab = await start(username, password, { form }), pages = form ? ['Sign-in form', home.page] : [home.page];
+      assert.deepEqual(await arrival(tab), { address: home.address, pages }, `First page of ${username}, ${form ? 'from the sign-in form' : 'already signed in'}`);
+      for (const link of ['Lumen home', home.back]) {
+        await tab.keyboard.press('Control+Comma');
+        await tab.getByRole('link', { name: link, exact: true }).click();
+        await settled(tab); pages.push('Settings', home.page);
+        assert.deepEqual(await arrival(tab), { address: home.address, pages }, `“${link}” in Settings leads ${username} to their own page`);
+      }
       await tab.context().close();
     }
+
+  // Whoever signs in after someone signed out of Studio did not choose Studio.
+  const shared = await start('admin', 'admin'), turns = ['Studio'];
+  for (const [username, home] of [['author', studio], ['scripture-author', channels]]) {
+    await signOut(shared); await signIn(shared, username, 'test-pass'); turns.push('Sign-in form', home.page);
+    assert.deepEqual(await arrival(shared), { address: home.address, pages: turns }, `${username} signs in where someone signed out of Studio`);
+  }
+  const explanation = tab => tab.getByText('Your account needs an author or owner role for all channels.', { exact: true });
+  // From the dock they do choose it, and it explains why it is closed to them.
+  await shared.getByRole('button', { name: 'Open Production Studio', exact: true }).click();
+  await explanation(shared).waitFor();
+  await shared.context().close();
 
   const viewer = await start('viewer', 'test-pass');
   assert.equal(await viewer.getByRole('button', { name: 'Open Outputs', exact: true }).count(), 0, 'Unprivileged viewer cannot configure outputs');
   assert.equal((await viewer.request.post(`${base}/api/studio/command`, { data: { revision: (await get('studio')).revision, command: { type: 'blank', outputId: firstOutput.id, blanked: true } } })).status(), 403);
   await viewer.goto(`${base}/studio`);
-  await viewer.getByText('Your account needs an author or owner role for all channels.', { exact: true }).waitFor();
+  await explanation(viewer).waitFor();
   assert.equal((await arrival(viewer)).address, '/studio', 'Opening Studio on purpose explains why it is closed to them');
   await viewer.getByRole('button', { name: 'Back to Present', exact: true }).click();
   await viewer.locator('.lumen-main').waitFor();
   assert.equal((await arrival(viewer)).address, '/', 'The explanation leads back to the channel page');
+  // The browser still remembers them here, but their session has ended.
+  assert.equal((await viewer.request.post(`${base}/api/auth/logout`)).status(), 200);
+  await viewer.goto(`${base}/studio`); await signIn(viewer, 'viewer', 'test-pass');
+  await explanation(viewer).waitFor();
+  assert.equal((await arrival(viewer)).address, '/studio', 'So does signing in on a Studio page they opened themselves');
   await viewer.context().close();
 
-  // Settings opened with its shortcut before the role is known stays open.
-  const owner = await start('admin', 'admin');
+  // Settings opened with its shortcut before the role is known stays open. Its
+  // way back shows only once it is known where that leads.
+  const author = await start('author', 'test-pass'), wayBack = author.locator('.settings-back');
   let sendRole; const held = new Promise(resolve => { sendRole = resolve; });
-  await owner.route('**/api/auth/me', async route => { await held; await route.continue(); });
-  const role = owner.waitForResponse('**/api/auth/me');
-  await owner.goto(base); await owner.keyboard.press('Control+Comma');
-  await owner.locator('.settings-app').waitFor();
-  sendRole(); await (await role).finished(); await owner.waitForTimeout(300);
-  assert.deepEqual(await arrival(owner), { address: '/settings', pages: ['Settings'] }, 'A page opened during the launch is not replaced');
-  await owner.context().close();
+  await author.route('**/api/auth/me', async route => { await held; await route.continue(); });
+  const role = author.waitForResponse('**/api/auth/me'); role.catch(() => { /* A failed check below ends it, and is what to report. */ });
+  await author.goto(base); await author.keyboard.press('Control+Comma');
+  await author.locator('.settings-app').waitFor();
+  assert.equal(await wayBack.isVisible(), false, 'No way back shows before its destination is known');
+  sendRole(); await (await role).finished(); await author.waitForTimeout(300);
+  assert.deepEqual(await arrival(author), { address: '/settings', pages: ['Settings'] }, 'A page opened during the launch is not replaced');
+  assert.equal((await wayBack.innerText()).trim(), 'Back to Studio');
+  await author.context().close();
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ result: 'PASS', artifacts, checks: ['focused header and contextual presentation action', 'one shared Outputs dialog across Presentation/Studio/Media/Worship', 'inspect settings without starting Program', 'routing persistence and read-only lower destinations', 'real recording across workspaces', 'footer engine/FPS/connection and honest memory fallback', 'separate recording/live clocks', 'Program share and display setup', 'responsive header/footer/dialog', 'public and viewer isolation', 'first page by role, already signed in and from the sign-in form'] }, null, 2));
+  console.log(JSON.stringify({ result: 'PASS', artifacts, checks: ['focused header and contextual presentation action', 'one shared Outputs dialog across Presentation/Studio/Media/Worship', 'inspect settings without starting Program', 'routing persistence and read-only lower destinations', 'real recording across workspaces', 'footer engine/FPS/connection and honest memory fallback', 'separate recording/live clocks', 'Program share and display setup', 'responsive header/footer/dialog', 'public and viewer isolation', 'first page by role, already signed in and from the sign-in form', 'logo, Settings and signing in after a sign-out lead to that page'] }, null, 2));
 } catch (error) {
   await page?.screenshot({ path: path.join(artifacts, 'failure.png'), fullPage: true, mask: [page.locator('[data-team-private]')] }).catch(() => {});
   console.error(logs.slice(-6000)); console.error(`Artifacts: ${artifacts}`); throw error;
