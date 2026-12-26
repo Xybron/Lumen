@@ -25,7 +25,8 @@ async function submit() {
   } catch (e) {
     error.value = e instanceof ApiError ? (e.status === 401 ? 'Invalid username or password.' : e.message) : 'Could not reach the station.';
   } finally {
-    busy.value = false;
+    // Once signed in, stay busy until the page they get replaces this form.
+    busy.value = identity.isAuthenticated;
   }
 }
 </script>

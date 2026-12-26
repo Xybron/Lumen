@@ -1,5 +1,6 @@
-// Disposable station only: verifies navigation, one shared Outputs panel and
-// actual Program recording without cameras, microphones or external streams.
+// Disposable station only: verifies navigation, everyone's first page, one
+// shared Outputs panel and actual Program recording without cameras,
+// microphones or external streams.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -94,7 +95,7 @@ try {
     await page.screenshot({ path: path.join(artifacts, `${suffix}-${width}.png`), fullPage: width < 800 });
   };
 
-  // The app opens in Studio; Send to Program lives on the channel pages.
+  // An owner starts in Studio; Send to Program lives on the channel pages.
   await page.getByRole('navigation', { name: 'Channel toolbar', exact: true }).getByRole('button', { name: 'Open Presentation', exact: true }).click();
   await page.getByRole('button', { name: 'Send to Program', exact: true }).waitFor();
   await controls();
@@ -206,16 +207,70 @@ try {
   const output = await context.newPage(); await output.goto(`${base}/studio/output/program`);
   assert.equal(await output.getByLabel('Shared Program controls', { exact: true }).count(), 0, 'Public Program has no operator controls');
   assert.equal(await output.getByTestId('production-statusbar').count(), 0, 'Public Program has no operator status strip');
-  assert.equal((await request.post(`${base}/api/users`, { data: { username: 'viewer', password: 'test-pass', displayName: 'Viewer' } })).status(), 200);
-  const viewer = await browser.newContext();
-  assert.equal((await viewer.request.post(`${base}/api/auth/login`, { data: { username: 'viewer', password: 'test-pass' } })).status(), 200);
-  const viewerPage = await viewer.newPage(); await viewerPage.goto(base);
-  await viewerPage.getByRole('link', { name: 'Lumen home', exact: true }).waitFor();
-  assert.equal(await viewerPage.getByRole('button', { name: 'Open Outputs', exact: true }).count(), 0, 'Unprivileged viewer cannot configure outputs');
+
+  // Everyone's first page. The role arrives late here, as from a slow station,
+  // so a page that opens without waiting for it shows up on every run.
+  const recordPages = () => {
+    const pages = window.pagesSeen = [], names = { '.studio-loading': 'Studio access', '.studio-app': 'Studio', '.settings-app': 'Settings', '.lumen-main': 'Channel' };
+    new MutationObserver(() => {
+      const shown = Object.keys(names).find(selector => document.querySelector(selector));
+      if (shown && pages.at(-1) !== names[shown]) pages.push(names[shown]);
+    }).observe(document, { childList: true, subtree: true });
+  };
+  const arrival = async tab => ({ address: new URL(tab.url()).pathname, pages: await tab.evaluate(() => window.pagesSeen) });
+  const start = async (username, password, { form = false } = {}) => {
+    const person = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    if (!form) assert.equal((await person.request.post(`${base}/api/auth/login`, { data: { username, password } })).status(), 200);
+    await person.addInitScript(recordPages);
+    await person.route('**/api/auth/me', async route => { await new Promise(resolve => setTimeout(resolve, 300)); await route.continue().catch(() => {}); });
+    const tab = await person.newPage(); tab.on('pageerror', error => errors.push(error.message));
+    await tab.goto(base);
+    if (form) {
+      await tab.getByLabel('Username', { exact: true }).fill(username);
+      await tab.getByLabel('Password', { exact: true }).fill(password);
+      await tab.getByRole('button', { name: 'Sign in', exact: true }).click();
+    }
+    // The dock shows once the role is known: from here on the page has settled.
+    await tab.getByRole('navigation', { name: 'Channel toolbar', exact: true }).waitFor();
+    return tab;
+  };
+  for (const [username, grants] of [['viewer', []], ['scripture-author', [['scripture', 'author']]], ['author', [['*', 'author']]]]) {
+    const created = await request.post(`${base}/api/users`, { data: { username, password: 'test-pass', displayName: username } });
+    assert.equal(created.status(), 200, await created.text());
+    const { user } = await created.json();
+    for (const [channelId, role] of grants) assert.equal((await request.post(`${base}/api/users/${user.id}/grants`, { data: { channelId, role } })).status(), 200);
+  }
+  const studioFirst = { address: '/studio', pages: ['Studio'] }, channelFirst = { address: '/', pages: ['Channel'] };
+  for (const [username, password, expected] of [['admin', 'admin', studioFirst], ['author', 'test-pass', studioFirst], ['scripture-author', 'test-pass', channelFirst], ['viewer', 'test-pass', channelFirst]])
+    for (const form of [false, true]) {
+      const tab = await start(username, password, { form });
+      assert.deepEqual(await arrival(tab), expected, `First page of ${username}, ${form ? 'from the sign-in form' : 'already signed in'}`);
+      await tab.context().close();
+    }
+
+  const viewer = await start('viewer', 'test-pass');
+  assert.equal(await viewer.getByRole('button', { name: 'Open Outputs', exact: true }).count(), 0, 'Unprivileged viewer cannot configure outputs');
   assert.equal((await viewer.request.post(`${base}/api/studio/command`, { data: { revision: (await get('studio')).revision, command: { type: 'blank', outputId: firstOutput.id, blanked: true } } })).status(), 403);
-  await viewer.close();
+  await viewer.goto(`${base}/studio`);
+  await viewer.getByText('Your account needs an author or owner role for all channels.', { exact: true }).waitFor();
+  assert.equal((await arrival(viewer)).address, '/studio', 'Opening Studio on purpose explains why it is closed to them');
+  await viewer.getByRole('button', { name: 'Back to Present', exact: true }).click();
+  await viewer.locator('.lumen-main').waitFor();
+  assert.equal((await arrival(viewer)).address, '/', 'The explanation leads back to the channel page');
+  await viewer.context().close();
+
+  // Settings opened with its shortcut before the role is known stays open.
+  const owner = await start('admin', 'admin');
+  let sendRole; const held = new Promise(resolve => { sendRole = resolve; });
+  await owner.route('**/api/auth/me', async route => { await held; await route.continue(); });
+  const role = owner.waitForResponse('**/api/auth/me');
+  await owner.goto(base); await owner.keyboard.press('Control+Comma');
+  await owner.locator('.settings-app').waitFor();
+  sendRole(); await (await role).finished(); await owner.waitForTimeout(300);
+  assert.deepEqual(await arrival(owner), { address: '/settings', pages: ['Settings'] }, 'A page opened during the launch is not replaced');
+  await owner.context().close();
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ result: 'PASS', artifacts, checks: ['focused header and contextual presentation action', 'one shared Outputs dialog across Presentation/Studio/Media/Worship', 'inspect settings without starting Program', 'routing persistence and read-only lower destinations', 'real recording across workspaces', 'footer engine/FPS/connection and honest memory fallback', 'separate recording/live clocks', 'Program share and display setup', 'responsive header/footer/dialog', 'public and viewer isolation'] }, null, 2));
+  console.log(JSON.stringify({ result: 'PASS', artifacts, checks: ['focused header and contextual presentation action', 'one shared Outputs dialog across Presentation/Studio/Media/Worship', 'inspect settings without starting Program', 'routing persistence and read-only lower destinations', 'real recording across workspaces', 'footer engine/FPS/connection and honest memory fallback', 'separate recording/live clocks', 'Program share and display setup', 'responsive header/footer/dialog', 'public and viewer isolation', 'first page by role, already signed in and from the sign-in form'] }, null, 2));
 } catch (error) {
   await page?.screenshot({ path: path.join(artifacts, 'failure.png'), fullPage: true, mask: [page.locator('[data-team-private]')] }).catch(() => {});
   console.error(logs.slice(-6000)); console.error(`Artifacts: ${artifacts}`); throw error;

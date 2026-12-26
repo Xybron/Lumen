@@ -22,7 +22,9 @@ import { appFullscreenKey } from '@/composables/useAppFullscreen';
 import { sceneShortcutSurfaceBlocked } from '@/lib/studio/scene-shortcuts';
 import { mediaReturnPath } from '@/lib/media-navigation';
 import { useConnectivityStore } from '@/stores/connectivity';
+import { launchWaitsFor } from '@/router';
 const WelcomeFlow = defineAsyncComponent(() => import('@/components/onboarding/WelcomeFlow.vue'));
+const LoginGate = defineAsyncComponent(() => import('@/components/shell/LoginGate.vue'));
 import UpdateBanner from '@/components/shell/UpdateBanner.vue';
 import ProUpgradeDialog from '@/components/licensing/ProUpgradeDialog.vue';
 import { useAccessStore } from '@/stores/access';
@@ -33,9 +35,9 @@ const connectivity = useConnectivityStore();
 const access = useAccessStore(), updateHeight = ref(0);
 useProTimeAlerts();
 const multiview = useMultiview();
-const operatorSurface = computed(() => ['dashboard', 'studio', 'media', 'recordings', 'clip-editor', 'shorts-studio', 'short-editor', 'team', 'settings', 'switch', 'studio-multiview'].includes(String(route.name)));
+const operatorSurface = computed(() => !!launchWaitsFor.value || ['dashboard', 'studio', 'media', 'recordings', 'clip-editor', 'shorts-studio', 'short-editor', 'team', 'settings', 'switch', 'studio-multiview'].includes(String(route.name)));
 watch(operatorSurface, active => { if (active) access.start(); else access.stop(); }, { immediate: true });
-const accessBlocked = computed(() => operatorSurface.value && (!access.status || (access.status.managed && !access.status.admitted)));
+const accessBlocked = computed(() => operatorSurface.value && !access.admitted);
 watch(operatorSurface, active => { if (active) connectivity.start(); else connectivity.stop(); }, { immediate: true });
 const studioStatusHeight = ref(44);
 const workspaceListeners = computed(() => route.name === 'studio'
@@ -79,6 +81,8 @@ const broadcastSurface = computed(() => identity.ready && identity.isAuthenticat
   <div v-else class="application-surface" :class="{ 'operator-surface':operatorSurface }" :style="{ '--update-banner-height': updateHeight + 'px' }">
   <UpdateBanner v-if="operatorSurface && identity.isAuthenticated" @height="updateHeight=$event"/>
   <div class="application-workspace">
+  <LoginGate v-if="launchWaitsFor === 'sign-in'" />
+  <p v-else-if="launchWaitsFor" class="application-connecting" role="status">Connecting to this station…</p>
   <RouterView v-slot="{ Component }">
     <!-- Keep the decoded Studio monitors available while editing channels or media,
          including the usage destinations opened from Media.
@@ -105,4 +109,6 @@ const broadcastSurface = computed(() => identity.ready && identity.isAuthenticat
 
 <style>
 .application-surface,.application-workspace{display:contents}.operator-surface{display:flex;flex-direction:column;height:100dvh;min-height:0;--workspace-height:calc(100dvh - var(--update-banner-height,0px))}.operator-surface>.application-workspace{display:block;flex:1;min-height:0;height:var(--workspace-height)}
+/* Only for a slow station: a first page that opens at once must not flash this. */
+.application-connecting{display:grid;place-items:center;height:100%;color:var(--text-muted);font-size:12px;animation:application-connecting 0s .6s both}@keyframes application-connecting{from{visibility:hidden}}
 </style>

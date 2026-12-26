@@ -1,4 +1,10 @@
-import { createRouter, createWebHistory, START_LOCATION } from 'vue-router';
+import { ref } from 'vue';
+import { until } from '@vueuse/core';
+import { createRouter, createWebHistory, START_LOCATION, type RouteLocationNormalized } from 'vue-router';
+import { useAccessStore } from '@/stores/access';
+import { useIdentityStore } from '@/stores/identity';
+
+const openStudio = () => import('@/views/StudioView.vue');
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -34,7 +40,7 @@ export const router = createRouter({
     {
       path: '/studio',
       name: 'studio',
-      component: () => import('@/views/StudioView.vue'),
+      component: openStudio,
     },
     {
       path: '/studio/engine',
@@ -95,9 +101,29 @@ export const router = createRouter({
   ],
 });
 
-// A fresh launch starts in Studio. The channel dock still navigates to the
-// dashboard in-session, and explicit channel/media links keep their destination.
-router.beforeEach((to, from) => {
-  if (from === START_LOCATION && to.path === '/' && !Object.keys(to.query).length && !to.hash)
-    return { name: 'studio', replace: true };
+/** What a fresh launch still waits for before its first page opens. App shows it. */
+export const launchWaitsFor = ref<'station' | 'sign-in' | null>(null);
+let latest: RouteLocationNormalized | undefined;
+
+// A fresh launch starts in Studio for people who can operate it and on the
+// channel page for everyone else. It opens no page until their role is known,
+// so nobody starts on one that turns them away. The channel dock still
+// navigates to the dashboard in-session, and explicit channel/media links keep
+// their destination.
+router.beforeEach(async (to, from) => {
+  latest = to;
+  if (from !== START_LOCATION || to.path !== '/' || Object.keys(to.query).length || to.hash) return;
+  const access = useAccessStore(), identity = useIdentityStore();
+  launchWaitsFor.value = 'station';
+  // Most people start in Studio, so load it while the station answers.
+  void openStudio().catch(() => { /* Opening the page reports it. */ });
+  await until(() => access.admitted).toBe(true);
+  await identity.ensureLoaded();
+  // Someone who opened another page meanwhile, such as Settings, stays there.
+  if (latest === to && !identity.isAuthenticated) {
+    launchWaitsFor.value = 'sign-in';
+    await until(() => identity.isAuthenticated).toBe(true);
+  }
+  if (latest === to && identity.can('*', 'author')) return { name: 'studio', replace: true };
 });
+router.afterEach((_to, _from, failure) => { if (!failure) launchWaitsFor.value = null; });
