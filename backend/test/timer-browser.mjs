@@ -69,7 +69,8 @@ try{
  // Take via the real backend without starting capture or broadcasting.
  assert.equal((await request.post(base+'/api/studio/command',{data:{revision:production.revision,command:{type:'take',sceneId:timerScene.id,transition:'cut'}}})).status(),200);
  await until(async()=>{const s=await(await request.get(base+'/api/timers')).json();return s.timers.find(t=>t.channelId==='service_timer').runtime.running;},'continue on scene entry');
- const live=await context.newPage();await live.goto(base+'/live/service_timer');await live.locator('[data-timer-channel="service_timer"]').waitFor();assert.notEqual(await live.locator('canvas').getAttribute('aria-label'),'10:00');await live.close();
+ const live=await context.newPage();await live.goto(base+'/live/service_timer');await live.locator('[data-timer-channel="service_timer"]').waitFor();assert.notEqual(await live.locator('canvas').getAttribute('aria-label'),'10:00');
+ const waiting=live.getByText('waiting for the operator');assert.equal(await waiting.count(),0,'nothing is written across the clock');await live.goto(base+'/live/not-a-channel');await waiting.waitFor();await live.close();
  await page.getByRole('button',{name:'Open Timers',exact:true}).click();
  await page.getByRole('button',{name:'Edit timer',exact:true}).click();await page.getByRole('tab',{name:'Timing',exact:true}).click();
  for(const viewport of [{width:1024,height:600},{width:640,height:450},{width:360,height:600}]){

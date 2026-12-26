@@ -19,6 +19,8 @@ const route = useRoute();
 const channelId = computed(
   () => (route.params.channelId as string) || contentStore.channels[0]?.id || '',
 );
+// A timer never has a current item, so it must not be taken for an empty channel.
+const isTimer = computed(() => contentStore.channels.find(channel => channel.id === channelId.value)?.kind === 'timer');
 
 const {
   state,
@@ -63,7 +65,7 @@ useEventListener(document, 'dblclick', () => {
       mode="out-in"
     >
       <div :key="currentItem?.id ?? 'empty'" class="absolute inset-0">
-        <TimerFace v-if="contentStore.channels.find(channel => channel.id === channelId)?.kind === 'timer'" :channel-id="channelId" />
+        <TimerFace v-if="isTimer" :channel-id="channelId" />
         <template v-else><BackgroundLayer :background="currentItem?.background" /><ContentLayer :item="currentItem" :prayer-label="currentPrayerLabel" /></template>
       </div>
     </Transition>
@@ -122,7 +124,7 @@ useEventListener(document, 'dblclick', () => {
     </Transition>
 
     <div
-      v-if="!currentItem"
+      v-if="!currentItem && !isTimer"
       class="absolute inset-0 flex items-center justify-center text-white/40 text-2xl tracking-display"
     >
       Lumen — waiting for the operator
