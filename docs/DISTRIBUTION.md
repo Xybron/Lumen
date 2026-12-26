@@ -485,6 +485,7 @@ sends it once they are there. Installed apps don't notice any of it. In this ord
 
 1. The privacy page, published with the website. It has to say that logos, display
    names and photos are kept before the first one is. Set its date to that day.
+   Done on 26 December 2026.
 2. The migration `20261226190000_lumen_identity.sql`, alone: a plain `supabase db push`
    would also list the abuse limits. Use a scratch folder without that file, as for
    remote links. It needs nothing from them, only adds tables and functions of its own,
@@ -494,7 +495,7 @@ sends it once they are there. Installed apps don't notice any of it. In this ord
    throwaway Postgres (`backend/test/identity-policy.sql`), never on the real project.
 3. The function, from the repository root: `supabase functions deploy lumen-identity
    --project-ref <ref> --use-api`. A made-up computer must be answered with 403.
-4. The app.
+4. The app, 1.1.26 or later.
 
 One church's logo and one photo take at most 600 KB of the database, usually far less.
 To pause it without a deploy, set `enabled` to false in `lumen_identity_settings`:
