@@ -1,7 +1,7 @@
 import { shallowReactive } from 'vue';
 import type { RemoteAction, RemoteArea, RemoteSections } from '../../../../shared/remote-control.js';
 import type { RemoteClient, RemoteOutcome, RemotePictures, RemoteStage } from '../types';
-import { PLACES } from './data';
+import { CHURCH, PLACES } from './data';
 import { createPictures, type Shot } from './pictures';
 import { createStation } from './station';
 
@@ -61,7 +61,7 @@ export function createFake() {
     acts: () => calls.filter(({ what }) => what === 'act').map(({ with: [action] }) => action as RemoteAction),
     pictures(to: Partial<RemotePictures>) { client.pictures = { ...client.pictures, ...to }; },
     enter(areas: RemoteArea[] = ['scenes', 'scripture', 'lyrics', 'notes'], scenes = 7) {
-      Object.assign(client, { title: { link: 'Sunday team', station: 'Grace Chapel' }, me: { id: 'me', name: 'Ruth' }, connection: 'on', internet: true, asleep: false });
+      Object.assign(client, { title: { link: 'Sunday team', station: CHURCH.name, logo: CHURCH.logo }, me: { id: 'me', name: 'Ruth' }, connection: 'on', internet: true, asleep: false });
       fake.pictures({ state: 'on', why: null, moving: { program: true, tiles: true }, blocked: false, nearby: false });
       client.sections = station.start(areas, scenes); client.stage = { at: 'in' };
     },

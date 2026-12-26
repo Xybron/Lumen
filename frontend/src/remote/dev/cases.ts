@@ -1,9 +1,10 @@
 import type { RemoteArea, RemoteEnd } from '../../../../shared/remote-control.js';
 import type { RemoteStage } from '../types';
+import { CHURCH } from './data';
 import type { Fake } from './fake-client';
 
 const EVERY: RemoteArea[] = ['scenes', 'scripture', 'lyrics', 'notes', 'slides', 'audio'], STILL = { program: false, tiles: false };
-const at = (stage: RemoteStage, known = true) => (fake: Fake) => { fake.client.title = known ? { link: 'Sunday team', station: 'Grace Chapel' } : null; fake.client.stage = stage; };
+const at = (stage: RemoteStage, known = true) => (fake: Fake) => { fake.client.title = known ? { link: 'Sunday team', station: CHURCH.name, logo: CHURCH.logo } : null; fake.client.stage = stage; };
 const refused = (reason: RemoteEnd, wait: number | null = null) => at({ at: 'refused', reason, againAt: wait === null ? null : Date.now() + wait });
 const inside = (then: (fake: Fake) => void = () => {}, areas?: RemoteArea[], scenes?: number) => (fake: Fake) => { fake.enter(areas, scenes); then(fake); };
 
@@ -19,6 +20,7 @@ export const cases: Record<string, (fake: Fake) => void> = {
   unanswered: refused('unanswered', 0), full: refused('full', 20_000), wait: refused('slow-down', 20_000), version: refused('version'),
 
   scenes: inside(), one: inside(() => {}, ['scenes'], 1), two: inside(() => {}, ['scenes', 'scripture'], 2), sixty: inside(() => {}, undefined, 60), none: inside(fake => { fake.put('scenes', []); fake.put('program', { sceneId: null, name: '', run: '' }); }),
+  'no-logo': inside(fake => { fake.put('link', { ...fake.client.sections.link!, logo: undefined }); }, EVERY),
   every: inside(fake => { fake.put('engine', { state: 'on', recording: true, streaming: true, rest: null }); }, EVERY),
   'engine-off': inside(fake => { fake.put('engine', { state: 'off', recording: false, streaming: false, rest: null }); fake.pictures({ state: 'off' }); }, EVERY),
   'no-pictures': inside(fake => fake.pictures({ state: 'none', why: 'network' }), EVERY), 'pictures-full': inside(fake => fake.pictures({ state: 'none', why: 'full' })), lockdown: inside(fake => fake.pictures({ state: 'none', why: 'browser' })),

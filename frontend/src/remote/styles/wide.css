@@ -7,6 +7,8 @@
 .small .head-row > .picker:not(.wide) { max-width: 50%; }
 .small .top h1 { min-width: 0; }
 .small .top-line { line-height: 1.1; }
+.small .top-station { display: none; }
+.small .top > .church-mark { width: 24px; height: 24px; }
 .small .segments, .small .actions.taps-live { display: flex; flex-wrap: wrap; }
 .small .segments button, .small .taps-live :is(.segments, .btn) { flex: 1 0 auto; min-width: 44px; }
 .small .taps-live b { flex: 1 0 100%; }
@@ -24,7 +26,7 @@
 .side > .tabs svg { width: 18px; height: 18px; }
 .side > .top { grid-area: 2 / 1; position: relative; flex-direction: column; gap: 0; min-width: calc(56px + var(--in-l)); min-height: 0; padding: 0 0 var(--in-b) var(--in-l); border: 0; }
 .side.no-tabs > .top { grid-area: 1 / 1 / 3 / 2; justify-content: flex-end; }
-.side > .top :is(.lumen-mark, h1, .top-line) { display: none; }
+.side > .top :is(.lumen-mark, .church-mark, h1, .top-line, .top-station) { display: none; }
 .side > .top .top-main { flex: 0 0 auto; }
 .side .top-row { flex-wrap: wrap; justify-content: center; gap: 0 4px; }
 .side .on-air { line-height: 12px; letter-spacing: 0; }

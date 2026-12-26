@@ -43,6 +43,10 @@ password by email turns links off. Releasing the computer from its account ends 
 
 ## On the phone
 
+The top of the page shows the church's logo and name below the link's name, so people
+always see which computer they control. Without a logo it is Lumen's mark. On a phone
+held sideways both are in the menu.
+
 - **Scenes** works like Multiview: Preview and Program on top, every scene below them,
   then Cut or Fade. Tapping a scene shows it in Preview on that phone only. Studio's
   own Preview never changes.

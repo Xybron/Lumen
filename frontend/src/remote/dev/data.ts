@@ -1,7 +1,9 @@
-import type { RemoteCue, RemoteScene, RemoteSlide } from '../../../../shared/remote-control.js';
+import type { RemoteCue, RemoteLogo, RemoteScene, RemoteSlide } from '../../../../shared/remote-control.js';
 
 // A made-up church for looking at the screens. Verses are the King James Version's, and everything
 // else was written for this page.
+
+export const CHURCH: { name: string; logo: RemoteLogo } = { name: 'Grace Chapel', logo: { tile: '#12603c', image: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44"><path fill="#f4b13d" d="M8 42V18a14 14 0 0 1 28 0v24z"/><path fill="#fff" d="M20 11h4v7h7v4h-7v14h-4V22h-7v-4h7z"/></svg>')}` } };
 
 /** What each scene looks like, and the channel it shows. */
 export const PLACES: (RemoteScene & { look: string; channel?: string })[] = [

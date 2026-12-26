@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ffmpeg from 'ffmpeg-static';
 import { chromium, devices, webkit } from 'playwright-core';
+import sharp from 'sharp';
 import { testTempDir } from '../../scripts/test-temp.mjs';
 import { withStationNotes } from './station-notes.mjs';
 
@@ -107,6 +108,8 @@ await fs.mkdir(path.join(data, 'media/music'), { recursive: true });
 execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '20', '-c:a', 'pcm_s16le', path.join(data, 'media/music/main.wav')]);
 /** Channels, songs, a note, and scenes with one colour each, which a picture can be recognised by. */
 async function prepare() {
+  const { workspace } = await api('/settings/workspace'), mark = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="440" height="440"><rect width="440" height="440" rx="70" fill="#12603c"/><path fill="#fff" d="M195 90h50v80h80v50h-80v130h-50V220h-80v-50h80z"/></svg>')).png().toBuffer();
+  await api('/settings/workspace', 'PATCH', { revision: workspace.revision, name: 'Grace Chapel', location: 'Accra', logo: `data:image/png;base64,${mark.toString('base64')}` });
   const slide = (id, title, body) => ({ id, type: 'text', title, body, durationMs: 60_000, background: { kind: 'color', color: '#142522' } });
   const content = await withStationNotes(office.request, base, { version: 2, updatedAt: new Date().toISOString(), settings: { transitionMs: 0 }, music: { mode: 'off' },
     channels: [['bible', 'Scripture', 'scripture'], ['songs', 'Worship', 'lyrics'], ['welcome', 'Announcements', 'presentation']].map(([id, name, kind]) => ({ id, name, kind, playlistId: id, defaultMode: 'manual' })),
@@ -190,6 +193,8 @@ try {
     assert.equal((await here(phone.name)).network, 'same', `${phone.name} talks straight to this computer`);
   }
   await ruth.picture('scenes'); await daniel.picture('scenes'); step('both see Program and every scene, straight from this computer');
+  for (const { page } of [ruth, daniel]) { assert.ok(await page.locator('.top .church-mark img').evaluate(image => image.decode().then(() => image.naturalWidth > 0))); assert.equal(await page.locator('.top-station').innerText(), 'Grace Chapel'); }
+  step('and whose station it is, with the church’s logo');
 
   // Preview is Ruth's own, and Program is everyone's.
   const desk = (await studio()).previewSceneId;

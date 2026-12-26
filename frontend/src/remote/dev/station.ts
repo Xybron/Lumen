@@ -1,5 +1,5 @@
 import type { RemoteAction, RemoteAnswers, RemoteArea, RemoteChannel, RemoteFailure, RemoteLive, RemoteQuestion, RemoteSections, RemoteSlide } from '../../../../shared/remote-control.js';
-import { BOOKS, DECK, NOTES, SONGS, VERSIONS, scenesFor, verse } from './data';
+import { BOOKS, CHURCH, DECK, NOTES, SONGS, VERSIONS, scenesFor, verse } from './data';
 
 type Sections = Partial<RemoteSections>;
 type Item = Extract<RemoteAction, { do: 'show' }>['item'];
@@ -41,7 +41,7 @@ export function createStation(sections: () => Sections, put: <N extends keyof Re
       const list = scenesFor(scenes);
       for (const { id, channel } of list) if (channel) shows[id] = channel;
       return {
-        link: { name: 'Sunday team', station: 'Grace Chapel', areas, endsAt: null }, ready: { ok: true }, engine: { state: 'on', recording: false, streaming: true, rest: null },
+        link: { name: 'Sunday team', station: CHURCH.name, logo: CHURCH.logo, areas, endsAt: null }, ready: { ok: true }, engine: { state: 'on', recording: false, streaming: true, rest: null },
         program: { sceneId: 'preacher', name: 'Preacher', run: 'run 0' }, scenes: list.map(({ look, channel, ...scene }) => { void look; void channel; return scene; }),
         audio: { source: 'desk', name: 'Sound desk', volume: .8, muted: false, masterMuted: false, status: 'ready' },
         'channel:bible': base('bible', 'Scripture', 'scripture', 'scripture', 0, { versionId: 'KJV', live: liveOf('bible', { kind: 'scripture', versionId: 'KJV', book: 43, chapter: 3, verse: 16 }) }),

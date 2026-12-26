@@ -5,6 +5,7 @@
 .pane { display: grid; }
 
 .top { display: flex; align-items: center; gap: 10px; min-height: calc(48px + var(--in-t)); padding: var(--in-t) 2px 0 12px; border-bottom: 1px solid var(--border-hair); background: var(--surface-1); }
+.top > .church-mark { width: 32px; height: 32px; }
 .top-main { flex: 1; min-width: 0; }
 .top-row { display: flex; align-items: center; gap: 10px; }
 .top h1 { flex: 1; min-width: 4.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--name); font-weight: 600; line-height: 1.3; }
@@ -16,6 +17,7 @@
 .away .wire { color: var(--status-pending); }
 .away .wire i { background: var(--status-pending); }
 .top-line { font-size: var(--small); font-weight: 500; line-height: 1.3; color: var(--status-pending); }
+.top-station { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--small); line-height: 1.3; color: var(--text-muted); }
 
 .tabs { display: flex; min-height: calc(52px + var(--in-b)); padding: 0 4px var(--in-b); border-top: 1px solid var(--border-hair); background: var(--surface-1); overflow-x: auto; }
 .tabs button { flex: 1 0 auto; display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 56px; min-height: 44px; margin: 3px 1px; padding: 0 3px; border-radius: var(--radius-control); color: var(--text-muted); font-size: var(--tiny); font-weight: 500; line-height: 1.2; }

@@ -29,7 +29,7 @@ const STATES = {
   'scenes-first': ['every', 'Scenes?'], scenes: ['every', 'Scenes?', 'Scripture, scene 3'], 'scenes-one': ['one'], 'scenes-two': ['two', 'Scenes?', 'Wide camera'], 'scenes-none': ['none', 'Scenes?'], 'scenes-sixty': ['sixty', 'Scenes?', 'Menu', 'Small', 'Close', 'Baptism pool'],
   'scenes-taps-live': ['every', 'Scenes?', 'Scripture, scene 3', 'Menu', 'Tap to go live'], 'scenes-held': ['held', 'Scenes?', 'Scripture, scene 3'], 'scenes-reconnecting': ['reconnecting', 'Scenes?', 'Scripture, scene 3'], 'scenes-lost': ['lost', 'Scenes?'], 'scenes-outage': ['outage', 'Scenes?'],
   'scenes-engine-off': ['engine-off', 'Scenes?'], 'scenes-no-pictures': ['no-pictures', 'Scenes?', 'Scripture, scene 3'], 'scenes-coming': ['coming', 'Scenes?', 'Scripture, scene 3'], 'scenes-rest': ['rest', 'Scenes?'], 'scenes-blocked': ['blocked', 'Scenes?'], 'scenes-nearby': ['nearby', 'Scenes?'],
-  menu: ['every', 'Scenes?', 'Menu'], leave: ['every', 'Menu', 'Leave this remote'],
+  'scenes-no-logo': ['no-logo', 'Scenes?'], menu: ['every', 'Scenes?', 'Menu'], leave: ['every', 'Menu', 'Leave this remote'],
   scripture: ['every', 'Scripture'], 'scripture-passage': ['every', 'Scripture', 'One more verse', 'One more verse'], 'scripture-search': ['every', 'Scripture', 'Reference or words=john 3:16-18', 'John 3:16–18'], 'scripture-books': ['every', 'Scripture', 'Reference or words=sam'], 'scripture-none': ['every', 'Scripture', 'Reference or words=zzz'],
   'scripture-recent': ['every', 'Scripture', 'Recent'], 'scripture-translations': ['every', 'Scripture', 'Translation'], 'scripture-arabic': ['every', 'Scripture', 'Translation', 'ARA'], 'scripture-long': ['every', 'Scripture', 'Translation', 'LONG'], 'scripture-hidden': ['hidden', 'Scripture'], 'scripture-held': ['held', 'Scripture'],
   'scripture-picture': ['every', 'Scripture', 'Enlarge the picture?'], 'scripture-no-pictures': ['no-pictures', 'Scripture'], 'scripture-two': ['two-channels', 'Scripture', 'Channel: Scripture'], 'scripture-taps-live': ['every', 'Scripture', 'Menu', 'Tap to go live · Scripture?', 'Tap to go live?'],
@@ -408,6 +408,14 @@ const CHECKS = {
     await wait(550); await tap(page, page.locator('.tile', { hasText: 'Lyrics' })); await unknown(); await fake(page, () => window.keep()); await tap(page, cut);
     await fake(page, () => { window.fake.client.stage = { at: 'refused', reason: 'removed', againAt: null }; }); await page.locator('.desk').waitFor({ state: 'detached' }); await fake(page, () => window.answer()); await wait(100); const heard = await text(page, '[role=status]');
     await fake(page, () => window.fake.enter()); await page.locator('.tile').first().waitFor(); await wait(100); assert.deepEqual(await page.locator('.notice').allInnerTexts(), []); assert.ok(!heard.includes('know if that'), heard);
+  },
+  async 'The header says whose station this is, and what is wrong with the connection instead while something is'(browser) {
+    const page = await open(browser, '390x664'), mark = page.locator('.top .church-mark img'), says = async () => (await page.locator('.top-main').innerText()).split('\n').at(-1), link = change => fake(page, change => { window.fake.put('link', { ...window.fake.client.sections.link, ...change }); }, change);
+    assert.ok(await mark.evaluate(image => image.decode().then(() => image.naturalWidth > 0))); assert.equal(await says(), 'Grace Chapel'); assert.equal(await page.locator('.top .lumen-mark').count(), 0);
+    await fake(page, () => { window.fake.client.connection = 'reconnecting'; }); assert.equal(await says(), 'Buttons work again when you’re back.'); await fake(page, () => { window.fake.client.connection = 'on'; }); assert.equal(await says(), 'Grace Chapel');
+    // Settings changed at the computer meanwhile.
+    await link({ station: 'Hope Chapel' }); assert.equal(await says(), 'Hope Chapel'); await page.evaluate(() => window.go(['no-logo'])); assert.equal(await mark.count(), 0); await page.locator('.top .lumen-mark').waitFor(); assert.equal(await says(), 'Grace Chapel');
+    await link({ name: 'Grace Chapel' }); assert.equal(await page.locator('.top-station').count(), 0, 'The same name twice says nothing');
   },
   async 'The menu says why taps can’t go live, and offers it only where they can'(browser) {
     const page = await open(browser, '390x664'), about = async steps => { await page.evaluate(steps => window.go([...steps, 'Menu']), steps); const all = page.getByRole('switch'); return await all.count() ? [await all.isDisabled(), await all.locator('small').innerText()] : null; }, usual = 'One tap puts it on screen at once. Turns off when you leave this tab.';
