@@ -6,7 +6,7 @@ import { RecapSaveSchema, RecapGenerateSchema, generateRecap } from './notes-rec
 import { exportRecap } from './recap-export.js';
 import { DEFAULT_SOCIAL_CTA, draftSocial, finishSocial, generateSocial } from './notes-social.js';
 import { defaultRecapDesign } from '../../shared/recap.js';
-import { WorkspaceSettingsStore } from './workspace-settings.js';
+import { workspaceSettings } from './workspace-settings.js';
 import type { StationWorkspace } from '../../shared/workspace.js';
 import { Router, raw, type Request, type Response, type NextFunction } from 'express';
 import fs from 'node:fs/promises';
@@ -236,7 +236,7 @@ export function createNotes(options:{recapOptions?:Parameters<typeof generateRec
   router.get(`${prefix}`,requireSession,route(async(req,res)=>{const a=await authorize(req);res.json(store.get(a.channelId,a.itemId,initialDraft(a)));}));
   router.put(`${prefix}`,requireSession,route(async(req,res)=>{const a=await authorize(req,true),input=z.object({revision:z.number().int().nonnegative(),draft:NotesDraftSchema}).strict().parse(req.body),transcript=z.enum(['include','omit']).default('include').parse(req.query.transcript);res.json(store.saveDraft(a.channelId,a.itemId,input.revision,input.draft,transcript!=='omit'));}));
   const recapControllers=new Set<AbortController>(),recapJobs=new Set<string>(),recapUsage=new Map<string,number[]>();
-  const brandStore=options.workspace?new WorkspaceSettingsStore(DATA_DIR,options.workspace):null;
+  const brandStore=options.workspace?workspaceSettings(DATA_DIR,options.workspace):null;
   router.get(`${prefix}/recap`,requireSession,route(async(req,res)=>{const a=await authorize(req);res.json({recap:store.getRecap(a.channelId,a.itemId,recapId(req))});}));
   router.put(`${prefix}/recap`,requireSession,route(async(req,res)=>{
     const a=await authorize(req,true),input=RecapSaveSchema.parse(req.body);

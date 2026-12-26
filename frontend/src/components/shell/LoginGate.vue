@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import FacetMark from '@/components/shell/FacetMark.vue';
+import WorkspaceBadge from '@/components/identity/WorkspaceBadge.vue';
 import { SkeletonIndicator } from '@/components/ui/skeleton';
 import { ref } from 'vue';
 import { ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-vue-next';
@@ -36,6 +37,7 @@ async function submit() {
     <div class="login-layout">
       <div class="login-brand"><FacetMark /><span>lumen</span></div>
       <form class="login-form" :aria-busy="busy" @submit.prevent="submit">
+        <WorkspaceBadge class="login-workspace" />
         <div class="login-heading"><h1>Sign in to your station</h1><p>Your scenes, channels, and production tools.</p></div>
       <label class="login-field">
         <span>{{ access.status?.managed ? 'Email address' : 'Username' }}</span>
@@ -89,6 +91,7 @@ async function submit() {
 .login-brand { display: flex; align-items: center; gap: 9px; margin-bottom: 28px; font-size: 27px; font-weight: 550; letter-spacing: -1.2px; }
 .login-brand svg { color: var(--text-primary); }
 .login-form { display: flex; flex-direction: column; gap: 19px; padding: 28px; border-radius: var(--radius-panel); border: 1px solid var(--border-hair); background: var(--surface-1); }
+.login-workspace { padding-bottom: 20px; border-bottom: 1px solid var(--border-hair); }
 .login-heading { margin-bottom: 3px; }
 .login-heading h1 { font-size: 20px; font-weight: 550; letter-spacing: -.55px; line-height: 1.4; }
 .login-heading p { color: var(--text-muted); font-size: 12px; line-height: 1.6; margin-top: 5px; }

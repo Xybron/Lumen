@@ -15,9 +15,9 @@ const sample:RecapContent={title:'DOMINION',preacher:'Rev. Dr. Isaac Quaye',main
 </script>
 <template>
   <section class="settings-brand-preview" aria-label="Notes branding preview">
-    <div class="settings-preview-toolbar"><span>On your notes</span><div class="settings-preview-switch" aria-label="Preview format"><button type="button" :aria-pressed="format==='images'" @click="format='images'"><Images :size="14" />Images</button><button type="button" :aria-pressed="format==='pdf'" @click="format='pdf'"><FileText :size="14" />PDF</button></div></div>
+    <div class="settings-preview-toolbar"><span>Notes you share</span><div class="settings-preview-switch" role="group" aria-label="Preview format"><button type="button" :aria-pressed="format==='images'" @click="format='images'"><Images :size="14" />Images</button><button type="button" :aria-pressed="format==='pdf'" @click="format='pdf'"><FileText :size="14" />PDF</button></div></div>
     <RecapDesignPreview v-model:page-index="pageIndex" :content="sample" :design="design" :brand="brand" :format="format" @error="error=$event" />
     <Notice v-if="error" class="settings-logo-error" :message="error" />
-    <div class="settings-preview-toolbar"><div class="settings-preview-switch"><button type="button" :aria-pressed="pageIndex===0" @click="pageIndex=0">Cover</button><button type="button" :aria-pressed="pageIndex===1" @click="pageIndex=1">Teaching</button></div><span>Sample content</span></div>
+    <div class="settings-preview-toolbar"><div class="settings-preview-switch" role="group" aria-label="Preview page"><button type="button" :aria-pressed="pageIndex===0" @click="pageIndex=0">Cover</button><button type="button" :aria-pressed="pageIndex===1" @click="pageIndex=1">Teaching</button></div><span>Sample content</span></div>
   </section>
 </template>

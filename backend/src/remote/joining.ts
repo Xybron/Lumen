@@ -79,7 +79,7 @@ export class Joining {
       const tabs = this.waiting(caller.link!.id, caller.hello!.hash).filter(({ at }) => at === 'approval');
       for (const older of tabs.slice(0, -PAGES)) { this.callers.delete(older); older.connection.close('busy'); }
     }
-    void caller.connection.send({ t: 'wait', link: caller.link!.name, station: this.options.station(), ...answer });
+    void caller.connection.send({ t: 'wait', link: caller.link!.name, station: this.options.station(), logo: this.options.logo?.(), ...answer });
   }
   refuse(caller: Caller, reason: RemoteEnd, again: number | null) {
     const message: StationMessage = { t: 'refused', reason, again };

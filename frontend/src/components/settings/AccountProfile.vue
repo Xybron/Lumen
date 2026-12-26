@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
-import { LockKeyhole, UserRound } from 'lucide-vue-next';
+import { LockKeyhole } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 import { api } from '@/lib/api';
 import { SkeletonIndicator } from '@/components/ui/skeleton';
@@ -9,6 +9,10 @@ import { useAccessStore } from '@/stores/access';
 import { useIdentityStore } from '@/stores/identity';
 import { useConfirmation } from '@/composables/useConfirmation';
 import { useWorkspaceNavigationGuard } from '@/composables/useWorkspaceDock';
+import { useFileDrop } from '@/composables/useFileDrop';
+import AccountPhoto from '@/components/identity/AccountPhoto.vue';
+import IdentityGlow from '@/components/identity/IdentityGlow.vue';
+import { avatarUrl } from '../../../../shared/avatar.js';
 import { Notice } from '@/components/ui/notice';
 
 const access = useAccessStore();
@@ -21,6 +25,9 @@ const profileDirty = computed(() => name.value !== savedName.value);
 const passwordDirty = computed(() => !!(currentPassword.value || newPassword.value || repeatPassword.value));
 const dirty = computed(() => profileDirty.value || passwordDirty.value);
 const busy = computed(() => profileBusy.value || passwordBusy.value);
+const photoField = ref<InstanceType<typeof AccountPhoto> | null>(null);
+const { dragging, target } = useFileDrop(file => photoField.value?.choose(file), () => !!photoField.value && !photoField.value.locked);
+const glow = computed(() => identity.me?.avatar ? identity.me.avatar.photo ?? avatarUrl(identity.me.avatar.seed) : '');
 const canSave = computed(() => !!identity.me && profileDirty.value && !!name.value.trim() && !busy.value);
 
 function clearPasswords() { currentPassword.value = ''; newPassword.value = ''; repeatPassword.value = ''; }
@@ -77,20 +84,20 @@ onBeforeUnmount(() => { alive = false; generation++; clearPasswords(); window.re
 
 <template>
   <div class="account-profile">
-    <form class="settings-section account-profile-section" :aria-busy="profileBusy" @submit.prevent="saveProfile">
-      <div class="settings-section-heading">
-        <div class="account-profile-heading"><UserRound :size="18" /><h2>Your profile</h2></div>
-        <span class="settings-status settings-status-neutral">{{ identity.me?.isAdmin ? 'Administrator' : 'Operator' }}</span>
+    <form class="settings-section settings-section-first settings-identity" :aria-busy="profileBusy" @submit.prevent="saveProfile" v-bind="target">
+      <IdentityGlow v-if="glow" :image="glow" />
+      <div class="settings-identity-fields">
+        <AccountPhoto ref="photoField" :dragging="dragging" :disabled="busy" />
+        <div class="settings-identity-inputs">
+          <label class="settings-field">Display name<input v-model="name" aria-label="Account display name" autocomplete="name" maxlength="60" required :disabled="!identity.me || busy" :aria-invalid="profileError ? true : undefined" :aria-describedby="profileError ? 'settings-profile-error' : 'settings-profile-help'" /></label>
+          <label class="settings-field">{{ access.status?.managed ? 'Sign-in email' : 'Username' }}<input :value="identity.me?.username ?? ''" aria-label="Account username" autocomplete="username" aria-describedby="settings-profile-help" readonly /></label>
+          <p id="settings-profile-help" class="settings-muted">{{ identity.me?.avatar?.photo ? 'Your name and photo show wherever you work in Lumen.' : 'Lumen drew this picture just for you. It stays the same on every computer, until you upload a photo.' }}</p>
+        </div>
       </div>
-      <div class="settings-fields">
-        <label class="settings-field">Display name<input v-model="name" aria-label="Account display name" autocomplete="name" maxlength="60" required :disabled="!identity.me || busy" :aria-invalid="profileError ? true : undefined" :aria-describedby="profileError ? 'settings-profile-error' : 'settings-profile-help'" /></label>
-        <label class="settings-field">Username<input :value="identity.me?.username ?? ''" aria-label="Account username" autocomplete="username" aria-describedby="settings-profile-help" readonly /></label>
-      </div>
-      <p id="settings-profile-help" class="settings-muted account-profile-help">Your display name is saved on this computer. Your sign-in email stays the same.</p>
       <Notice v-if="profileError" id="settings-profile-error" class="settings-message settings-message-error" :message="profileError" />
       <div class="settings-form-footer">
-        <p class="settings-muted">{{ profileDirty ? 'You have unsaved changes.' : 'Your personal account on this station.' }}</p>
-        <div class="settings-actions">
+        <p class="settings-form-state" :data-dirty="profileDirty"><span class="settings-state-dot" />{{ profileDirty ? 'Unsaved changes' : identity.me?.isAdmin ? 'Administrator' : 'Operator' }}</p>
+        <div class="settings-actions" :class="{ 'settings-actions-idle': !profileDirty && !profileBusy }">
           <button type="button" class="settings-button settings-button-quiet" :disabled="!profileDirty || busy" @click="name = savedName; profileError = ''">Cancel</button>
           <button class="settings-button settings-button-primary" type="submit" :disabled="!canSave"><SkeletonIndicator v-if="profileBusy" />{{ profileBusy ? 'Saving…' : 'Save profile' }}</button>
         </div>
@@ -117,8 +124,7 @@ onBeforeUnmount(() => { alive = false; generation++; clearPasswords(); window.re
 .account-profile-heading{display:flex;align-items:center;gap:10px;min-width:0}
 .account-profile-heading>svg{flex:none;color:var(--text-muted)}
 .account-profile input{width:100%}
-.account-profile input[readonly]{color:var(--text-muted);background:var(--surface-1)}
-.account-profile-help{margin:14px 0 0}
+.account-profile input[readonly]{color:var(--text-muted);background:color-mix(in srgb,var(--surface-1) 70%,transparent)}
 .account-profile-intro{margin:0 0 20px}
 .account-profile-current{max-width:calc(50% - 10px)}
 .account-profile-passwords{margin-top:18px;align-items:start}

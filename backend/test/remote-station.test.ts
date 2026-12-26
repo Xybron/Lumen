@@ -5,8 +5,9 @@ import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
 import path from 'node:path';
 import { once } from 'node:events';
+import sharp from 'sharp';
 import { WebSocket, WebSocketServer } from 'ws';
-import type { RemoteChannel, RemoteLinks } from '../../shared/remote-control.js';
+import type { RemoteChannel, RemoteLinkInfo, RemoteLinks } from '../../shared/remote-control.js';
 import { checkRelayChallenge, decodeRelayFrame, encodeRelayFrame, RelayFrame, RemotePipe } from '../../shared/remote-link.js';
 
 // The whole station as it starts on a church's computer, with links made by a signed-in window and phones that come
@@ -82,7 +83,7 @@ test('a link made in Lumen lets a phone in, and what it shows is live in every w
 
   // Someone opens it, and is let in at the computer.
   const ruth = new Phone({ relay: null as never }, 'Ruth', link.url), line = await ruth.hello(relay.open()), wait = await line.next('wait');
-  assert.deepEqual([wait.for, wait.link, wait.station], ['approval', 'Sunday team', 'Lumen']);
+  assert.deepEqual([wait.for, wait.link, wait.station, wait.logo], ['approval', 'Sunday team', 'Lumen', undefined]);
   const { requests: [card] } = await station.links(); assert.deepEqual([card.name, card.number], ['Ruth', (wait as { number: number }).number]);
   await station.links(`/requests/${card.id}`, 'POST', { allow: true }); const { clock } = await line.next('welcome'), { set } = await line.next('state');
   assert.ok(set['channel:verses'] && set.engine && set.program && !set.scenes && !set['channel:songs'], 'only what this link allows');
@@ -101,9 +102,14 @@ test('a link made in Lumen lets a phone in, and what it shows is live in every w
 
   // Lumen starts again. The same phone comes back without asking.
   const before = await station.links(); assert.equal(before.links[0].phones[0].connected, true);
+  // The church gets its name and logo meanwhile. A phone that comes back shows both.
+  const mark = await sharp({ create: { width: 400, height: 200, channels: 3, background: '#12603c' } }).png().toBuffer(), { workspace } = await (await station.call('/settings/workspace')).json();
+  assert.equal((await station.call('/settings/workspace', 'PATCH', { revision: workspace.revision, name: 'Grace Community Church', location: 'Accra', logo: `data:image/png;base64,${mark.toString('base64')}` })).status, 200);
   const began = performance.now(); await station.close(); closed = true; assert.ok(performance.now() - began < 4000, 'closing doesn’t wait for phones'); getDb().close();
   station = await start(relay.origin); closed = false; await until('the relay again', () => relay.on);
   const again = await ruth.reload().hello(relay.open()); assert.equal((await again.next('welcome')).phone.name, 'Ruth');
+  const { station: church, logo } = (await again.next('state')).set.link!.d as RemoteLinkInfo; assert.equal(church, 'Grace Community Church'); assert.equal(logo!.tile, '#12603c');
+  assert.equal((await sharp(Buffer.from(logo!.image.split(',')[1], 'base64')).metadata()).width, 132);
   await station.links(`/${link.id}`, 'PATCH', { on: false }); assert.equal((await again.next('bye')).reason, 'ended');
   await station.links(`/${link.id}`, 'DELETE'); assert.deepEqual((await station.links()).links, []);
   if (process.platform !== 'win32') assert.equal((await fs.stat(path.join(directory, 'remote-links'))).mode & 0o777, 0o700);

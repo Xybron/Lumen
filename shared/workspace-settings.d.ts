@@ -23,7 +23,13 @@ export interface WorkspaceSettingsData {
   license: WorkspaceLicense;
 }
 
+/** Where the church's details are kept.
+ * `computer`: here only, because this station belongs to no account. `account`: here and in the account.
+ * `saving`: here, and on the way to the account. `waiting`: here, until the account can be reached. */
+export type WorkspaceSync = 'computer' | 'account' | 'saving' | 'waiting';
+
 export interface WorkspaceSettingsSnapshot extends WorkspaceSettingsData {
+  sync: WorkspaceSync;
   access: { canManageWorkspace: boolean; localAccounts: true };
 }
 
@@ -33,4 +39,15 @@ export interface WorkspaceSettingsUpdate {
   location: string;
   /** Normalized PNG data, configured by a workspace administrator. */
   logo?: string;
+}
+
+/** What Lumen shows of a church, also where nobody has signed in yet. */
+export interface WorkspaceBrand {
+  /** Empty until the church has a name. */
+  name: string;
+  location: string;
+  /** The logo's address on this station. A changed logo has another address. */
+  logo: string | null;
+  /** The colour behind the logo, when it needs its own to be seen well. */
+  tile: string | null;
 }

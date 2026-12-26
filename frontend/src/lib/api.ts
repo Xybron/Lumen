@@ -80,6 +80,13 @@ export const api = {
   async logout(): Promise<void> {
     await fetch(`${BASE}/auth/logout`, { method: 'POST', credentials: 'include' });
   },
+  /** Keeps a photo of yourself, or removes it. */
+  async setAccountPhoto(photo: Blob | null): Promise<AuthMe> {
+    return json<AuthMe>(await fetch(`${BASE}/settings/account/photo`, {
+      method: photo ? 'PUT' : 'DELETE', credentials: 'include', signal: AbortSignal.timeout(20000),
+      ...(photo ? { headers: { 'Content-Type': photo.type }, body: photo } : {}),
+    }));
+  },
   async updateAccountProfile(displayName: string): Promise<AuthMe> {
     return json<AuthMe>(await fetch(`${BASE}/settings/account`, {
       method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' },

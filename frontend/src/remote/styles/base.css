@@ -25,6 +25,8 @@ body { position: fixed; inset: 0; margin: 0; overflow: hidden; overscroll-behavi
 .park { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; overflow: hidden; opacity: .001; pointer-events: none; }
 .park video { width: 1px; height: 1px; }
 .lumen-mark { width: 16px; height: 16px; color: var(--accent); }
+.church-mark { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; flex-shrink: 0; width: 40px; height: 40px; overflow: hidden; border: 1px solid var(--border-hair); border-radius: var(--radius-control); background: var(--surface-3); }
+.church-mark img { display: block; width: 82%; height: 82%; object-fit: contain; }
 
 .ring { display: inline-block; flex-shrink: 0; width: 18px; height: 18px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: ring .8s linear infinite; }
 @keyframes ring { to { transform: rotate(1turn); } }

@@ -29,7 +29,7 @@ async function within(ms: number, work: Promise<unknown>) {
 
 /** Shared remote links: phones that control this station from a browser. */
 export async function createRemoteLinks(options: RemoteStationOptions): Promise<RemoteStation> {
-  const { directory, desk, direct, cloud, reach, station, ready, used, allowed, assertPlan, now = Date.now, clock = stationClock } = options;
+  const { directory, desk, direct, cloud, reach, station, logo, ready, used, allowed, assertPlan, now = Date.now, clock = stationClock } = options;
   /** The key, and the ways in that were made with it. Null when there is no key to use. */
   let way: { key: StationKey; relay: RemoteRelay; local: RemoteLocalAccess | null } | null = null;
   let started = false, closed = false, wanted = false, email: boolean | null = null, learnedAt = -Infinity;
@@ -46,8 +46,8 @@ export async function createRemoteLinks(options: RemoteStationOptions): Promise<
 
   const links = new LinkStore({ directory, now, allowed, assertPlan, news }), requests = new JoinRequests(clock, now), codes = new JoinCodes(clock), parting = new Parting(clock);
   const relay = () => way?.relay ?? null, key = () => way?.key ?? null;
-  const visits: Visits = new Visits({ desk, direct, station, ready, used, links, parting, clock, relay, news: () => news(), meet: (pipe, visit, n) => door.meetDirect(pipe, visit, n) });
-  const door = new Door({ key, links, requests, codes, visits, parting, cloud, station, assertPlan, clock, email: () => email, offline: () => way?.relay.service.issue === 'internet', news });
+  const visits: Visits = new Visits({ desk, direct, station, logo, ready, used, links, parting, clock, relay, news: () => news(), meet: (pipe, visit, n) => door.meetDirect(pipe, visit, n) });
+  const door = new Door({ key, links, requests, codes, visits, parting, cloud, station, logo, assertPlan, clock, email: () => email, offline: () => way?.relay.service.issue === 'internet', news });
   const keyFile = path.join(directory, 'station-key.json');
 
   /** Whether codes can be emailed, and whether phones have to be allowed again. */

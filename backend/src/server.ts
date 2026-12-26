@@ -7,8 +7,11 @@ import type { Duplex } from 'node:stream';
 import { router } from './routes.js';
 import { userFromCookieHeader } from './auth.js';
 import { identityRouter } from './identity-routes.js';
-import { createWorkspaceSettingsRouter } from './workspace-settings.js';
+import { createWorkspaceSettingsRouter, workspaceSettings } from './workspace-settings.js';
+import { createWorkspaceBrandRouter, WorkspaceBranding } from './workspace-brand.js';
 import { createAccountSettingsRouter } from './account-settings.js';
+import { createPeopleRouter } from './people-routes.js';
+import { IdentitySync } from './identity-sync.js';
 import { createMediaRouter } from './media-routes.js';
 import { mediaHeaders } from './media-headers.js';
 import { createMediaDeleteRouter } from './media-delete-routes.js';
@@ -95,16 +98,31 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   // JSON, and refusing it removes a whole class of decompression faults.
   const smallJson = express.json({ limit: '256kb', inflate: false }), largeJson = express.json({ limit: '20mb', inflate: false });
   app.use((req, res, next) => (userFromCookieHeader(req.headers.cookie, false) ? largeJson : smallJson)(req, res, next));
+  // Open windows, signed in or not, read these again when they hear of a change.
+  let announce: (message: { t: string }) => void = () => {}, online = () => true;
+  const peopleChanged = () => announce({ t: 'people-updated' }), workspaceChanged = () => announce({ t: 'workspace-updated' });
+  const settings = workspaceSettings(lease.canonical, workspace);
+  cleanup.push(settings.subscribe(workspaceChanged));
   const access = new DistributionAccess(lease.canonical, workspace);
+  // The church's and the owner's details, on this computer and in their account.
+  const identity = new IdentitySync({ directory: lease.canonical, settings, account: access, online: () => online(), peopleChanged, statusChanged: workspaceChanged });
+  await identity.load();
+  access.followIdentity(identity);
   await access.init();
   cleanup.push(() => access.close());
+  cleanup.push(() => identity.close());
   app.use('/api', access.router);
   app.use('/api', identityRouter);
-  app.use('/api', createWorkspaceSettingsRouter(lease.canonical, workspace));
-  app.use('/api', createAccountSettingsRouter());
+  app.use('/api', createWorkspaceSettingsRouter(lease.canonical, workspace, () => identity.status()));
+  app.use('/api', createWorkspaceBrandRouter(new WorkspaceBranding(settings)));
+  // Only the account's owner can sign in on an installed Lumen, so a change is always theirs.
+  app.use('/api', createAccountSettingsRouter(() => { peopleChanged(); return identity.edited('displayName'); }));
+  app.use('/api', createPeopleRouter(() => { peopleChanged(); return identity.edited('photo'); }));
   app.use('/api', access.middleware);
   const connectivity = new ConnectivityMonitor(options.connectivity);
   cleanup.push(() => connectivity.close());
+  online = () => connectivity.snapshot().state !== 'offline';
+  cleanup.push(connectivity.subscribe(state => { if (state === 'online') identity.wake(); }));
   app.use('/api', createConnectivityRouter(connectivity));
   app.use('/api', createTeamConfigRouter());
   app.get('/api/workspace', (_req, res) => res.set('Cache-Control', 'private, no-store').json(workspace));
@@ -115,6 +133,7 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   const server = http.createServer(app);
   cleanup.push(() => new Promise<void>(resolve => { if (!server.listening) { resolve(); return; } server.close(() => resolve()); server.closeAllConnections(); }));
   const relay = attachWebSocket(() => access.productionAllowed);
+  announce = message => { relay.injectRemote(message); };
   cleanup.push(() => { for (const client of relay.wss.clients) client.terminate(); relay.wss.close(); });
   const sharedListening = new SharedListeningHub();
   cleanup.push(() => sharedListening.close());

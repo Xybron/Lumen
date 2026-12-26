@@ -5,7 +5,12 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/compone
 import { useAccessStore } from '@/stores/access';
 import type { UpgradeRequest, UpgradeRequestResult } from '../../../../shared/distribution';
 import { Notice } from '@/components/ui/notice';
-const access = useAccessStore();
+import WorkspaceMark from '@/components/identity/WorkspaceMark.vue';
+import { useWorkspaceBrandStore } from '@/stores/workspace-brand';
+const access = useAccessStore(), church = useWorkspaceBrandStore();
+church.start();
+/** A new name shows here at once; the license follows it. */
+const workspace = computed(() => church.brand.name || access.status?.workspace?.name);
 const open = ref(false), loading = ref(false), loaded = ref(false), submitting = ref(false), error = ref('');
 const request = ref<UpgradeRequest | null>(null);
 const doneButton = ref<HTMLButtonElement | null>(null);
@@ -58,7 +63,8 @@ onMounted(() => void load());
           </div>
           <div class="upgrade-receipt">
             <div class="upgrade-receipt-workspace">
-              <div><span class="upgrade-receipt-label">YOUR WORKSPACE</span><strong>{{ access.status?.workspace?.name }}</strong></div>
+              <WorkspaceMark v-if="church.brand.logo" :name="church.name" :logo="church.brand.logo" :tile="church.brand.tile" :size="38" />
+              <div><span class="upgrade-receipt-label">YOUR WORKSPACE</span><strong>{{ workspace }}</strong></div>
               <span class="upgrade-receipt-plan">PRO</span>
             </div>
             <ol class="upgrade-progress" aria-label="Upgrade progress">
@@ -72,7 +78,7 @@ onMounted(() => void load());
           <span class="upgrade-brand"><Sparkles :size="16"/>LUMEN PRO</span>
           <DialogTitle>Upgrade your workspace to Pro.</DialogTitle>
           <DialogDescription>Send a request to the Lumen team. We’ll review it and arrange your upgrade personally.</DialogDescription>
-          <dl class="upgrade-summary"><div><dt>Workspace</dt><dd>{{ access.status?.workspace?.name }}</dd></div><div><dt>Account</dt><dd>{{ access.status?.account?.email }}</dd></div><div><dt>Requested plan</dt><dd class="upgrade-plan">Lumen Pro</dd></div></dl>
+          <dl class="upgrade-summary"><div><dt>Workspace</dt><dd>{{ workspace }}</dd></div><div><dt>Account</dt><dd>{{ access.status?.account?.email }}</dd></div><div><dt>Requested plan</dt><dd class="upgrade-plan">Lumen Pro</dd></div></dl>
         </template>
         <p v-if="loading" role="status" class="upgrade-note"><LoaderCircle :size="14" class="animate-spin"/>Checking your request…</p>
         <p v-else-if="!pending" class="upgrade-note">No payment is taken here. Your workspace stays on Free until the upgrade is approved and activated.</p>
@@ -127,6 +133,7 @@ onMounted(() => void load());
 .upgrade-success-title { font-size:28px; line-height:1.2; letter-spacing:-.8px; margin:0 0 12px; }
 .upgrade-success-description { font-size:12px; color:#b7b5c2; margin:0; }
 .upgrade-receipt { margin-top:25px; padding:18px; border:1px solid #d0b5ff1c; border-radius:12px; background:linear-gradient(135deg,#b68bff09,transparent),#ffffff02; }
+.upgrade-receipt-workspace > div { flex:1; min-width:0; }
 .upgrade-receipt-workspace { display:flex; align-items:center; justify-content:space-between; gap:16px; padding-bottom:17px; border-bottom:1px solid #ffffff0c; }
 .upgrade-receipt-label { display:block; color:#93909f; font-size:9px; letter-spacing:1.1px; margin-bottom:6px; }
 .upgrade-receipt-workspace strong { display:block; color:#e9e7ef; font-size:13px; font-weight:500; overflow-wrap:anywhere; }

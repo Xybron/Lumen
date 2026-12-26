@@ -30,7 +30,9 @@ export function remoteEndsAt(until: RemoteUntil, now?: number): number | null;
 // The station pushes named sections. Each has a version, so a phone that reconnects or
 // changes path says which versions it has and receives only the rest. A phone receives
 // only the sections of the areas its link allows.
-export interface RemoteLinkInfo { name: string; station: string; areas: RemoteArea[]; endsAt: number | null }
+/** The church's logo, small enough to go along with a message. `tile` is the colour that belongs behind it, if it needs one. */
+export interface RemoteLogo { image: string; tile: string | null }
+export interface RemoteLinkInfo { name: string; station: string; logo?: RemoteLogo; areas: RemoteArea[]; endsAt: number | null }
 /** Controls work while ok is true. Otherwise `message` says why, for a guest who can't fix it. */
 export interface RemoteReady { ok: boolean; reason?: 'plan' | 'closed' | 'update' | 'release'; message?: string }
 /** `rest`: the computer can't keep up, so phones get no scene pictures, or none at all, until it can. */
@@ -180,12 +182,12 @@ export type RemoteEnd =
   /** The page speaks messages this station doesn't know, or the other way round. */ | 'version';
 export type StationMessage =
   /** email: that is not an email address. */
-  | { t: 'wait'; for: 'name' | 'email'; link: string; station: string; problem?: 'email' }
+  | { t: 'wait'; for: 'name' | 'email'; link: string; station: string; logo?: RemoteLogo; problem?: 'email' }
   /** `address` is what the person typed, `resend` how many milliseconds until another code may be asked for.
    * code: wrong code. expired: the code's ten minutes are over. */
-  | { t: 'wait'; for: 'code'; link: string; station: string; address: string; resend: number; problem?: 'code' | 'expired' }
+  | { t: 'wait'; for: 'code'; link: string; station: string; logo?: RemoteLogo; address: string; resend: number; problem?: 'code' | 'expired' }
   /** `number` is also shown at the computer, so the right phone is let in. */
-  | { t: 'wait'; for: 'approval'; link: string; station: string; number: number }
+  | { t: 'wait'; for: 'approval'; link: string; station: string; logo?: RemoteLogo; number: number }
   /** The door is closed. `again` is how long to wait before asking again, or null when asking won't help. */
   | { t: 'refused'; reason: RemoteEnd; again: number | null }
   /** In. `name` may have a number: another phone that is in now has the same one.

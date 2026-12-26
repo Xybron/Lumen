@@ -10,9 +10,13 @@ import { navigateWorkspace } from '@/composables/useWorkspaceDock';
 import { formatProTime } from '@/lib/pro-time';
 import { phoneCount } from '@/lib/remote/words';
 import { useRemoteLinksStore } from '@/stores/remote-links';
+import PersonAvatar from '@/components/identity/PersonAvatar.vue';
+import WorkspaceMark from '@/components/identity/WorkspaceMark.vue';
+import { useWorkspaceBrandStore } from '@/stores/workspace-brand';
 
 withDefaults(defineProps<{ placement?: 'dock' | 'header' }>(), { placement: 'dock' });
-const identity = useIdentityStore(), access = useAccessStore(), remote = useRemoteLinksStore();
+const identity = useIdentityStore(), access = useAccessStore(), remote = useRemoteLinksStore(), church = useWorkspaceBrandStore();
+church.start();
 const route = useRoute(), router = useRouter(), menuOpen = ref(false);
 const descriptionId = useId();
 const dismissMenu = () => { menuOpen.value = false; };
@@ -42,15 +46,16 @@ async function signOut() {
   <DropdownMenu v-if="identity.me" v-model:open="menuOpen">
     <DropdownMenuTrigger as-child>
       <button type="button" class="account-trigger" :class="`account-trigger-${placement}`" :title="`Signed in as ${identity.me.displayName}`" :aria-label="`Account menu for ${identity.me.displayName}`">
-        <img src="/images/lumen-profile-abstract.png" alt="" class="account-avatar" width="28" height="28" />
+        <PersonAvatar :avatar="identity.me.avatar" :size="28" />
         <ChevronUp v-if="placement === 'dock'" :size="13" class="account-chevron" /><ChevronDown v-else :size="13" class="account-chevron" />
       </button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" :side="placement === 'dock' ? 'top' : 'bottom'" :side-offset="10" class="account-menu" aria-label="Account">
       <div class="account-menu-identity">
-        <img src="/images/lumen-profile-abstract.png" alt="" class="account-menu-avatar" width="36" height="36" />
+        <PersonAvatar :avatar="identity.me.avatar" :size="40" />
         <div><strong>{{ identity.me.displayName }}</strong><span>{{ identity.me.isAdmin ? 'Administrator' : 'Operator account' }}</span></div>
       </div>
+      <div v-if="church.brand.name || church.brand.logo" class="account-menu-church"><WorkspaceMark :name="church.name" :logo="church.brand.logo" :tile="church.brand.tile" :size="24" /><span>{{ church.name }}</span></div>
       <DropdownMenuSeparator class="account-menu-divider" />
       <DropdownMenuItem class="account-menu-item" aria-label="Settings" :aria-describedby="`${descriptionId}-settings`" text-value="Settings" @select="openSettings('overview')">
         <Settings2 :size="16" aria-hidden="true" />
@@ -79,10 +84,11 @@ async function signOut() {
 <style scoped>
 :global(.account-menu[data-slot="dropdown-menu-content"]){width:284px;padding:6px;font-family:inherit}
 .account-menu-identity{display:flex;align-items:center;gap:11px;padding:12px 10px 10px;min-width:0}
-.account-menu-avatar{width:36px;height:36px;flex:none;object-fit:cover;border-radius:50%;border:1px solid var(--border-glow);background:var(--surface-3)}
 .account-menu-identity>div{display:grid;gap:3px;min-width:0}
 .account-menu-identity strong{font-size:13px;line-height:1.45;font-weight:600;overflow-wrap:anywhere}
 .account-menu-identity span{font-size:11px;line-height:1.5;color:var(--text-muted)}
+.account-menu-church{display:flex;align-items:center;gap:19px;min-width:0;padding:4px 10px 8px 18px;font-size:12px;line-height:1.45}
+.account-menu-church>span:last-child{min-width:0;overflow-wrap:anywhere}
 .account-menu .account-menu-divider{margin:6px 8px;background:var(--border-hair)}
 .account-menu .account-menu-item{display:grid;grid-template-columns:18px minmax(0,1fr) 12px;gap:10px;min-height:48px;padding:9px 10px;border-radius:var(--radius-control);background:transparent;font-size:12px;line-height:1.4}
 .account-menu .account-menu-item:is([data-highlighted],:focus){background:var(--surface-3)}
@@ -96,6 +102,6 @@ async function signOut() {
 .account-trigger{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex-shrink:0;height:38px;padding:0 7px;border-radius:var(--radius-control);color:var(--text-muted);background:transparent;cursor:pointer}
 .account-trigger-header{height:36px;padding:3px 5px;border:1px solid var(--border-hair)}
 .account-trigger:hover{color:var(--text-primary);background:var(--bg-hover)}.account-trigger[data-state="open"]{color:var(--accent);background:var(--accent-soft)}.account-trigger:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.account-avatar{width:28px;height:28px;object-fit:cover;border-radius:50%;border:1px solid #ffffff20;background:var(--accent-soft)}.account-chevron{opacity:.6}
+.account-chevron{opacity:.6}
 @media(pointer:coarse){.account-trigger{min-width:44px;min-height:44px}.account-menu .account-menu-signout{min-height:44px}}
 </style>

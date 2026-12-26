@@ -5,6 +5,7 @@ import { verifyPasswordAsync } from './pw.js';
 import { limitedPasswordCheck, SignInBusyError } from './login-limits.js';
 import { distribution } from '../../shared/distribution.js';
 import { internetFetch } from './internet-fetch.js';
+import { publicUser } from './people.js';
 
 function fields(body: unknown, allowed: string[]): body is Record<string, unknown> {
   return !!body && typeof body === 'object' && !Array.isArray(body)
@@ -53,9 +54,10 @@ export async function changeAccountPassword(req: Request, res: Response) {
   return res.json({ ok: true });
 }
 
-export function createAccountSettingsRouter() {
+/** `changed` hears of a new name before the answer goes out. */
+export function createAccountSettingsRouter(changed: () => unknown = () => {}) {
   const router = Router();
-  router.patch('/settings/account', (req, res) => {
+  const rename = async (req: Request, res: Response) => {
     const user = readSession(req);
     if (!user) return res.status(401).json({ error: 'Sign in to edit your profile.' });
     if (!fields(req.body, ['displayName']) || typeof req.body.displayName !== 'string') {
@@ -67,8 +69,10 @@ export function createAccountSettingsRouter() {
     }
     getDb().prepare('UPDATE users SET display_name = ? WHERE id = ?').run(displayName, user.id);
     const updated = { ...user, displayName };
-    return res.json({ user: updated, grants: grantsFor(updated) });
-  });
+    await changed();
+    return res.json({ user: publicUser(updated), grants: grantsFor(updated) });
+  };
+  router.patch('/settings/account', (req: Request, res: Response, next: NextFunction) => { void rename(req, res).catch(next); });
   router.post('/settings/account/password', (req: Request, res: Response, next: NextFunction) => { void changeAccountPassword(req, res).catch(next); });
   return router;
 }

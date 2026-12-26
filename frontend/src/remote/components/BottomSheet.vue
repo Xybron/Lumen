@@ -25,7 +25,7 @@ onBeforeUnmount(() => { sheets.value--; void nextTick(() => before?.isConnected 
   <Teleport to="#remote-sheets">
     <div class="sheet-back" @click.self="emit('close')">
       <section ref="panel" class="sheet" role="dialog" aria-modal="true" :aria-label="title" tabindex="-1" @keydown="keep">
-        <header><div><h2 dir="auto">{{ title }}</h2><p v-if="text" dir="auto">{{ text }}</p></div><button type="button" class="icon-btn" :aria-label="words.close" @click="emit('close')"><X :size="20" /></button></header>
+        <header><slot name="mark" /><div><h2 dir="auto">{{ title }}</h2><p v-if="text" dir="auto">{{ text }}</p></div><button type="button" class="icon-btn" :aria-label="words.close" @click="emit('close')"><X :size="20" /></button></header>
         <div class="sheet-body"><slot /></div>
       </section>
     </div>

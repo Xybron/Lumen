@@ -477,6 +477,30 @@ Codes by email are off until the owner turns them on: see
 [the function's setup](../supabase/README.md#remote-links). Until then, people on a
 chosen list are let in at the computer.
 
+### Adding logos, names and photos
+
+[Following the account](WORKSPACE-SETTINGS.md#following-the-account) needs two things
+online. Until then the app works as before, keeps everything on the computer, and
+sends it once they are there. Installed apps don't notice any of it. In this order:
+
+1. The privacy page, published with the website. It has to say that logos, display
+   names and photos are kept before the first one is. Set its date to that day.
+2. The migration `20261226190000_lumen_identity.sql`, alone: a plain `supabase db push`
+   would also list the abuse limits. Use a scratch folder without that file, as for
+   remote links. It needs nothing from them, only adds tables and functions of its own,
+   and can be applied twice. Afterwards ask once in the SQL editor, which writes
+   nothing: `select public.lumen_identity_sync(gen_random_uuid(), repeat('a', 64), null,
+   '{}');` must answer with status 403. The rules themselves are tested beforehand on a
+   throwaway Postgres (`backend/test/identity-policy.sql`), never on the real project.
+3. The function, from the repository root: `supabase functions deploy lumen-identity
+   --project-ref <ref> --use-api`. A made-up computer must be answered with 403.
+4. The app.
+
+One church's logo and one photo take at most 600 KB of the database, usually far less.
+To pause it without a deploy, set `enabled` to false in `lumen_identity_settings`:
+computers keep their own copy, go on, and catch up later. A logo is deleted with its
+workspace, a name and photo with their account.
+
 ## GitHub deployment secrets
 
 A repository-level secret can be read by any workflow on any pushed branch, so

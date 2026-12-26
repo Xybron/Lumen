@@ -1,15 +1,15 @@
 import path from 'node:path';
 import { distribution } from '../../../shared/distribution.js';
-import { REMOTE_ORIGIN } from '../../../shared/remote-control.js';
+import { REMOTE_ORIGIN, type RemoteLogo } from '../../../shared/remote-control.js';
 import type { StationWorkspace } from '../../../shared/workspace.js';
 import { stationUser, userCan } from '../auth.js';
 import type { DistributionAccess } from '../distribution-access.js';
 import { DATA_DIR, FRONTEND_DIST } from '../paths.js';
 import type { createProduction } from '../production.js';
 import { stationRemoteAccess } from '../station-remote.js';
-import { WorkspaceSettingsStore } from '../workspace-settings.js';
+import { WorkspaceBranding } from '../workspace-brand.js';
+import { workspaceSettings } from '../workspace-settings.js';
 import type { RelayHandle } from '../ws.js';
-import { stationClock } from './clock.js';
 import { createRemoteCloud, type RemoteCloudRequest } from './cloud.js';
 import { createRemoteDesk, type RemoteDeskOptions } from './desk.js';
 import { createRemoteDirect } from './direct.js';
@@ -21,9 +21,6 @@ import { createRemoteRelay } from './relay.js';
 import type { RemoteDirect, RemoteStation } from './types.js';
 
 // All the parts of shared remote links, put together for this station. types.ts says how they fit.
-
-/** How old the church's name may be. */
-const NAME_MS = 5000;
 
 export interface RemoteStationSetup {
   access: DistributionAccess;
@@ -41,11 +38,11 @@ export interface RemoteStationSetup {
 export async function createRemoteStation({ access, workspace, production, worship, relay, content, online, service }: RemoteStationSetup): Promise<RemoteStation & Pick<RemoteDirect, 'handleUpgrade'>> {
   // An administrator's own address wins. Otherwise someone at an installed station can set one up in Share remote.
   const source = await remoteGatewayFromEnv() ?? (process.env.LUMEN_DATA_DIR ? stationRemoteAccess(DATA_DIR) : undefined);
-  const settings = new WorkspaceSettingsStore(DATA_DIR, workspace);
-  let name = '', namedAt = -Infinity;
-  /** Settings and activation both write it, so it is read again while phones ask for it. */
-  const readName = async () => { namedAt = stationClock(); const saved = await settings.read(); name = saved.workspace.name; };
-  await readName().catch(() => {});
+  const settings = workspaceSettings(DATA_DIR, workspace), brand = new WorkspaceBranding(settings);
+  let church: { name: string; logo?: RemoteLogo } = { name: '' };
+  const readChurch = async () => { church = await brand.forPhones(); };
+  await readChurch().catch(() => {});
+  const unsubscribe = settings.subscribe(() => { void readChurch().catch(() => {}); });
 
   const direct = createRemoteDirect({ isEngine: production.isEngine });
   const desk = createRemoteDesk({
@@ -55,10 +52,8 @@ export async function createRemoteStation({ access, workspace, production, worsh
   const cloud = createRemoteCloud({ request: service?.request ?? access.remoteRequest.bind(access) });
   const links = await createRemoteLinks({
     directory: path.join(DATA_DIR, 'remote-links'), desk, direct, cloud, reach: createRemoteReach(),
-    station() {
-      if (stationClock() - namedAt > NAME_MS) void readName().catch(() => {});
-      return !name || name === 'Church workspace' ? 'Lumen' : name;
-    },
+    station: () => church.name || 'Lumen',
+    logo: () => church.logo,
     ready: () => access.remoteReady(), assertPlan: access.assertRemote, used: () => access.remoteUsed(),
     allowed(id) { const user = stationUser(id); return !!user && userCan(user, '*', 'author'); },
     changed: () => { relay.injectRemote({ t: 'remote-links' }); },
@@ -67,6 +62,6 @@ export async function createRemoteStation({ access, workspace, production, worsh
   });
   return {
     ...links, handleUpgrade: direct.handleUpgrade.bind(direct),
-    async close() { try { await links.close(); } finally { desk.close(); direct.close(); } },
+    async close() { unsubscribe(); try { await links.close(); } finally { desk.close(); direct.close(); } },
   };
 }

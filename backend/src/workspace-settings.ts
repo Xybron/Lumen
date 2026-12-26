@@ -1,13 +1,16 @@
 import sharp from './safe-sharp.js';
 import fs from 'node:fs/promises';
-import { constants, type Stats } from 'node:fs';
+import { constants, realpathSync, type Stats } from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { requireAdmin, requireSession, type SessionUser } from './auth.js';
 import type { StationWorkspace } from '../../shared/workspace.js';
-import type { WorkspaceSettingsData, WorkspaceSettingsSnapshot, WorkspaceSettingsUpdate } from '../../shared/workspace-settings.js';
+import type { ChurchWorkspaceProfile, WorkspaceSettingsData, WorkspaceSettingsSnapshot, WorkspaceSettingsUpdate, WorkspaceSync } from '../../shared/workspace-settings.js';
+
+/** What a church is called here until it has a name. */
+export const UNNAMED = 'Church workspace';
 
 const name = z.string().trim().min(1).max(80).regex(/^[^\u0000-\u001f\u007f]*$/);
 const location = z.string().trim().max(120).regex(/^[^\u0000-\u001f\u007f]*$/);
@@ -25,6 +28,8 @@ const storedSchema = z.object({
   }).strict(),
 }).strict();
 type StoredSettings = z.infer<typeof storedSchema>;
+/** `account`: it came from the church's account, so it isn't news for it. */
+type Listener = (data: WorkspaceSettingsData, change: { previous: ChurchWorkspaceProfile; by: 'person' | 'account' }) => void | Promise<void>;
 const LIMIT = 700000;
 const code = (error: unknown) => (error as NodeJS.ErrnoException).code;
 const privateFile = (stat: Stats) => stat.isFile() && stat.nlink === 1
@@ -41,6 +46,9 @@ export class WorkspaceSettingsError extends Error {
 export class WorkspaceSettingsStore {
   private readonly filename: string;
   private queue: Promise<unknown> = Promise.resolve();
+  private readonly listeners = new Set<Listener>();
+  /** Hears every saved change before whoever made it does. It must not read or save here itself. Returns how to stop. */
+  subscribe(listener: Listener) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   constructor(private readonly directory: string, private readonly identity: StationWorkspace) {
     this.filename = path.join(directory, 'workspace-settings.json');
   }
@@ -52,7 +60,7 @@ export class WorkspaceSettingsStore {
   }
 
   private defaults(): StoredSettings {
-    return { version: 1, workspace: { id: this.identity.id, name: 'Church workspace', location: '', revision: 0,
+    return { version: 1, workspace: { id: this.identity.id, name: UNNAMED, location: '', revision: 0,
       updatedAt: this.identity.createdAt, mode: this.identity.mode },
       license: { workspaceId: this.identity.id, scope: 'church-workspace', status: 'not-activated', activationAvailable: false } };
   }
@@ -121,33 +129,58 @@ export class WorkspaceSettingsStore {
     return this.serialized(async () => { const { workspace, license } = await this.load(); return { workspace, license }; });
   }
 
+  /** Someone's own change. It fails when anything was saved since the revision they saw. */
   update(input: unknown): Promise<WorkspaceSettingsData> {
+    return this.serialized(async () => this.change(await this.load(), input, 'person'));
+  }
+  /** Takes over what the church's account says. `given` is asked with what is here by then, so this
+   * can't collide with a save from just before. Null leaves everything as it is. */
+  adopt(given: (workspace: ChurchWorkspaceProfile) => Partial<Omit<WorkspaceSettingsUpdate, 'revision'>> | null): Promise<WorkspaceSettingsData> {
     return this.serialized(async () => {
-      const parsed = updateSchema.safeParse(input);
-      if (!parsed.success) throw new WorkspaceSettingsError('Enter a church name of 1–80 characters and a location of up to 120 characters.', 400);
-      const update: WorkspaceSettingsUpdate = parsed.data, previous = await this.load();
-      if (previous.workspace.revision !== update.revision) throw new WorkspaceSettingsError('Workspace settings changed. Reload them before saving.', 409);
-      let normalizedLogo=previous.workspace.logo;
-      if(update.logo!==undefined){
-        if(!update.logo)normalizedLogo='';
-        else try{
-          const png=await sharp(Buffer.from(update.logo.split(',')[1],'base64'),{limitInputPixels:4000000,animated:false}).rotate().resize({width:384,height:192,fit:'inside',withoutEnlargement:true}).png().toBuffer();
-          normalizedLogo=`data:image/png;base64,${png.toString('base64')}`;
-          if(normalizedLogo.length>600000)throw Error();
-        }catch{throw new WorkspaceSettingsError('Choose a PNG logo with a valid image, up to 4 megapixels.',400);}
-      }
-      const next: StoredSettings = { ...previous, workspace: { ...previous.workspace, name: update.name, location: update.location, ...(normalizedLogo===undefined?{}:{logo:normalizedLogo}),
-        revision: previous.workspace.revision + 1, updatedAt: new Date().toISOString() } };
-      await this.writeStored(next, false);
-      return { workspace: next.workspace, license: next.license };
+      const previous = await this.load(), { revision, name, location } = previous.workspace, next = given(previous.workspace);
+      return next ? this.change(previous, { revision, name, location, ...next }, 'account') : { workspace: previous.workspace, license: previous.license };
     });
+  }
+
+  private async change(previous: StoredSettings, input: unknown, by: 'person' | 'account'): Promise<WorkspaceSettingsData> {
+    const parsed = updateSchema.safeParse(input);
+    if (!parsed.success) throw new WorkspaceSettingsError('Enter a church name of 1–80 characters and a location of up to 120 characters.', 400);
+    const update: WorkspaceSettingsUpdate = parsed.data;
+    if (previous.workspace.revision !== update.revision) throw new WorkspaceSettingsError('Workspace settings changed. Reload them before saving.', 409);
+    let normalizedLogo=previous.workspace.logo;
+    if(update.logo!==undefined){
+      if(!update.logo)normalizedLogo='';
+      else try{
+        const png=await sharp(Buffer.from(update.logo.split(',')[1],'base64'),{limitInputPixels:4000000,animated:false}).rotate().resize({width:384,height:192,fit:'inside',withoutEnlargement:true}).png().toBuffer();
+        normalizedLogo=`data:image/png;base64,${png.toString('base64')}`;
+        if(normalizedLogo.length>600000)throw Error();
+      }catch{throw new WorkspaceSettingsError('Choose a PNG logo with a valid image, up to 4 megapixels.',400);}
+    }
+    const next: StoredSettings = { ...previous, workspace: { ...previous.workspace, name: update.name, location: update.location, ...(normalizedLogo===undefined?{}:{logo:normalizedLogo}),
+      revision: previous.workspace.revision + 1, updatedAt: new Date().toISOString() } };
+    await this.writeStored(next, false);
+    const saved = { workspace: next.workspace, license: next.license };
+    for (const listener of this.listeners) try { await listener(saved, { previous: previous.workspace, by }); } catch (error) { console.error('[workspace settings] A listener failed:', error); }
+    return saved;
   }
 }
 
-export function createWorkspaceSettingsRouter(directory: string, workspace: StationWorkspace): Router {
-  const router = Router(), store = new WorkspaceSettingsStore(directory, workspace);
+const stores = new Map<string, WorkspaceSettingsStore>();
+/** The one store of a station folder, so whoever changes it, everyone here hears about it. A link to the folder leads to the same one. */
+export function workspaceSettings(directory: string, workspace: StationWorkspace): WorkspaceSettingsStore {
+  let folder = path.resolve(directory);
+  try { folder = realpathSync.native(folder); } catch { /* It isn't there yet. */ }
+  const key = `${folder}\0${workspace.id}`;
+  let store = stores.get(key);
+  if (!store) stores.set(key, store = new WorkspaceSettingsStore(directory, workspace));
+  return store;
+}
+
+/** `sync` says whether the church's account has the same details. */
+export function createWorkspaceSettingsRouter(directory: string, workspace: StationWorkspace, sync: () => WorkspaceSync = () => 'computer'): Router {
+  const router = Router(), store = workspaceSettings(directory, workspace);
   router.use('/settings/workspace', (_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); });
-  const snapshot = (data: WorkspaceSettingsData, req: Request): WorkspaceSettingsSnapshot => ({ ...data,
+  const snapshot = (data: WorkspaceSettingsData, req: Request): WorkspaceSettingsSnapshot => ({ ...data, sync: sync(),
     access: { canManageWorkspace: (req as Request & { user: SessionUser }).user.isAdmin, localAccounts: true } });
   router.get('/settings/workspace', requireSession, async (req, res) => {
     try { res.json(snapshot(await store.read(), req)); }

@@ -42,7 +42,9 @@ test('individual station profiles and password changes remain local and scoped t
     }
     const response = await request('/settings/account', 'PATCH', { displayName: '  Ama Mensah  ' });
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { user: { ...person, displayName: 'Ama Mensah' }, grants: [{ channelId: 'scripture', role: 'author' }] });
+    const saved = await response.json(), { avatar } = saved.user; delete saved.user.avatar;
+    assert.deepEqual(saved, { user: { ...person, displayName: 'Ama Mensah' }, grants: [{ channelId: 'scripture', role: 'author' }] });
+    assert.match(avatar.seed, /^[0-9a-f]{24}$/); assert.equal(avatar.photo, null);
     assert.equal(sessionUser(unrelated.sessionId)?.displayName, 'Kofi');
     assert.equal(sessionUser(first.sessionId)?.isAdmin, false);
     assert.equal((getDb().prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n, 3);

@@ -230,6 +230,8 @@ export interface User {
   username: string;
   displayName: string;
   isAdmin: boolean;
+  /** Missing only in an identity an older version kept. */
+  avatar?: import('../../shared/avatar.js').PersonAvatar;
 }
 
 export type Role = 'owner' | 'author' | 'viewer';
@@ -262,6 +264,10 @@ export type BroadcastMsg =
   | { t: 'library-updated' }
   /** Something about the shared remote links changed: read /api/remote-links again. */
   | { t: 'remote-links' }
+  /** The church's name, location or logo changed: read /api/workspace/brand again. */
+  | { t: 'workspace-updated' }
+  /** Someone's name or photo changed. */
+  | { t: 'people-updated' }
   | { t: 'data-cleared' }
   | { t: 'media-added'; kind: 'backgrounds' | 'music'; pendingId: string; contributor?: string }
   | { t: 'mediastatus'; egress: EgressStatus[]; ingest: Array<{ sourceId: string; connected: boolean }> }

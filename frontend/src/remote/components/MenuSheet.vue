@@ -6,6 +6,7 @@ import { FADES, useDesk } from '../state/desk';
 import { createPress } from '../state/press';
 import { words } from '../words';
 import BottomSheet from './BottomSheet.vue';
+import ChurchMark from './ChurchMark.vue';
 import SegmentedChoice from './SegmentedChoice.vue';
 
 const emit = defineEmits<{ close: [] }>();
@@ -22,6 +23,7 @@ const press = createPress(() => ''); // Leave comes up under the finger that ask
 
 <template>
   <BottomSheet :title="client.sections.link?.name ?? ''" :text="[client.me?.name, client.sections.link?.station].filter(Boolean).join(' · ')" @close="emit('close')">
+    <template v-if="client.sections.link?.logo" #mark><ChurchMark :logo="client.sections.link.logo" /></template>
     <p class="menu-path"><component :is="client.inside ? Wifi : Globe" :size="18" aria-hidden="true" /><span>{{ client.inside ? say.same : say.internet }}<small v-if="status.line.value === words.outage">{{ say.still }}</small></span></p>
     <button v-for="area in tapAreas" :key="area" type="button" class="menu-switch" role="switch" :aria-checked="taps === area" :disabled="off(area)" @click="toggle(area)">
       <span><b>{{ say.taps }}<template v-if="tapAreas.length > 1"> · {{ words.areaName(area) }}</template></b><small>{{ about(area) }}</small></span><i aria-hidden="true" />

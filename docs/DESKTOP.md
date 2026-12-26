@@ -873,10 +873,10 @@ official mark and wordmark on every page. Copied text keeps **Created with Lumen
 Each **Preview** action opens its own text, image or PDF view. Text formatting
 has an **All share options** return action, and Design has **Ready to share**.
 
-Administrators upload a church logo once in **Settings → Overview → Church
-branding**, by choosing or dropping a PNG, JPG or WebP up to 8 MB. The live
-Notes preview shows the draft logo on image and PDF examples; **Save changes**
-stores it locally. Replace and Remove use the same save/cancel flow. Recap
+Administrators upload a church logo once in **Settings → Overview**, by choosing
+or dropping a PNG, JPG or WebP up to 25 MB. It is saved at once and can be undone;
+the notes preview shows it on image and PDF examples. See
+[Church workspace settings](WORKSPACE-SETTINGS.md). Recap
 images and PDFs use that saved workspace logo automatically, preserving its
 aspect ratio. **Show church logo** can hide it for an individual recap; Create &
 share has no second upload control. No placeholder logo is exported.

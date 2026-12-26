@@ -1,4 +1,4 @@
-import type { PhoneMessage, RemoteAction, RemoteArea, RemoteEnd, StationMessage } from '../../../../shared/remote-control';
+import type { PhoneMessage, RemoteAction, RemoteArea, RemoteEnd, RemoteLinkInfo, StationMessage } from '../../../../shared/remote-control';
 import { cleanRemoteName, REMOTE_MESSAGES } from '../../../../shared/remote-control.js';
 import { toBase64Url, type RemoteLinkParts, type RemotePipe } from '../../../../shared/remote-link.js';
 import type { RemoteOutcome, RemoteStage } from '../types';
@@ -151,12 +151,12 @@ export class Visit {
       case 'wait': case 'refused':
         // A second connection has no say in this.
         if (!this.lanes.carries(line)) { line.close(); return; }
-        if (message.t === 'wait') this.call(message.link, message.station);
+        if (message.t === 'wait') this.call(message.link, message);
         this.sockets.good(); this.door.hear(message); break;
       case 'welcome': this.welcome(line, message, silent); break;
       case 'state':
         if (!this.lanes.state(line)) return;
-        if (this.sections.apply(message) && this.sections.values.link) this.call(this.sections.values.link.name, this.sections.values.link.station);
+        if (this.sections.apply(message) && this.sections.values.link) this.call(this.sections.values.link.name, this.sections.values.link);
         line.send({ t: 'got', n: message.n }); break;
       case 'done': this.taps.done(message); return;
       case 'answer': this.questions.answer(message); return;
@@ -181,7 +181,10 @@ export class Visit {
     const { seen, view: { areas, scenes } } = this, n = ++this.n;
     for (const line of lines) line.send({ t: 'view', n, visible: seen, areas, pictures: { program: seen, scenes: seen && scenes } });
   }
-  private call(link: string, station: string) { const { kept } = this; if (kept && (kept.title?.link !== link || kept.title.station !== station)) kept.title = { link, station }; }
+  private call(link: string, { station, logo }: Pick<RemoteLinkInfo, 'station' | 'logo'>) {
+    const { kept } = this, title = kept?.title;
+    if (kept && (title?.link !== link || title.station !== station || title.logo?.image !== logo?.image || title.logo?.tile !== logo?.tile)) kept.title = { link, station, ...logo && { logo } };
+  }
   private over(reason: RemoteEnd) {
     this.door.over(reason); this.stop();
     if (reason === 'released') this.kept?.forget();

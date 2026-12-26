@@ -10,7 +10,7 @@ import { ProTimeMeter, TICK_MS, type ProTimeProbes } from './pro-time.js';
 import { readSigned, releasePolicy, verifyLicense } from './distribution-policy.js';
 import { insertUser, openSession, readSession, parseCookie, resetPassword, restrictSessionsTo, SESSION_COOKIE, SESSION_TTL_MS, storePassword } from './auth.js';
 import { hashPasswordAsync } from './pw.js';
-import { WorkspaceSettingsStore } from './workspace-settings.js';
+import { workspaceSettings } from './workspace-settings.js';
 import type { StationWorkspace } from '../../shared/workspace.js';
 import { getDb } from './db.js';
 import { ProductionError } from './production-store.js';
@@ -30,6 +30,9 @@ const RECOVERY_TTL_MS = 10 * 60 * 1000;
 export class AccessError extends ProductionError { constructor(message: string, status = 400, readonly code?: string) { super(status, message); } }
 class RecoveryPasswordError extends AccessError {}
 
+/** Keeps the church's and the owner's details the same here and in their account (identity-sync.ts). */
+interface IdentityFollower { sync(limit?: number): Promise<void>; unsent(): ReadonlySet<string> }
+
 export class DistributionAccess {
   readonly managed = process.env.LUMEN_DISTRIBUTION === '1';
   readonly router = Router();
@@ -44,6 +47,8 @@ export class DistributionAccess {
   private released: (reason: 'release' | 'reset') => void | Promise<void> = () => {};
   /** released: everyone is signed out, because the computer was released or the password was reset by email. */
   setStationGuards(activity: () => string | null, released: (reason: 'release' | 'reset') => void | Promise<void>) { this.activity = activity; this.released = released; }
+  private identity?: IdentityFollower;
+  followIdentity(identity: IdentityFollower) { this.identity = identity; }
   get releasing() { return !!this.state?.releasePending; }
   get productionAllowed() { return !this.managed || (this.admitted && this.productionAdmitted && !this.state?.releasePending); }
   get plan() { return this.managed ? licensePlan(this.grant()) : 'pro' as const; }
@@ -281,6 +286,28 @@ export class DistributionAccess {
     if (!allowed()) throw new AccessError('Activate this computer to use remote links.',403);
     return result;
   }
+  /** Whose details go with this computer, while it can prove so: activated, or just signed in online. */
+  identityOwner() {
+    const { localUserId, ownerId, lease, releasePending } = this.state ?? {};
+    return this.managed && localUserId && ownerId && !releasePending && (lease || this.tokens.size) ? { userId: localUserId, accountId: ownerId, activated: !!lease } : null;
+  }
+  /** Keeps the church's and the owner's details online, for the next computer. */
+  async identityRequest(body: object, signal: AbortSignal): Promise<unknown> {
+    const { deviceId, secret, lease } = this.state, owner = this.identityOwner()?.accountId, token = lease ? undefined : [...this.tokens.values()].at(-1);
+    if (!owner) throw new AccessError('Sign in online to continue.', 401);
+    const response = await internetFetch(`${distribution.url}/functions/v1/lumen-identity/sync`, {
+      method: 'POST', redirect: 'error', headers: { apikey: distribution.publishableKey, 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(token ? body : { ...body, deviceId, secret }), signal,
+    });
+    const result: any = await response.json().catch(() => ({}));
+    if (!response.ok) throw new AccessError(typeof result?.error === 'string' ? result.error : `The account answered with ${response.status}.`, response.status);
+    // The computer may have been released meanwhile. Then this answer is for nobody.
+    if (this.identityOwner()?.accountId !== owner || this.state.deviceId !== deviceId) throw new AccessError('Sign in online to continue.', 401);
+    // The license carries the church's name too.
+    const { church } = body as { church?: Record<string, unknown> };
+    if (lease && (church?.name || church?.location)) this.syncSoon();
+    return result;
+  }
   async authoring(operation:AuthoringOperation,input:unknown,signal?:AbortSignal):Promise<{result:unknown;model:string}> {
     if (!this.managed || !this.productionAllowed || !this.state?.complete || this.state.released)
       throw new AccessError('Activate this computer to use intelligent authoring.',403);
@@ -335,9 +362,11 @@ export class DistributionAccess {
     }
   }
   private async releaseComputer(_req: Request, res: Response) {
-    const reason = this.releaseReason();
-    if (reason) throw new AccessError(`${reason} Your computer has not been released.`, 409);
+    const allowed = () => { const reason = this.releaseReason(); if (reason) throw new AccessError(`${reason} Your computer has not been released.`, 409); };
+    allowed();
     if (!this.canRelease()) throw new AccessError('This computer is not activated.', 409);
+    // The next computer should get what was changed here last. A release never depends on it.
+    if (this.identity?.unsent().size) { await this.identity.sync(4000); allowed(); }
     // Persist intent BEFORE the network request. A lost response or crash must
     // never restore an offline grant that may already have been revoked remotely.
     this.state.releasePending = true;
@@ -448,6 +477,8 @@ export class DistributionAccess {
       this.pendingWorkspace = workspace; this.tokens.clear(); this.tokens.set(session.sessionId, auth.access_token);
       this.clearRecovery(res);
       await this.save();
+      // The next screen already shows the church's logo, unless that takes too long.
+      await this.identity?.sync(2500);
       res.cookie(SESSION_COOKIE, session.sessionId, { httpOnly: true, sameSite: 'strict', maxAge: SESSION_TTL_MS, path: '/' });
       return res.json({ ok: true });
     }
@@ -481,9 +512,12 @@ export class DistributionAccess {
       const grant = verifyLicense(lease, distribution.publicKey, { issuer: distribution.issuer, deviceId: this.state.deviceId, ownerId: this.state.ownerId! });
       this.state.released = false; this.otherComputer = null;
       this.state.lease = lease; this.state.lastSeen = Date.now(); this.denied = false; this.issue = null;
-      const settings = new WorkspaceSettingsStore(this.directory, this.workspace), current = await settings.read();
-      await settings.update({ revision: current.workspace.revision, name: grant.name, location: grant.location });
-      await this.save(); return res.json(this.status(req));
+      await workspaceSettings(this.directory, this.workspace).adopt(current => {
+        // What was changed here and couldn't be sent yet is newer than the license.
+        const unsent = this.identity?.unsent();
+        return { name: unsent?.has('name') ? current.name : grant.name, location: unsent?.has('location') ? current.location : grant.location };
+      });
+      await this.save(); void this.identity?.sync(); return res.json(this.status(req));
     }
     throw new AccessError('Unknown setup action.', 404);
   }

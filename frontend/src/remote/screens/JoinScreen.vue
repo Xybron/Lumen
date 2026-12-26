@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { CircleAlert, CloudOff, Hourglass, Link2Off, RefreshCw, UsersRound, UserRoundX, WifiOff } from 'lucide-vue-next';
+import ChurchMark from '../components/ChurchMark.vue';
 import CopyLink from '../components/CopyLink.vue';
 import LumenMark from '../components/LumenMark.vue';
 import StatePage from '../components/StatePage.vue';
@@ -36,7 +37,7 @@ const better = betterBrowser(navigator.userAgent), leave = () => props.client.le
 
 <template>
   <main class="join">
-    <header class="join-top"><LumenMark /><p v-if="client.title && !waits"><b dir="auto">{{ client.title.link }}</b><span dir="auto">{{ client.title.station }}</span></p></header>
+    <header class="join-top"><ChurchMark v-if="client.title?.logo" :logo="client.title.logo" /><LumenMark v-else /><p v-if="client.title && !waits"><b dir="auto">{{ client.title.link }}</b><span dir="auto">{{ client.title.station }}</span></p></header>
     <div class="join-body" aria-live="polite"><!-- Except the seconds that count down on a button. -->
       <JoinForms v-if="asks" v-model:name="name" v-model:address="address" :client="client" />
       <StatePage v-else-if="waits" :title="patient ? page.title : ''" :text="patient ? page.text : ''"><i class="ring large" :class="{ patient }" /></StatePage>

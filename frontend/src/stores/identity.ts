@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref, watch } from 'vue';
 import { api, type AuthMe } from '@/lib/api';
-import { reconnectWs } from '@/lib/ws';
+import { reconnectWs, subscribeWs } from '@/lib/ws';
 import type { Perm } from '@/lib/perm';
 import { PERM_MIN, ROLE_RANK } from '@/lib/perm';
 import type { RoleGrant, User } from '@/types';
@@ -25,6 +25,9 @@ export const useIdentityStore = defineStore('identity', () => {
   // The station authenticates the live connection when it opens, so a change of
   // account (including signing in from the sign-in screen) needs a fresh socket.
   watch(() => me.value?.id ?? null, (id, previous) => { if (id !== previous) reconnectWs(); });
+
+  // A new photo or name shows in every open window at once.
+  subscribeWs(message => { if (message.t === 'people-updated' && me.value) void (pending ?? Promise.resolve()).then(load); });
 
   function persist(user: User | null) {
     try {

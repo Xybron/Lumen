@@ -5,10 +5,11 @@ import {register} from 'node:module';
 // Runs the real function entry points: only the Supabase client and Deno's
 // server are stood in for.
 type Rpc=(name:string,args:any)=>{data?:unknown;error?:{code:string}|null};
-let rpc:Rpc=()=>({data:null,error:null}),handler:(req:Request)=>Promise<Response>;
+const confirmed={data:{user:{id:'owner',email_confirmed_at:'now'}},error:null};
+let rpc:Rpc=()=>({data:null,error:null}),signedIn:()=>unknown=()=>confirmed,handler:(req:Request)=>Promise<Response>;
 const table:any=new Proxy(()=>table,{get:(_t,key)=>key==='then'?undefined:key==='maybeSingle'||key==='single'?async()=>({data:null,error:null}):()=>table});
 Object.assign(globalThis,{
-  lumenTestClient:{rpc:async(name:string,args:any)=>({data:null,error:null,...rpc(name,args)}),from:()=>table,auth:{getUser:async()=>({data:{user:{id:'owner',email_confirmed_at:'now'}},error:null})}},
+  lumenTestClient:{rpc:(name:string,args:any)=>{const asked=(async()=>({data:null,error:null,...rpc(name,args)}))();return Object.assign(asked,{abortSignal:()=>asked});},from:()=>table,auth:{getUser:async()=>signedIn()}},
   Deno:{env:{get:()=>'test'},serve:(next:typeof handler)=>{handler=next;}},
 });
 const client='data:text/javascript,'+encodeURIComponent('export const createClient=()=>globalThis.lumenTestClient;');
@@ -58,4 +59,27 @@ test('a failed AI job is refunded before and after the limits migration',async()
     }
   }finally{globalThis.fetch=original;console.error=quiet;}
   assert.deepEqual(refunds,[true,true,undefined]);
+});
+test('logos, names and photos: each proof reaches the database as what it is, and a service that is down is no ended sign-in',async()=>{
+  const identity=await load('lumen-identity'),quiet=console.error,asked:unknown[]=[];console.error=()=>{};
+  try{
+    rpc=(name,args)=>{asked.push([name,args.p_owner,args.p_device,args.p_hash?.length,args.p_sent]);return {data:{available:true,workspaceId:null,church:null,person:{}}};};
+    assert.equal((await identity(post('sync','{}'))).status,200);
+    assert.equal((await identity(post('sync',JSON.stringify({deviceId,secret}),{headers:{}}))).status,200);
+    const sent={have:{},church:{},person:{}};
+    assert.deepEqual(asked,[['lumen_identity_sync','owner',null,undefined,sent],['lumen_identity_sync',null,deviceId,64,sent]]);
+    const logo=JSON.stringify({deviceId,secret,church:{logo:{value:'iVBORw0KGgoA',age:0}}});
+    for(const [status,answer] of [[403,{data:false}],[503,missing]] as const){
+      rpc=(name,args)=>{assert.deepEqual([name,args.p_device,args.p_hash.length],['lumen_identity_installed',deviceId,64]);return answer;};
+      assert.equal((await identity(post('sync',logo,{headers:{}}))).status,status,'a picture waits until the computer is known');
+    }
+    rpc=name=>name==='lumen_identity_installed'?{data:true}:{data:{available:true,workspaceId:null,church:null,person:{}}};
+    assert.equal((await identity(post('sync',logo,{headers:{}}))).status,200);
+    for(const [status,answer] of [[401,{data:{user:null},error:{status:403}}],[401,{data:{user:{id:'owner',email_confirmed_at:null}},error:null}],[503,{data:{user:null},error:{status:500}}],[503,{data:{user:null},error:{name:'AuthRetryableFetchError'}}]] as const){
+      signedIn=()=>answer;assert.equal((await identity(post('sync','{}'))).status,status);
+    }
+    signedIn=()=>confirmed;rpc=()=>missing;
+    assert.equal((await identity(post('sync','{}'))).status,503,'before the migration');
+    assert.equal(asked.length,2);
+  }finally{console.error=quiet;signedIn=()=>confirmed;}
 });

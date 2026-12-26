@@ -30,3 +30,10 @@ enabled = true
 # that signs relay passes is given to anyone who asks.
 verify_jwt = false
 entrypoint = "./functions/lumen-remote/index.ts"
+
+[functions.lumen-identity]
+enabled = true
+# The handler validates the installation proof, or the Auth token of someone who
+# just signed in on a computer that is not activated yet.
+verify_jwt = false
+entrypoint = "./functions/lumen-identity/index.ts"

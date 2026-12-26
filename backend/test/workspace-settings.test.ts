@@ -10,7 +10,7 @@ import { testTempDir } from '../../scripts/test-temp.mjs';
 // Set the isolated station before importing anything that resolves DATA_DIR.
 const directory = await testTempDir('lumen-settings-test-');
 process.env.LUMEN_DATA_DIR = directory;
-const { WorkspaceSettingsStore, createWorkspaceSettingsRouter } = await import('../src/workspace-settings.js');
+const { WorkspaceSettingsStore, createWorkspaceSettingsRouter, workspaceSettings } = await import('../src/workspace-settings.js');
 const { resolveStationWorkspace } = await import('../src/workspace.js');
 const { initDb } = await import('../src/db.js');
 const { createUser, login, SESSION_COOKIE } = await import('../src/auth.js');
@@ -31,6 +31,15 @@ async function fixture() {
     for (const [filename, contents] of originals) assert.equal(await fs.readFile(path.join(folder, filename), 'utf8'), contents);
   } };
 }
+
+test('a station folder has one store, also through a link, so every part of Lumen hears of a change', async () => {
+  const f = await fixture(), link = `${f.folder}-link`, heard: string[] = [];
+  await fs.symlink(f.folder, link, 'junction');
+  const store = workspaceSettings(f.folder, f.workspace), linked = workspaceSettings(link, f.workspace);
+  linked.subscribe(({ workspace }) => { heard.push(workspace.name); });
+  await store.update({ revision: 0, name: 'Grace Chapel', location: '' });
+  assert.deepEqual(heard, ['Grace Chapel']); assert.equal(linked, store); assert.notEqual(workspaceSettings(directory, f.workspace), store);
+});
 
 test('first local read persists one truthful workspace license, independent of operator accounts', async () => {
   const f = await fixture(), first = await f.store.read();
@@ -65,6 +74,15 @@ test('simultaneous saves do not silently overwrite another administrator’s rev
   assert.equal(conflict?.status === 'rejected' && conflict.reason.status, 409);
   assert.equal((await f.store.read()).workspace.name, 'First church');
   assert.equal((await fs.readdir(f.folder)).some(file => file.endsWith('.tmp')), false);
+});
+
+test('what the church’s account says is applied to whatever is here by then', async () => {
+  const f = await fixture();
+  const [saved, taken] = await Promise.all([f.store.update({ revision: 0, name: 'Grace Chapel', location: 'Tema' }), f.store.adopt(here => ({ location: `${here.location}, Ghana` }))]);
+  assert.equal(saved.workspace.location, 'Tema'); assert.deepEqual([taken.workspace.name, taken.workspace.location, taken.workspace.revision], ['Grace Chapel', 'Tema, Ghana', 2]);
+  assert.deepEqual(await f.store.adopt(() => null), taken, 'nothing new, nothing written');
+  await assert.rejects(f.store.adopt(() => ({ name: '' })), { status: 400 }); await assert.rejects(f.store.update(null), { status: 400 });
+  assert.deepEqual(await f.store.read(), taken); await f.unchanged();
 });
 
 test('invalid edits and attempts to alter identity or license leave the previous file intact', async () => {

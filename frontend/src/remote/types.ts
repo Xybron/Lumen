@@ -1,5 +1,5 @@
 import type {
-  RemoteAction, RemoteAnswers, RemoteArea, RemoteEnd, RemoteFailure, RemotePath, RemoteQuestion, RemoteSections,
+  RemoteAction, RemoteAnswers, RemoteArea, RemoteEnd, RemoteFailure, RemoteLogo, RemotePath, RemoteQuestion, RemoteSections,
 } from '../../../shared/remote-control';
 
 // The contract between the phone page's connection (lib/) and its screens. Everything
@@ -55,8 +55,8 @@ export interface RemotePictures {
 
 export interface RemoteClient {
   readonly stage: RemoteStage;
-  /** The link's and the station's name, once known; kept from the last visit. */
-  readonly title: { link: string; station: string } | null;
+  /** The link's and the station's name, once known, and the church's logo if it has one; kept from the last visit. */
+  readonly title: { link: string; station: string; logo?: RemoteLogo } | null;
   readonly me: { id: string; name: string } | null;
   readonly sections: Partial<RemoteSections>;
   /** While in. Taps count only while it is 'on'. `quiet` is a check, or the first 1.5 seconds of a break: show nothing. */

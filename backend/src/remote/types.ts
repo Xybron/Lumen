@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type { Router } from 'express';
 import type { RemotePipe, StationKey } from '../../../shared/remote-link.js';
-import type { RemoteAction, RemoteAnswers, RemoteArea, RemoteDirectIssue, RemoteEngine, RemoteFailure, RemoteHolder, RemoteIssue, RemoteLocal, RemotePath, RemoteQuestion, RemoteReady } from '../../../shared/remote-control.js';
+import type { RemoteAction, RemoteAnswers, RemoteArea, RemoteDirectIssue, RemoteEngine, RemoteFailure, RemoteHolder, RemoteIssue, RemoteLocal, RemoteLogo, RemotePath, RemoteQuestion, RemoteReady } from '../../../shared/remote-control.js';
 
 // How the parts of shared remote links fit together on the station:
 //
@@ -146,6 +146,8 @@ export interface RemoteStationOptions {
   directory: string;
   /** The name phones see. */
   station(): string;
+  /** The church's logo beside that name, if it has one. */
+  logo?(): RemoteLogo | undefined;
   /** Whether phones may control Lumen now, and if not why, in words for a guest. */
   ready(): RemoteReady;
   /** Throws a ProductionError with words for the operator when the plan doesn't include this. Asked

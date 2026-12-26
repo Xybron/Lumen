@@ -2,6 +2,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { changeAccountPassword } from './account-settings.js';
 import { limitedPasswordCheck, SignInBusyError } from './login-limits.js';
 import { hashPasswordAsync } from './pw.js';
+import { publicUser } from './people.js';
 import {
   signIn,
   logout,
@@ -46,7 +47,7 @@ identityRouter.post('/auth/login', asyncRoute(async (req, res) => {
     maxAge: SESSION_TTL_MS,
     path: '/',
   });
-  res.json({ user: result.user, grants: grantsFor(result.user) });
+  res.json({ user: publicUser(result.user), grants: grantsFor(result.user) });
 }));
 
 identityRouter.post('/auth/logout', (req, res) => {
@@ -59,7 +60,7 @@ identityRouter.post('/auth/logout', (req, res) => {
 identityRouter.get('/auth/me', (req, res) => {
   const user = readSession(req);
   if (!user) return res.status(401).json({ error: 'unauthenticated' });
-  res.json({ user, grants: grantsFor(user) });
+  res.json({ user: publicUser(user), grants: grantsFor(user) });
 });
 
 // ── User management (admin only) ─────────────────────────────────────────────

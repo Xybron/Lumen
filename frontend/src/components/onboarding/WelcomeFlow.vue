@@ -11,8 +11,11 @@ import { useRouter } from 'vue-router';
 import { useWelcomeMotion } from '@/composables/useWelcomeMotion';
 import '@/styles/onboarding.css';
 import { Notice } from '@/components/ui/notice';
+import WorkspaceBadge from '@/components/identity/WorkspaceBadge.vue';
+import WelcomeIcon from './WelcomeIcon.vue';
+import { useWorkspaceBrandStore } from '@/stores/workspace-brand';
 
-const access = useAccessStore(), identity = useIdentityStore(), router = useRouter();
+const access = useAccessStore(), identity = useIdentityStore(), church = useWorkspaceBrandStore(), router = useRouter();
 type AccountMode = 'signup' | 'signin' | 'verify' | 'recover' | 'reset' | 'recovered';
 const mode = ref<AccountMode>('signin');
 const code = ref('');
@@ -21,6 +24,8 @@ const email = ref(''), password = ref(''), name = ref(''), location = ref('');
 const busy = ref(false), error = ref(''), notice = ref(''), showPassword = ref(false), resendSeconds = ref(0);
 let resendTimer: ReturnType<typeof setInterval> | undefined;
 const state = computed(() => access.status);
+// Signing in brings the church's logo along, and nothing else tells this screen so.
+watch(state, () => void church.load(), { immediate: true });
 const account = computed(() => state.value?.account);
 const step = computed(() => {
   if (!state.value || state.value.checking) return 'loading';
@@ -140,13 +145,13 @@ async function enter() { await run(async () => { await access.action('enter'); a
             <template v-else-if="step==='account'">
               <nav class="welcome-account-switch" aria-label="Account access"><button type="button" :aria-pressed="mode==='signup'" :disabled="busy" @click="chooseMode('signup')">Create account</button><button type="button" :aria-pressed="mode==='signin'" :disabled="busy" @click="chooseMode('signin')">Sign in</button></nav>
               <template v-if="mode==='signup' && account">
-                <span class="welcome-feature-icon"><ShieldCheck :size="28" aria-hidden="true"/></span><h1>This station has an account.</h1>
+                <WelcomeIcon :icon="ShieldCheck"/><h1>This station has an account.</h1>
                 <p>Sign in with <strong>{{ account.email }}</strong> to return to this workspace. Your existing notes, scenes and media stay with that account.</p>
                 <p class="welcome-muted">New installations can create a Free account here. Contact Lumen if this station needs to change ownership.</p>
                 <button class="welcome-primary" type="button" @click="chooseMode('signin')">Back to sign in <ArrowRight :size="17" aria-hidden="true"/></button>
               </template>
               <template v-else>
-                <h1>{{ mode==='signup' ? 'Create your account.' : 'Welcome back.' }}</h1>
+                <WorkspaceBadge v-if="mode==='signin'" class="welcome-workspace"/><h1>{{ mode==='signup' ? 'Create your account.' : 'Welcome back.' }}</h1>
                 <p>{{ mode==='signup' ? 'A home for your church’s creativity. Start free and build your workspace next.' : offlineUnlock ? 'Sign in to unlock this station. Your saved offline access is ready.' : 'Sign in and pick up where your service left off.' }}</p>
                 <form @submit.prevent="authenticate">
                   <div class="welcome-field"><label for="welcome-email">Email address</label><input id="welcome-email" v-model="email" placeholder="you@yourchurch.org" type="email" autocomplete="username" maxlength="254" required :disabled="busy"/></div>
@@ -166,13 +171,13 @@ async function enter() { await run(async () => { await access.action('enter'); a
               <p class="welcome-free"><Check :size="14" aria-hidden="true"/>Lumen Free · Your core production tools included</p>
             </template>
             <template v-else-if="step==='approval'">
-              <span class="welcome-feature-icon"><ShieldCheck :size="28" aria-hidden="true"/></span><p class="welcome-eyebrow">{{ state?.workspace?.license_status==='approved' ? 'Ready when you are' : 'Workspace access' }}</p><h1>{{ state?.otherComputer ? 'Your workspace is in use.' : state?.workspace?.license_status==='approved' ? 'Your next service starts here.' : 'Your workspace is saved.' }}</h1><p>{{ state?.workspace?.license_status==='approved' ? 'Activate Lumen on this computer and step into your studio.' : 'This workspace needs an access review. Contact Lumen to continue.' }}</p>
+              <WelcomeIcon :icon="ShieldCheck"/><p class="welcome-eyebrow">{{ state?.workspace?.license_status==='approved' ? 'Ready when you are' : 'Workspace access' }}</p><h1>{{ state?.otherComputer ? 'Your workspace is in use.' : state?.workspace?.license_status==='approved' ? 'Your next service starts here.' : 'Your workspace is saved.' }}</h1><p>{{ state?.workspace?.license_status==='approved' ? 'Activate Lumen on this computer and step into your studio.' : 'This workspace needs an access review. Contact Lumen to continue.' }}</p>
               <p v-if="state?.otherComputer" class="welcome-muted">Active on <strong>{{ state.otherComputer }}</strong>. Open Settings → Account &amp; billing there and choose <strong>Sign out &amp; release this computer</strong>. Then try again here.</p>
               <dl class="welcome-summary"><div><dt>Workspace</dt><dd>{{ state?.workspace?.name }}</dd></div><div><dt>Account</dt><dd>{{ account?.email }}</dd></div><div><dt>Production computer</dt><dd>This computer</dd></div></dl>
               <button class="welcome-primary" :disabled="busy" @click="run(() => access.action('activate'))"><LoaderCircle v-if="busy" class="welcome-spin" :size="17" aria-hidden="true"/>{{ state?.workspace?.license_status==='approved' ? 'Activate this computer' : 'Check approval & activate' }}<ArrowRight v-if="!busy" :size="17" aria-hidden="true"/></button><p class="welcome-footnote">After activation, keep presenting offline for up to 30 days.</p>
             </template>
             <template v-else-if="step==='ready'">
-              <span class="welcome-feature-icon"><Check :size="29" aria-hidden="true"/></span><p class="welcome-eyebrow">Welcome to Lumen</p><h1>Your studio is ready.</h1><p><strong>{{ state?.workspace?.name }}</strong> is activated on this computer. Bring your next service to life.</p><div class="welcome-offline-summary"><WifiOff :size="19" aria-hidden="true"/><div><strong>Offline access is ready</strong><p>Available through {{ offlineDate }}.<br />Lumen renews this allowance when you open it online.</p></div></div><button class="welcome-primary" :disabled="busy" @click="enter"><LoaderCircle v-if="busy" class="welcome-spin" :size="17" aria-hidden="true"/>Open Studio <ArrowRight v-if="!busy" :size="17" aria-hidden="true"/></button><p class="welcome-footnote">Your content stays on this computer.</p>
+              <WelcomeIcon :icon="Check"/><p class="welcome-eyebrow">Welcome to Lumen</p><h1>Your studio is ready.</h1><p><strong>{{ state?.workspace?.name }}</strong> is activated on this computer. Bring your next service to life.</p><div class="welcome-offline-summary"><WifiOff :size="19" aria-hidden="true"/><div><strong>Offline access is ready</strong><p>Available through {{ offlineDate }}.<br />Lumen renews this allowance when you open it online.</p></div></div><button class="welcome-primary" :disabled="busy" @click="enter"><LoaderCircle v-if="busy" class="welcome-spin" :size="17" aria-hidden="true"/>Open Studio <ArrowRight v-if="!busy" :size="17" aria-hidden="true"/></button><p class="welcome-footnote">Your content stays on this computer.</p>
             </template>
             <template v-else-if="step==='update'">
               <span class="welcome-feature-icon"><Download :size="28" aria-hidden="true"/></span><p class="welcome-eyebrow">Update required</p><h1>A newer Lumen is ready.</h1><p>Install version {{ state?.update?.release.version }} before starting this session. Your workspace, media and settings stay in place.</p><div class="welcome-update-notes"><strong>What’s changed</strong><p>{{ state?.update?.release.notes || 'This release includes required reliability and compatibility improvements.' }}</p></div><a class="welcome-primary" :href="state?.update?.release.download_url" target="_blank" rel="noopener noreferrer">Download update <Download :size="17" aria-hidden="true"/></a><p class="welcome-footnote">Download the installer, quit Lumen and install the new version. Then reopen the app.</p><ReleaseChecksum v-if="state?.update" :release="state.update.release"/>

@@ -19,7 +19,7 @@ const USED_MS = 30_000;
 /** Starting a direct connection, or looking for a new way, for one phone. */
 const START_PAUSE_MS = 2000, STARTS = 30, STARTS_MS = 10 * 60_000;
 
-type Options = Pick<RemoteStationOptions, 'desk' | 'direct' | 'station' | 'ready' | 'used'> & {
+type Options = Pick<RemoteStationOptions, 'desk' | 'direct' | 'station' | 'logo' | 'ready' | 'used'> & {
   links: LinkStore; parting: Parting; clock(): number; relay(): RemoteRelay | null;
   /** What the dialog shows changed. */
   news(): void;

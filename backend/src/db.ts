@@ -25,6 +25,15 @@ CREATE TABLE IF NOT EXISTS users (
   created_at   TEXT NOT NULL
 );
 
+-- A person's own photo, already cropped and made small. People without one get
+-- a picture that is drawn from their username.
+CREATE TABLE IF NOT EXISTS user_photos (
+  user_id    TEXT PRIMARY KEY,
+  image      BLOB NOT NULL,
+  version    TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
   id         TEXT PRIMARY KEY,
   user_id    TEXT NOT NULL,

@@ -53,7 +53,7 @@ test('cloud rules on a real Postgres: every policy check, and an upgrade during 
       assert.ok(i < 100 && server.exitCode === null, 'Postgres did not start'); await new Promise(resolve => setTimeout(resolve, 100));
     }
     create('rules', chain);
-    for (const file of ['supabase/tests/abuse-limits.sql', ...['pro-time', 'cloud-listening', 'cloud-authoring', 'license-plans', 'concierge-upgrades', 'remote-links'].map(name => `backend/test/${name}-policy.sql`), 'backend/test/operator-alerts.sql']) psql('rules', ['-f', path.join(root, file)]);
+    for (const file of ['supabase/tests/abuse-limits.sql', ...['pro-time', 'cloud-listening', 'cloud-authoring', 'license-plans', 'concierge-upgrades', 'remote-links', 'identity'].map(name => `backend/test/${name}-policy.sql`), 'backend/test/operator-alerts.sql']) psql('rules', ['-f', path.join(root, file)]);
 
     // Upgrading while church A is live, after church B's counters were inflated.
     create('upgrade', chain.filter(name => name < limits));

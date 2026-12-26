@@ -13,11 +13,11 @@ export class Sending {
   private readonly readySection = new OwnSection(); private readonly linkSections = new WeakMap<StoredLink, OwnSection>();
   private timer: NodeJS.Timeout | undefined; private sentAt = -Infinity;
   private levels: NodeJS.Timeout | undefined;
-  constructor(private readonly options: Pick<RemoteStationOptions, 'desk' | 'station' | 'ready'> & { clock(): number }, private readonly visits: ReadonlyMap<string, Visit>) {}
+  constructor(private readonly options: Pick<RemoteStationOptions, 'desk' | 'station' | 'logo' | 'ready'> & { clock(): number }, private readonly visits: ReadonlyMap<string, Visit>) {}
 
   /** Every section this phone may see at this moment. */
   sections({ link, areas }: { link: StoredLink; areas: ReadonlySet<string> }) {
-    const info: RemoteLinkInfo = { name: link.name, station: this.options.station(), areas: remoteAreasOf(link.areas), endsAt: link.endsAt };
+    const info: RemoteLinkInfo = { name: link.name, station: this.options.station(), logo: this.options.logo?.(), areas: remoteAreasOf(link.areas), endsAt: link.endsAt };
     let own = this.linkSections.get(link);
     if (!own) this.linkSections.set(link, own = new OwnSection());
     own.set(info);
