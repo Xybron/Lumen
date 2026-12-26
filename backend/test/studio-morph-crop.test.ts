@@ -4,8 +4,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { ProductionStore } from '../src/production-store.js';
-import { CommandSchema, LayerCropSchema, LayerMediaFrameSchema, ProductionSchema } from '../src/production-schema.js';
+import { CommandSchema, LayerCropSchema, LayerMediaFrameSchema, LayerSchema, ProductionSchema } from '../src/production-schema.js';
 import type { SceneLayer, StudioScene } from '../../shared/production.js';
+import { createAnimation, sampleAnimation } from '../../frontend/src/lib/studio/animation.js';
 import {
   dragCropHandle,
   dragPanInCrop,
@@ -25,7 +26,10 @@ import {
   morphOnFadeEnabled,
   sampleMorphFrame,
   sharedMorphSourceIds,
+  type MorphSnapshot,
+  type ProgramMorph,
 } from '../../frontend/src/lib/studio/morph.js';
+import { layerLook } from '../../frontend/src/lib/studio/steady-layers.js';
 import { testTempDir } from '../../scripts/test-temp.mjs';
 
 function makeLayer(id: string, patch: Partial<SceneLayer> = {}): SceneLayer {
@@ -236,4 +240,137 @@ test('matched-source morph pairs shared sources, interpolates clip/draw/shape, a
   // Unrelated scenes fall back to null (normal crossfade)
   const unrelated = makeScene('scene_c', [makeLayer('other', { sourceId: 'cam_b' })]);
   assert.equal(createProgramMorph(snapA, unrelated, 1000, 500, [{ scene: sceneA, weight: 1 }], [], []), null);
+});
+
+// Text and colour layers in a Fade between scenes that share a camera. As in the
+// app, every scene has layers of its own; the same thing in two scenes only looks the same.
+const mediaSize = () => ({ width: 1920, height: 1080 });
+let copies = 0;
+const inScene = (name: string, patch: Partial<SceneLayer>) => makeLayer(`${name}_${++copies}`, { name, ...patch });
+const camera = (patch: Partial<SceneLayer> = {}) => inScene('camera', patch);
+const block = (name: string, patch: Partial<SceneLayer> = {}) =>
+  inScene(name, { kind: 'shape', sourceId: undefined, background: '#ee2222', x: 5, y: 70, width: 50, height: 20, ...patch });
+const words = (name: string, patch: Partial<SceneLayer> = {}) =>
+  inScene(name, { kind: 'text', sourceId: undefined, text: name, x: 8, y: 74, width: 40, height: 12, ...patch });
+const fadeTo = (from: MorphSnapshot, layers: SceneLayer[], startedAt = 0) => {
+  const morph = createProgramMorph(from, makeScene('next', layers), startedAt, 600, [], [], []);
+  assert.ok(morph);
+  return morph;
+};
+const fade = (from: SceneLayer[], to: SceneLayer[]) => fadeTo(captureSceneSnapshot(makeScene('previous', from), null), to);
+const moments = (startedAt = 0) => Array.from({ length: 13 }, (_, step) => startedAt + step * 50);
+/** What a frame draws, bottom to top. */
+const drawn = (morph: ProgramMorph, at: number) => sampleMorphFrame(morph, at, mediaSize).items.map(item => {
+  if (item.kind === 'outgoing') return { kind: item.kind, name: item.captured.layer.name, strength: item.captured.opacity * item.alpha };
+  if (item.kind === 'matched') return { kind: item.kind, name: item.to.name, strength: item.opacity };
+  return { kind: item.kind, name: item.layer.name, strength: item.layer.opacity * (item.kind === 'steady' ? item.pose.opacity : item.alpha) };
+});
+const names = (morph: ProgramMorph, at: number) => drawn(morph, at).map(layer => layer.name);
+/** How much of the picture behind it a layer hides, with all its copies: 1 = none of it shines through. */
+const covers = (morph: ProgramMorph, at: number, name: string) =>
+  1 - drawn(morph, at).filter(layer => layer.name === name).reduce((rest, layer) => rest * (1 - layer.strength), 1);
+
+test('text and colour that look the same in both scenes are drawn once, at full strength, for the whole Fade', () => {
+  const morph = fade([camera(), block('logo'), words('welcome')],
+    [camera({ x: 60, width: 40 }), block('logo'), words('welcome'), words('title')]);
+  assert.deepEqual(morph.steady.map(entry => entry.layer.name), ['logo', 'welcome']);
+  for (const at of moments()) {
+    for (const name of ['logo', 'welcome']) {
+      assert.equal(covers(morph, at, name), 1, `${name} at ${at} ms`);
+      assert.equal(names(morph, at).filter(other => other === name).length, 1, 'one copy is one draw');
+    }
+    assert.deepEqual(names(morph, at).slice(0, 3), ['camera', 'logo', 'welcome'], `the order of both scenes at ${at} ms`);
+  }
+  // A layer that lets part of the picture through keeps doing exactly that.
+  const half = fade([camera(), block('logo', { opacity: 0.5 })], [camera(), block('logo', { opacity: 0.5 })]);
+  for (const at of moments()) assert.equal(covers(half, at, 'logo'), 0.5);
+  // Text and colour alone never turn a plain crossfade into a morph.
+  assert.equal(createProgramMorph(captureSceneSnapshot(makeScene('a', [block('logo')]), null), makeScene('b', [block('logo')]), 0, 600, [], [], []), null);
+});
+
+test('a changed layer and a layer of one scene only keep fading', () => {
+  const morph = fade([camera(), block('logo'), words('old')], [camera(), block('logo', { background: '#2222ee' }), words('new')]);
+  assert.deepEqual(morph.steady, []);
+  assert.deepEqual(drawn(morph, 300).map(({ kind, name, strength }) => `${kind} ${name} ${strength}`),
+    ['matched camera 1', 'outgoing logo 0.5', 'incoming logo 0.5', 'outgoing old 0.5', 'incoming new 0.5']);
+
+  // Every property either belongs to the look of a layer or does not. A new one needs a place in one of these lists.
+  const text = words('welcome');
+  const seen = {
+    kind: 'shape', x: 9, y: 75, width: 41, height: 13, opacity: 0.9, text: 'Hello', color: '#ffff00', background: '#222222',
+    backgroundGradient: 'linear-gradient(90deg, #111111, #222222)', fillOpacity: 0.5, fontSize: 50, fontWeight: 600, align: 'left',
+    fontFamily: 'georgia', italic: true, underline: true, lineHeight: 1.5, letterSpacing: 2, verticalAlign: 'top', textTransform: 'uppercase',
+    textStroke: { color: '#000000', width: 2 }, textShadow: { color: '#000000', blur: 4, offsetX: 0, offsetY: 2 },
+    textPadding: { top: 4, right: 4, bottom: 4, left: 4 }, radius: 8, crop: { top: 5, right: 0, bottom: 0, left: 0, shape: 'rect' },
+    mediaBackground: { kind: 'image', url: '/media/a.png', fit: 'cover', position: { x: 0.5, y: 0.5 }, dim: 0, loop: true },
+  };
+  const unseen = {
+    id: 'other', name: 'Other', locked: true, sourceId: 'rode_a', fit: 'contain', mediaFrame: { x: 0.2, y: 0.5, zoom: 2 }, tracking: {},
+    scripture: {}, lyrics: {}, channelStyle: 'overlay', timerUseChannelStyle: false,
+  };
+  assert.deepEqual([...Object.keys(seen), ...Object.keys(unseen), 'visible', 'animation'].sort(), Object.keys(LayerSchema.shape).sort());
+  const look = (patch: object) => layerLook({ ...text, ...patch } as SceneLayer);
+  for (const [property, value] of Object.entries(seen)) assert.notEqual(look({ [property]: value }), look({}), `${property} can be seen`);
+  for (const [property, value] of Object.entries(unseen)) assert.equal(look({ [property]: value }), look({}), `${property} cannot be seen`);
+  // An edit can leave the same look behind in other words.
+  assert.equal(look({ color: '#FFFFFF', backgroundGradient: null, mediaBackground: null, crop: null, fillOpacity: 1, italic: false, lineHeight: 1.24 }), look({}));
+  // Two layers with the same fill video each play it from their own start.
+  const video = { mediaBackground: { ...seen.mediaBackground, kind: 'video', url: '/media/a.mp4' } };
+  assert.equal(look(video), look(video));
+  assert.notEqual(look({ ...video, id: 'other' }), look(video));
+});
+
+test('a steady layer stays between the layers that belong below and above it in either scene', () => {
+  const morph = fade([camera(), block('shade', { background: '#000000' }), words('old line'), block('logo'), words('old')],
+    [camera(), block('logo'), words('new'), words('more'), words('most')]);
+  for (const at of moments().slice(1, -1)) {
+    assert.deepEqual(names(morph, at), ['camera', 'shade', 'old line', 'logo', 'new', 'more', 'old', 'most'], `at ${at} ms`);
+  }
+
+  // The camera goes from full screen, below the logo, to a small picture on top of everything: it must not cover the logo on its way.
+  const full = [camera(), block('logo'), words('old')];
+  const small = [inScene('slides', { sourceId: 'slides' }), block('logo'), words('new'), camera({ x: 70, y: 5, width: 25, height: 25 })];
+  for (const change of [fade(full, small), fade(small, full)]) for (const at of moments()) {
+    assert.equal(covers(change, at, 'logo'), 1);
+    assert.ok(names(change, at).indexOf('camera') < names(change, at).indexOf('logo'), `camera below the logo at ${at} ms`);
+    assert.ok(!names(change, at).includes('slides') || names(change, at).indexOf('slides') < names(change, at).indexOf('camera'), 'slides below the camera');
+  }
+
+  // Layers that overlap and swap places have no order that suits both scenes. One of them has to fade.
+  const swapped = fade([camera(), block('logo'), block('panel', { background: '#222222', x: 30 })], [camera(), block('panel', { background: '#222222', x: 30 }), block('logo')]);
+  assert.deepEqual(swapped.steady.map(entry => entry.layer.name), ['panel']);
+  assert.deepEqual(names(swapped, 300), ['camera', 'logo', 'panel', 'logo']);
+  // Side by side, the order cannot be seen, and both stand still.
+  const apart = fade([camera(), block('logo'), block('panel', { x: 60, width: 30 })], [camera(), block('panel', { x: 60, width: 30 }), block('logo')]);
+  assert.equal(apart.steady.length, 2);
+});
+
+test('a Fade that interrupts another one keeps shared text and colour in place', () => {
+  const first = fade([camera(), block('logo'), words('one')], [camera({ width: 50 }), block('logo'), words('two')]);
+  const second = fadeTo(captureActiveMorphSnapshot(first, 250, mediaSize), [camera(), block('logo'), words('three')], 250);
+  for (const at of moments(250)) assert.equal(covers(second, at, 'logo'), 1, `at ${at} ms`);
+  assert.deepEqual(names(second, 250), names(first, 250), 'the interrupted picture goes on in the same order');
+
+  // Back to the scene that was leaving: its text comes back from where it was, below the text that was arriving.
+  const back = fadeTo(captureActiveMorphSnapshot(first, 250, mediaSize), [camera(), block('logo'), words('one')], 250);
+  assert.deepEqual(names(back, 250), ['camera', 'logo', 'one', 'two']);
+  assert.ok(Math.abs(covers(back, 250, 'one') - covers(first, 250, 'one')) < 1e-9, 'no jump');
+  const returning = moments(250).map(at => covers(back, at, 'one'));
+  assert.ok(returning.every((value, step) => !step || value >= returning[step - 1]), `never dims again: ${returning}`);
+  assert.ok(returning.at(-1)! > 0.999999);
+});
+
+test('entrances of text and colour still play, and one that is caught half-way settles', () => {
+  // A Take starts the entrances of the next scene, also for a layer the last scene already had.
+  const entering = fade([camera(), block('logo')], [camera(), block('logo', { animation: createAnimation('slide-up') })]);
+  assert.deepEqual(entering.steady, []);
+  assert.deepEqual(entering.incomingOnly.map(entry => entry.layer.name), ['logo']);
+
+  const animation = createAnimation('slide-up'), caught = sampleAnimation(animation, 200);
+  assert.ok(caught.y > 0 && caught.opacity < 1);
+  const morph = fadeTo(captureSceneSnapshot(makeScene('previous', [camera(), block('logo', { animation })]), 200), [camera(), block('logo')]);
+  const poses = moments().map(at => sampleMorphFrame(morph, at, mediaSize).items.flatMap(item => item.kind === 'steady' ? [item.pose] : [])[0]);
+  assert.ok(Math.abs(poses[0].y - caught.y) < 1e-9 && Math.abs(poses[0].opacity - caught.opacity) < 1e-9, 'it goes on from where it was');
+  assert.ok(poses.every((pose, step) => !step || pose.y <= poses[step - 1].y && pose.opacity >= poses[step - 1].opacity));
+  assert.ok(Math.abs(poses.at(-1)!.y) < 1e-9 && poses.at(-1)!.opacity > 0.999999, 'and arrives where the scene has it');
 });

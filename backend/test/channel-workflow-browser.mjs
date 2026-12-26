@@ -244,7 +244,11 @@ try {
     await video.evaluate(v => new Promise(resolve => v.requestVideoFrameCallback(resolve)));
     interrupted.push(await sample(video));
   }
-  assert.ok(interrupted.every(p => green(p) && logo(p) && p.cyan < 5), 'Fade away from a gated Cut must use the actual held Camera; never flash stale Scripture');
+  // Three things can go wrong in this picture, so say which one did.
+  const wrong = Object.entries({ 'the Camera went away': green, 'the logo of both scenes dimmed': logo, 'old Scripture flashed': p => p.cyan < 5 })
+    .filter(([, right]) => !interrupted.every(right)).map(([what]) => what).join(' and ');
+  assert.ok(interrupted.every(p => green(p) && logo(p) && p.cyan < 5),
+    `Fade away from a gated Cut must start from the held Camera, but ${wrong}: ${JSON.stringify(interrupted.map(({ camera, logo, cyan }) => ({ camera, logo, cyan })))}`);
   // Deliver revision7 only after the superseding Fade has completed. Its late
   // arrival must not automatically retake the discarded Scripture scene.
   releaseCue(7);

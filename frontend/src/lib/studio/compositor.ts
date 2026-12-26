@@ -1,4 +1,4 @@
-import type { ProductionState, SceneLayer, StudioScene, StudioSource } from '../../../../shared/production';
+import type { AnimationPose, ProductionState, SceneLayer, StudioScene, StudioSource } from '../../../../shared/production';
 import type { Item } from '@/types';
 import { drawBackground, keepBackgrounds } from '../background-art';
 import { drawPresentationGraphics } from '../presentation-graphics';
@@ -196,33 +196,35 @@ export function paintMultiview(canvas: HTMLCanvasElement, scenes: readonly Studi
 
 function paintLayers(ctx: CanvasRenderingContext2D, layers: SceneLayer[], bank: SceneSourceBank, elapsedMs: number | null, alphaMultiplier = 1) {
   for (const layer of layers) {
-    if (!layer.visible) continue;
-    const x = layer.x * 19.2, y = layer.y * 10.8, w = layer.width * 19.2, h = layer.height * 10.8;
-    const pose = sampleAnimation(layer.animation, elapsedMs);
-    if (pose.opacity <= 0) continue;
-    const alpha = layer.opacity * pose.opacity * alphaMultiplier;
-    if (alpha <= 0.001) continue;
-    ctx.save(); ctx.translate(x + pose.x + w / 2, y + pose.y + h / 2);
-    ctx.rotate(pose.rotation * Math.PI / 180); ctx.scale(pose.scale, pose.scale); ctx.translate(-w / 2, -h / 2);
-    ctx.globalAlpha = alpha;
-    const input = layer.sourceId ? bank.inputs.get(layer.sourceId) : undefined;
-    const clearBackground = layer.background.length === 9 && layer.background.endsWith('00');
-    const multipleDraws = !!layer.backgroundGradient || !!layer.mediaBackground || layer.kind !== 'shape' && (!clearBackground || input?.source.kind === 'channel' || input?.source.kind === 'slideshow');
-    if (ctx.globalAlpha > 0 && ctx.globalAlpha < 1 && multipleDraws) {
-      // Opacity belongs to the complete element, not each overlapping draw.
-      // Rendering its fill and text/media separately at half alpha would tint
-      // text with its own background and disagree with the editor's CSS pose.
-      const surface = opacitySurface(bank, w, h), surfaceContext = surface.getContext('2d')!;
-      surfaceContext.setTransform(1, 0, 0, 1, 0, 0);
-      surfaceContext.globalAlpha = 1;
-      surfaceContext.clearRect(0, 0, Math.ceil(w), Math.ceil(h));
-      drawLayerContent(surfaceContext, layer, bank, w, h);
-      ctx.drawImage(surface, 0, 0, w, h, 0, 0, w, h);
-    } else {
-      drawLayerContent(ctx, layer, bank, w, h);
-    }
-    ctx.restore();
+    if (layer.visible) paintLayer(ctx, layer, bank, sampleAnimation(layer.animation, elapsedMs), alphaMultiplier);
   }
+}
+
+function paintLayer(ctx: CanvasRenderingContext2D, layer: SceneLayer, bank: SceneSourceBank, pose: AnimationPose, alphaMultiplier = 1) {
+  const x = layer.x * 19.2, y = layer.y * 10.8, w = layer.width * 19.2, h = layer.height * 10.8;
+  if (pose.opacity <= 0) return;
+  const alpha = layer.opacity * pose.opacity * alphaMultiplier;
+  if (alpha <= 0.001) return;
+  ctx.save(); ctx.translate(x + pose.x + w / 2, y + pose.y + h / 2);
+  ctx.rotate(pose.rotation * Math.PI / 180); ctx.scale(pose.scale, pose.scale); ctx.translate(-w / 2, -h / 2);
+  ctx.globalAlpha = alpha;
+  const input = layer.sourceId ? bank.inputs.get(layer.sourceId) : undefined;
+  const clearBackground = layer.background.length === 9 && layer.background.endsWith('00');
+  const multipleDraws = !!layer.backgroundGradient || !!layer.mediaBackground || layer.kind !== 'shape' && (!clearBackground || input?.source.kind === 'channel' || input?.source.kind === 'slideshow');
+  if (ctx.globalAlpha > 0 && ctx.globalAlpha < 1 && multipleDraws) {
+    // Opacity belongs to the complete element, not each overlapping draw.
+    // Rendering its fill and text/media separately at half alpha would tint
+    // text with its own background and disagree with the editor's CSS pose.
+    const surface = opacitySurface(bank, w, h), surfaceContext = surface.getContext('2d')!;
+    surfaceContext.setTransform(1, 0, 0, 1, 0, 0);
+    surfaceContext.globalAlpha = 1;
+    surfaceContext.clearRect(0, 0, Math.ceil(w), Math.ceil(h));
+    drawLayerContent(surfaceContext, layer, bank, w, h);
+    ctx.drawImage(surface, 0, 0, w, h, 0, 0, w, h);
+  } else {
+    drawLayerContent(ctx, layer, bank, w, h);
+  }
+  ctx.restore();
 }
 
 function layerHasVisibleFill(layer: SceneLayer): boolean {
@@ -696,6 +698,8 @@ export class StudioCompositor {
         paintCapturedLayer(ctx, item.captured, this.bank, item.alpha);
       } else if (item.kind === 'incoming') {
         paintLayers(ctx, [item.layer], this.bank, incomingElapsed, item.alpha);
+      } else if (item.kind === 'steady') {
+        paintLayer(ctx, item.layer, this.bank, item.pose);
       } else {
         if (item.opacity <= 0.001) continue;
         const input = item.to.sourceId ? this.bank.inputs.get(item.to.sourceId) : undefined;

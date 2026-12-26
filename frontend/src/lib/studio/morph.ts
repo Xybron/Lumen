@@ -1,7 +1,8 @@
-import type { LayerMediaFrame, ProductionState, SceneLayer, StudioScene, StudioSource } from '../../../../shared/production';
+import type { AnimationPose, LayerMediaFrame, ProductionState, SceneLayer, StudioScene, StudioSource } from '../../../../shared/production';
 import { sampleAnimation } from './animation';
 import { layerPixelBox, resolveLayerClip, resolveMediaDrawRect, type PixelRect, type ResolvedClip } from './layer-crop';
 import type { ProgramPicture } from './program-picture';
+import { arrangeFadeLayers, layerLook, type ArrivingLayer, type LeavingLayer, type SteadyMorphLayer } from './steady-layers';
 import type { SceneWeight } from './transition';
 import { transitionProgress } from './transition';
 
@@ -42,6 +43,8 @@ export interface ProgramMorph {
   fromSources: StudioSource[];
   toScene: StudioScene;
   matched: MatchedMorphPair[];
+  /** Text and colour layers that look the same in both scenes: drawn once, at full strength. */
+  steady: SteadyMorphLayer[];
   outgoingOnly: CapturedMorphLayer[];
   incomingOnly: Array<{ layer: SceneLayer; toZ: number }>;
 }
@@ -70,6 +73,12 @@ export type MorphRenderItem =
       opacity: number;
       rotation: number;
       draw?: PixelRect;
+    }
+  | {
+      kind: 'steady';
+      z: number;
+      layer: SceneLayer;
+      pose: AnimationPose;
     };
 
 export interface MorphFrame {
@@ -99,6 +108,14 @@ const lerpClip = (a: ResolvedClip, b: ResolvedClip, t: number): ResolvedClip => 
   ry: lerp(a.ry, b.ry, t),
   shape: t < 0.5 ? a.shape : b.shape,
 });
+const lerpPose = (a: AnimationPose, b: AnimationPose, t: number): AnimationPose => ({
+  x: lerp(a.x, b.x, t),
+  y: lerp(a.y, b.y, t),
+  scale: lerp(a.scale, b.scale, t),
+  opacity: lerp(a.opacity, b.opacity, t),
+  rotation: lerp(a.rotation, b.rotation, t),
+});
+const AT_REST = sampleAnimation(undefined, null);
 
 /** Broadcast-smooth cubic ease-in-out for non-disruptive source morphs. */
 export function easeInOutCubic(t: number): number {
@@ -132,6 +149,28 @@ export function sharedMorphSourceIds(fromScene: StudioScene | null | undefined, 
   return shared;
 }
 
+/** A layer as `pose` puts it on screen, ready to morph or fade from there. */
+function captureLayer(layer: SceneLayer, pose: AnimationPose, z: number, opacity: number): CapturedMorphLayer {
+  const base = layerPixelBox(layer);
+  const w = base.w * pose.scale;
+  const h = base.h * pose.scale;
+  const box: PixelRect = {
+    x: base.x + pose.x + (base.w - w) / 2,
+    y: base.y + pose.y + (base.h - h) / 2,
+    w,
+    h,
+  };
+  return {
+    layer,
+    sourceId: layer.kind === 'source' ? layer.sourceId : undefined,
+    z,
+    opacity,
+    box,
+    rotation: pose.rotation,
+    clip: resolveLayerClip(layer, box),
+  };
+}
+
 /** Captures the visible layers of a static or animating scene into morph-ready poses. */
 export function captureSceneSnapshot(scene: StudioScene | null, elapsedMs: number | null): MorphSnapshot {
   if (!scene) {
@@ -144,24 +183,7 @@ export function captureSceneSnapshot(scene: StudioScene | null, elapsedMs: numbe
     const pose = sampleAnimation(layer.animation, elapsedMs);
     const opacity = layer.opacity * pose.opacity;
     if (opacity <= 0.001) return;
-    const base = layerPixelBox(layer);
-    const w = base.w * pose.scale;
-    const h = base.h * pose.scale;
-    const box: PixelRect = {
-      x: base.x + pose.x + (base.w - w) / 2,
-      y: base.y + pose.y + (base.h - h) / 2,
-      w,
-      h,
-    };
-    layers.push({
-      layer,
-      sourceId: layer.kind === 'source' ? layer.sourceId : undefined,
-      z: (index + 0.5) / count,
-      opacity,
-      box,
-      rotation: pose.rotation,
-      clip: resolveLayerClip(layer, box),
-    });
+    layers.push(captureLayer(layer, pose, (index + 0.5) / count, opacity));
   });
   return {
     backgrounds: [{ color: scene.background, gradient: scene.backgroundGradient ?? null, alpha: 1 }],
@@ -183,24 +205,11 @@ export function captureActiveMorphSnapshot(morph: ProgramMorph, now: number, res
       const pose = sampleAnimation(item.layer.animation, elapsed);
       const opacity = item.layer.opacity * pose.opacity * item.alpha;
       if (opacity <= 0.01) continue;
-      const base = layerPixelBox(item.layer);
-      const w = base.w * pose.scale;
-      const h = base.h * pose.scale;
-      const box: PixelRect = {
-        x: base.x + pose.x + (base.w - w) / 2,
-        y: base.y + pose.y + (base.h - h) / 2,
-        w,
-        h,
-      };
-      layers.push({
-        layer: item.layer,
-        sourceId: item.layer.kind === 'source' ? item.layer.sourceId : undefined,
-        z: item.z,
-        opacity,
-        box,
-        rotation: pose.rotation,
-        clip: resolveLayerClip(item.layer, box),
-      });
+      layers.push(captureLayer(item.layer, pose, item.z, opacity));
+    } else if (item.kind === 'steady') {
+      const opacity = item.layer.opacity * item.pose.opacity;
+      if (opacity <= 0.01) continue;
+      layers.push(captureLayer(item.layer, item.pose, item.z, opacity));
     } else {
       if (item.opacity <= 0.01) continue;
       const sourceLayer = item.progress >= 0.5 ? item.to : item.from.layer;
@@ -216,10 +225,15 @@ export function captureActiveMorphSnapshot(morph: ProgramMorph, now: number, res
       });
     }
   }
+  // Layers of both scenes can share a depth. The next Fade must keep them in the order in which they were painted.
+  layers.forEach((layer, index) => {
+    if (index) layer.z = Math.max(layer.z, layers[index - 1].z + 1e-9);
+  });
   return { backgrounds: frame.backgrounds, layers };
 }
 
-/** Pairs outgoing captured layers with incoming scene layers by shared `sourceId` (1-to-1 in layer order). */
+/** Pairs outgoing captured layers with incoming scene layers (1-to-1 in layer order): sources by shared `sourceId`,
+ * text and colour layers by their look. */
 export function createProgramMorph(
   snapshot: MorphSnapshot,
   toScene: StudioScene | null,
@@ -232,33 +246,26 @@ export function createProgramMorph(
   if (!toScene || durationMs <= 0) return null;
   const incomingVisible = toScene.layers.filter(layer => layer.visible);
   const incomingCount = Math.max(1, incomingVisible.length);
-  const outgoingBySource = new Map<string, CapturedMorphLayer[]>();
-  for (const captured of snapshot.layers) {
-    if (!captured.sourceId) continue;
-    const list = outgoingBySource.get(captured.sourceId);
-    if (list) list.push(captured);
-    else outgoingBySource.set(captured.sourceId, [captured]);
+  const leaving: LeavingLayer[] = snapshot.layers.map(from => ({ from }));
+  const leavingByKey = new Map<string, LeavingLayer[]>();
+  for (const entry of leaving) {
+    const { layer, sourceId } = entry.from;
+    const key = layer.kind === 'source' ? sourceId : layerLook(layer);
+    if (!key) continue;
+    const list = leavingByKey.get(key);
+    if (list) list.push(entry);
+    else leavingByKey.set(key, [entry]);
   }
-  const matchedOutgoing = new Set<CapturedMorphLayer>();
-  const matched: MatchedMorphPair[] = [];
-  const incomingOnly: Array<{ layer: SceneLayer; toZ: number }> = [];
 
-  incomingVisible.forEach((layer, index) => {
+  const arriving = incomingVisible.map((to, index): ArrivingLayer => {
     const toZ = (index + 0.5) / incomingCount;
-    if (layer.kind === 'source' && layer.sourceId) {
-      const queue = outgoingBySource.get(layer.sourceId);
-      const from = queue?.shift();
-      if (from) {
-        matchedOutgoing.add(from);
-        matched.push({ from, to: layer, toZ });
-        return;
-      }
-    }
-    incomingOnly.push({ layer, toZ });
+    // Text or colour with an entrance in the next scene makes that entrance instead of standing still.
+    const key = to.kind === 'source' ? to.sourceId : to.animation?.enabled ? undefined : layerLook(to);
+    const partner = key ? leavingByKey.get(key)?.shift() : undefined;
+    return partner ? Object.assign(partner, { to, toZ }) : { to, toZ };
   });
 
-  if (!matched.length) return null;
-  const outgoingOnly = snapshot.layers.filter(layer => !matchedOutgoing.has(layer));
+  if (!arriving.some(({ from, to }) => from && to.kind === 'source')) return null;
   return {
     startedAt,
     durationMs,
@@ -267,9 +274,7 @@ export function createProgramMorph(
     fromPictures,
     fromSources,
     toScene,
-    matched,
-    outgoingOnly,
-    incomingOnly,
+    ...arrangeFadeLayers(leaving, arriving),
   };
 }
 
@@ -324,9 +329,12 @@ export function sampleMorphFrame(morph: ProgramMorph, now: number, resolveMediaS
       draw,
     });
   }
+  for (const { layer, z, start } of morph.steady) {
+    items.push({ kind: 'steady', z, layer, pose: start ? lerpPose(start, AT_REST, eased) : AT_REST });
+  }
 
-  // Stable sort by z-rank; break ties naturally (outgoing behind matched behind incoming).
-  const kindOrder = { outgoing: 0, matched: 1, incoming: 2 } as const;
+  // Stable sort by z-rank; break ties naturally (outgoing behind matched behind incoming behind steady).
+  const kindOrder = { outgoing: 0, matched: 1, incoming: 2, steady: 3 } as const;
   items.sort((a, b) => (a.z !== b.z ? a.z - b.z : kindOrder[a.kind] - kindOrder[b.kind]));
 
   return { progress, eased, backgrounds, items };

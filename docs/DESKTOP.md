@@ -252,10 +252,12 @@ When fading between scenes that share a source (matched by `sourceId`, such as a
 camera appearing full-screen in one scene and masked to a portrait frame in the
 next), **Fade** smoothly morphs the shared source's position, mask, framing,
 corner shape and opacity without double-exposure or audio interruption, while
-scene-only layers and backgrounds blend cleanly around it. Interrupting a morph
-mid-transition smoothly redirects from the current on-screen position. **Cut**
-always remains an immediate switch. Toggle **Morph shared sources on Fade** (on
-by default) in **Settings → Data & defaults → Studio transitions**.
+scene-only layers and backgrounds blend cleanly around it. A text or colour layer
+that looks the same in both scenes (same content, style, place and size) stays on
+screen at full strength; an entrance it has in the next scene still plays.
+Interrupting a morph mid-transition smoothly redirects from the current on-screen
+position. **Cut** always remains an immediate switch. Toggle **Morph shared sources
+on Fade** (on by default) in **Settings → Data & defaults → Studio transitions**.
 
 Run `npm run test:studio:morph-crop` for the isolated Crop & frame and live
 Program morph regression.
