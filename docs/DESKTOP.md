@@ -731,15 +731,19 @@ reset station content or change the workspace license.
 
 Use `node desktop/scripts/update-mac.mjs /absolute/path/to/Lumen.app` for future
 local updates. Quit Lumen first. The updater verifies signatures, stages an APFS
-clone, and retains the previous app for rollback. It never writes to Application
-Support, notes databases, media, recordings or training data.
+clone, and keeps the previous app in `desktop/backups` for rollback until the
+update is confirmed. It never writes to Application Support, notes databases,
+media, recordings or training data.
 
 Launch the installed app and check Studio and Notes. Once it works, run
-`node desktop/scripts/update-mac.mjs --confirm-working`. This retains exactly
-one recent working app backup and removes older timestamped app backups only.
-A pending update blocks another installation until confirmed, preventing backup
-accumulation. On a failed launch, restore the previous app; do not confirm it.
-Station-data snapshots are deliberately outside app-retention cleanup.
+`node desktop/scripts/update-mac.mjs --confirm-working`. This moves the previous
+app, and any older timestamped app backup, to the Trash. No app backup is kept
+after that; until the Trash is emptied, the old app can still be put back, and
+emptying it frees about 2 GB for each version. Confirming is refused while an old
+app from `desktop/backups` is open. A pending update blocks another installation
+until confirmed, preventing backup accumulation. On a failed launch, restore the
+previous app; do not confirm it. Station-data snapshots are deliberately outside
+app-retention cleanup.
 
 
 ### Test Scripture Follow reading

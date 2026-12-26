@@ -1,16 +1,16 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 const appName = /^Lumen-before-\d{4}-\d{2}-\d{2}T[\d.-]+Z\.app$/;
-export async function pruneAppBackups(directory, keep) {
-  if (!appName.test(keep)) throw Error('Invalid retained backup name.');
-  const retained = await fs.lstat(path.join(directory, keep));
-  if (!retained.isDirectory() || retained.isSymbolicLink()) throw Error('Retained backup must be a real app directory.');
-  const removed = [];
+// To the Trash, not deleted: until it is emptied, the old app can still be put back.
+const toTrash = app => execFileSync('/usr/bin/trash', [app]);
+export async function trashAppBackups(directory, move = toTrash) {
+  const trashed = [];
   for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
-    // Never traverse links or delete notes, station snapshots, media, archives,
+    // Never follow links or move notes, station snapshots, media, archives,
     // or arbitrary directories just because they happen to live here.
-    if (entry.name === keep || !appName.test(entry.name) || !entry.isDirectory() || entry.isSymbolicLink()) continue;
-    await fs.rm(path.join(directory, entry.name), { recursive: true }); removed.push(entry.name);
+    if (!appName.test(entry.name) || !entry.isDirectory() || entry.isSymbolicLink()) continue;
+    await move(path.join(directory, entry.name)); trashed.push(entry.name);
   }
-  return removed;
+  return trashed;
 }
