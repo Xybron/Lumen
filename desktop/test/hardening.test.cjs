@@ -32,8 +32,8 @@ test('Electron is pinned to one exact, patched version in both files', () => {
 test('checks that drive a packaged app use the inspectable copy', () => {
   for (const file of fs.readdirSync(path.join(desktop, 'scripts')).filter(name => name.endsWith('.mjs'))) {
     const source = read(`desktop/scripts/${file}`);
-    // These two only ever start the plain development Electron.
-    if (!source.includes('_electron.launch(') || ['check-electron-startup.mjs', 'check-output-continuity.mjs'].includes(file)) continue;
+    // These only ever start the plain development Electron.
+    if (!source.includes('_electron.launch(') || ['check-account-spaces.mjs', 'check-electron-startup.mjs', 'check-output-continuity.mjs'].includes(file)) continue;
     assert.match(source, /await inspectableApp\(/, file);
   }
 });

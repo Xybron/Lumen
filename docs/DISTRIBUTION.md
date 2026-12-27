@@ -125,6 +125,7 @@ set free_allowance_minutes = 1440,    -- Pro time for each Free workspace
 select * from public.lumen_usage_this_month order by estimated_usd desc;
 
 -- Give a church more Pro time (or reset it).
+-- See "One trial per mailbox and computer" below if that is not enough.
 update public.lumen_pro_time set used_seconds = 0, exhausted_at = null
 where workspace_id = '<reviewed-workspace-uuid>';
 -- If it also used all its Cloud listening starts, clear the old ones.
@@ -186,6 +187,38 @@ control and managed Free/Pro browser checks on disposable stations. After
 migrations, run `backend/test/license-plans-policy.sql`,
 `backend/test/cloud-listening-policy.sql` and `backend/test/cloud-authoring-policy.sql`
 in the project's SQL editor; each rolls back its synthetic accounts and data.
+
+### One trial per mailbox and computer
+
+Free Pro time counts on three clocks: the workspace, the owner's mailbox and the
+computer. A church has what is left on the fullest one, and an hour used counts
+on all of them. So a second account on a computer goes on with that computer's
+time, and an account that moves to a fresh computer keeps what it had left.
+Signing up, the core of Lumen and Pro are never limited by this. The sign-up
+screen says how much is left when it is less than the full allowance.
+
+- `lumen_trial_clocks` keeps the mailbox and computer clocks under one-way
+  hashes. They stay when an account is deleted.
+- Gmail addresses are one mailbox whatever their dots; `+tags` are ignored
+  everywhere.
+- The app hashes the hardware ID (macOS: platform UUID; Windows: the board's
+  UUID, or else MachineGuid). Without one, and with apps before this version,
+  only the mailbox and workspace count. A modified app can lie about it; the
+  monthly budget and the limits per church still hold.
+
+A real church on a second-hand or shared computer can be given time:
+
+```sql
+select public.lumen_give_pro_time('<workspace-uuid>', 24);  -- at least 24 hours
+```
+
+Deploy `20261227150000_lumen_trial_clocks.sql` before `lumen-distribution`. It
+works with or without `20261224210000_lumen_abuse_limits.sql`; if both are
+pending, apply the limits first. The limits replace three functions that the
+trial clocks change, so if they land second, only the workspace counts again.
+Mend that by running the `do $$` block under "The checks read one line of
+lumen_pro_time" in the trial clocks file once more. It refuses to run when
+there is nothing to mend.
 
 ## Manual approvals and transfers
 

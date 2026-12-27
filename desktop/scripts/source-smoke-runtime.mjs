@@ -16,8 +16,7 @@ async function latestModified(directory) {
 
 /** Reuse verified native resources without changing their originals. The source
  * shell loads desktop/app directly; only built application assets are overlaid. */
-export async function prepareSourceSmokeRuntime(root) {
-  const original = path.join(root, 'desktop/build/resources');
+export async function prepareSourceSmokeRuntime(root, original = path.join(root, 'desktop/build/resources')) {
   const digest = bytes => createHash('sha256').update(bytes).digest('hex');
   const sourceLock = await fs.readFile(path.join(root, 'backend/package-lock.json'));
   const bundledLock = await fs.readFile(path.join(original, 'lumen/backend/package-lock.json'));

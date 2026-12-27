@@ -56,6 +56,8 @@ interface SocketMeta {
   explicitSubs: boolean;
   alive: boolean;
   output: boolean;
+  /** A window for controlling Lumen, which shows a sign-in form while it has no user. */
+  operator: boolean;
   user: SessionUser | null;
 }
 
@@ -210,11 +212,13 @@ export function attachWebSocket(canProduce: () => boolean = () => true) {
   }
 
   wss.on('connection', (ws, request: IncomingMessage) => {
+    const surface = new URL(request.url || '/ws', 'http://localhost').searchParams.get('surface');
     const m: SocketMeta = {
       topics: new Set([GLOBAL]),
       explicitSubs: false,
       alive: true,
-      output: new URL(request.url || '/ws', 'http://localhost').searchParams.get('surface') === 'output',
+      output: surface === 'output',
+      operator: surface === 'operator',
       user: resolveUser(request),
     };
     meta.set(ws, m);
@@ -369,7 +373,7 @@ export function attachWebSocket(canProduce: () => boolean = () => true) {
   // Handle for the optional VPS bridge to integrate at the relay boundary.
   const handle: RelayHandle = {
     wss,
-    hasOutputs: () => [...wss.clients].some(client => client.readyState === WebSocket.OPEN && (!meta.get(client)?.user || meta.get(client)?.output)),
+    hasOutputs: () => [...wss.clients].some(client => client.readyState === WebSocket.OPEN && (meta.get(client)?.output || !meta.get(client)?.user && !meta.get(client)?.operator)),
     injectRemote,
     getChannelSnapshot(channel) { const message = stateByTopic.get(channel); return message?.payload && typeof message.payload === 'object' ? structuredClone(message.payload as Json) : null; },
     publishListeningChannel(channel,payload) { const msg={t:'state',channel,payload};injectRemote(msg);forwardLocal(msg); },

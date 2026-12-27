@@ -53,10 +53,20 @@ test('cloud rules on a real Postgres: every policy check, and an upgrade during 
       assert.ok(i < 100 && server.exitCode === null, 'Postgres did not start'); await new Promise(resolve => setTimeout(resolve, 100));
     }
     create('rules', chain);
-    for (const file of ['supabase/tests/abuse-limits.sql', ...['pro-time', 'cloud-listening', 'cloud-authoring', 'license-plans', 'concierge-upgrades', 'remote-links', 'identity'].map(name => `backend/test/${name}-policy.sql`), 'backend/test/operator-alerts.sql']) psql('rules', ['-f', path.join(root, file)]);
+    for (const file of ['supabase/tests/abuse-limits.sql', ...['pro-time', 'cloud-listening', 'cloud-authoring', 'license-plans', 'concierge-upgrades', 'remote-links', 'identity', 'trial-clocks'].map(name => `backend/test/${name}-policy.sql`), 'backend/test/operator-alerts.sql']) psql('rules', ['-f', path.join(root, file)]);
 
     // Upgrading while church A is live, after church B's counters were inflated.
     create('upgrade', chain.filter(name => name < limits));
+    // The trial clocks must also fit a project that does not have the limits yet.
+    create('without_limits', chain.filter(name => name !== limits));
+    psql('without_limits', ['-f', path.join(root, 'backend/test/trial-clocks-policy.sql')]);
+    // The limits put their own reading back when they come second (as on production, 27 December 2026).
+    // The block that docs/DISTRIBUTION.md names mends it.
+    psql('without_limits', ['-1', '-f', path.join(directory, limits)]);
+    const clocks = fs.readFileSync(path.join(directory, chain.find(name => name.endsWith('_lumen_trial_clocks.sql'))!), 'utf8');
+    const mend = clocks.slice(clocks.indexOf('do $$', clocks.indexOf('-- The checks read one line of lumen_pro_time')));
+    run('without_limits', mend.slice(0, mend.indexOf('end $$;') + 7));
+    psql('without_limits', ['-f', path.join(root, 'backend/test/trial-clocks-policy.sql')]);
     const a = '20000000-0000-4000-8000-00000000000a', b = '20000000-0000-4000-8000-00000000000b', proof = "repeat('a',64)";
     run('upgrade', `insert into auth.users values ('00000000-0000-4000-8000-00000000000a','a@example.test',now()),('00000000-0000-4000-8000-00000000000b','b@example.test',now());
       insert into lumen_workspaces(id,owner_id,name) select ('10000000-0000-4000-8000-00000000000'||x)::uuid,('00000000-0000-4000-8000-00000000000'||x)::uuid,'Church '||x from unnest(array['a','b']) x;

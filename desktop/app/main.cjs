@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const syncFs = require('node:fs');
 const path = require('node:path');
 const inspector = require('node:inspector');
+const { pathToFileURL } = require('node:url');
 const { spawn, spawnSync } = require('node:child_process');
 const { unsafeSwitches, isLocalUrl, isExternalUrl, isPreviewUrl, canGrantPermission, childEnvironment, runtimePaths, availablePort } = require('./runtime.cjs');
 const { registerVirtualDevices } = require('./virtual-devices.cjs');
@@ -15,6 +16,7 @@ const { validateSmokeDirectory } = require('./smoke-directory.cjs');
 const { createScreenPicker } = require('./screen-picker.cjs');
 const { createMacScreenSources } = require('./mac-screen-sources.cjs');
 const { createMediaAccess } = require('./media-access.cjs');
+const { FIRST, createSpaces, partitionOf, releaseActivation, validId } = require('./spaces.cjs');
 
 app.setName('Lumen');
 // Another program could start Lumen with switches that open Chromium's debugger,
@@ -48,7 +50,9 @@ let logFile;
 let virtualDevices;
 let displayOutputs;
 let productionTelemetry;
-const desktopSessionName = 'persist:lumen-desktop';
+// Set once in start(), before the first window: the open space's own storage.
+let desktopSessionName = partitionOf(FIRST);
+let spaces, currentSpace = FIRST, entry = null, distribution;
 const webPreferences = () => ({
   nodeIntegration: false, nodeIntegrationInWorker: false, contextIsolation: true,
   sandbox: true, webSecurity: true, allowRunningInsecureContent: false,
@@ -107,19 +111,23 @@ async function quit() {
       }
     }
     quitting = true;
-    // The station can take a few seconds to save and stop. Leave nothing on
-    // screen that looks usable meanwhile: controls would reach a station that
-    // is shutting down and fail.
-    for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.hide();
-    screenPicker?.close();
-    virtualDevices?.close();
-    displayOutputs?.close();
-    productionTelemetry?.close();
-    await stopBackend();
-    stopDisplaySleepProtection?.();
-    if (sleepBlocker !== undefined) powerSaveBlocker.stop(sleepBlocker);
-    app.quit();
+    await shutDown();
   } finally { quitRequested = false; }
+}
+
+async function shutDown() {
+  // The station can take a few seconds to save and stop. Leave nothing on
+  // screen that looks usable meanwhile: controls would reach a station that
+  // is shutting down and fail.
+  for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.hide();
+  screenPicker?.close();
+  virtualDevices?.close();
+  displayOutputs?.close();
+  productionTelemetry?.close();
+  await stopBackend();
+  stopDisplaySleepProtection?.();
+  if (sleepBlocker !== undefined) powerSaveBlocker.stop(sleepBlocker);
+  app.quit();
 }
 
 function attachWindow(window, { primary = false, preview = false } = {}) {
@@ -187,11 +195,64 @@ ipcMain.on('lumen:open-external', (event, url) => {
   if (trustedSender(event) && isExternalUrl(url) && !isLocalUrl(url, origin)) void shell.openExternal(url).catch(error => log(`[desktop] Cannot open link: ${error.message}\n`));
 });
 
+// Opening another account's space starts Lumen again on that account's folder, so
+// nothing of the one before stays in memory, in a window or on an output.
+async function reopenIn(id, mode) {
+  if (quitting || quitRequested) throw new Error('Lumen is closing.');
+  let blocked = 'Lumen could not check what is running. Please try again.';
+  try {
+    const response = await fetch(`${origin}/api/access/status`, { signal: AbortSignal.timeout(5000) });
+    if (response.ok) blocked = (await response.json()).releaseBlockedReason;
+  } catch { /* Never close a station whose state cannot be read. */ }
+  if (blocked) throw new Error(blocked);
+  await spaces.saveSettings({ space: id, entry: mode });
+  // Coming back asks for the password again.
+  const storage = session.fromPartition(desktopSessionName);
+  await storage.cookies.remove(origin, 'lumen_session').catch(() => {});
+  await storage.cookies.flushStore().catch(() => {});
+  log('[desktop] Opening another account on this computer.\n');
+  quitting = true;
+  relaunchAfterQuit = true;
+  app.relaunch();
+  // Let the page hear that it worked before its window goes.
+  setTimeout(() => void shutDown(), 50);
+}
+
+async function removeSpace(id) {
+  if (id === currentSpace) throw new Error('Open another account first, then remove this one.');
+  if (!await spaces.exists(id)) return;
+  const folder = spaces.directoryOf(id), { email } = await spaces.describe(id);
+  await releaseActivation(folder, distribution);
+  // To the Trash, never gone at once: these are someone's notes and recordings.
+  await shell.trashItem(folder);
+  await session.fromPartition(partitionOf(id)).clearStorageData().catch(() => {});
+  log(`[desktop] Moved ${email ? 'an account' : 'an unused space'} to the Trash.\n`);
+}
+
+ipcMain.handle('lumen:spaces', async (event, request) => {
+  if (!trustedSender(event) || !spaces || !request || typeof request !== 'object') return { error: 'Unavailable.' };
+  const { action, id } = request;
+  try {
+    if (action === 'list') return { current: currentSpace, entry, spaces: (await spaces.list()).filter(space => space.email || space.id === currentSpace) };
+    if (action === 'create') {
+      const target = await spaces.fresh();
+      if (target !== currentSpace) await reopenIn(target, request.mode === 'signup' ? 'signup' : 'signin');
+      return { reopening: target !== currentSpace };
+    }
+    if (!validId(id) || !await spaces.exists(id)) return { error: 'That account is no longer on this computer.' };
+    if (action === 'open') { if (id !== currentSpace) await reopenIn(id, 'signin'); return { reopening: id !== currentSpace }; }
+    if (action === 'size') return { bytes: await spaces.size(id) };
+    if (action === 'remove') { await removeSpace(id); return { removed: true }; }
+    return { error: 'Unavailable.' };
+  } catch (error) { return { error: error.message }; }
+});
+
 async function launchBackend(runtime, port, stationDirectory) {
   const bootstrap = app.isPackaged ? path.join(process.resourcesPath, 'backend.cjs') : path.join(__dirname, 'backend.cjs');
   const env = childEnvironment(process.env, {
     LUMEN_DESKTOP_RUNTIME_ROOT: runtime.root,
-    LUMEN_DISTRIBUTION: !app.isPackaged && smokeDirectory ? '0' : '1',
+    // Only checks from source can turn accounts on or off; the shipped app always has them.
+    LUMEN_DISTRIBUTION: !app.isPackaged && smokeDirectory && process.env.LUMEN_SMOKE_ACCOUNTS !== '1' ? '0' : '1',
     LUMEN_APP_VERSION: app.getVersion(),
     LUMEN_DATA_DIR: stationDirectory, LUMEN_CHROME_PATH: runtime.chromium,
     LUMEN_WHISPER_SERVER: runtime.whisper, LUMEN_DESKTOP_MODEL: runtime.model,
@@ -234,13 +295,16 @@ async function start() {
   if (!smokeDirectory && configuredStationDirectory && !path.isAbsolute(configuredStationDirectory)) {
     throw new Error('LUMEN_DATA_DIR must be an absolute folder path.');
   }
-  const stationDirectory = smokeDirectory ? path.join(smokeDirectory, 'station') : configuredStationDirectory || path.join(userDirectory, 'station');
+  // A folder chosen from outside holds one station and has no other accounts.
+  const available = smokeDirectory || !configuredStationDirectory ? createSpaces(smokeDirectory || userDirectory, userDirectory) : null;
+  if (available) { currentSpace = await available.current(); desktopSessionName = partitionOf(currentSpace); }
+  const stationDirectory = available ? available.directoryOf(currentSpace) : configuredStationDirectory;
   await fs.mkdir(userDirectory, { recursive: true });
   logFile = path.join(userDirectory, 'desktop.log');
   try { if ((await fs.stat(logFile)).size > 2 * 1024 * 1024) await fs.rename(logFile, logFile + '.previous'); } catch (error) { if (error.code !== 'ENOENT') console.error(error); }
-  const settingsFile = path.join(userDirectory, 'desktop.json');
-  let preferredPort = 43117;
-  try { const saved = JSON.parse(await fs.readFile(settingsFile, 'utf8')); if (Number.isInteger(saved.port) && saved.port > 1024 && saved.port <= 65535) preferredPort = saved.port; } catch {}
+  const settings = available ?? createSpaces(userDirectory), saved = await settings.settings();
+  const preferredPort = Number.isInteger(saved.port) && saved.port > 1024 && saved.port <= 65535 ? saved.port : 43117;
+  if (['signin', 'signup'].includes(saved.entry)) entry = saved.entry;
   let port;
   for (let attempt = 0; attempt < 3; attempt++) {
     port = await availablePort(attempt ? 0 : preferredPort);
@@ -248,7 +312,9 @@ async function start() {
     catch (error) { await stopBackend(); if (error.code !== 'EADDRINUSE' || attempt === 2) throw error; }
   }
   origin = `http://127.0.0.1:${port}`;
-  await fs.writeFile(settingsFile, JSON.stringify({ port }) + '\n');
+  await settings.saveSettings({ port, entry: undefined });
+  ({ distribution } = await import(pathToFileURL(path.join(runtime.root, 'lumen', 'shared', 'distribution.js')).href));
+  spaces = available;
   configurePermissions(session.fromPartition(desktopSessionName));
   displayOutputs = registerDisplayOutputs({ BrowserWindow, screen, ipcMain, origin, trustedSender, webPreferences, attachWindow });
   productionTelemetry = registerProductionTelemetry({ app, ipcMain, origin, trustedSender,

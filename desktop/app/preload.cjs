@@ -33,6 +33,15 @@ contextBridge.exposeInMainWorld('lumenMediaAccess', {
   openSettings: kind => ipcRenderer.invoke('lumen:media-access', { kind, action: 'open-settings' }),
 });
 
+// The accounts on this computer. Opening one closes Lumen and opens it again there.
+contextBridge.exposeInMainWorld('lumenSpaces', {
+  list: () => ipcRenderer.invoke('lumen:spaces', { action: 'list' }),
+  open: id => ipcRenderer.invoke('lumen:spaces', { action: 'open', id }),
+  create: mode => ipcRenderer.invoke('lumen:spaces', { action: 'create', mode }),
+  size: id => ipcRenderer.invoke('lumen:spaces', { action: 'size', id }),
+  remove: id => ipcRenderer.invoke('lumen:spaces', { action: 'remove', id }),
+});
+
 // Only trusted clicks open external links; programmatic navigation is denied.
 function externalClick(event) {
   if (!event.isTrusted || event.defaultPrevented || event.button > 1) return;

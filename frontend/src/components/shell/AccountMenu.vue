@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { onDeactivated, ref, useId, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ChevronDown, ChevronUp, ChevronRight, Settings2, CircleUserRound, KeyRound, LogOut } from 'lucide-vue-next';
+import { ChevronDown, ChevronUp, ChevronRight, Settings2, CircleUserRound, KeyRound, LogOut, UsersRound } from 'lucide-vue-next';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useAccessStore } from '@/stores/access';
 import { useIdentityStore } from '@/stores/identity';
 import { useConfirmation } from '@/composables/useConfirmation';
+import { useAccountSpaces } from '@/composables/useAccountSpaces';
 import { navigateWorkspace } from '@/composables/useWorkspaceDock';
 import { formatProTime } from '@/lib/pro-time';
 import { phoneCount } from '@/lib/remote/words';
@@ -18,7 +19,8 @@ withDefaults(defineProps<{ placement?: 'dock' | 'header' }>(), { placement: 'doc
 const identity = useIdentityStore(), access = useAccessStore(), remote = useRemoteLinksStore(), church = useWorkspaceBrandStore();
 church.start();
 const route = useRoute(), router = useRouter(), menuOpen = ref(false);
-const descriptionId = useId();
+const descriptionId = useId(), spaces = useAccountSpaces();
+watch(menuOpen, open => { if (open) void spaces.load(); });
 const dismissMenu = () => { menuOpen.value = false; };
 watch(() => route.fullPath, dismissMenu);
 watch(() => identity.me?.id, dismissMenu);
@@ -28,17 +30,18 @@ async function openSettings(section: string) {
   await navigateWorkspace(() => router.push({ name: 'settings', query: { section } }));
 }
 
-async function signOut() {
+async function signOut(switching = false) {
   const userId = identity.me?.id;
   if (!userId || !await confirmAction({
-    title: 'Sign out?',
-    description: 'You will need to sign in again to control this station.',
-    confirmLabel: 'Sign out',
+    ...(switching ? { title: 'Switch account?', description: 'Lumen signs you out and shows the accounts on this computer.', confirmLabel: 'Switch account' }
+      : { title: 'Sign out?', description: 'You will need to sign in again to control this station.', confirmLabel: 'Sign out' }),
     ...(access.status?.managed ? { note: 'This computer stays activated. Your local content stays here.' } : {}),
     // Links outlive the sign-in on purpose: volunteers may still be using them.
     ...(remote.connected ? { warning: { title: `${phoneCount(remote.connected)} can still control Lumen.`, description: 'To stop that, turn their link off in Share remote first.' } } : {}),
   })) return;
-  if (identity.me?.id === userId) await navigateWorkspace(() => identity.logout());
+  if (identity.me?.id !== userId) return;
+  spaces.picking.value = switching;
+  await navigateWorkspace(() => identity.logout());
 }
 </script>
 
@@ -73,7 +76,10 @@ async function signOut() {
         <ChevronRight :size="12" class="account-menu-arrow" aria-hidden="true" />
       </DropdownMenuItem>
       <DropdownMenuSeparator class="account-menu-divider" />
-      <DropdownMenuItem class="account-menu-item account-menu-signout" aria-label="Sign out" :aria-describedby="access.status?.managed ? `${descriptionId}-signout` : undefined" text-value="Sign out" @select="signOut">
+      <DropdownMenuItem v-if="access.status?.managed && spaces.available.value" class="account-menu-item account-menu-signout" text-value="Switch account" @select="signOut(true)">
+        <UsersRound :size="16" aria-hidden="true" /><span>Switch account</span>
+      </DropdownMenuItem>
+      <DropdownMenuItem class="account-menu-item account-menu-signout" aria-label="Sign out" :aria-describedby="access.status?.managed ? `${descriptionId}-signout` : undefined" text-value="Sign out" @select="signOut()">
         <LogOut :size="16" aria-hidden="true" /><span>Sign out</span>
       </DropdownMenuItem>
       <p v-if="access.status?.managed" :id="`${descriptionId}-signout`" class="account-menu-hint">This computer stays activated.</p>

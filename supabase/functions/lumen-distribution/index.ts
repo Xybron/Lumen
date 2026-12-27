@@ -21,6 +21,14 @@ async function signed(payload: unknown) {
   catch (e) { signingKey = undefined; throw e; }
 }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const computerHash = /^[a-f0-9]{64}$/;
+// Free Pro time also counts on the computer. A license never waits for that:
+// if it fails, the next renewal names the computer again.
+async function linkComputer(body: any) {
+  if (typeof body.computer !== 'string' || !computerHash.test(body.computer)) return;
+  const { error } = await db.rpc('lumen_link_computer', { p_device: body.deviceId, p_hash: await hash(body.secret), p_computer: body.computer });
+  if (error) console.error('lumen-distribution: computer not linked', error.code ?? 'unknown');
+}
 function fail(message: string, status = 400): never { throw Object.assign(new Error(message), { status }); }
 async function grant(w: any, deviceId: string) {
   const now = Math.floor(Date.now() / 1000);
@@ -64,6 +72,13 @@ Deno.serve(async req => {
         if(comparison<0) fail('A required update is available. Download and install the latest Lumen to renew activation.',426);
       }
     }
+    if (action === 'computer') {
+      // Asked before signing up, so there is no account yet. The hash can't be guessed.
+      if (typeof body.computer !== 'string' || !computerHash.test(body.computer)) fail('Invalid computer.');
+      const { data, error } = await db.rpc('lumen_computer_time', { p_computer: body.computer });
+      if (error || !data) fail('Pro time is temporarily unavailable.', 503);
+      return new Response(JSON.stringify(data), { headers });
+    }
     if (action === 'release') {
       // Installation proof authorizes only this computer, even on an old version.
       if (!uuid.test(body.deviceId) || !/^[a-f0-9]{64}$/.test(body.secret)) fail('Invalid activation.', 401);
@@ -92,6 +107,7 @@ Deno.serve(async req => {
         const { error: reportError } = await db.rpc('lumen_report_usage', { p_device: body.deviceId, p_hash: await hash(body.secret), p_pro: usage.proSeconds, p_cloud: usage.cloudListenSeconds });
         if (reportError) console.error('lumen-distribution: usage report failed', reportError.code ?? 'unknown');
       }
+      await linkComputer(body);
       const { data: w, error: lookup } = await db.from('lumen_workspaces').select('*').eq('id', d.workspace_id).single();
       if (lookup) fail('Licensing is temporarily unavailable.', 503);
       const lease = await grant(w, body.deviceId);
@@ -125,6 +141,7 @@ Deno.serve(async req => {
       if (!uuid.test(body.deviceId) || !/^[a-f0-9]{64}$/.test(body.secret) || !clean(body.label,80)) fail('Invalid computer details.');
       const { data, error } = await db.rpc('lumen_activate', { p_owner: user.id, p_device: body.deviceId, p_hash: await hash(body.secret), p_label: clean(body.label,80) });
       if (error) fail(error.code === 'P0001' ? error.message : 'Activation is temporarily unavailable.', error.code === 'P0001' ? 409 : 503);
+      await linkComputer(body);
       return new Response(JSON.stringify({ lease: await grant(data, body.deviceId) }), { headers });
     }
     fail('Not found.', 404);

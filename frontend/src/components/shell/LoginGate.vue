@@ -2,16 +2,22 @@
 import FacetMark from '@/components/shell/FacetMark.vue';
 import WorkspaceBadge from '@/components/identity/WorkspaceBadge.vue';
 import { SkeletonIndicator } from '@/components/ui/skeleton';
-import { ref } from 'vue';
+import { onMounted, ref } from 'vue';
 import { ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-vue-next';
 import { useAccessStore } from '@/stores/access';
 import { useIdentityStore } from '@/stores/identity';
 import { Notice } from '@/components/ui/notice';
 import { ApiError } from '@/lib/api';
+import AccountPicker from '@/components/identity/AccountPicker.vue';
+import { useAccountSpaces } from '@/composables/useAccountSpaces';
 
 const identity = useIdentityStore(), access = useAccessStore();
 
-const username = ref('');
+const spaces = useAccountSpaces(), picking = ref(spaces.picking.value);
+spaces.picking.value = false;
+onMounted(() => void spaces.load());
+
+const username = ref(access.status?.managed ? access.status.account?.email ?? '' : '');
 const password = ref('');
 const error = ref('');
 const busy = ref(false);
@@ -36,7 +42,11 @@ async function submit() {
   <main class="lumen-login">
     <div class="login-layout">
       <div class="login-brand"><FacetMark /><span>lumen</span></div>
-      <form class="login-form" :aria-busy="busy" @submit.prevent="submit">
+      <section v-if="picking && spaces.available.value" class="login-form" aria-labelledby="login-accounts">
+        <div class="login-heading"><h1 id="login-accounts">Choose an account</h1><p>Lumen opens again in the one you choose.</p></div>
+        <AccountPicker @current="picking = false" />
+      </section>
+      <form v-else class="login-form" :aria-busy="busy" @submit.prevent="submit">
         <WorkspaceBadge class="login-workspace" />
         <div class="login-heading"><h1>Sign in to your station</h1><p>Your scenes, channels, and production tools.</p></div>
       <label class="login-field">
@@ -78,6 +88,7 @@ async function submit() {
       >
         {{ busy ? 'Signing in…' : 'Sign in' }}<SkeletonIndicator v-if="busy" /><ArrowRight v-else :size="15" />
       </button>
+      <button v-if="access.status?.managed && spaces.available.value" type="button" class="login-switch" :disabled="busy" @click="picking = true">Switch account</button>
       <details v-if="!access.status?.managed" class="login-setup"><summary>First time setting up Lumen?</summary><p>A new station starts with <code>admin</code> / <code>admin</code>. Change this password in Settings after signing in. Existing stations use your assigned account.</p></details>
       </form>
       <p class="login-note"><ShieldCheck :size="13" />Operator access · Public outputs stay separate</p>
@@ -105,6 +116,8 @@ async function submit() {
 .login-submit { display: flex; align-items: center; justify-content: center; gap: 10px; height: 40px; border-radius: var(--radius-control); color: #182013; background: var(--accent); font-size: 12px; font-weight: 600; transition: background-color 120ms; }
 .login-submit:hover:not(:disabled) { background: #e7ffa1; }
 .login-submit:disabled { opacity: .4; cursor: not-allowed; }
+.login-switch { align-self: center; color: var(--text-muted); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+.login-switch:hover { color: var(--text-primary); }
 .login-error { color: #efa6a0; font-size: 12px; line-height: 1.6; margin-top: -4px; }
 .login-setup { border-top: 1px solid var(--border-hair); padding-top: 16px; margin-top: 1px; font-size: 11px; color: var(--text-muted); }
 .login-setup summary { cursor: pointer; }

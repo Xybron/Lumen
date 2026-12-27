@@ -15,6 +15,7 @@ import type { StationWorkspace } from '../../shared/workspace.js';
 import { getDb } from './db.js';
 import { ProductionError } from './production-store.js';
 import { internetFetch } from './internet-fetch.js';
+import { computerId } from './computer-id.js';
 import type { RemoteReady } from '../../shared/remote-control.js';
 
 const credentials = z.object({ email: z.string().trim().email().max(254).transform(v => v.toLowerCase()), password: z.string().min(8).max(256) });
@@ -121,6 +122,7 @@ export class DistributionAccess {
         res.json(this.status(req));
       } catch { res.status(503).json({ error: 'Could not read activation. Restart Lumen.' }); }
     });
+    this.router.get('/access/trial', async (_req, res) => { res.json({ trial: await this.trial() }); });
     this.router.post('/access/:action', (req, res) => {
       const task = this.queue.then(() => this.action(req, res));
       this.queue = task.catch(() => {});
@@ -333,6 +335,29 @@ export class DistributionAccess {
     this.syncSoon(); // The server charged this job's Pro time.
     return {result:result.result,model:result.model};
   }
+  /** Names this computer for the free Pro time that counts on it, when it can be recognised. */
+  private async computer(): Promise<{ computer?: string }> { const computer = await computerId(); return computer ? { computer } : {}; }
+  /** What a new account would find here. Null when that isn't known, e.g. offline. */
+  private async trial(): Promise<{ allowanceSeconds: number; remainingSeconds: number } | null> {
+    const { computer } = await this.computer();
+    if (!this.managed || !computer) return null;
+    try { return z.object({ allowanceSeconds: z.number().nonnegative(), remainingSeconds: z.number().nonnegative() }).parse(await this.remote('computer', { computer })); }
+    catch { return null; }
+  }
+  /** The email is right, but its account is another one than this station's: the
+   * old one was deleted and signed up again. The confirmed address proves whose
+   * station it is, as long as the service no longer knows the old activation. */
+  private async adopt(ownerId: string) {
+    const blocked = this.releaseReason();
+    if (blocked) throw new AccessError(`${blocked} Then sign in again.`, 409);
+    try {
+      await this.remote('renew', { deviceId: this.state.deviceId, secret: this.state.secret, appVersion: this.version, platform: this.target.platform, arch: this.target.arch });
+      throw new AccessError('This computer belongs to another account.', 409);
+    } catch (e) { if (!(e instanceof AccessError) || ![401, 403].includes(e.status)) throw e; }
+    this.state = { ...this.state, ownerId, deviceId: randomUUID(), secret: randomBytes(32).toString('hex'), lease: undefined, releasePending: false, released: false, complete: false };
+    this.admitted = false; this.productionAdmitted = false; this.denied = false; this.issue = null;
+    await this.meter.reset(this.state.deviceId).catch(() => {});
+  }
   private async check() {
     await Promise.allSettled([this.checkRelease(), ...(this.state.releasePending ? [] : [this.renew()])]);
     if (this.grant()) { this.state.lastSeen = Math.max(this.state.lastSeen, Date.now()); await this.save(); }
@@ -351,7 +376,7 @@ export class DistributionAccess {
     if (!this.state.lease) return;
     try {
       const usage = this.meter.usage();
-      const { lease } = await this.remote('renew', { deviceId: this.state.deviceId, secret: this.state.secret, appVersion: this.version, platform: this.target.platform, arch: this.target.arch, usage });
+      const { lease } = await this.remote('renew', { deviceId: this.state.deviceId, secret: this.state.secret, appVersion: this.version, platform: this.target.platform, arch: this.target.arch, usage, ...await this.computer() });
       verifyLicense(lease, distribution.publicKey, { issuer: distribution.issuer, deviceId: this.state.deviceId, ownerId: this.state.ownerId! });
       await this.meter.reported(usage.proSeconds).catch(() => {});
       this.state.released = false; this.otherComputer = null;
@@ -399,7 +424,7 @@ export class DistributionAccess {
       if (this.attempts.length >= 6) throw new AccessError('Please wait a minute before trying again.', 429);
       this.attempts.push(Date.now());
       const { email } = credentials.pick({ email: true }).parse(req.body);
-      if (this.state.email && this.state.email !== email) throw new AccessError('Sign in with this workspace’s account. Contact Lumen to transfer ownership.', 409);
+      if (this.state.email && this.state.email !== email) throw new AccessError('This space belongs to another account. Choose “Use another account” to sign in with this one.', 409);
       if (action === 'recover') {
         this.clearRecovery(res);
         await this.remote('recover', { email }, undefined, true);
@@ -422,14 +447,14 @@ export class DistributionAccess {
           }
           if (!auth.access_token || !auth.user?.id || !auth.user.email_confirmed_at || auth.user.email?.toLowerCase() !== email)
             throw new AccessError('The email could not be verified. Request a new code and try again.', 401);
-          if (this.state.ownerId && this.state.ownerId !== auth.user.id) throw new AccessError('This computer belongs to another account.', 409);
           if (action === 'confirm-signup') return res.json({ ok: true });
           this.clearRecovery();
           recovery = this.recovery = { id: randomBytes(32).toString('hex'), email, ownerId: auth.user.id, accessToken: auth.access_token, expiresAt: Date.now() + RECOVERY_TTL_MS };
           this.recoveryTimer = setTimeout(() => this.clearRecovery(), RECOVERY_TTL_MS); this.recoveryTimer.unref();
           res.cookie(RECOVERY_COOKIE, recovery.id, { path: '/api/access', httpOnly: true, sameSite: 'strict', maxAge: RECOVERY_TTL_MS });
         }
-        if (this.state.ownerId && this.state.ownerId !== recovery.ownerId) { this.clearRecovery(res); throw new AccessError('This computer belongs to another account.', 409); }
+        // Another account under this address changes only its own password here.
+        // Signing in decides whether this station goes with it.
         if (password !== undefined) {
           try { await this.remote('user', { password }, recovery.accessToken, true, 'PUT'); }
           catch (e) {
@@ -463,7 +488,7 @@ export class DistributionAccess {
       }
       const auth = await this.remote('token?grant_type=password', { email, password }, undefined, true);
       if (!auth.user?.email_confirmed_at || !auth.access_token) throw new AccessError('Confirm your email before signing in.', 401);
-      if (this.state.ownerId && this.state.ownerId !== auth.user.id) throw new AccessError('This computer belongs to another account.', 409);
+      if (this.state.ownerId && this.state.ownerId !== auth.user.id) await this.adopt(auth.user.id);
       const { workspace, otherComputer } = await this.remote('workspace', { deviceId: this.state.deviceId }, auth.access_token);
       this.otherComputer = otherComputer || null;
       let local = getDb().prepare('SELECT id FROM users WHERE username = ?').get(email) as { id: string } | undefined;
@@ -508,7 +533,7 @@ export class DistributionAccess {
     if (action === 'activate') {
       const { workspace, otherComputer } = await this.remote('workspace', { deviceId: this.state.deviceId }, token); this.pendingWorkspace = workspace; this.otherComputer = otherComputer || null;
       if (!workspace || workspace.license_status !== 'approved') throw new AccessError('Your request is saved. Lumen will need to approve your workspace before you can activate this computer.', 409);
-      const { lease } = await this.remote('activate', { deviceId: this.state.deviceId, secret: this.state.secret, appVersion: this.version, platform: this.target.platform, arch: this.target.arch, label: os.hostname().slice(0,80) || 'Production computer' }, token);
+      const { lease } = await this.remote('activate', { deviceId: this.state.deviceId, secret: this.state.secret, appVersion: this.version, platform: this.target.platform, arch: this.target.arch, label: os.hostname().slice(0,80) || 'Production computer', ...await this.computer() }, token);
       const grant = verifyLicense(lease, distribution.publicKey, { issuer: distribution.issuer, deviceId: this.state.deviceId, ownerId: this.state.ownerId! });
       this.state.released = false; this.otherComputer = null;
       this.state.lease = lease; this.state.lastSeen = Date.now(); this.denied = false; this.issue = null;

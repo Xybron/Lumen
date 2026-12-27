@@ -146,6 +146,31 @@ library. A fresh install on another computer creates a fresh station. Make a
 `.lumen` export or copy the station folder while Lumen is closed before moving
 machines or removing local data.
 
+### Several accounts on one computer
+
+Each account has a space of its own: a station folder with its notes, scenes,
+media, recordings and settings, and its own browser storage. The first one stays
+in `station`, where it always was; the others are in `stations/<id>`. The open
+one is named in `desktop.json`. A folder set with `LUMEN_DATA_DIR` holds one
+station and offers no other accounts.
+
+**Account menu → Switch account** signs out and lists the accounts. Choosing one
+closes Lumen and opens it again in that space, and asks for its password. Stop
+streaming, recording, listening and the Studio engine and close projection
+windows first; Lumen refuses to switch otherwise. Only the open space runs, so
+schedules, phones and outputs of the others wait.
+
+The bin beside an account moves its folder to the Trash after a confirmation and
+frees its license, which needs internet. It asks for no password, like the folder
+itself. The open account can't be removed. An empty new space takes about 160 MB.
+
+If an account was deleted, choose **Create account → Create it again with the
+same email**. Once the address is confirmed and the service no longer knows the
+old activation, the station and everything in it belong to the new account.
+
+`node desktop/scripts/check-account-spaces.mjs` checks all of this in the real
+desktop shell, with a stand-in service and a disposable folder.
+
 Cloud listening is ready after signing in and activating an approved workspace.
 Open **Lumen Listen → Cloud**, choose the microphone or audio input and select
 **Start listening**. New Macs do not need a provider account, API key, terminal

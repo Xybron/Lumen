@@ -30,6 +30,13 @@ test('cue barrier echoes its nonce after caching and forwarding the preceding ch
   socket.on('message', bytes => { const message = JSON.parse(bytes.toString()); if (message.t === 'pong') pongs.push(message); });
   relay.onLocalMessage(message => { if (message.t === 'state') forwarded.push((message.payload as { itemId: string }).itemId); });
   await once(socket, 'open');
+  // A signed-out operator window is not a projection; anything else without a user may be one.
+  assert.equal(relay.hasOutputs!(), false);
+  for (const [query, output] of [['?surface=operator', false], ['', true], ['?surface=output', true]] as const) {
+    const guest = new Client(`ws://127.0.0.1:${address.port}/ws${query}`); await once(guest, 'open');
+    assert.equal(relay.hasOutputs!(), output, query || 'unnamed'); guest.terminate();
+    while (relay.wss.clients.size > 1) await new Promise(resolve => setTimeout(resolve, 5));
+  }
   const waitFor = async (count: number) => {
     const deadline = Date.now() + 2000;
     while (pongs.length < count && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));

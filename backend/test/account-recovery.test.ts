@@ -23,7 +23,7 @@ test('email confirmation and password recovery protect station ownership and ses
   const systemLookup = dns.lookup;
   dns.lookup = (async () => [{address:'192.0.2.1',family:4}]) as unknown as typeof dns.lookup; syncBuiltinESMExports();
   const owner = randomUUID(), email = 'operator@example.invalid';
-  let verifiedOwner = owner, verifiedEmail = email, invalidCode = false, failUpdate = false;
+  let verifiedOwner = owner, verifiedEmail = email, invalidCode = false, failUpdate = false, signedInOwner = owner, renewal = 403;
   const calls: Array<{endpoint:string; body:any; method:string|undefined; headers:any}> = [];
   globalThis.fetch = async (input, options) => {
     if (!String(input).startsWith(distribution.url)) return nativeFetch(input, options);
@@ -34,8 +34,10 @@ test('email confirmation and password recovery protect station ownership and ses
     if(endpoint==='recover'||endpoint==='resend') return json({});
     if(endpoint==='verify') return invalidCode ? json({msg:'Token has expired or is invalid'},403) : json({access_token:'verified-only-token',refresh_token:'never-return-this',user:{id:verifiedOwner,email:verifiedEmail,email_confirmed_at:new Date().toISOString()}});
     if(endpoint==='user') return failUpdate ? json({msg:'New password should be different from the old password.',error_code:'same_password'},422) : json({id:owner});
-    if(endpoint==='token?grant_type=password') return json({access_token:'signin-token',user:{id:owner,email,email_confirmed_at:new Date().toISOString()}});
+    if(endpoint==='token?grant_type=password') return json({access_token:'signin-token',user:{id:signedInOwner,email,email_confirmed_at:new Date().toISOString()}});
     if(endpoint==='workspace') return json({workspace:null});
+    if(endpoint==='signup') return json({});
+    if(endpoint==='renew') return json({error:'renewal'},renewal);
     throw Error('Unexpected remote endpoint '+endpoint);
   };
   const make = async () => {
@@ -100,10 +102,36 @@ test('email confirmation and password recovery protect station ownership and ses
         f.access.setStationGuards(()=> 'Output is live',()=>{});
         assert.equal((await f.post('reset-password',{email,token:'12345678',password:'new-password-123'})).status,409);
         assert.equal(calls.length,before);
+        // Another account under this address resets only its own password: the
+        // station, its sessions and its offline password stay as they are.
+        const activation=await fs.readFile(path.join(f.directory,'activation.json'),'utf8');
         f.access.setStationGuards(()=>null,()=>{});verifiedOwner=randomUUID();
-        assert.equal((await f.post('reset-password',{email,token:'12345678',password:'new-password-123'})).status,409);
-        assert.equal(calls.at(-1)?.endpoint,'verify');
+        assert.equal((await f.post('reset-password',{email,token:'12345678',password:'new-password-123'})).status,200);
+        assert.equal(await fs.readFile(path.join(f.directory,'activation.json'),'utf8'),activation);
+        assert(login(email,'old-password-123'));assert.equal(login(email,'new-password-123'),null);
       } finally {verifiedOwner=owner;await f.close();}
+    });
+    await t.test('an account that was deleted and signed up again gets its station back',async()=>{
+      const f=await make(),now=Date.now;try {
+        const read=async()=>JSON.parse(await fs.readFile(path.join(f.directory,'activation.json'),'utf8'));
+        assert.equal((await f.post('signin',{email,password:'old-password-123'})).status,200);
+        const before=await read();signedInOwner=randomUUID();
+        // While the service still knows the old activation, it is someone else's.
+        renewal=200;assert.equal((await f.post('signin',{email,password:'new-password-123'})).status,409);
+        // Not knowing is not a no: offline and server trouble change nothing.
+        renewal=503;assert.equal((await f.post('signin',{email,password:'new-password-123'})).status,503);
+        renewal=403;f.access.setStationGuards(()=>'Output is live.',()=>{});
+        assert.equal((await f.post('signin',{email,password:'new-password-123'})).status,409);
+        f.access.setStationGuards(()=>null,()=>{});assert.deepEqual(await read(),before);
+        Date.now=()=>now()+61000; // Six attempts a minute.
+        assert.equal((await f.post('signup',{email,password:'new-password-123'})).status,200);
+        assert.equal((await f.post('confirm-signup',{email,token:'12345678'})).status,200);
+        assert.equal((await f.post('signin',{email,password:'new-password-123'})).status,200);
+        const after=await read();
+        assert.equal(after.ownerId,signedInOwner);assert.equal(after.localUserId,before.localUserId,'notes and clips keep their author');
+        assert.notEqual(after.deviceId,before.deviceId);assert.notEqual(after.secret,before.secret);assert.equal(after.lease,undefined);
+        assert.equal(f.access.admitted,false);assert(login(email,'new-password-123'));
+      } finally {Date.now=now;signedInOwner=owner;renewal=403;await f.close();}
     });
     await t.test('a rejected password can be corrected without consuming the email code again',async()=>{
       const f=await make();try {

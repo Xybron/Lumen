@@ -77,7 +77,7 @@ const broadcastSurface = computed(() => identity.ready && identity.isAuthenticat
 </script>
 
 <template>
-  <WelcomeFlow v-if="accessBlocked" />
+  <template v-if="accessBlocked"><WelcomeFlow /><ConfirmationDialog /></template>
   <div v-else class="application-surface" :class="{ 'operator-surface':operatorSurface }" :style="{ '--update-banner-height': updateHeight + 'px' }">
   <UpdateBanner v-if="operatorSurface && identity.isAuthenticated" @height="updateHeight=$event"/>
   <div class="application-workspace">
