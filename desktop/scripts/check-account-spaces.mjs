@@ -1,7 +1,9 @@
-// Two accounts on one computer, in the real desktop shell from source: sign up,
-// switch, come back, remove. A stand-in licensing service on this computer and a
+// Two accounts on one computer, in the real desktop shell: sign up, switch, come
+// back, remove. A stand-in licensing service on this computer and a
 // disposable folder; it never opens the operator's station or the real service.
 // Usage: npm run build && node desktop/scripts/check-account-spaces.mjs [screenshot folder]
+// LUMEN_SMOKE_APP names a built Lumen.app to check instead of the source. A
+// temporary copy of it runs, because the stand-in service has to be named inside.
 // LUMEN_SMOKE_RESOURCES names another copy of the native resources, for example
 // the installed app's Contents/Resources. It is only read.
 import assert from 'node:assert/strict';
@@ -12,12 +14,15 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { inspectableApp } from './inspectable-app.mjs';
 import { prepareSourceSmokeRuntime } from './source-smoke-runtime.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const require = createRequire(path.join(root, 'backend/package.json'));
 const { _electron } = require('playwright-core');
-const electronPath = createRequire(path.join(root, 'desktop/package.json'))('electron');
+const packaged = process.env.LUMEN_SMOKE_APP && await inspectableApp(path.join(process.env.LUMEN_SMOKE_APP, 'Contents/MacOS/Lumen'));
+if (packaged) assert.notEqual(path.resolve(packaged, '../../..'), path.resolve(process.env.LUMEN_SMOKE_APP), 'Only a copy may be changed');
+const electronPath = packaged || createRequire(path.join(root, 'desktop/package.json'))('electron');
 const pictures = process.argv[2];
 
 // The service: accounts, one license each, and the trial clock of a computer.
@@ -48,17 +53,21 @@ const service = http.createServer(async (req, res) => {
 await new Promise(resolve => service.listen(0, '127.0.0.1', resolve));
 
 const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'lumen-desktop-smoke-')));
-const { resources } = await prepareSourceSmokeRuntime(root, process.env.LUMEN_SMOKE_RESOURCES);
+const { resources } = packaged ? { resources: path.resolve(packaged, '../../Resources') } : await prepareSourceSmokeRuntime(root, process.env.LUMEN_SMOKE_RESOURCES);
 const configuration = path.join(resources, 'lumen/shared/distribution.js');
 let text = await fs.readFile(configuration, 'utf8');
 text = text.replace(/"url": "[^"]+"/, `"url": "http://127.0.0.1:${service.address().port}"`).replace(/"publicKey": "[^"]+"/, `"publicKey": ${JSON.stringify(publicKey.export({ type: 'spki', format: 'pem' }))}`);
 await fs.writeFile(configuration, text);
+// Whatever happens, this copy's station can only open the disposable folder.
+if (packaged) { const bootstrap = path.join(resources, 'backend.cjs'); await fs.writeFile(bootstrap, `'use strict';\nif (!(process.env.LUMEN_DATA_DIR ?? '').startsWith(${JSON.stringify(directory + path.sep)})) { console.error('This copy only opens its test folder.'); process.exit(1); }\n${await fs.readFile(bootstrap, 'utf8')}`); }
+if (packaged) execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', '--preserve-metadata=entitlements,flags', path.resolve(packaged, '../../..')], { stdio: 'ignore' });
 
 const env = { ...process.env, LUMEN_DESKTOP_SMOKE_DIR: directory, LUMEN_DESKTOP_RESOURCES: resources, LUMEN_SMOKE_ACCOUNTS: '1' };
 let application, page;
 const settings = async () => JSON.parse(await fs.readFile(path.join(directory, 'app/desktop.json'), 'utf8'));
 async function launch({ relaunch = false } = {}) {
-  application = await _electron.launch({ executablePath: electronPath, args: [path.join(root, 'desktop')], env, timeout: 60000 });
+  application = await _electron.launch({ executablePath: electronPath, args: [...(packaged ? [] : [path.join(root, 'desktop')]), '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'], env, timeout: 60000 });
+  assert.equal(await application.evaluate(({ app }) => app.isPackaged), Boolean(packaged));
   await application.evaluate(({ app, shell }, really) => { if (!really) app.relaunch = () => {}; globalThis.trashed = []; shell.trashItem = async folder => { globalThis.trashed.push(folder); await process.getBuiltinModule('node:fs/promises').rename(folder, `${folder}-trashed`); }; }, relaunch);
   page = await application.firstWindow(); page.setDefaultTimeout(20000);
 }
@@ -138,7 +147,7 @@ finally {
   await application?.close().catch(() => {});
   // Only processes of this run name its folder or its copied runtime.
   if (process.platform !== 'win32') for (let round = 0; round < 2; round++) {
-    const own = execFileSync('ps', ['-axEo', 'pid=,command='], { encoding: 'utf8', maxBuffer: 64e6 }).split('\n').filter(line => line.includes(directory) || line.includes(resources)).map(line => Number(line.trim().split(' ')[0])).filter(pid => pid && pid !== process.pid);
+    const own = execFileSync('ps', ['-axEo', 'pid=,command='], { encoding: 'utf8', maxBuffer: 64e6 }).split('\n').filter(line => line.includes(directory) || line.includes(path.dirname(resources))).map(line => Number(line.trim().split(' ')[0])).filter(pid => pid && pid !== process.pid);
     for (const pid of own) try { process.kill(pid, 'SIGTERM'); } catch { /* Gone. */ }
     await new Promise(resolve => setTimeout(resolve, 1500));
   }

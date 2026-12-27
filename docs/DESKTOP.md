@@ -169,7 +169,8 @@ same email**. Once the address is confirmed and the service no longer knows the
 old activation, the station and everything in it belong to the new account.
 
 `node desktop/scripts/check-account-spaces.mjs` checks all of this in the real
-desktop shell, with a stand-in service and a disposable folder.
+desktop shell, with a stand-in service and a disposable folder. Set
+`LUMEN_SMOKE_APP=/absolute/path/to/Lumen.app` to check a built Mac app instead.
 
 Cloud listening is ready after signing in and activating an approved workspace.
 Open **Lumen Listen → Cloud**, choose the microphone or audio input and select
