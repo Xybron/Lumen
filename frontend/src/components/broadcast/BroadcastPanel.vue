@@ -5,14 +5,19 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { Aperture, ArrowLeft, ArrowUpRight, Check, ChevronDown, CircleAlert, CircleCheck, CircleDot, CircleOff, Facebook, Film, Instagram, Radio, RefreshCw, Settings2, ShieldCheck, Square, Volume2, VolumeX, X, Youtube } from 'lucide-vue-next';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import StudioMonitor from '@/components/studio/StudioMonitor.vue';
+import SegmentedMeter from '@/components/audio/SegmentedMeter.vue';
+import ProgramSoundNotice from '@/components/audio/ProgramSoundNotice.vue';
+import { useProgramSound } from '@/composables/useProgramSound';
+import { audioMeterPercent } from '@/lib/studio/audio-meter';
 import { useBroadcastStore } from '@/stores/broadcast';
 import { useIdentityStore } from '@/stores/identity';
+import { useStudioStore } from '@/stores/studio';
 import type { BroadcastDestinationId, BroadcastProfile, BroadcastSinkState } from '../../../../shared/broadcast';
 import { PROGRAM_MONITOR_OUTPUT_ID } from '../../../../shared/program-monitor.js';
 import '@/styles/broadcast.css';
 import { Notice } from '@/components/ui/notice';
 
-const broadcast = useBroadcastStore(), identity = useIdentityStore();
+const broadcast = useBroadcastStore(), identity = useIdentityStore(), studio = useStudioStore();
 const phase = ref<'main' | 'start' | 'stop'>('main');
 const recordWithStream = ref(false), stopRecording = ref(false), title = ref(''), saved = ref(false), readinessExpanded = ref(false);
 const panelBody = ref<HTMLElement | null>(null), stepHeading = ref<HTMLElement | null>(null);
@@ -51,7 +56,7 @@ function hydrate() {
 const dirty = computed(() => !!formBaseline.value && (formState() !== formBaseline.value || socialIds.some(id => !!form[id].streamKey || form[id].clearKey)));
 watch(() => broadcast.open, open => {
   phase.value = 'main'; saved.value = false; readinessExpanded.value = false; expandedDestination.value = null;
-  if (open) { recordWithStream.value = false; title.value = ''; stopRecording.value = false; hydrate(); void broadcast.refresh(); }
+  if (open) { recordWithStream.value = false; title.value = ''; stopRecording.value = false; hydrate(); void broadcast.refresh(); void studio.ensureLoaded(); }
   else { clearSecrets(); previewReady.value = false; }
 });
 // Polling updates runtime state, never an unfinished destination or key edit.
@@ -91,6 +96,9 @@ const detailChecks = computed(() => preflight.value?.checks.filter(check => chec
 const passedCount = computed(() => preflight.value?.checks.filter(check => check.ok).length ?? 0);
 const readinessLabel = computed(() => broadcast.active ? 'Stream needs attention' : dirty.value ? 'Setup has unsaved changes' : !enabledCount.value ? 'Choose a destination' : preflight.value?.ready ? attentionChecks.value.length ? 'Ready, with a reminder' : 'Ready to go live' : 'Setup needs attention');
 watch(() => production.value?.engineState, () => { previewReady.value = false; });
+const sound = reactive(useProgramSound(computed(() => broadcast.open && phase.value === 'start')));
+// The station's own checks already say that Main audio is muted or disconnected.
+const soundReported = computed(() => attentionChecks.value.some(check => ['audio', 'main-connection'].includes(check.id)));
 async function saveSettings() {
   if (settingsDisabled.value || !dirty.value) return;
   const success = await broadcast.save({ profile: form.profile, destinations: socialIds.map(id => ({ id, enabled: form[id].enabled, ...(id === 'instagram' ? { streamUrl: form.instagram.streamUrl.trim() } : {}), ...(!form[id].clearKey && form[id].streamKey.trim() ? { streamKey: form[id].streamKey.trim() } : {}), ...(form[id].clearKey ? { clearKey: true } : {}) })) });
@@ -146,7 +154,7 @@ function shortcuts(event: KeyboardEvent) { if (event.key === 'Enter' && (event.c
                 </template>
                 <div v-else class="broadcast-monitor-empty"><EmptyStateIcon v-if="!production?.programName" subject="output" /><Aperture v-else :size="30" :stroke-width="1.2" /><strong>{{ production?.programName || 'No scene on Program' }}</strong><span>{{ production?.programName ? 'The engine starts when you go live.' : 'Send a presentation to Program, or choose a scene in Studio first.' }}</span></div>
               </div>
-              <dl class="broadcast-program"><div><dt><Film :size="14" />Picture</dt><dd>{{ production?.programName || 'No Program selected' }}</dd></div><div><dt><Volume2 :size="14" />Main audio</dt><dd>{{ production?.mainAudioName || 'Existing Program mix' }}<em v-if="production?.masterMuted">Muted</em></dd></div></dl>
+              <dl class="broadcast-program"><div><dt><Film :size="14" />Picture</dt><dd>{{ production?.programName || 'No Program selected' }}</dd></div><div><dt><Volume2 :size="14" />Main audio</dt><dd>{{ sound.name }}<em v-if="production?.masterMuted">Muted</em></dd></div></dl>
               <section class="broadcast-quality" aria-label="Stream setup">
                 <label class="broadcast-field"><span>Stream quality</span><select v-model="form.profile" aria-label="Stream quality" :disabled="settingsDisabled"><option value="720p">720p · 30 fps</option><option value="1080p">1080p · 30 fps</option></select></label>
               </section>
@@ -195,7 +203,8 @@ function shortcuts(event: KeyboardEvent) { if (event.key === 'Enter' && (event.c
               <div><h2 ref="stepHeading" tabindex="-1">Ready to go live?</h2><p>{{ recordingRunning ? 'Send your Program and keep your current recording.' : willStartRecording ? 'Send your Program and keep a local recording.' : 'Send your Program without starting a local recording.' }}</p></div>
             </div>
             <div class="broadcast-review-content">
-              <dl class="broadcast-review-facts"><div><dt>Send to</dt><dd>{{ enabledNames || 'No destination selected' }}</dd></div><div><dt>Picture &amp; audio</dt><dd>{{ production?.programName || 'No Program selected' }}<small>{{ production?.mainAudioName || 'Main audio' }}</small></dd></div><div><dt>Quality</dt><dd>{{ config.profile }} · 30 fps</dd></div></dl>
+              <dl class="broadcast-review-facts"><div><dt>Send to</dt><dd>{{ enabledNames || 'No destination selected' }}</dd></div><div><dt>Picture &amp; audio</dt><dd>{{ production?.programName || 'No Program selected' }}<small>{{ sound.name }}</small><SegmentedMeter v-if="sound.level !== null && !production?.masterMuted" :percent="audioMeterPercent(sound.level)" label="Audio level" /></dd></div><div><dt>Quality</dt><dd>{{ config.profile }} · 30 fps</dd></div></dl>
+              <ProgramSoundNotice v-if="!soundReported" :sound="sound" :disabled="!!broadcast.busy" />
               <div class="broadcast-record-summary" :class="{ 'is-recording': recordingEmphasis }" role="status">
                 <CircleDot v-if="recordingEmphasis" :size="21" aria-hidden="true" /><CircleOff v-else :size="21" aria-hidden="true" />
                 <div><h3>{{ recordingSummary }}</h3><p>{{ recordingDescription }}</p></div>

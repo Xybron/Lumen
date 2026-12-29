@@ -9,7 +9,7 @@ import { PROGRAM_MONITOR_OUTPUT_ID } from '../../shared/program-monitor.js';
 
 interface Peer {
   id: string; ws: WebSocket; engine: boolean; operator: boolean; signedIn: boolean;
-  watching: Map<string, boolean>; publishing: Set<string>; alive: boolean;
+  watching: Map<string, boolean>; publishing: Set<string>; microphones: Map<string, string>; alive: boolean;
   outputScope?: string;
   outputAudioEnabled?: boolean;
   monitorOnly?: boolean;
@@ -101,6 +101,15 @@ export class ProductionHub {
       peer.ws.send(encoded);
     }
   }
+  /** Which device each input of the other Studio windows really hears. The names
+   * describe someone's own hardware, so only operators receive them. */
+  private sendMicrophones(peers: Iterable<Peer> = this.peers.values()) {
+    for (const peer of peers) {
+      if (!peer.operator || peer.engine || peer.outputScope) continue;
+      const others = [...this.peers.values()].filter(item => item !== peer).flatMap(item => [...item.microphones]);
+      this.send(peer, { t: 'microphones', microphones: Object.fromEntries(others) });
+    }
+  }
   /** An already capability-authenticated gateway viewer. Never infer operator
    * authority from cookies/headers on the separate viewer listener. */
   attachOutputViewer(ws: WebSocket, outputId: string) {
@@ -116,7 +125,7 @@ export class ProductionHub {
     let signedIn = false;
     try { if (!outputScope) { const user = userFromCookieHeader(req.headers.cookie); signedIn = !!user; operator = !!user && userCan(user, '*', 'author'); } } catch { /* anonymous output */ }
     const peer: Peer = { id: randomUUID(), ws, engine: !outputScope && this.isEngine(req), operator, signedIn,
-      watching: new Map(outputScope ? [[outputScope, false]] : []), publishing: new Set(), alive: true, ...(outputScope ? { outputScope } : {}), ...(signedIn ? { cookie: req.headers.cookie } : {}), address: visitorAddress(req) };
+      watching: new Map(outputScope ? [[outputScope, false]] : []), publishing: new Set(), microphones: new Map(), alive: true, ...(outputScope ? { outputScope } : {}), ...(signedIn ? { cookie: req.headers.cookie } : {}), address: visitorAddress(req) };
     if (peer.engine && this.engine) { ws.close(1008, 'Renderer already connected'); return; }
     if (!peer.engine && !outputScope && !signedIn) {
       const screens = [...this.peers.values()].filter(item => !item.engine && !item.outputScope && !item.signedIn && (item.address === null) === (peer.address === null));
@@ -124,6 +133,7 @@ export class ProductionHub {
     }
     this.peers.set(peer.id, peer);
     this.send(peer, { t: 'connected', peerId: peer.id, state: this.state(), status: this.status() });
+    if ([...this.peers.values()].some(item => item.microphones.size)) this.sendMicrophones([peer]);
     if (peer.engine) {
       this.engine = peer;
       for (const p of this.peers.values()) {
@@ -176,6 +186,12 @@ export class ProductionHub {
           if (this.engine) this.send(peer, { t: 'publish-ready', peerId: this.engine.id, sourceId: m.sourceId, key: `in:${m.sourceId}` });
         } else if (m.t === 'unpublish' && typeof m.sourceId === 'string') {
           if (peer.publishing.delete(m.sourceId)) this.engineSend({ t: 'unpublish', peerId: peer.id, key: `in:${m.sourceId}`, sourceId: m.sourceId });
+          if (peer.microphones.delete(m.sourceId)) this.sendMicrophones();
+        } else if (m.t === 'microphone' && typeof m.microphone === 'string' && peer.publishing.has(m.sourceId)) {
+          const name = m.microphone.trim().slice(0, 120);
+          if (name === (peer.microphones.get(m.sourceId) ?? '')) return;
+          if (name) peer.microphones.set(m.sourceId, name); else peer.microphones.delete(m.sourceId);
+          this.sendMicrophones();
         } else if (m.t === 'signal' && typeof m.peerId === 'string' && typeof m.key === 'string') {
           const target = this.peers.get(m.peerId);
           if (!target || peer.engine === target.engine) return;
@@ -190,6 +206,7 @@ export class ProductionHub {
       this.peers.delete(peer.id);
       if (peer.engine) { this.engine = null; this.onEngineGone(); }
       else this.engineSend({ t: 'peer-left', peerId: peer.id });
+      if (peer.microphones.size) this.sendMicrophones();
     });
     if (outputScope) this.engineSend({ t: 'watch', peerId: peer.id, outputId: outputScope, key: `out:${outputScope}` });
   }

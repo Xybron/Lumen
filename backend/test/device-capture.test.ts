@@ -29,6 +29,53 @@ test('an HDMI card can negotiate a fixed 720p25 mode while retaining exact video
   assert.equal(video.stops + audio.stops, 0);
 });
 
+/** Chrome's list and capture: "default" stands for one of the named microphones. */
+function namedDevices(t: TestContext, options: { permitted: boolean; busy?: boolean }) {
+  const microphones = [{ id: 'mac-mic', label: 'MacBook Pro Microphone (Built-in)' }, { id: 'mixer', label: 'Mixer Stereo (19f7:0082)' }];
+  const calls: MediaStreamConstraints[] = [], opened: Array<{ deviceId: string; stops: number }> = [];
+  let permitted = options.permitted;
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const entry = (deviceId: string, label: string, groupId: string) => ({ kind: 'audioinput', deviceId: permitted ? deviceId : '', label: permitted ? label : '', groupId: permitted ? groupId : '' });
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: {
+    enumerateDevices: async () => [entry('default', `Default - ${microphones[0].label}`, 'mac-mic'), ...microphones.map(item => entry(item.id, item.label, item.id))],
+    getUserMedia: async (constraints: MediaStreamConstraints) => {
+      calls.push(constraints); permitted = true;
+      const deviceId = ((constraints.audio as MediaTrackConstraints).deviceId as { exact?: string } | undefined)?.exact ?? 'default';
+      if (options.busy && deviceId !== 'default') throw new DOMException('Busy', 'NotReadableError');
+      const sound = { kind: 'audio', readyState: 'live', deviceId, stops: 0, stop() { this.stops++; this.readyState = 'ended'; }, getSettings: () => ({ deviceId }) };
+      opened.push(sound);
+      const tracks = [...(constraints.video ? [track('video')] : []), sound] as any[];
+      return { getTracks: () => tracks, getVideoTracks: () => tracks.filter(item => item.kind === 'video'), getAudioTracks: () => tracks.filter(item => item.kind === 'audio'),
+        addTrack: (item: unknown) => { tracks.push(item); }, removeTrack: (item: unknown) => { tracks.splice(tracks.indexOf(item), 1); } } as unknown as MediaStream;
+    },
+  } } });
+  t.after(() => { if (original) Object.defineProperty(globalThis, 'navigator', original); else delete (globalThis as any).navigator; });
+  return { calls, opened };
+}
+const soundOf = (feed: MediaStream) => feed.getAudioTracks().map(item => item.getSettings().deviceId);
+
+test('an unnamed or "Default" sound opens the microphone behind it, so later sound settings cannot swap it', async t => {
+  const { calls, opened } = namedDevices(t, { permitted: true });
+  for (const audioDeviceId of [undefined, '', 'default']) assert.deepEqual(soundOf(await openDeviceCapture('microphone', { audioDeviceId })), ['mac-mic']);
+  assert.deepEqual(soundOf(await openDeviceCapture('camera', { includeAudio: true })), ['mac-mic']);
+  assert.ok(calls.every(call => ((call.audio as MediaTrackConstraints).deviceId as any).exact === 'mac-mic'));
+  assert.equal(calls.length, 4, 'Each input is opened once'); assert.ok(opened.every(item => item.stops === 0));
+  assert.deepEqual(soundOf(await openDeviceCapture('microphone', { audioDeviceId: 'mixer' })), ['mixer'], 'A chosen device is untouched');
+});
+
+test('before access is allowed the first sound is replaced by the named device, and released', async t => {
+  const { calls, opened } = namedDevices(t, { permitted: false });
+  const feed = await openDeviceCapture('camera', { includeAudio: true });
+  assert.deepEqual(soundOf(feed), ['mac-mic']); assert.equal(feed.getVideoTracks().length, 1, 'The picture stays');
+  assert.equal(calls.length, 2); assert.equal((calls[0].audio as MediaTrackConstraints).deviceId, undefined);
+  assert.deepEqual(opened.map(item => [item.deviceId, item.stops]), [['default', 1], ['mac-mic', 0]]);
+});
+
+test('a microphone that cannot be opened a second time keeps its first, working sound', async t => {
+  const { opened } = namedDevices(t, { permitted: false, busy: true });
+  assert.deepEqual(soundOf(await openDeviceCapture('microphone')), ['default']); assert.equal(opened[0].stops, 0);
+});
+
 test('video-only capture does not require microphone access or invent a sound track', async t => {
   const video = track('video'), feed = stream(video);
   devices(t, async constraints => { assert.equal(constraints.audio, false); return feed; });

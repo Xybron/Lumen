@@ -204,7 +204,7 @@ try {
   await page.evaluate(() => window.__captureDevices.addCard());
   await until(() => dialog().getByRole('button', { name: 'Add to Studio', exact: true }).isEnabled(), 'reinserted selected card is usable');
   await dialog().getByLabel('Include audio', { exact: true }).check();
-  await audio().selectOption('hdmi-audio');
+  await until(async () => await audio().inputValue() === 'hdmi-audio', 'Include audio selects the sound of the same card');
   await previewReady();
   await until(() => dialog().getByRole('button', { name: 'Add to Studio', exact: true }).isEnabled(), 'selected video and audio ready');
   assert.equal(await dialog().locator('details').getAttribute('open'), null, 'Connection guidance stays collapsed');
@@ -216,7 +216,7 @@ try {
   assert.ok((await trace()).calls.some(call => call.audio?.deviceId?.exact === 'hdmi-audio'));
   assert.equal(camera.audio.muted, true); assert.deepEqual((await get()).program, initial.program, 'Adding the camera changes only Preview');
   checks.push('Already-connected and generic USB Video/USB2.0 Camera inputs are found; busy-default discovery, missed-event polling, focus rescan, hot plug and visible input counts');
-  checks.push('Permission-gated names, disconnected selection, exact HDMI video/audio selection and muted Preview-only addition');
+  checks.push('Permission-gated names, disconnected selection, the card’s own sound without choosing it, and muted Preview-only addition');
 
   await page.getByRole('button', { name: 'Start engine', exact: true }).click();
   await until(async () => (await status()).state === 'running', 'real renderer starts', 45000);

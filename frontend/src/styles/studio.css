@@ -438,6 +438,9 @@
 .studio-app .audio-setup-message > button { flex-shrink: 0; color: var(--s-accent); text-decoration: underline; }
 .studio-app .audio-strip-top b { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .studio-app .audio-strip-top > span { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.studio-app .audio-strip-microphone { display: flex; align-items: center; gap: 5px; min-width: 0; margin: -2px 0 6px; font-size: 10px; line-height: 1.4; color: var(--s-muted); }
+.studio-app .audio-strip-microphone > svg { flex-shrink: 0; }
+.studio-app .audio-strip-microphone > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .studio-app .main-audio-actions { display: flex; align-items: center; gap: 1px; flex-shrink: 0; }
 .studio-app .set-main-audio { min-height: 24px; padding: 3px 7px; border: 1px solid var(--s-line); border-radius: 5px; font-size: 10px; font-weight: 500; color: var(--s-muted); white-space: nowrap; transition: color .12s, background .12s; }
 .studio-app .set-main-audio:hover:not(:disabled) { background: var(--surface-3, #25272b); color: var(--text-primary); }

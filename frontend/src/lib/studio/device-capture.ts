@@ -1,4 +1,5 @@
 import { SMOOTH_CAMERA_FPS, type CameraFormat } from './input-health';
+import { isStandIn, realSound } from './input-sound';
 
 export interface InputSelection {
   videoDeviceId?: string;
@@ -75,8 +76,28 @@ async function preferSmoothAutoFormat(track: MediaStreamTrack, selection: InputS
   }
 }
 
+async function listDevices(): Promise<MediaDeviceInfo[]> {
+  try { return await navigator.mediaDevices.enumerateDevices(); } catch { return []; }
+}
+/** Names stay hidden until access is allowed, so the first sound can only be
+ * opened as "Default". Swap it for the device itself as soon as it has a name. */
+async function keepRealSound(stream: MediaStream) {
+  const track = stream.getAudioTracks()[0], opened = track?.getSettings().deviceId;
+  const real = isStandIn(opened) ? realSound(await listDevices(), opened) : undefined;
+  if (!real) return;
+  try {
+    const sound = await navigator.mediaDevices.getUserMedia(deviceConstraints('microphone', { audioDeviceId: real.deviceId }));
+    stream.removeTrack(track); track.stop();
+    for (const next of sound.getAudioTracks()) stream.addTrack(next);
+  } catch { /* The same microphone keeps working through "Default". */ }
+}
+
 export async function openDeviceCapture(kind: 'camera' | 'microphone', selection: InputSelection = {}): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('Device access requires localhost or HTTPS and a browser with camera support.');
+  // "Default" follows the computer's sound settings: a headset connected during
+  // a service would take over the sound. Open the device behind it instead.
+  const unnamed = (kind === 'microphone' || !!selection.includeAudio) && (!selection.audioDeviceId || isStandIn(selection.audioDeviceId));
+  if (unnamed) selection = { ...selection, audioDeviceId: realSound(await listDevices(), selection.audioDeviceId)?.deviceId ?? selection.audioDeviceId };
   let stream: MediaStream;
   try { stream = await navigator.mediaDevices.getUserMedia(deviceConstraints(kind, selection)); }
   catch (cause) { throw new Error(inputCaptureError(cause)); }
@@ -88,6 +109,7 @@ export async function openDeviceCapture(kind: 'camera' | 'microphone', selection
       ? 'The input returned no live video track. Check the camera, HDMI cable and capture card.'
       : 'The input returned no live audio track. Select an available audio device or add the camera without audio.');
   }
+  if (unnamed) await keepRealSound(stream);
   const video = kind === 'camera' ? stream.getVideoTracks().find(track => track.readyState === 'live') : undefined;
   if (video) {
     // Cameras carry people moving; encoders keep frame rate ahead of sharpness.

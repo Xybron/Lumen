@@ -29,6 +29,7 @@
     "test:studio": "npm run build && npm --prefix backend run test:studio",
     "test:studio:navigation": "npm run build && node backend/test/studio-navigation-browser.mjs",
     "test:studio:capture": "npm run build && node backend/test/capture-card-browser.mjs",
+    "test:studio:input-sound": "npm run build && node backend/test/input-sound-browser.mjs",
     "test:studio:camera-formats": "npm run build && node backend/test/camera-formats-browser.mjs",
     "test:studio:source-properties": "npm run build && node backend/test/source-properties-browser.mjs",
     "test:studio:editing": "npm run build && npm --prefix backend run test:studio:editing",

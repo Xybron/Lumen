@@ -10,6 +10,7 @@ import { reorderScenes } from '@/lib/studio/scene-order';
 import { animationFromPreset, cloneAnimation } from '@/lib/studio/animation';
 import { textPaddingForLayer, type TextPaddingInsets } from '@/lib/studio/text-padding';
 import { avoidedCameraFormat, openDeviceCapture, type InputSelection } from '@/lib/studio/device-capture';
+import { soundName } from '@/lib/studio/input-sound';
 import { InputHealthMonitor, type InputHealthSample, type InputHealthWarning } from '@/lib/studio/input-health';
 import { canOpenPrivacySettings, microphoneAccess, openMicrophoneSettings, privacySettingsLabel } from '@/lib/studio/media-access';
 import { inputVideoPolicy } from '@/lib/studio/output-encoding';
@@ -38,6 +39,10 @@ export const useStudioStore = defineStore('studio', () => {
   const connectedSources = ref<string[]>([]);
   const captures = new Map<string, { stream: MediaStream; peer: StudioPeer | null; preferredCodecFailed?: boolean }>();
   const signal = new StudioSignal();
+  // The real microphone behind each connected camera and microphone. An input
+  // that another Studio window sends is the one Program hears, so it comes last.
+  const ownMicrophones = shallowRef<Record<string, string>>({}), otherMicrophones = shallowRef<Record<string, string>>({});
+  const microphones = computed<Record<string, string>>(() => ({ ...ownMicrophones.value, ...otherMicrophones.value }));
   // Frame-rate and sound health of the inputs this window captures (see input-health.ts).
   const inputHealth = shallowRef<Record<string, InputHealthSample>>({});
   const inputWarnings = shallowRef<Record<string, InputHealthWarning>>({});
@@ -111,6 +116,7 @@ export const useStudioStore = defineStore('studio', () => {
       acceptStatus(m.status);
       if (old?.id !== m.status.recording?.id || old?.status !== m.status.recording?.status) void refreshRecordings();
     }
+    if (m.t === 'microphones') otherMicrophones.value = m.microphones ?? {};
     if (m.t === 'error' && m.error) toast.error(m.error);
     if (m.t === 'publish-ready' && m.sourceId && m.peerId && m.key) {
       const sourceId = m.sourceId, capture = captures.get(sourceId);
@@ -135,8 +141,8 @@ export const useStudioStore = defineStore('studio', () => {
     }
     if (m.t === 'signal' && m.key?.startsWith('in:')) void captures.get(m.key.slice(3))?.peer?.receive(m).catch(() => {});
   });
-  signal.onConnected = () => { for (const sourceId of captures.keys()) signal.send({ t: 'publish', sourceId }); };
-  signal.onDisconnected = () => { for (const capture of captures.values()) { capture.peer?.close(); capture.peer = null; } };
+  signal.onConnected = () => { for (const sourceId of captures.keys()) { signal.send({ t: 'publish', sourceId }); shareMicrophone(sourceId); } };
+  signal.onDisconnected = () => { otherMicrophones.value = {}; for (const capture of captures.values()) { capture.peer?.close(); capture.peer = null; } };
 
   let readGeneration = 0, readAt = 0;
   let stateRead: Promise<void> | undefined, statusRead: Promise<void> | undefined, recordingsRead: Promise<void> | undefined;
@@ -645,6 +651,22 @@ export const useStudioStore = defineStore('studio', () => {
     const capture = captures.get(id); if (!capture) return;
     captures.delete(id); capture.peer?.close(); capture.stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
     connectedSources.value = [...captures.keys()]; signal.send({ t: 'unpublish', sourceId: id });
+    const { [id]: _released, ...others } = ownMicrophones.value; ownMicrophones.value = others;
+  }
+  /** Operators see which device they hear, in every Studio window. */
+  function nameMicrophone(id: string) {
+    const source = state.value?.sources.find(item => item.id === id), track = liveAudio(captures.get(id)?.stream);
+    const microphone = track && source && ['camera', 'microphone'].includes(source.kind) && id !== presentationMusicId ? soundName(track.label) : '';
+    ownMicrophones.value = { ...ownMicrophones.value, [id]: microphone };
+    shareMicrophone(id);
+  }
+  function shareMicrophone(id: string) { signal.send({ t: 'microphone', sourceId: id, microphone: ownMicrophones.value[id] ?? '' }); }
+  const liveAudio = (stream?: MediaStream) => stream?.getAudioTracks().find(track => track.readyState === 'live');
+  /** The camera and format an input sends; '' for one that is only a microphone. */
+  function pictureOf(stream?: MediaStream) {
+    const track = stream?.getVideoTracks().find(item => item.readyState === 'live');
+    const { deviceId, width, height, frameRate } = track?.getSettings() ?? {};
+    return track ? deviceId ? `${deviceId} ${width}x${height} ${frameRate}` : track.id : '';
   }
   // Read-only access for muted local animation rehearsals. Preview components
   // must never stop these tracks: their lifetime belongs to the publisher.
@@ -684,11 +706,36 @@ export const useStudioStore = defineStore('studio', () => {
     disconnectSource(id);
     captures.set(id, { stream, peer: null }); connectedSources.value = [...captures.keys()];
     inputMonitor.ensureRunning();
-    for (const track of stream.getTracks()) track.onended = () => {
-      // An event queued by the previous input must not release its replacement.
-      if (captures.get(id)?.stream === stream) disconnectSource(id);
-    };
+    for (const track of stream.getTracks()) releaseWithDevice(id, stream, track);
     signal.send({ t: 'publish', sourceId: id });
+    nameMicrophone(id);
+  }
+  function releaseWithDevice(id: string, stream: MediaStream, track: MediaStreamTrack) {
+    track.onended = () => {
+      // An event queued by the previous input must not release its replacement.
+      if (captures.get(id)?.stream === stream && stream.getTracks().includes(track)) disconnectSource(id);
+    };
+  }
+  /** Gives a connected input another microphone. Its picture keeps running, so
+   * nothing blinks on Program, in a recording or in the stream. */
+  async function changeMicrophone(id: string, audioDeviceId: string) {
+    const capture = captures.get(id);
+    if (!capture) throw new Error('Connect this input on this computer first.');
+    const track = liveAudio(await openDeviceCapture('microphone', { audioDeviceId }))!;
+    if (captures.get(id) !== capture) { track.stop(); throw new Error('This input was disconnected. Connect it and try again.'); }
+    rememberInputSelection(id, { ...rememberedInputSelection(id), audioDeviceId: track.getSettings().deviceId || audioDeviceId, includeAudio: true });
+    await replaceSound(id, track);
+  }
+  async function replaceSound(id: string, track: MediaStreamTrack) {
+    const { stream, peer } = captures.get(id)!, previous = stream.getAudioTracks();
+    for (const old of previous) stream.removeTrack(old);
+    stream.addTrack(track); releaseWithDevice(id, stream, track); nameMicrophone(id);
+    const sender = peer?.pc.getSenders().find(item => item.track?.kind === 'audio');
+    const replaced = await sender?.replaceTrack(track).then(() => true, () => false);
+    for (const old of previous) old.stop();
+    // A picture that had no sound yet, or a connection that refused the change, is
+    // sent again. Without a connection the engine takes the new sound when it starts.
+    if (peer && !replaced && captures.get(id)?.peer === peer) signal.send({ t: 'publish', sourceId: id });
   }
   // Presentation music is a captured audio input, not another independent file
   // player. Program receives the exact transport, fades and volume the operator
@@ -785,14 +832,19 @@ export const useStudioStore = defineStore('studio', () => {
         const source = validate(draft.sources.find(source => source.id === id));
         Object.assign(source, changes, { id, kind: source.kind });
       });
-      validate(state.value?.sources.find(source => source.id === id));
+      const source = validate(state.value?.sources.find(source => source.id === id));
       if (replacement) {
         const { stream } = replacement;
         const selection = { ...rememberedInputSelection(id), ...replacement.selection };
         selection.videoDeviceId = stream.getVideoTracks()[0]?.getSettings().deviceId || selection.videoDeviceId;
         selection.audioDeviceId = stream.getAudioTracks()[0]?.getSettings().deviceId || selection.audioDeviceId;
         selection.includeAudio = stream.getAudioTracks().some(track => track.readyState === 'live');
-        publishCapture(id, stream);
+        // When only the sound changed, the picture that is already on air stays.
+        const current = captures.get(id)?.stream, track = liveAudio(stream);
+        if (track && liveAudio(current) && source.kind !== 'screen' && pictureOf(stream) === pictureOf(current)) {
+          stream.getVideoTracks().forEach(item => item.stop());
+          await replaceSound(id, track);
+        } else publishCapture(id, stream);
         rememberInputSelection(id, selection);
       }
     } catch (error) {
@@ -878,8 +930,8 @@ export const useStudioStore = defineStore('studio', () => {
   window.addEventListener('beforeunload', e => {
     if (captures.size) { e.preventDefault(); e.returnValue = ''; }
   });
-  return { state, status, statusLoaded, loading, loadError, statusError, ensureLoaded, saving, recordings, engineBusy, recordingBusy, selectedLayerId, croppingLayerId, selectedScene, selectedLayer, connectedSources, inputHealth, inputWarnings, animationPresets, canPasteLayer, copiedLayerName,
+  return { state, status, statusLoaded, loading, loadError, statusError, ensureLoaded, saving, recordings, engineBusy, recordingBusy, selectedLayerId, croppingLayerId, selectedScene, selectedLayer, connectedSources, microphones, inputHealth, inputWarnings, animationPresets, canPasteLayer, copiedLayerName,
     load, edit, undo: () => stepHistory('undo'), redo: () => stepHistory('redo'), command, takeChannel, linkChannelScene, selectScene, reorderScene, addScene, addSceneFromTemplate, removeScene, updateScene, addLayer, updateLayer, updateLayerScripture, updateScriptureElement, updateLayerLyrics, updateLyricsElement, updateLayerMediaBackground, updateLayerTextEffect, updateLayerTextPadding, updateLayerCrop, updateLayerMediaFrame, updateLayerTracking, applyLayerFramePreset, resetLayerCropAndFrame, removeLayer, moveLayer, copyLayer, pasteLayer, duplicateLayer, reorderLayer, arrangeLayer, alignLayer, presetLayer, nudgeLayer, addSource, removeSource, updateSource, updateSourceSlideshow, stepSlideshow,
-    connectSource, disconnectSource, sourceStream, cameraStreams, inputSelection, saveSourceProperties, setMainAudio, setMorphOnFade, publishPresentationMusic, toggleEngine, refreshRecordings, startRecording: () => setRecording('start'), stopRecording: (id: string) => setRecording('stop', id), recoverRecording,
+    connectSource, disconnectSource, changeMicrophone, sourceStream, cameraStreams, inputSelection, saveSourceProperties, setMainAudio, setMorphOnFade, publishPresentationMusic, toggleEngine, refreshRecordings, startRecording: () => setRecording('start'), stopRecording: (id: string) => setRecording('stop', id), recoverRecording,
     saveAnimationPreset, renameAnimationPreset, deleteAnimationPreset, applyAnimationPreset };
 });

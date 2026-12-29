@@ -51,6 +51,7 @@ import { useDragEdgeScroll } from '@/composables/useDragEdgeScroll';
 import { animationTotalMs } from '@/lib/studio/animation';
 import { sceneShortcutSurfaceBlocked } from '@/lib/studio/scene-shortcuts';
 import { describeMainAudioStatus } from '@/lib/studio/main-audio-status';
+import { soundName } from '@/lib/studio/input-sound';
 import { audioMeterPercent } from '@/lib/studio/audio-meter';
 import { canOpenPrivacySettings, openMicrophoneSettings, privacySettingsLabel } from '@/lib/studio/media-access';
 import { mediaReturnPath } from '@/lib/media-navigation';
@@ -272,6 +273,11 @@ const audioSetupMessage = computed(() => {
 function mainAudioUnavailable(source: StudioSource) {
   return source.id === studio.state?.mainAudioSourceId && engineRunning.value
     && ['missing', 'error'].includes(studio.status.sources[source.id] ?? 'missing');
+}
+/** The device a camera or microphone really hears, unless its name already says so. */
+function microphoneOf(source: StudioSource) {
+  const microphone = studio.microphones[source.id];
+  return microphone !== soundName(source.name) ? microphone : '';
 }
 function setMainAudio(sourceId: string | null) {
   if (studio.saving || (sourceId && !audioSources.value.some(source => source.id === sourceId))) return;
@@ -586,6 +592,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keydown));
             <div v-if="!audioSources.length" class="panel-empty"><EmptyStateIcon subject="audio" /><span>Add a microphone, video, or audio file to start mixing.</span></div>
             <div v-for="source in audioSources" :key="source.id" class="audio-strip" :class="{ 'is-main-audio': source.id === studio.state.mainAudioSourceId }" data-testid="audio-mixer-source" :data-source-id="source.id">
               <div class="audio-strip-top"><b :title="source.name">{{ source.name }}</b><div class="main-audio-actions" data-testid="main-audio-actions"><template v-if="source.id === studio.state.mainAudioSourceId"><span class="main-audio-badge" data-testid="main-audio-badge" title="Main audio · persists across every scene">Main</span><button class="s-icon clear-main-audio" aria-label="Clear Main audio" title="Clear Main audio and mute this input" :disabled="!!studio.saving" @click="setMainAudio(null)"><X :size="11" /></button></template><button v-else class="set-main-audio" :aria-label="'Set ' + source.name + ' as Main audio'" title="Keep this audio input across every scene" :disabled="!!studio.saving" @click="setMainAudio(source.id)">Set as Main</button></div><span>{{ db(source.audio.volume) }} dB</span><button class="s-icon" :class="{ muted: source.audio.muted }" :aria-label="(source.audio.muted ? 'Unmute ' : 'Mute ') + source.name" :aria-pressed="source.audio.muted" :disabled="!!studio.saving" @click="updateAudio(source, { muted: !source.audio.muted })"><VolumeX v-if="source.audio.muted" :size="14" /><Volume2 v-else :size="14" /></button></div>
+              <p v-if="microphoneOf(source)" class="audio-strip-microphone" data-testid="audio-microphone" :title="microphoneOf(source)"><Mic :size="11" aria-hidden="true" /><span>{{ microphoneOf(source) }}</span></p>
               <div v-if="mainAudioUnavailable(source)" class="audio-main-warning" data-testid="main-audio-status" role="status"><AlertCircle :size="12" /><span :title="studio.status.sourceErrors[source.id]">{{ studio.status.sourceErrors[source.id] || 'Main input disconnected. No automatic fallback.' }}</span><button @click="editSourceDialog(source)">Source settings</button></div>
               <SegmentedMeter :label="source.name + ' input level'" :percent="audioMeterPercent(studio.status.levels[source.id])" />
               <StudioPropertyInput type="range" :identity="source.id + ':volume'" min="0" max="1" step="0.01" :aria-label="source.name + ' volume'" :value="source.audio.volume" :pending="!!studio.saving" @commit="updateAudio(source, { volume: Number($event) }, source.id + ':volume')" />

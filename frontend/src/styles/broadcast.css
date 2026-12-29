@@ -131,6 +131,7 @@
 .broadcast-review-facts dt { margin-bottom: 7px; font-size: 11px; }
 .broadcast-review-facts dd { text-align: left; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .broadcast-review-facts dd small { display: block; margin-top: 4px; color: var(--text-muted); font-size: 11px; }
+.broadcast-review-facts dd .segmented-meter { margin-top: 8px; height: 6px; }
 .broadcast-review-content .broadcast-field { margin: 0; }
 .broadcast-recording-title > span { justify-content: flex-start; }
 .broadcast-review-content .broadcast-confirm-ready { display: flex; align-items: center; gap: 7px; color: var(--text-muted); font-size: 12px; margin: 0; }

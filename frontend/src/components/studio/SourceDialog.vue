@@ -7,6 +7,7 @@ import { Camera, Monitor, Mic, Image, Images, Film, Music2, Presentation, Upload
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import MediaAssetPreview from './MediaAssetPreview.vue';
 import SlideshowSourceEditor from './SlideshowSourceEditor.vue';
+import SoundDeviceField from './SoundDeviceField.vue';
 import MediaImagePicker from '@/components/media/MediaImagePicker.vue';
 import { mediaAssetReference } from '@/lib/media-library';
 import { api, type MediaLibraryFile } from '@/lib/api';
@@ -15,8 +16,10 @@ import { mediaAccept, mediaAssetUrl, mediaDisplayName, mediaFileLabel, mediaExte
 import { cloneSlideshowConfig, createDefaultSlideshowConfig } from '@/lib/studio/slideshow';
 import { avoidedCameraFormat, inputCaptureError, openDeviceCapture, type InputSelection } from '@/lib/studio/device-capture';
 import { inputHealthWarning } from '@/lib/studio/input-health';
+import { isStandIn, soundInputs } from '@/lib/studio/input-sound';
 import { accessBlocked, canOpenPrivacySettings, microphoneAccess, microphoneSettingsSteps, openMicrophoneSettings, privacySettingsLabel } from '@/lib/studio/media-access';
 import { CameraPreviewCapture } from '@/lib/studio/camera-preview';
+import { useSoundChoice } from '@/composables/useSoundChoice';
 import { useContentStore } from '@/stores/content';
 import { useStudioStore } from '@/stores/studio';
 import type { SlideshowConfig, StudioSource } from '../../../../shared/production';
@@ -38,6 +41,8 @@ const slideshowConfig = ref<SlideshowConfig>(createDefaultSlideshowConfig());
 const slideshowEditorRef = ref<InstanceType<typeof SlideshowSourceEditor>>();
 const adding = ref(false), error = ref(''), libraryError = ref(''), files = ref<MediaLibraryFile[]>([]), query = ref(''), listing = ref(false);
 const devices = ref<MediaDeviceInfo[]>([]), videoDevice = ref(''), audioDevice = ref(''), withAudio = ref(false);
+/** The camera that "Default camera" opened. */
+const defaultCamera = ref('');
 const resolution = ref(''), frameRate = ref('');
 const cameraCapabilities = shallowRef<MediaTrackCapabilities>({}), cameraSettings = shallowRef<MediaTrackSettings>({});
 const withinRange = (value: number, range?: { min?: number; max?: number }) =>
@@ -65,7 +70,7 @@ function selectedInput(): InputSelection {
 }
 const deviceError = ref(''), deviceAccessError = ref(''), accessingDevices = ref(false), refreshingDevices = ref(false), devicesScanned = ref(false);
 const videoInputs = computed(() => devices.value.filter(device => device.kind === 'videoinput' && device.deviceId));
-const audioInputs = computed(() => devices.value.filter(device => device.kind === 'audioinput' && device.deviceId));
+const audioInputs = computed(() => soundInputs(devices.value));
 // Before permission, browsers can hide IDs even for an attached, remembered
 // device. Keep Start preview available so it can request that exact input.
 const inputMissing = (inputKind: MediaDeviceKind, id: string) => devicesScanned.value && !!id &&
@@ -157,8 +162,10 @@ async function startCameraPreview() {
     const track = stream.getVideoTracks()[0];
     cameraCapabilities.value = track?.getCapabilities?.() ?? {};
     cameraSettings.value = track?.getSettings() ?? {};
+    if (!videoDevice.value) defaultCamera.value = track?.getSettings().deviceId ?? '';
     if (!nameEdited.value) name.value = devices.value.find(device => device.deviceId === stream.getVideoTracks()[0]?.getSettings().deviceId)?.label || stream.getVideoTracks()[0]?.label || 'Camera';
     await refreshDevices();
+    if (open.value && context === epoch && request === cameraRequest) soundChoice.opened(stream);
   } catch (cause) {
     if (open.value && context === epoch && request === cameraRequest) {
       await refreshDevices();
@@ -183,6 +190,9 @@ async function checkMicrophoneAccess() {
   const blocked = accessBlocked(await microphoneAccess());
   microphoneBlocked.value = wantsMicrophone.value && blocked;
 }
+const soundCamera = computed(() => kind.value === 'camera' ? videoDevice.value || defaultCamera.value : '');
+const soundChoice = useSoundChoice({ devices, camera: soundCamera, active: wantsMicrophone, sound: audioDevice,
+  onNamed: audioDeviceId => { initialInput.value = { ...initialInput.value, audioDeviceId }; } });
 watch(wantsMicrophone, (wanted, _previous, cleanup) => {
   microphoneBlocked.value = false;
   if (!wanted) return;
@@ -289,6 +299,7 @@ async function enableDevices() {
       audio: audioDevice.value ? { deviceId: { exact: audioDevice.value } } : true,
     });
     if (open.value && context === epoch) await refreshDevices();
+    if (open.value && context === epoch) soundChoice.opened(stream);
   } catch (cause) {
     if (open.value && context === epoch) {
       // Access may have been granted even when the default camera is busy.
@@ -342,7 +353,7 @@ watch([open, () => props.sourceId], ([value]) => {
   slideshowConfig.value = createDefaultSlideshowConfig();
   channelId.value = ''; loop.value = true; playbackPaused.value = false; restartOnSave.value = false; choosingMedia.value = false;
   error.value = ''; libraryError.value = ''; justUploaded.value = ''; brokenThumbs.value = new Set(); withAudio.value = false;
-  devices.value = []; videoDevice.value = ''; audioDevice.value = ''; deviceError.value = ''; deviceAccessError.value = ''; devicesScanned.value = false;
+  devices.value = []; videoDevice.value = ''; defaultCamera.value = ''; audioDevice.value = ''; deviceError.value = ''; deviceAccessError.value = ''; devicesScanned.value = false;
   resolution.value = ''; frameRate.value = ''; cameraCapabilities.value = {}; cameraSettings.value = {};
   initialInput.value = editing.value ? studio.inputSelection(props.sourceId!) : {};
   const source = editingSource.value;
@@ -355,6 +366,9 @@ watch([open, () => props.sourceId], ([value]) => {
     if (initialInput.value.width && initialInput.value.height) resolution.value = `${initialInput.value.width}x${initialInput.value.height}`;
     frameRate.value = initialInput.value.frameRate ? String(initialInput.value.frameRate) : '';
   }
+  // A saved source keeps its sound. Turning sound on is a new choice.
+  const { includeAudio, audioDeviceId } = initialInput.value;
+  soundChoice.start(editing.value && (source?.kind === 'microphone' || !!includeAudio || !!audioDeviceId && !isStandIn(audioDeviceId)));
   if (source?.kind === 'video' && source.url) watchVideoPreparation(source.url);
   const context = epoch;
   void content.load().catch(() => { if (open.value && context === epoch && kind.value === 'channel') error.value = 'Channels could not be loaded. Close this window and try again.'; });
@@ -718,13 +732,13 @@ async function saveProperties() {
                 </div>
                 <label v-if="kind === 'channel'" class="studio-field">Lumen channel<select v-model="channelId" :disabled="adding"><option value="">Choose a channel…</option><option v-for="channel in content.channels" :key="channel.id" :value="channel.id">{{ channel.name }}</option></select></label>
                 <label v-if="kind === 'camera'" class="studio-check camera-audio-toggle"><input v-model="withAudio" type="checkbox" :disabled="adding" /><Mic :size="14" />Include audio</label>
-                <label v-if="kind === 'microphone' || (kind === 'camera' && withAudio)" class="studio-field">Audio device<select v-model="audioDevice" aria-label="Audio device" :disabled="adding || accessingDevices"><option value="">Default audio input</option><option v-if="audioDevice && !audioInputs.some(device => device.deviceId === audioDevice)" :value="audioDevice" disabled>{{ audioMissing ? 'Audio device disconnected' : 'Saved audio input' }}</option><option v-for="(device, i) in audioInputs" :key="device.deviceId" :value="device.deviceId">{{ device.label || 'Audio input ' + (i + 1) }}</option></select></label>
+                <SoundDeviceField v-if="kind === 'microphone' || (kind === 'camera' && withAudio)" :devices="devices" :camera="soundCamera" :model-value="audioDevice" :automatic="soundChoice.automatic.value" :missing="audioMissing" :disabled="adding || accessingDevices" @choose="soundChoice.choose" />
                 <div v-if="kind === 'microphone'" class="source-device-actions"><button type="button" class="s-button" :disabled="adding || accessingDevices" @click="enableDevices"><SkeletonIndicator v-if="accessingDevices" />{{ accessingDevices ? 'Requesting access…' : 'Enable device access' }}</button><button type="button" class="source-small-icon" aria-label="Refresh devices" title="Refresh devices" :disabled="adding || accessingDevices || refreshingDevices" @click="refreshDevices"><SkeletonIndicator v-if="refreshingDevices" /><RefreshCw v-else :size="13" /></button></div>
                 <Notice v-if="videoMissing || audioMissing || deviceAccessError || deviceError" class="source-form-error" :message="videoMissing || audioMissing ? 'Device disconnected. Reconnect it or choose another.' : deviceAccessError || deviceError" />
                 <Notice v-if="wantsMicrophone && microphoneBlocked" tone="warning" class="source-form-error" data-testid="source-microphone-blocked" :message="microphoneBlockedMessage"><template v-if="canOpenPrivacySettings()" #actions><button type="button" class="lumen-notice-link" @click="openMicrophoneSettings()">{{ privacySettingsLabel(platform) }}</button></template></Notice>
                 <details class="source-connection-help">
                   <summary><CircleHelp :size="13" />{{ kind === 'channel' ? 'About channel sources' : 'Connection help' }}</summary>
-                  <div v-if="kind === 'camera'"><p>Camera HDMI → capture card → USB.</p><p>Auto prefers 1080p at 30 fps. The preview shows the delivered format; available resolution and frame-rate combinations depend on the device.</p><p>Allow camera access in browser and system settings. Install the card’s driver if it is missing.</p><p>Unexpected background on Mac? In the menu bar’s Video menu, turn off Background for your browser.</p><p>For HDMI audio, choose the card’s audio input. Keep this tab open during your production.</p></div>
+                  <div v-if="kind === 'camera'"><p>Camera HDMI → capture card → USB.</p><p>Auto prefers 1080p at 30 fps. The preview shows the delivered format; available resolution and frame-rate combinations depend on the device.</p><p>Allow camera access in browser and system settings. Install the card’s driver if it is missing.</p><p>Unexpected background on Mac? In the menu bar’s Video menu, turn off Background for your browser.</p><p>Include audio uses the sound of the same device. Choose another input if your sound comes from elsewhere. Keep this tab open during your production.</p></div>
                   <div v-else-if="kind === 'channel'"><p>Notes, slide, scripture and lyric changes follow this channel automatically. Select a Notes layer in Design to choose Full screen, Bottom or Top.</p></div>
                   <div v-else><p>Keep this tab open while using the input.</p><p v-if="kind === 'screen'">Available audio depends on the surface you share.</p><p v-else>Allow microphone access in browser and system settings.</p></div>
                 </details>
@@ -808,7 +822,7 @@ async function saveProperties() {
 .source-grid-loading{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px;align-content:start;flex:1}.source-card-skeleton{min-width:0;display:flex;flex-direction:column;gap:9px}.source-card-image-skeleton{aspect-ratio:16/10;margin-bottom:3px}.camera-preview-skeleton{position:absolute;inset:0;overflow:hidden}.camera-preview-skeleton-caption{position:absolute;left:20px;right:20px;bottom:20px;display:flex;flex-direction:column;gap:10px}
 .source-library-empty{display:flex;align-items:center;justify-content:center;flex-direction:column;flex:1;text-align:center;padding:30px 12px;color:var(--text-subtle);min-height:180px}.source-library-empty h4{font-size:13px;font-weight:500;color:var(--text-primary);margin-top:14px}.source-library-empty p{font-size:11px;line-height:1.6;margin:6px 0 16px;max-width:220px}.source-library-empty .s-button{font-size:11px}
 .source-library-footnote{display:flex;flex-wrap:wrap;justify-content:space-between;gap:5px;color:var(--text-subtle);font-size:9px;line-height:1.5;padding:13px 0;margin-top:auto;border-top:1px solid var(--border-hair);flex-shrink:0}
-.source-detail{border-left:1px solid var(--border-hair);background:#10111348;padding:19px 17px;overflow-y:auto;min-width:0}.source-file-detail{padding:14px 0 17px;min-width:0}.source-file-detail>b{display:block;overflow-wrap:anywhere;font-weight:500;font-size:12px;line-height:1.5;color:var(--text-primary)}.source-file-detail>span{display:block;font-size:10px;color:var(--text-subtle);line-height:1.6;margin-top:4px}.source-file-detail>small{display:flex;align-items:center;gap:4px;font-size:9px;color:var(--status-ready);margin-top:8px}.source-detail .source-name-field{margin-top:18px;font-size:10px;gap:7px}.source-detail .source-name-field input,.source-input-properties .studio-field input,.source-input-properties .studio-field select{background:var(--surface-2);border:1px solid var(--border-hair);border-radius:6px;height:34px;font-size:12px;padding:7px 9px}.source-detail-help{font-size:10px;color:var(--text-subtle);line-height:1.65;margin-top:8px}.source-preview-note{display:flex;gap:6px;align-items:center;font-size:9px;color:var(--text-subtle);margin-top:23px}
+.source-detail{border-left:1px solid var(--border-hair);background:#10111348;padding:19px 17px;overflow-y:auto;min-width:0}.source-file-detail{padding:14px 0 17px;min-width:0}.source-file-detail>b{display:block;overflow-wrap:anywhere;font-weight:500;font-size:12px;line-height:1.5;color:var(--text-primary)}.source-file-detail>span{display:block;font-size:10px;color:var(--text-subtle);line-height:1.6;margin-top:4px}.source-file-detail>small{display:flex;align-items:center;gap:4px;font-size:9px;color:var(--status-ready);margin-top:8px}.source-detail .source-name-field{margin-top:18px;font-size:10px;gap:7px}.source-detail .source-name-field input,.source-input-properties :deep(.studio-field input),.source-input-properties :deep(.studio-field select){background:var(--surface-2);border:1px solid var(--border-hair);border-radius:6px;height:34px;font-size:12px;padding:7px 9px}.source-detail-help{font-size:10px;color:var(--text-subtle);line-height:1.65;margin-top:8px}.source-preview-note{display:flex;gap:6px;align-items:center;font-size:9px;color:var(--text-subtle);margin-top:23px}
 .source-upload-progress{margin:8px 0 16px}.source-upload-progress>div{display:flex;align-items:center;justify-content:space-between;font-size:10px;color:var(--accent)}.source-upload-progress>div>button{color:var(--text-muted);padding:3px}.source-upload-progress progress{appearance:none;width:100%;height:3px;display:block;margin:9px 0;background:var(--surface-3);border:0;border-radius:3px;overflow:hidden;accent-color:var(--accent)}.source-upload-progress progress::-webkit-progress-bar{background:var(--surface-3)}.source-upload-progress progress::-webkit-progress-value{background:var(--accent)}.source-upload-progress progress::-moz-progress-bar{background:var(--accent)}.source-upload-progress>small{font-size:9px;color:var(--text-subtle);line-height:1.5}.source-preparation-note{font-size:10px;line-height:1.5;color:var(--accent);margin:8px 0 12px}
 .source-drop-overlay{position:absolute;inset:8px;background:#17181bf2;border:1px dashed var(--accent);border-radius:8px;z-index:3;pointer-events:none;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:var(--accent)}.source-drop-overlay>b{font-weight:500;font-size:16px;color:var(--text-primary)}.source-drop-overlay>span{font-size:11px;color:var(--text-muted)}
 .source-input-workspace{padding:30px 35px;overflow-y:auto;min-width:0;display:flex;flex-direction:column}.source-input-intro{display:flex;align-items:center;gap:14px;padding-bottom:25px;border-bottom:1px solid var(--border-hair)}.source-input-icon{width:56px;height:56px;display:grid;place-items:center;background:var(--surface-2);border:1px solid var(--border-hair);border-radius:10px;color:var(--accent)}.source-input-intro h3{font-size:17px;font-weight:500;letter-spacing:-.3px}.source-input-intro p{color:var(--text-muted);font-size:12px;margin-top:5px}.source-input-properties{display:grid;gap:19px;max-width:430px;padding-top:25px;width:100%}.source-input-properties .studio-check{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text-muted)}.studio-check input{accent-color:var(--accent)}.source-input-note{display:flex;align-items:flex-start;gap:10px;margin-top:auto;padding-top:30px;max-width:500px;color:var(--text-subtle)}.source-input-note>svg{flex-shrink:0;margin-top:2px}.source-input-note p{font-size:11px;line-height:1.7}.source-input-note p>span{display:block;margin-top:7px}

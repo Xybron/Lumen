@@ -879,8 +879,14 @@ video connections or changing Program, recording or audio routing.
   **Refresh devices** is also available. Install
   the card's OS driver if it is not listed. Browser capture requires localhost
   or HTTPS; Chrome or Edge is recommended on both platforms.
-- For embedded HDMI audio, enable **Include audio** and choose the capture
-  card's **Audio device**. Leave audio off when using a separate sound desk.
+- For embedded HDMI audio, enable **Include audio**. Lumen selects the sound of
+  the same capture card, mixer or webcam, whatever its brand; change it under
+  **Audio device** if your sound comes from elsewhere. A camera without its own
+  sound gets the computer's default microphone, and setup says so. Lumen always
+  opens and shows a real device, never a hidden "Default" that can change during
+  a service. The Audio mixer names the microphone behind each camera, and the
+  recording and Go Live confirmations show it with a live level. Leave audio off
+  when using a separate sound desk.
   New sources start muted; use the Audio mixer to unmute or set Main audio.
   Adding the camera keeps the previewed stream connected. Closing or switching
   setup releases only setup’s tracks, preserving cameras already in Studio.
@@ -1074,6 +1080,7 @@ sidecar streaming start/config/stop endpoints now return 410; use Go Live.
 npm test          # state isolation, routing, validation, and recording storage
 npm run test:studio # build + real Chromium camera/audio/output/recording smoke test
 npm run test:studio:capture # build + simulated HDMI card discovery, video/audio, live output pixels, unplug/replug and permissions
+npm run test:studio:input-sound # build + which microphone a camera gets, its name and level before recording, and switching it during a recording
 npm run test:studio:source-properties # build + editing existing sources, staged device/media changes and cancel safety
 npm run test:studio:properties # build + engine-heartbeat drafts, property persistence, queued saves and stale-response regression
 npm run test:clips # build + recordings library, multitrack editing/imports, saved drafts, real MP4 exports and live-production isolation

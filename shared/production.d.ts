@@ -370,6 +370,10 @@ export type StudioSignalMessage = {
   compactProgram?: boolean;
   monitorOnly?: boolean;
   sourceId?: string;
+  /** The device a connected camera or microphone really hears, from the window that sends it. */
+  microphone?: string;
+  /** The same from the other Studio windows, by source. Sent to operators only. */
+  microphones?: Record<string, string>;
   description?: RTCSessionDescriptionInit;
   candidate?: RTCIceCandidateInit;
   state?: ProductionState;

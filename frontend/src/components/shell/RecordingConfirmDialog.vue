@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { reactive, ref, toRef } from 'vue';
 import { Circle, FolderOpen, LoaderCircle, Monitor, Volume2, VolumeX, X } from 'lucide-vue-next';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Notice } from '@/components/ui/notice';
+import SegmentedMeter from '@/components/audio/SegmentedMeter.vue';
+import ProgramSoundNotice from '@/components/audio/ProgramSoundNotice.vue';
+import { useProgramSound } from '@/composables/useProgramSound';
+import { audioMeterPercent } from '@/lib/studio/audio-meter';
 const props=defineProps<{open:boolean;busy:boolean;programName:string;muted:boolean;blocked:string}>();
 const emit=defineEmits<{'update:open':[open:boolean];confirm:[]}>();
 const cancel=ref<HTMLButtonElement|null>(null);
+const sound=reactive(useProgramSound(toRef(props,'open')));
 function close(){if(!props.busy)emit('update:open',false);}
 function opening(event:Event){event.preventDefault();cancel.value?.focus({preventScroll:true});}
 function keys(event:KeyboardEvent){
@@ -21,8 +26,10 @@ function keys(event:KeyboardEvent){
         <div class="record-confirm-heading"><DialogTitle>Start recording?</DialogTitle><DialogDescription>Capture Program and its audio on this station.</DialogDescription></div>
         <div class="record-confirm-summary">
           <div><Monitor :size="16"/><span><small>Program</small><strong>{{programName}}</strong></span></div>
-          <div><VolumeX v-if="muted" :size="16"/><Volume2 v-else :size="16"/><span>{{muted?'Output audio is muted':'Program audio mix'}}</span></div>
+          <div v-if="muted"><VolumeX :size="16"/><span>Output audio is muted</span></div>
+          <div v-else data-testid="record-confirm-sound"><Volume2 :size="16"/><span><small>{{sound.label}}</small><strong>{{sound.name}}</strong><SegmentedMeter v-if="sound.level!==null" :percent="audioMeterPercent(sound.level)" label="Audio level"/></span></div>
         </div>
+        <ProgramSoundNotice v-if="!muted" :sound="sound" :disabled="busy"/>
         <p class="record-confirm-destination"><FolderOpen :size="15"/><span>Saved in <strong>Recordings</strong>, ready to review and edit.</span></p>
         <Notice v-if="blocked" class="record-confirm-error" :message="blocked" />
         <div class="record-confirm-actions">
@@ -43,6 +50,7 @@ function keys(event:KeyboardEvent){
 .record-confirm-heading [data-slot=dialog-description]{font-size:13px;line-height:1.6;color:var(--text-muted)}
 .record-confirm-summary{display:grid;gap:13px;border:1px solid var(--border-hair);border-radius:var(--radius-control);padding:14px;background:var(--surface-2);font-size:12px}
 .record-confirm-summary>div{display:flex;align-items:center;gap:11px;color:var(--text-muted);min-width:0}.record-confirm-summary svg{flex-shrink:0}
+.record-confirm-summary>div>span{flex:1;min-width:0}.record-confirm-summary .segmented-meter{margin-top:9px;height:7px}
 .record-confirm-summary small{display:block;color:var(--text-muted);font-size:11px;margin-bottom:3px}.record-confirm-summary strong{font-weight:500;color:var(--text-primary);overflow-wrap:anywhere}
 .record-confirm-destination{display:flex;gap:9px;align-items:flex-start;color:var(--text-muted);font-size:12px;line-height:1.6;margin:0}.record-confirm-destination svg{flex-shrink:0;margin-top:2px}.record-confirm-destination strong{color:var(--text-primary);font-weight:500}
 .record-confirm-actions{display:flex;justify-content:flex-end;gap:8px}
