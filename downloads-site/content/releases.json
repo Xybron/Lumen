@@ -1,23 +1,27 @@
 {
   "siteUrl": "https://lumenlive.app",
   "supportEmail": null,
-  "version": "1.1.14",
-  "releaseDate": "2026-12-19",
+  "version": "1.1.28",
+  "releaseDate": "2026-12-29",
   "channel": "Early access",
-  "releaseTitle": "Try every Pro tool, free for 24 hours.",
-  "releaseSummary": "Lumen Free now includes 24 hours of Pro time for Lumen Listen, Remote Control, Create & Share and AI writing, with the time left always shown in the top bar.",
+  "releaseTitle": "Lumen for Windows, and a remote you can share.",
+  "releaseSummary": "Lumen now runs on Windows as well as Mac, and your team can help run the service from their phones with just a link.",
   "changes": [
     {
-      "title": "24 hours of Pro time on Free.",
-      "description": "Try Lumen Listen, Remote Control, Create & Share and AI writing on the Free plan. Pro time only runs down while Listen or Remote Control is working, and a service already running is never cut off. The top bar shows how much is left."
+      "title": "Now on Windows.",
+      "description": "Install Lumen on a Windows 10 or 11 PC with a 64-bit Intel or AMD processor, with the same Free plan and 24 hours of Pro time."
     },
     {
-      "title": "Shorts from every sermon.",
-      "description": "Make shorts from a recording with AI picks, word-timed captions and speaker framing. Edit by text: select words in the transcript and delete them to cut."
+      "title": "A remote you can share.",
+      "description": "Send a link, or let people scan its code, and they can control scenes, scripture, lyrics, notes and slides from their phones with no app to install. You choose what each link controls, and Lumen asks before a new phone joins. Uses Pro or Pro time."
     },
     {
-      "title": "A steadier Studio.",
-      "description": "Undo and redo for scene edits, Send to Program from every channel page, pinned screens that update as you edit, short book names in scripture lower thirds, and Cloud listening that rides through brief internet freezes."
+      "title": "More ways to share the message.",
+      "description": "Create & Share now has 18 styles and 96 backgrounds, and makes a set for social media with a cover, three key points and the scriptures from the message. Scenes, slides and timers have 30 new backgrounds."
+    },
+    {
+      "title": "Your church on every computer.",
+      "description": "Your church’s logo, name and photos follow your account when you sign in on another computer. One computer can also hold several accounts, each with its own notes, scenes and media."
     }
   ],
   "downloads": [
@@ -29,11 +33,11 @@
       "chip": "Apple M-series",
       "requirements": "macOS 13 or later",
       "extension": "dmg",
-      "version": "1.1.14",
-      "url": "https://lumenlive.app/downloads/v1.1.14/Lumen-1.1.14-mac-arm64.dmg",
-      "sha256": "d970658c7eb53663a5bd006e752fc70e12814551d5f018db0d737def2733616d",
-      "sizeBytes": 874175472,
-      "publishedAt": "2026-12-19"
+      "version": "1.1.28",
+      "url": "https://lumenlive.app/downloads/v1.1.28/Lumen-1.1.28-mac-arm64.dmg",
+      "sha256": "9611a088e80bd29ddae707d7eb8d96028d1b87d4cbb4cc3a92393aa9881c4b46",
+      "sizeBytes": 887159639,
+      "publishedAt": "2026-12-29"
     },
     {
       "id": "mac-x64",
@@ -57,11 +61,11 @@
       "chip": "Intel or AMD · 64-bit",
       "requirements": "Windows 10 or 11",
       "extension": "exe",
-      "version": null,
-      "url": null,
-      "sha256": null,
-      "sizeBytes": null,
-      "publishedAt": null
+      "version": "1.1.28",
+      "url": "https://lumenlive.app/downloads/v1.1.28/Lumen-1.1.28-win-x64-setup.exe",
+      "sha256": "79902dd8454866afdc2c86bc1cc213d5c8489658e2570ac1a6242c8eff6b5bf9",
+      "sizeBytes": 928057777,
+      "publishedAt": "2026-12-29"
     }
   ]
 }
