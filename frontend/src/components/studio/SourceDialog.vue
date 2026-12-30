@@ -17,6 +17,7 @@ import { cloneSlideshowConfig, createDefaultSlideshowConfig } from '@/lib/studio
 import { avoidedCameraFormat, inputCaptureError, openDeviceCapture, type InputSelection } from '@/lib/studio/device-capture';
 import { inputHealthWarning } from '@/lib/studio/input-health';
 import { isStandIn, soundInputs } from '@/lib/studio/input-sound';
+import { LOOP_HINT } from '@/lib/studio/program-videos';
 import { accessBlocked, canOpenPrivacySettings, microphoneAccess, microphoneSettingsSteps, openMicrophoneSettings, privacySettingsLabel } from '@/lib/studio/media-access';
 import { CameraPreviewCapture } from '@/lib/studio/camera-preview';
 import { useSoundChoice } from '@/composables/useSoundChoice';
@@ -682,7 +683,7 @@ async function saveProperties() {
               <label class="studio-field source-name-field">Name<input v-model="name" placeholder="Name this source" maxlength="100" required :disabled="adding" @input="nameEdited = true" /></label>
               <fieldset v-if="['video', 'audio'].includes(kind)" class="source-playback-settings" :disabled="adding">
                 <legend>Playback</legend>
-                <label class="studio-check"><input v-model="loop" type="checkbox" />Loop</label>
+                <label class="studio-check" :title="kind === 'video' ? LOOP_HINT : undefined"><input v-model="loop" type="checkbox" />Loop</label>
                 <label class="studio-check"><input v-model="playbackPaused" type="checkbox" />Pause playback</label>
                 <label v-if="editing" class="studio-check"><input v-model="restartOnSave" type="checkbox" />Restart on save</label>
               </fieldset>

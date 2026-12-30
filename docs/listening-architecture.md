@@ -46,7 +46,10 @@ branding. Provider configuration and identifiers remain internal implementation
 and station-administration details.
 
 The controls live in header popovers at Find a passage, Find a song and the Notes
-workspace. The first channel configures the method and audio input. Subsequent
+workspace. While a Scripture channel is linked and its search field is empty, the
+results area shows the heard words and the matches. As soon as someone types, or
+looks at pinned passages, a strip under the field takes over, so what is heard
+stays in sight beside the typed results. The first channel configures the method and audio input. Subsequent
 channels see the existing source and choose their own Prepare only / Auto publish
 mode before linking; they do not repeat microphone configuration.
 The same mode selector remains available while linked. A mode-only update keeps
@@ -87,6 +90,12 @@ queue or repeatedly postponing a debounce. Stale sessions and unlinked
 requests cannot update the workspace. Notes fetch persisted phrases after
 finalized turns rather than every interim word. Device discovery watches the
 session identity instead of a newly constructed view object on every update.
+
+Typing in the Scripture search field changes nothing about listening: capture,
+recognition and matching go on. A passage someone found by typing stays Prepared
+until it is sent or the field is cleared; a match heard meanwhile is offered in
+the strip, and never replaces the typed text or that passage. Auto publish
+follows its own mode as before.
 
 Scripture retains its last suggestion and Prepared preview while subsequent
 utterances contain no match; the live transcript continues updating. A newer

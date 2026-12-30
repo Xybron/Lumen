@@ -8,20 +8,21 @@ const GAP = 8;
 
 /**
  * Where the pile of cards begins and how many are seen: in the first stretch above, between or below what has to stay `free`
- * that has room for one. `heights` are those of the first cards of `all`, and `more` that of the line about the rest.
+ * that has room for one, or for as many as possible when they are `together`. `heights` are those of the first cards of `all`,
+ * and `more` that of the line about the rest.
  */
-export function placeCards({ from, to, free, heights, all, more }: { from: number; to: number; free: { top: number; bottom: number }[]; heights: number[]; all: number; more: number }): { at: number; count: number } {
+export function placeCards({ from, to, free, heights, all, more, together = false, least = 1 }: { from: number; to: number; free: { top: number; bottom: number }[]; heights: number[]; all: number; more: number; together?: boolean; least?: number }): { at: number; count: number } {
   const fit = (room: number) => {
     for (let count = heights.length; count; count--) if (heights.slice(0, count).reduce((sum, height) => sum + height + GAP, -GAP) + (all > count ? GAP + more : 0) <= room) return count;
     return 0;
   };
-  let at = from;
-  for (const box of [...free].sort((a, b) => a.top - b.top)) {
-    const count = fit(box.top - GAP - at);
-    if (count) return { at, count };
-    at = Math.max(at, box.bottom + GAP);
+  let at = from, best = { at, count: 0 };
+  for (const end of [...[...free].sort((a, b) => a.top - b.top), null]) {
+    const count = fit(end ? end.top - GAP - at : to - at);
+    if (count > best.count) best = { at, count };
+    if (count >= (together ? heights.length : 1)) break;
+    if (end) at = Math.max(at, end.bottom + GAP);
   }
-  const count = fit(to - at);
   // A window this small has no room anywhere. One card is still asked, where the others would be.
-  return count ? { at, count } : { at: from, count: 1 };
+  return best.count ? best : { at: from, count: least };
 }

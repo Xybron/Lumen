@@ -42,6 +42,11 @@ export const useWorshipStore=defineStore('worship',()=>{
   const scriptureSuggestions=reactive<Record<string,ListeningResult|null>>({});
   const scriptureTopMatches=reactive<Record<string,{turn:number;transcript:string;items:ListeningSuggestion[];receivedAt:number}|null>>({});
   const suggestionTurns=new Map<string,number>(),latestTurns=new Map<string,number>(),dismissedTurns=new Map<string,number>(),dismissedTopTurns=new Map<string,number>();
+  // The Prepared passage an operator found by typing, per channel. A newly heard
+  // passage is offered beside it, and never takes its place just before Send live.
+  const heldDrafts=reactive(new Map<string,string>());
+  const holdsPrepared=(id:string)=>heldDrafts.has(id);
+  function releasePrepared(id:string){heldDrafts.delete(id);}
   function clearSuggestion(id:string){
     if(scriptureSuggestions[id]?.candidate===drafts[id])drafts[id]=null;
     scriptureSuggestions[id]=null;suggestionTurns.delete(id);
@@ -84,7 +89,7 @@ export const useWorshipStore=defineStore('worship',()=>{
       &&!['stale','conflict','unavailable'].includes(result!.decision);
     if(updateDraft&&!preparing[id]&&(turn===undefined||turn>(dismissedTurns.get(id)??-1))){
       if(eligible){
-        scriptureSuggestions[id]=result;drafts[id]=candidate!;
+        scriptureSuggestions[id]=result;if(!drafts[id]||!heldDrafts.has(id))drafts[id]=candidate!;
         if(turn!==undefined)suggestionTurns.set(id,turn);
       }else if(turn!==undefined&&turn===suggestionTurns.get(id)){
         // A revised match in the same utterance may retract its own preview.
@@ -218,7 +223,8 @@ export const useWorshipStore=defineStore('worship',()=>{
     aiRead=request;return request;
   }
   async function selectListeningModel(modelId:string){aiStatus.value=await worshipRequest<ListeningStatus>('/listening/model',{method:'POST',body:JSON.stringify({modelId})});}
-  async function prepare(id:string,selection:CueSelection){
+  async function prepare(id:string,selection:CueSelection,hold=false){
+    if(hold)heldDrafts.set(id,JSON.stringify(selection));else heldDrafts.delete(id);
     if(JSON.stringify(selection)!==JSON.stringify(scriptureSuggestions[id]?.candidate?.selection))dismissSuggestion(id);
     sharedDraftRevisions.set(id,(sharedDraftRevisions.get(id)??0)+1);
     const version=(prepareVersion.get(id)??0)+1;prepareVersion.set(id,version);preparing[id]=true;
@@ -271,12 +277,14 @@ export const useWorshipStore=defineStore('worship',()=>{
       if(!shared.isLinked(id)&&!producingSharedAudio)await stopListening(id,false);
       const state=workspaces[id];
       const result=await worshipRequest<WorshipWorkspace>(`/channels/${id}/command`,{method:'POST',body:JSON.stringify({revision:state.revision,command})});
+      if(command.type==='take'&&[heldDrafts.get(id),JSON.stringify(drafts[id]?.selection)].includes(JSON.stringify(command.selection)))heldDrafts.delete(id);
       if(result.revision>=(workspaces[id]?.revision??-1)){
         workspaces[id]=result;
         if(stepVersion!==undefined&&prepareVersion.get(id)===stepVersion&&result.live?.selection.kind==='lyrics')drafts[id]=result.live;
       }
     }
-    catch(error){toast.error((error as Error).message);await load(id,{force:true}).catch(()=>{});throw error;}
+    // One message per channel: a key pressed again at the end of a song never stacks them.
+    catch(error){toast.error((error as Error).message,{id:`worship-command-${id}`});await load(id,{force:true}).catch(()=>{});throw error;}
     finally{saving[id]=false;}
   }
   async function take(id:string){if(preparing[id])return;const draft=drafts[id];if(draft)await command(id,{type:'take',selection:{...draft.selection}});}
@@ -404,5 +412,5 @@ export const useWorshipStore=defineStore('worship',()=>{
   }
   async function deleteListeningExample(id:string,exampleId:string){await worshipRequest(`/listening/examples/${exampleId}`,{method:'DELETE'});examples[id]=(examples[id]??[]).filter(e=>e.id!==exampleId);}
   window.addEventListener('beforeunload',()=>{for(const capture of captures.values())capture.stop();});
-  return{scriptureSuggestions,scriptureTopMatches,dismissSuggestion,dismissTopMatches,followShared,sharedResults,sharedErrors,examples,exampleBusy,refreshListeningExamples,saveListeningExample,reviewListeningExample,deleteListeningExample,scripturePins,pinsBusy,refreshPins,savePin,workspaces,drafts,versions,aiStatus,saving,preparing,listening,listeningControlsFor,load,ensureVersions,refreshBooks,refreshVersions,refreshAi,selectListeningModel,prepare,command,take,startListening,stopListening};
+  return{holdsPrepared,releasePrepared,scriptureSuggestions,scriptureTopMatches,dismissSuggestion,dismissTopMatches,followShared,sharedResults,sharedErrors,examples,exampleBusy,refreshListeningExamples,saveListeningExample,reviewListeningExample,deleteListeningExample,scripturePins,pinsBusy,refreshPins,savePin,workspaces,drafts,versions,aiStatus,saving,preparing,listening,listeningControlsFor,load,ensureVersions,refreshBooks,refreshVersions,refreshAi,selectListeningModel,prepare,command,take,startListening,stopListening};
 });

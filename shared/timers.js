@@ -12,6 +12,41 @@ export function defaultTimerConfig() {
     color: '#f0f0ed', background: '#101113', heading: 'Service begins in', subheading: "We're glad you're here.",
     showHeadings: true, actionsEnabled: false, actions: [], schedule: defaultTimerSchedule() };
 }
+/** How long an automatic change is announced beforehand, with a way to cancel it. */
+export const TIMER_WARNING_MS = 10000;
+/** Chosen for a screen instead of a scene: it shows what Program shows again. */
+export const FOLLOW_PROGRAM = 'follow-program';
+/** What follows a timer. Everything asks here, because it is saved in two places. A Lumen up to 1.1.30 knows
+ * only `actionsEnabled` and sends every action to Program, and it refuses the whole file over a field it does
+ * not know inside an action. So each action's screen is kept beside them, in `after`, by the action's id. */
+export function timerAfter(config) {
+  const { enabled = config.actionsEnabled, when = 'always', outputs = {} } = config.after ?? {};
+  const steps = config.actions.map(action => action.type === 'wait' ? { ...action } : { ...action, outputId: outputs[action.id] ?? null });
+  return { enabled, when, steps, acts: enabled && steps.some(step => step.type !== 'wait') };
+}
+/** The way back: `timerAfter`, changed, as it is saved. With a screen in it, it stays off for a Lumen that
+ * would show the stage's message on Program. */
+export function withTimerAfter(config, { enabled, when, steps }) {
+  const outputs = Object.fromEntries(steps.filter(step => step.outputId).map(step => [step.id, step.outputId]));
+  return { ...config, actions: steps.map(({ outputId, ...action }) => action), actionsEnabled: enabled && !Object.keys(outputs).length, after: { enabled, when, outputs } };
+}
+/** The first change among these steps, with everything up to the Wait after it: that all happens at once. */
+export function nextChanges(steps, at = 0) {
+  const isChange = step => step.type !== 'wait', first = steps.findIndex(isChange);
+  if (first < 0) return null;
+  for (const step of steps.slice(0, first)) at += step.seconds * 1000;
+  const rest = steps.slice(first), end = rest.findIndex(step => !isChange(step));
+  return { at, changes: end < 0 ? rest : rest.slice(0, end) };
+}
+/** The station time at which the timer reaches zero, or null while nothing leads there. */
+export function timerEnd(config, runtime) {
+  if (config.mode === 'date') return Date.parse(config.targetAt);
+  return config.mode === 'countdown' && runtime.running ? runtime.anchorMs + runtime.valueMs : null;
+}
+/** Marks a change as a timer's, in the id each new showing of a scene gets. The saved forms of Program and the
+ * screens have no other place for it that an older Lumen would accept. */
+export const timerRunId = unique => `timer_${unique}`;
+export const isTimerRun = id => !!id?.startsWith('timer_');
 export function timerScheduledStart(config, now) {
   const schedule = config.schedule;
   if (!schedule || schedule.mode === 'manual' || !['countdown', 'elapsed'].includes(config.mode)) return null;

@@ -1,4 +1,5 @@
 import type { AnimationPose, LayerAnimation, ProductionState, StudioScene, StudioAnimationPreset } from '../../../../shared/production';
+import { isTimerRun } from '../../../../shared/timers.js';
 
 // Explicit plain-object copies also accept editor/Vue proxies. Applied motions
 // never retain a mutable link to the library or another layer's keyframes.
@@ -67,6 +68,10 @@ export function sampleAnimation(animation: LayerAnimation | undefined, elapsedMs
   };
 }
 
+export function entranceOver(animation: LayerAnimation | undefined, elapsedMs: number | null) {
+  return !animation?.enabled || elapsedMs === null || elapsedMs >= animation.delayMs + animation.durationMs;
+}
+
 export function animationTotalMs(scene: StudioScene | null) {
   return Math.max(0, ...scene?.layers.filter(layer => layer.visible && layer.animation?.enabled)
     .map(layer => layer.animation!.delayMs + layer.animation!.durationMs) ?? []);
@@ -74,33 +79,47 @@ export function animationTotalMs(scene: StudioScene | null) {
 
 export interface AnimationRun { id: string; startedAt: number }
 
+// Someone often takes by hand, a moment earlier, what a timer then shows. The same picture must not
+// make its entrance a second time in front of everyone.
+const alreadyShown = (run: string, before: unknown, after: unknown) => isTimerRun(run) && JSON.stringify(before) === JSON.stringify(after);
+
 // Track deliberate commits, not scene IDs or revisions: re-taking the same
 // scene replays its entrance, while draft edits, blanking and reconnects do not.
 export class AnimationRunTracker {
+  /** Where a timer has just shown something: 'program' or a screen's id. Whoever draws it first takes it from here. */
+  readonly byTimer = new Set<string>();
   private programToken: string | undefined;
   private outputTokens: Map<string, string | undefined>;
   private programRun: AnimationRun | null = null;
   private outputRuns = new Map<string, AnimationRun>();
-  constructor(state: ProductionState) {
+  constructor(private last: ProductionState) {
+    const state = last;
     this.programToken = state.programTransition?.id;
     this.outputTokens = new Map(state.outputs.map(output => [output.id, output.sceneRunId]));
   }
   get program() { return this.programRun; }
   output(id: string) { return this.outputRuns.get(id) ?? null; }
   update(state: ProductionState, now: number) {
-    const token = state.programTransition?.id;
-    const programChanged = !!token && token !== this.programToken;
+    const token = state.programTransition?.id, before = this.last;
+    const committed = token !== this.programToken;
+    if (committed) this.mark('program', token);
+    const programChanged = !!token && committed && !alreadyShown(token, [before.program, before.channelInsert], [state.program, state.channelInsert]);
     if (programChanged) this.programRun = { id: token, startedAt: now };
     this.programToken = token;
     const ids = new Set(state.outputs.map(output => output.id));
-    for (const id of this.outputRuns.keys()) if (!ids.has(id)) this.outputRuns.delete(id);
+    for (const id of this.outputTokens.keys()) if (!ids.has(id)) { this.outputRuns.delete(id); this.byTimer.delete(id); }
     for (const output of state.outputs) {
-      if (output.mode !== 'scene' || !output.sceneRunId) this.outputRuns.delete(output.id);
-      else if (output.sceneRunId !== this.outputTokens.get(output.id)) {
-        this.outputRuns.set(output.id, { id: output.sceneRunId, startedAt: now });
-      }
+      const run = output.sceneRunId, committed = run !== this.outputTokens.get(output.id), old = before.outputs.find(item => item.id === output.id);
+      if (committed) this.mark(output.id, run);
+      if (output.mode !== 'scene' || !run) this.outputRuns.delete(output.id);
+      else if (committed && !alreadyShown(run, old?.mode === 'scene' && old.scene, output.scene)) this.outputRuns.set(output.id, { id: run, startedAt: now });
     }
     this.outputTokens = new Map(state.outputs.map(output => [output.id, output.sceneRunId]));
+    this.last = state;
     return programChanged;
+  }
+  private mark(where: string, run: string | undefined) {
+    if (isTimerRun(run)) this.byTimer.add(where);
+    else this.byTimer.delete(where);
   }
 }

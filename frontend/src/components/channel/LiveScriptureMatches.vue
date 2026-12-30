@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { ArrowRight, AudioLines, Send, X } from 'lucide-vue-next';
+import { canSendMatch, heardTail, isLiveMatch, isPreparedMatch } from '@/lib/worship/scripture-matches';
 import type { CueSelection, ListeningSuggestion, ScriptureSelection } from '../../../../shared/worship';
 
 const props = defineProps<{
   active: boolean;
-  compact?: boolean;
   transcript: string;
   items: ListeningSuggestion[];
   prepared?: CueSelection | null;
@@ -22,52 +22,22 @@ const emit = defineEmits<{
   dismiss: [];
 }>();
 
-function sameScripture(a: CueSelection | null | undefined, b: CueSelection): boolean {
-  if (a?.kind !== 'scripture' || b.kind !== 'scripture') return false;
-  return a.versionId === b.versionId
-    && a.book === b.book
-    && a.chapter === b.chapter
-    && a.verse === b.verse
-    && (a.endVerse ?? a.verse) === (b.endVerse ?? b.verse);
-}
-
-function isPrepared(item: ListeningSuggestion): boolean {
-  return sameScripture(props.prepared, item.cue.selection);
-}
-
-function isLive(item: ListeningSuggestion): boolean {
-  return !props.liveBlanked && sameScripture(props.live, item.cue.selection);
-}
-
-function canSendItem(item: ListeningSuggestion): boolean {
-  return props.canOperate
-    && !props.sending
-    && item.cue.selection.kind === 'scripture'
-    && (!props.versionId || item.cue.selection.versionId === props.versionId);
-}
-
 function onCardClick(item: ListeningSuggestion, event: MouseEvent) {
   if (event.detail > 1) return;
   if (item.cue.selection.kind === 'scripture') emit('prepare', item.cue.selection);
 }
 
 function onCardDblClick(item: ListeningSuggestion) {
-  if (!canSendItem(item)) return;
+  if (!canSendMatch(props, item)) return;
   if (item.cue.selection.kind === 'scripture') emit('send', item.cue.selection);
 }
 
 function onSendClick(item: ListeningSuggestion) {
-  if (!canSendItem(item)) return;
+  if (!canSendMatch(props, item)) return;
   if (item.cue.selection.kind === 'scripture') emit('send', item.cue.selection);
 }
 
-const heardSnippet = computed(() => {
-  const clean = props.transcript.replace(/\s+/g, ' ').trim();
-  if (!clean) return '';
-  if (clean.length <= 130) return clean;
-  const tail = clean.slice(-126).replace(/^\S*\s+/, '').trimStart();
-  return `…${tail || clean.slice(-120).trimStart()}`;
-});
+const heardSnippet = computed(() => heardTail(props.transcript, 130));
 
 const headingLabel = computed(() => {
   if (!props.items.length) return 'Listening for scripture';
@@ -79,7 +49,7 @@ const headingLabel = computed(() => {
   <section
     v-if="active || items.length"
     class="w-live-matches"
-    :class="{ 'is-compact': compact, 'has-items': items.length > 0 }"
+    :class="{ 'has-items': items.length > 0 }"
     data-testid="live-scripture-matches"
     aria-label="Closest live scripture matches"
   >
@@ -101,7 +71,7 @@ const headingLabel = computed(() => {
       </button>
     </header>
 
-    <p v-if="heardSnippet && !compact" class="w-live-matches-heard" :title="transcript">
+    <p v-if="heardSnippet" class="w-live-matches-heard" :title="transcript">
       <span>Heard</span>{{ heardSnippet }}
     </p>
     <p v-else-if="active && !items.length" class="w-live-matches-idle">
@@ -115,8 +85,8 @@ const headingLabel = computed(() => {
         class="w-live-match-card"
         :class="{
           'is-top': index === 0,
-          selected: isPrepared(item),
-          'is-live': isLive(item),
+          selected: isPreparedMatch(props, item),
+          'is-live': isLiveMatch(props, item),
         }"
         data-testid="live-scripture-match"
         :data-match-kind="item.kind"
@@ -136,11 +106,11 @@ const headingLabel = computed(() => {
               <b>{{ item.cue.title }}</b>
               <small v-if="item.cue.selection.kind === 'scripture'" class="w-live-match-ver">{{ item.cue.selection.versionId }}</small>
               <span class="w-live-match-tag" :data-kind="item.kind">{{ item.label }}</span>
-              <span v-if="isLive(item)" class="w-live-match-state is-live">Live</span>
-              <span v-else-if="isPrepared(item)" class="w-live-match-state">Prepared</span>
+              <span v-if="isLiveMatch(props, item)" class="w-live-match-state is-live">Live</span>
+              <span v-else-if="isPreparedMatch(props, item)" class="w-live-match-state">Prepared</span>
             </span>
             <span class="w-live-match-text">{{ item.cue.text }}</span>
-            <span v-if="!compact && item.matchedSnippet && item.kind !== 'reference'" class="w-live-match-cue">
+            <span v-if="item.matchedSnippet && item.kind !== 'reference'" class="w-live-match-cue">
               “{{ item.matchedSnippet }}”
             </span>
           </span>
@@ -152,9 +122,9 @@ const headingLabel = computed(() => {
         <button
           type="button"
           class="w-live-match-send"
-          :disabled="!canSendItem(item)"
+          :disabled="!canSendMatch(props, item)"
           :aria-label="`Send ${item.cue.title} live`"
-          :title="canSendItem(item) ? `Send ${item.cue.title} live to channel` : 'Take control of this channel to send live'"
+          :title="canSendMatch(props, item) ? `Send ${item.cue.title} live to channel` : 'Take control of this channel to send live'"
           @click.stop="onSendClick(item)"
         >
           <Send :size="12" />
@@ -176,13 +146,6 @@ const headingLabel = computed(() => {
   background: color-mix(in srgb, var(--surface-2, #1f2126) 72%, transparent);
   margin-bottom: 10px;
   min-width: 0;
-}
-
-.w-live-matches.is-compact {
-  padding: 10px;
-  gap: 6px;
-  margin-bottom: 2px;
-  flex-shrink: 0;
 }
 
 .w-live-matches-head {
@@ -258,10 +221,6 @@ const headingLabel = computed(() => {
   overflow-wrap: anywhere;
 }
 
-.w-live-matches.is-compact .w-live-matches-heard {
-  -webkit-line-clamp: 1;
-}
-
 .w-live-matches-heard span {
   display: inline-block;
   margin-right: 6px;
@@ -317,11 +276,6 @@ const headingLabel = computed(() => {
   color: inherit;
   text-align: left;
   cursor: pointer;
-}
-
-.w-live-matches.is-compact .w-live-match-main {
-  padding: 7px 4px 7px 8px;
-  gap: 7px;
 }
 
 .w-live-match-rank {
@@ -436,11 +390,6 @@ const headingLabel = computed(() => {
   overflow-wrap: anywhere;
 }
 
-.w-live-matches.is-compact .w-live-match-text {
-  -webkit-line-clamp: 1;
-  font-size: 11px;
-}
-
 .w-live-match-cue {
   font-size: 10px;
   line-height: 1.35;
@@ -482,11 +431,6 @@ const headingLabel = computed(() => {
   cursor: pointer;
   flex-shrink: 0;
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
-}
-
-.w-live-matches.is-compact .w-live-match-send {
-  padding: 5px 8px;
-  font-size: 10px;
 }
 
 .w-live-match-send:hover:not(:disabled) {

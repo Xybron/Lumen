@@ -7,7 +7,9 @@ import { TimerStore } from '../src/timer-store.js';
 import { defaultTimerConfig, timerValue, timerText } from '../../shared/timers.js';
 import type { Channel } from '../src/schema.js';
 import { dockTimerStatus } from '../../frontend/src/lib/dock-timer.js';
-import { TimerCommandSchema } from '../src/timer-schema.js';
+import { TimerCommandSchema, TimerConfigSchema } from '../src/timer-schema.js';
+import { FOLLOW_PROGRAM, timerAfter, timerRunId, isTimerRun } from '../../shared/timers.js';
+import { z } from 'zod';
 import { testTempDir } from '../../scripts/test-temp.mjs';
 
 async function fixture(overrides = {}) {
@@ -16,7 +18,7 @@ async function fixture(overrides = {}) {
   const config = { ...defaultTimerConfig(), durationMs: 10000, ...overrides };
   const channel = { id: 'timer', name: 'Timer', kind: 'timer', playlistId: 'timer-pl', timer: config } as Channel;
   const executions: string[] = [];
-  const dependencies = { channels: async () => [channel], visible: () => visible, programToken: () => program, now: () => now,
+  const dependencies = { channels: async () => [channel], shown: () => ({ program: visible, screen: visible }), place: () => ({ name: 'Program', token: program }), now: () => now,
     execute: async (action: { type: string }, expected: string) => { assert.equal(program, expected); executions.push(action.type); return program = `action-${executions.length}`; }, changed: () => {} };
   const store = new TimerStore(directory, dependencies); await store.init();
   return { store, dependencies, directory, config, channel, executions, advance(ms: number) { now += ms; }, take(value = true) { visible = value; program += '-take'; }, manual() { program += '-manual'; }, value() { const s = store.snapshot(); return timerValue(s.timers[0].config, s.timers[0].runtime, s.serverNow); }, cleanup: async () => { await store.close(); await fs.rm(directory, { recursive: true, force: true }); } };
@@ -93,11 +95,14 @@ test('manual Program intervention cancels remaining actions', async () => {
     assert.equal(f.executions.length, 0); assert.equal(f.store.snapshot().timers[0].runtime.actionStatus, 'cancelled');
   } finally { await f.cleanup(); }
 });
-test('off-air completion never fires actions later when entering Program', async () => {
-  const f = await fixture({ actionsEnabled: true, actions: [{ id: 's', type: 'scene', sceneId: 'next' }] }); try {
-    await f.store.command('timer', { type: 'start' }); f.advance(11000); await f.store.tick(); f.take(); await f.store.tick();
-    assert.equal(f.executions.length, 0); assert.equal(f.value(), 0);
-  } finally { await f.cleanup(); }
+test('a timer nobody sees acts as it ends; one that has to be on a screen never does so later, when it comes to Program', async () => {
+  for (const when of ['always', 'on-screen']) {
+    const f = await fixture({ actions: [{ id: 's', type: 'scene', sceneId: 'next' }], after: { enabled: true, when, outputs: {} } }); try {
+      await f.store.command('timer', { type: 'start' }); f.advance(11000); await f.store.tick();
+      assert.equal(f.executions.length, when === 'always' ? 1 : 0); f.take(); await f.store.tick();
+      assert.equal(f.executions.length, when === 'always' ? 1 : 0); assert.equal(f.value(), 0);
+    } finally { await f.cleanup(); }
+  }
 });
 test('expired date on restart does not replay cues; absolute target ignores Program restart policy', async () => {
   const f = await fixture({ mode: 'date', targetAt: '2027-01-01T00:00:00Z', entry: 'restart', actionsEnabled: true, actions: [{ id: 's', type: 'scene', sceneId: 'next' }] }); try {
@@ -129,4 +134,23 @@ test('failed actions stop the sequence and a station restart never replays a pen
     const resumed = new TimerStore(f.directory, f.dependencies); await resumed.init(); await resumed.tick();
     assert.equal(resumed.snapshot().timers[0].runtime.actionStatus, 'cancelled'); await resumed.close();
   } finally { await f.cleanup(); }
+});
+
+test('a timer from before screens could be chosen keeps its switch, acts always, and changes Program', () => {
+  const old = { ...defaultTimerConfig(), actionsEnabled: true, actions: [{ id: 's', type: 'scene', sceneId: 'next' }, { id: 'w', type: 'wait', seconds: 2 }] };
+  const saved = TimerConfigSchema.parse(old); assert.equal('after' in saved, false); assert.equal(saved.actionsEnabled, true);
+  assert.deepEqual(timerAfter(saved), { enabled: true, when: 'always', acts: true, steps: [{ ...old.actions[0], outputId: null }, old.actions[1]] });
+  assert.equal(timerAfter({ ...saved, actionsEnabled: false }).acts, false); assert.equal(timerAfter({ ...saved, actions: [saved.actions[1]] }).acts, false, 'a Wait alone changes nothing');
+});
+test('going back to Lumen 1.1.30 finds a file it accepts, and never shows the stage’s message on Program', () => {
+  // The rule for an action in every version up to 1.1.30. One field too many, and it refuses the whole file.
+  const key = z.string().min(1).max(160), before = z.array(z.discriminatedUnion('type', [z.object({ id: key, type: z.literal('scene'), sceneId: key }).strict(),
+    z.object({ id: key, type: z.literal('presentation'), channelId: key }).strict(), z.object({ id: key, type: z.literal('wait'), seconds: z.number().int().min(1).max(3600) }).strict()]));
+  const actions = [{ id: 'a', type: 'scene', sceneId: 'next' }, { id: 'w', type: 'wait', seconds: 2 }, { id: 'b', type: 'scene', sceneId: FOLLOW_PROGRAM }];
+  const save = (after: object, actionsEnabled = false) => TimerConfigSchema.parse({ ...defaultTimerConfig(), actions, actionsEnabled, after });
+  const stage = save({ enabled: true, when: 'on-screen', outputs: { a: 'stage', b: 'stage', w: 'stage', gone: 'stage' } }, true);
+  before.parse(stage.actions); assert.equal(stage.actionsEnabled, false); assert.deepEqual(stage.after, { enabled: true, when: 'on-screen', outputs: { a: 'stage', b: 'stage' } }, 'only what is still needed');
+  assert.equal(timerAfter(stage).acts, true); assert.equal(save({ enabled: true, outputs: {} }).actionsEnabled, true, 'Program alone is what it always did');
+  assert.equal(save({ enabled: false, outputs: {} }, true).actionsEnabled, false); assert.deepEqual(TimerConfigSchema.parse(stage), stage, 'saving it again changes nothing');
+  assert.ok(isTimerRun(timerRunId('x'))); assert.equal(isTimerRun('x'), false); assert.equal(isTimerRun(undefined), false);
 });

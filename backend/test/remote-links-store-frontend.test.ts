@@ -212,4 +212,8 @@ test('cards stay off what has to stay free', () => {
   assert.deepEqual(place([[104, 136]], [110, 110, 110], 5), [144, 3], 'Below it when there is no room above');
   assert.deepEqual(place([[724, 764], [104, 136], [330, 366]], [170]), [144, 1], 'Between two of them, in whatever order they come');
   assert.deepEqual(place([[104, 366]], [110, 110, 110], 3, 400), [80, 1], 'One is asked about in the smallest window too');
+  assert.deepEqual(placeCards({ from: 80, to: 400, free: [{ top: 104, bottom: 366 }], heights: [110], all: 1, more: 34, least: 0 }), { at: 80, count: 0 }, 'Or none, while another card can’t wait');
+  const together = (free: [number, number][], heights: number[], to = 880) => { const { at, count } = placeCards({ from: 80, to, free: free.map(([top, bottom]) => ({ top, bottom })), heights, all: heights.length, more: 34, together: true }); return [at, count]; };
+  assert.deepEqual(together([[200, 236]], [90]), [80, 1]); assert.deepEqual(together([[200, 236]], [90, 90]), [244, 2], 'Where all of them have room');
+  assert.deepEqual(together([[200, 236], [500, 540]], [90, 90, 90]), [548, 3]); assert.deepEqual(together([[200, 236], [500, 540]], [90, 90, 90], 700), [244, 2], 'Or most of them');
 });

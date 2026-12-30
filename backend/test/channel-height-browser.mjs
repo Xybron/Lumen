@@ -1,5 +1,7 @@
-// Responsive channel layout regression. Uses only a disposable station and never
-// starts its production engine, opens an input, or touches operator content.
+// Responsive layout of Scripture and Lyrics: every action stays reachable at each
+// size, and the live buttons keep their place whatever the length of the text.
+// Uses only a disposable station and never starts its production engine, opens an
+// input, or touches operator content.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -74,7 +76,7 @@ try {
   const initialStudio = await (await request.get(`${base}/api/studio`)).json();
   const initialWorship = await Promise.all(['scripture', 'lyrics'].map(async id => (await request.get(`${base}/api/worship/channels/${id}`)).json()));
   page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
-  await page.goto(base); await page.getByRole('heading', { name: 'Find a passage', exact: true }).waitFor();
+  await page.goto(`${base}/#channels`); await page.getByRole('navigation', { name: 'Channel toolbar', exact: true }).waitFor();
   await page.evaluate(() => document.fonts.ready);
   const dock = page.getByRole('navigation', { name: 'Channel toolbar', exact: true });
   async function expandDock() {
@@ -83,7 +85,7 @@ try {
   }
   async function openChannel(kind) {
     await expandDock();
-    await dock.getByRole('button', { name: `${kind === 'scripture' ? 'Scripture' : 'Lyrics'} — ${kind}`, exact: true }).click();
+    await dock.getByRole('button', { name: `Open ${kind === 'scripture' ? 'Scripture' : 'Lyrics'}`, exact: true }).click();
     await page.getByRole('heading', { name: kind === 'scripture' ? 'Find a passage' : 'Find a song', exact: true }).waitFor();
     await page.getByTestId('live-cue').getByText(kind === 'scripture' ? 'John 3:8 · KJV' : 'Verse', { exact: true }).waitFor();
     if (kind === 'scripture') {
@@ -91,6 +93,8 @@ try {
       await page.locator('.w-verse-result').first().waitFor();
       await page.locator('.w-verse-result').first().click();
     } else {
+      // Narrower windows keep the setlist and the whole library behind one switch.
+      const library = page.getByRole('button', { name: 'All songs', exact: true }); if (await library.isVisible()) await library.click();
       await page.locator('.w-song-select').first().waitFor();
       await page.locator('.w-song-select').first().click();
       await page.locator('.w-section-cue').first().waitFor();
@@ -102,60 +106,46 @@ try {
     await expandDock();
     await dock.getByRole('button', { name: 'Reset toolbar position', exact: true }).click();
     await page.locator('.w-workspace').evaluate(element => { element.scrollTop = 0; });
-    await page.locator('.w-library,.w-search-panel,.w-song-panel,.w-song-cues,.w-setlist-content,.w-setlist-list,.w-cue-panel,.w-results').evaluateAll(elements => elements.forEach(element => { element.scrollTop = 0; }));
+    await page.locator('.w-lists,.w-sidebar-body,.w-song-cues,.w-cue-panel,.w-results').evaluateAll(elements => elements.forEach(element => { element.scrollTop = 0; }));
     await settle();
   }
   async function geometry(kind, size) {
     const result = await page.evaluate(() => {
-      const workspace = document.querySelector('.w-workspace'), layout = document.querySelector('.w-layout');
+      const workspace = document.querySelector('.w-workspace'), layout = document.querySelector('.w-layout'), lists = layout.querySelector('.w-lists');
       const box = element => { const r = element.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height }; };
+      const joined = getComputedStyle(lists).display !== 'contents';
       return {
-        workspace: box(workspace), layout: box(layout),
-        panels: [...layout.children].map(box),
+        workspace: box(workspace), layout: box(layout), lists: joined ? box(lists) : null,
+        columns: [...(joined ? [lists] : lists.children), ...[...layout.children].slice(1)].map(box),
         search: box(layout.querySelector('.w-search-panel')),
         song: layout.querySelector('.w-song-panel') ? box(layout.querySelector('.w-song-panel')) : null,
         setlist: layout.querySelector('.w-setlist-panel') ? box(layout.querySelector('.w-setlist-panel')) : null,
         cue: box(layout.querySelector('.w-cue-panel')),
         listenerCount: layout.querySelectorAll('.w-listening-trigger').length,
         listenerInSearch: !!layout.querySelector('.w-search-heading .w-listening-trigger'),
-        outerBottomPadding: parseFloat(getComputedStyle(workspace).paddingBottom),
-        panelTopPadding: parseFloat(getComputedStyle(workspace).paddingTop),
+        gutters: [getComputedStyle(workspace).paddingTop, getComputedStyle(workspace).paddingBottom].map(parseFloat),
         horizontalFits: document.documentElement.scrollWidth <= innerWidth,
         documentFits: document.documentElement.scrollHeight <= innerHeight,
-        scrollable: workspace.scrollHeight > workspace.clientHeight,
+        scrollable: workspace.scrollHeight > workspace.clientHeight + 1,
       };
     });
     measurements.push({ channel: kind, ...size, ...result });
-    assert.ok(result.horizontalFits, `${kind} has no horizontal page overflow at ${size.width}×${size.height}`);
-    assert.ok(result.outerBottomPadding <= 24, `${kind} uses a normal outer bottom gutter, not a reserved toolbar-sized empty row`);
-    const fullHeightColumns = kind === 'lyrics' ? size.width >= 1280 : size.width > 1024;
-    if (fullHeightColumns && size.height >= 720) {
-      assert.ok(result.documentFits, `${kind} stays inside the viewport on desktop`);
-      assert.ok(Math.abs(result.workspace.bottom - size.height) < 1, `${kind} workspace fills the viewport below the header`);
-      for (const [index, panel] of result.panels.entries()) {
-        assert.ok(Math.abs(size.height - panel.bottom - result.outerBottomPadding) < 2,
-          `${kind} panel ${index + 1} reaches the normal bottom gutter (${size.height - panel.bottom}px gap)`);
-      }
-      assert.ok(Math.abs(result.outerBottomPadding - result.panelTopPadding) < 1, `${kind} top and bottom panel gutters match`);
-    } else if (!fullHeightColumns) {
-      assert.ok(result.scrollable, `${kind} stacked panels remain vertically scrollable`);
-    }
+    const at = `at ${size.width}×${size.height}`, bottom = size.height - result.gutters[1];
+    assert.ok(result.horizontalFits, `${kind} has no horizontal page overflow ${at}`);
+    assert.ok(result.gutters[1] <= 24 && result.gutters[0] === result.gutters[1], `${kind} uses equal outer gutters, not a reserved toolbar-sized empty row, ${at}`);
+    if (size.width > 560) {
+      assert.ok(result.documentFits && !result.scrollable, `${kind} keeps its panels in place; only what is inside them scrolls, ${at}`);
+      assert.ok(Math.abs(result.cue.bottom - bottom) < 2 && Math.abs(result.cue.top - result.columns[0].top) < 2, `Prepared and live take the full height ${at}`);
+      assert.ok(Math.max(...result.columns.map(column => column.bottom)) - bottom < 2, `${kind} panels end at the bottom gutter ${at}`);
+      assert.ok(result.columns.every(column => column === result.columns.at(-1) || column.right <= result.cue.left), `Prepared and live are always on the right ${at}`);
+    } else assert.ok(result.scrollable, `${kind} stacks its panels and scrolls the page ${at}`);
     if (kind === 'lyrics') {
       assert.equal(result.listenerCount, 1, 'Lyrics has one listening instance at every breakpoint');
       assert.ok(result.listenerInSearch, 'Local listening stays in the search heading');
-      assert.ok(result.song, 'Selected song has its own panel');
-      if (size.width > 650) {
-        assert.ok(Math.abs(result.search.top - result.song.top) < 2, `Song sections align beside Find a song at ${size.width}px`);
-        assert.ok(result.song.left >= result.search.right, `Song sections do not cover the search column at ${size.width}px`);
-        if (size.width >= 1280) {
-          assert.ok(result.setlist.right <= result.search.left && result.song.right <= result.cue.left, 'Desktop columns follow setlist, search, selected song, prepared/live order');
-        } else {
-          assert.ok(result.cue.top >= result.search.bottom, 'Prepared/live controls move below the working columns on narrower screens');
-        }
-      } else {
-        assert.ok(result.song.top >= result.search.bottom && result.cue.top >= result.song.bottom && result.setlist.top >= result.cue.bottom,
-          'Phone layout keeps search, selected song, prepared/live, then setlist/listening in reading order');
-      }
+      if (size.width >= 1200) assert.ok(result.setlist.right <= result.search.left && result.search.right <= result.song.left && result.song.right <= result.cue.left, `Columns follow setlist, search, song, live order ${at}`);
+      else if (size.width > 760) assert.ok(result.lists && result.lists.right <= result.song.left && result.song.right <= result.cue.left, `The setlist and all songs share one column ${at}`);
+      else if (size.width > 560) assert.ok(result.lists.bottom <= result.song.top, `The song sits below the lists ${at}`);
+      else assert.ok(result.song.top >= result.search.bottom && result.cue.top >= result.song.bottom && result.setlist.top >= result.cue.bottom, 'Phone layout keeps search, selected song, prepared/live, then setlist in reading order');
     }
   }
   async function reachable(locator, label) {
@@ -169,7 +159,7 @@ try {
       const clipped = (() => {
         for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
           const style = getComputedStyle(ancestor);
-          if (['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowY)) {
+          if (style.display !== 'contents' && ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowY)) {
             const a = ancestor.getBoundingClientRect(); if (y < a.top || y > a.bottom) return true;
           }
         }
@@ -199,7 +189,7 @@ try {
 
   for (const kind of ['scripture', 'lyrics']) {
     await openChannel(kind);
-    for (const size of [{ width: 1512, height: 982 }, { width: 2048, height: 1287 }, { width: 1280, height: 720 }, { width: 1280, height: 600 }, { width: 1100, height: 768 }, { width: 1024, height: 768 }, { width: 800, height: 900 }, { width: 390, height: 844 }]) {
+    for (const size of [{ width: 1512, height: 982 }, { width: 2048, height: 1287 }, { width: 1280, height: 720 }, { width: 1280, height: 600 }, { width: 1100, height: 768 }, { width: 1000, height: 660 }, { width: 800, height: 900 }, { width: 700, height: 800 }, { width: 390, height: 844 }]) {
       await page.setViewportSize(size); await resetAndTop(); await geometry(kind, size);
       if (kind === 'lyrics' && size.width >= 1280 && size.height >= 720) await independentLyricsScroll(size);
       await page.screenshot({ path: path.join(dir, `${kind}-${size.width}x${size.height}.png`), fullPage: false });
@@ -216,14 +206,17 @@ try {
         await page.getByRole('dialog', { name: 'Open listening controls', exact: true }).waitFor({ state: 'hidden' });
         await reachable(page.getByRole('button', { name: 'Send live', exact: true }), `${label}: Send live`);
         await reachable(page.getByRole('button', { name: 'Next', exact: true }), `${label}: Next`);
-        await reachable(page.getByRole('button', { name: kind === 'scripture' ? 'Manage versions' : 'Add a song', exact: true }), `${label}: Library action`);
+        await reachable(page.getByRole('button', { name: kind === 'scripture' ? 'Manage Bible library' : 'Add a song', exact: true }), `${label}: Library action`);
         if (kind === 'lyrics') {
           await reachable(page.locator('.w-song-cues .w-section-cue').last(), `${label}: Last song section`);
+          const shared = size.width > 560 && size.width < 1200;
+          if (shared) await page.getByRole('button', { name: 'All songs', exact: true }).click();
           await reachable(page.locator('.w-song-select').last(), `${label}: Last search result`);
+          if (shared) await page.getByRole('button', { name: /^Setlist/ }).click();
           await reachable(page.locator('.w-setlist-song').last().locator('button').first(), `${label}: Last setlist song`);
         }
       }
-      if (size.width <= 1024 || kind === 'lyrics' && size.width < 1280) {
+      if (size.width <= 560) {
         await page.locator('.w-workspace').evaluate(element => { element.scrollTop = element.scrollHeight; }); await settle();
         const bottom = await page.evaluate(() => {
           const workspace = document.querySelector('.w-workspace'), layout = document.querySelector('.w-layout');
@@ -232,11 +225,53 @@ try {
         assert.ok(bottom >= 0 && bottom <= 24, `${kind} stacked layout ends at its normal gutter, not an empty external toolbar row (${bottom}px)`);
       }
     }
-    checks.push(`${kind}: eight responsive sizes, expanded/collapsed toolbar, nested-scroll action reachability${kind === 'lyrics' ? ', adjacent song sections and listening popover' : ''}`);
+    checks.push(`${kind}: nine responsive sizes, expanded/collapsed toolbar, nested-scroll action reachability${kind === 'lyrics' ? ', adjacent song sections and listening popover' : ''}`);
   }
   assert.deepEqual(await (await request.get(`${base}/api/studio`)).json(), initialStudio, 'Layout-only interactions preserve scenes, Program, outputs and audio');
   for (const [index, id] of ['scripture', 'lyrics'].entries()) assert.deepEqual(await (await request.get(`${base}/api/worship/channels/${id}`)).json(), initialWorship[index], 'Preparing content and checking layout never publishes or changes channel state');
   assert.equal((await (await request.get(`${base}/api/studio/status`)).json()).state, 'offline', 'Layout checks never start the engine or capture inputs');
+
+  // The live buttons never move: not with the shortest or the longest text, not
+  // with nothing live, and not between Scripture and Lyrics.
+  const long = Array.from({ length: 30 }, (_, line) => `Line ${line + 1} of a part that goes on for quite a while`).join('\n');
+  assert.equal((await request.post(`${base}/api/worship/songs`, { data: { id: 'lengths', title: 'Lengths', sections: [{ id: 'short', label: 'Short', text: 'Sing' }, { id: 'long', label: 'Long', text: long }, { id: 'longer', label: 'Longer', text: `${long}\n${long}` }] } })).status(), 201);
+  const passage = (book, chapter, verse, endVerse) => ({ kind: 'scripture', versionId: 'KJV', book, chapter, verse, ...(endVerse ? { endVerse } : {}) }), part = sectionId => ({ kind: 'lyrics', songId: 'lengths', sectionId });
+  const texts = { scripture: [['John 11:35', passage(43, 11, 35)], ['Psalms 119:1–12', passage(19, 119, 1, 12)], ['Esther 8:1–12', passage(17, 8, 1, 12)]], lyrics: [['Short', part('short')], ['Long', part('long')], ['Longer', part('longer')]] };
+  const steadySizes = [{ width: 1000, height: 660 }, { width: 1512, height: 982 }, { width: 1280, height: 720 }, { width: 700, height: 800 }], places = {};
+  const live = page.getByTestId('live-cue'), prepared = page.getByTestId('prepared-cue');
+  const place = () => page.evaluate(() => Object.fromEntries([['previous', '.w-step-controls button:first-child'], ['next', '.w-step-controls button:last-child'], ['send', '[data-testid="channel-send-live"]'], ['program', '[data-testid="channel-program"] button'], ['live', '[data-testid="live-cue"]'], ['prepared', '[data-testid="prepared-cue"]']].map(([name, selector]) => {
+    const element = document.querySelector(selector), r = element.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return [name, { left: r.left, top: r.top, width: r.width, height: r.height, clear: element.contains(hit) }];
+  })));
+  for (const kind of ['scripture', 'lyrics']) {
+    await page.setViewportSize(steadySizes[0]); await openChannel(kind); await resetAndTop();
+    const states = [['nothing live', async () => { await command(kind, { type: 'blank', value: true }); await live.locator('.w-preview-empty').waitFor(); }],
+      ...texts[kind].map(([name, selection]) => [name, async () => {
+        await command(kind, { type: 'take', selection }); await live.getByText(kind === 'scripture' ? `${name} · KJV` : name, { exact: true }).waitFor();
+        // The same text in Prepared, chosen the way an operator would.
+        if (kind === 'scripture') { await page.locator('.w-recent').first().click(); await prepared.getByText(`${name} · KJV`, { exact: true }).waitFor(); }
+        else { await page.getByLabel('Search songs', { exact: true }).fill('Lengths'); await page.locator('.w-song-select').first().click(); await page.locator('.w-section-cue').filter({ hasText: name }).first().click(); await prepared.getByText(name, { exact: true }).waitFor(); }
+      }])];
+    for (const [name, show] of states) {
+      await show();
+      for (const size of steadySizes) {
+        await page.setViewportSize(size); await settle(); const key = `${size.width}×${size.height}`, now = await place(); places[key] ??= now;
+        assert.deepEqual(now, places[key], `The live buttons and text boxes keep their exact place ${key}, ${kind}: ${name}`);
+        assert.ok(['previous', 'next', 'send', 'program'].every(button => now[button].clear), `Every live button is in sight and clear of the toolbar ${key}`);
+        assert.ok(now.live.height >= 104 && now.prepared.height >= 104, `Both text boxes show enough to recognise the text ${key}`);
+        if (name === 'nothing live' || /John|Short$/.test(name)) continue;
+        for (const [label, box] of [['live', live], ['prepared', prepared]]) {
+          const text = box.locator('.cue-box-text'), scroll = await text.evaluate(element => ({ top: element.scrollTop, more: element.scrollHeight - element.clientHeight }));
+          assert.ok(scroll.more > 40, `Longer text scrolls inside the ${label} box ${key}`);
+          if (size === steadySizes[0]) assert.equal(scroll.top, 0, `${name} starts at the top of the ${label} box`);
+          await text.evaluate(element => { element.scrollTop = element.scrollHeight; });
+        }
+      }
+      if (name !== 'nothing live') await page.screenshot({ path: path.join(dir, `steady-${kind}-${name.replaceAll(/\W+/g, '-')}.png`) });
+      await page.setViewportSize(steadySizes[0]);
+    }
+  }
+  checks.push('Previous, Next, Send live, Send to Program and both text boxes keep the same place on both pages for no text, the shortest and the longest; longer text scrolls in its box and starts at the top');
   assert.deepEqual(errors, [], `Unexpected browser errors: ${errors.join('\n')}`);
   await fs.writeFile(path.join(dir, 'measurements.json'), JSON.stringify(measurements, null, 2));
   console.log(JSON.stringify({ result: 'PASS', artifacts: dir, checks }, null, 2));

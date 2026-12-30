@@ -13,7 +13,7 @@ import { hasKeyboardPopup, isPrimaryKey } from '@/lib/keyboard-scope';
 import { studioFadeDuration } from '@/composables/useStudioTransitions';
 import { navigateWorkspace } from '@/composables/useWorkspaceDock';
 import { programChannelVisible } from '../../../shared/program-channel.js';
-import { channelProgramScene, channelSceneName, channelScenes } from '../../../shared/channel-scenes.js';
+import { channelLayerArea, channelProgramScene, channelSceneName, channelScenes } from '../../../shared/channel-scenes.js';
 import type { Channel } from '@/types';
 
 // One Back per browser: the scene Program showed before the last Send to
@@ -29,7 +29,10 @@ export function useChannelProgram(source: MaybeRefOrGetter<Channel | null | unde
   const target = computed(() => channel.value ? channelProgramScene(studio.state, channel.value.id) : null);
   const scenes = computed(() => channel.value ? channelScenes(studio.state, channel.value.id) : []);
   const visible = computed(() => !!channel.value && programChannelVisible(studio.state, channel.value.id));
-  const live = computed(() => !!target.value && studio.state?.program?.id === target.value.scene.id && !studio.state?.channelInsert);
+  // Program keeps the scene as it was taken. A channel added to that scene since
+  // then is not on Program yet, and sending takes the scene again.
+  const missing = computed(() => !visible.value && !!target.value && channelLayerArea(studio.state!, target.value.scene, channel.value!.id) > 0);
+  const live = computed(() => !!target.value && studio.state?.program?.id === target.value.scene.id && !studio.state?.channelInsert && !missing.value);
   // On Program inside a different scene, such as a camera with a lower third.
   const inside = computed(() => visible.value && !live.value ? studio.state?.program?.name ?? null : null);
   const sends = computed(() => target.value?.scene.name ?? (channel.value ? channelSceneName(channel.value.name) : ''));

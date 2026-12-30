@@ -84,7 +84,7 @@ try {
     if (request.url().endsWith('/api/worship/preview')) previews.push(request);
     if (request.url().endsWith('/api/worship/channels/scripture/command') && request.postDataJSON().command?.type === 'take') takes.push(request);
   });
-  await page.goto(base); await page.getByRole('heading', { name: 'Find a passage', exact: true }).waitFor();
+  await page.goto(`${base}/#channels`); await page.getByRole('heading', { name: 'Find a passage', exact: true }).waitFor();
   const input = page.getByLabel('Search scripture', { exact: true });
   const rows = page.locator('.w-verse-result');
   const choices = page.getByTestId('scripture-book-choice');

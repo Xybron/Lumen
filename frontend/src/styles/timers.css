@@ -284,7 +284,8 @@
 .timer-preview {
   aspect-ratio: 16 / 9;
   min-width: 0;
-  width: min(100%, calc(max(180px, 100dvh - 410px) * 16 / 9));
+  /* `--timer-rest` is the height of everything else in the stage, 242px that of what is around it. */
+  width: min(100%, calc(max(180px, var(--workspace-height, 100dvh) - 242px - var(--timer-rest, 168px)) * 16 / 9));
   align-self: center;
   overflow: hidden;
   background: #101113;
@@ -989,6 +990,10 @@
 .timer-cue select {
   font-size: 11px;
 }
+.timer-cue select + .timer-field { margin-top: 7px; }
+/* A screen's name needs more room than a number. */
+.timer-cue .timer-field-row > select { width: 72%; flex-basis: 72%; }
+.timer-cue .timer-help { margin-top: 7px; }
 
 /* Studio callout card */
 .timer-studio-hint {
@@ -1055,8 +1060,7 @@
   background: var(--status-live);
 }
 
-.timer-error,
-.timer-action-status {
+.timer-error {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1068,6 +1072,24 @@
   border-radius: 8px;
   background: var(--surface-1);
 }
+
+/* The same box, and so the same height, whether it is a plain line or a problem. */
+.timer-end-cue.is-quiet {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-hair);
+  border-radius: 10px;
+  background: var(--surface-1);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.timer-end-cue.is-quiet .timer-end-cue-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.timer-end-cue .lumen-notice-message { display: flex; align-items: center; gap: 10px; }
+.timer-end-cue .lumen-notice-message .timer-end-cue-text { flex: 1; min-width: 0; }
+.timer-end-cue .timer-text-button { flex-shrink: 0; min-height: 0; padding: 0; color: var(--text-primary); font-weight: 500; }
 
 .timer-error-text {
   color: var(--status-live) !important;

@@ -76,7 +76,8 @@ const modelCommand=computed(()=>`npm run setup:ai -- --model=${chosenModel.value
 const decisionLabels:Record<ListeningDecision,string>={listening:'Listening for a match',prepared:'Prepared', 'sent-live':'Sent live','already-live':'Already live',partial:'Waiting for a verse',review:'Needs review',conflict:'Conflicting references',unavailable:'Passage unavailable',cooldown:'Holding briefly',stale:'Result ignored'};
 const suggestion=computed(()=>props.kind==='scripture'&&linked.value?store.scriptureSuggestions[props.channelId]:null);
 const decisionResult=computed(()=>suggestion.value??(props.kind==='scripture'&&linked.value&&view.value?.result?.candidate?null:view.value?.result));
-const decisionLabel=computed(()=>decisionResult.value?decisionLabels[decisionResult.value.decision]??'Listening for a match':'');
+// A passage the operator typed stays in Prepared, so a new match there was only heard.
+const decisionLabel=computed(()=>!decisionResult.value?'':decisionResult.value.decision==='prepared'&&props.kind==='scripture'&&store.holdsPrepared(props.channelId)?'Heard':decisionLabels[decisionResult.value.decision]??'Listening for a match');
 const scriptureReview=computed(()=>props.kind==='scripture'&&decisionResult.value?.decision==='review'&&decisionResult.value.candidate?.selection.kind==='scripture');
 const recognitionLabels:Record<ListeningRecognition['status'],string>={clear:'Words recognised',uncertain:'Check these words','no-speech':'No clear speech',unavailable:'Words need review'};
 const needsAttention=computed(()=>!!linkError.value||(sharedSession.value?!!shared.error:!!view.value?.error||!!inputError.value||missing.value||permission.value==='denied'||!canUse.value||!available.value));
@@ -169,7 +170,7 @@ async function checkModels(){
   <Popover :open="popoverOpen" @update:open="(!$event || active || access.requirePro('listen')) && (popoverOpen=$event)">
     <div v-if="popover" class="w-listening-control">
       <PopoverTrigger as-child><button class="w-button w-listening-trigger" :class="{'is-listening':active,armed:active&&mode==='automatic','needs-attention':needsAttention&&access.allows('listen')}" aria-label="Open listening controls" :aria-description="access.allows('listen')?triggerDescription:'Lumen Listen is included with Pro.'" :title="access.allows('listen')?triggerDescription:'Lumen Listen is included with Pro.'"><SkeletonIndicator v-if="view?.starting" /><AlertCircle v-else-if="needsAttention&&access.allows('listen')" :size="14" /><span v-else-if="active" class="w-listening-dot" /><AudioLines v-else :size="15" /><span role="status">{{!access.allows('listen')&&!active?'Lumen Listen':triggerLabel}}</span><ProBadge feature="listen"/></button></PopoverTrigger>
-      <button v-if="active&&!popoverOpen" class="w-button w-listening-stop" :disabled="linking&&!ownView?.starting||shared.busy||!canOperate" :aria-label="view?.starting?'Cancel start':linked?'Unlink channel':'Stop listening'" @click="stop"><Square :size="11" />{{view?.starting?'Cancel':linked?'Unlink':'Stop'}}</button>
+      <button v-if="active&&!popoverOpen" class="w-button w-listening-stop" :disabled="linking&&!ownView?.starting||shared.busy||!canOperate" :aria-label="view?.starting?'Cancel start':linked?'Unlink channel':'Stop listening'" @click="stop"><Square :size="11" /><span>{{view?.starting?'Cancel':linked?'Unlink':'Stop'}}</span></button>
     </div>
     <!-- Only the controls close. The input/controller above stays mounted, so
          dismissing a popover never tears down listening or requests a new mic. -->

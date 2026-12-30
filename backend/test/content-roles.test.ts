@@ -11,6 +11,7 @@ process.env.LUMEN_DATA_DIR = directory; delete process.env.LUMEN_DISTRIBUTION; d
 const { initDb, getDb } = await import('../src/db.js');
 const { createUser, login, setGrant } = await import('../src/auth.js');
 const { router } = await import('../src/routes.js');
+const { defaultTimerConfig } = await import('../../shared/timers.js');
 const contentFile = path.join(directory, 'content.json');
 
 // Written without channel sources, destinations or slide defaults, as an older
@@ -86,6 +87,16 @@ test('roles decide who may change station content and add media', async t => {
 
   await t.test('people with access to all channels see no change', async () => {
     for (const cookie of [all, admin]) for (const [name, edit] of shared) { await reset(); const response = await save(cookie, edit); assert.equal(response.status, 200, `${name}: ${await response.text()}`); }
+  });
+
+  await t.test('only someone with access to Studio lets a timer change Program or a screen by itself', async () => {
+    const keeper = person('keeper', [['*', 'viewer'], ['clock', 'author']]), timer = { ...defaultTimerConfig(), actions: [{ id: 'a', type: 'scene', sceneId: 'next' }] };
+    await fs.writeFile(contentFile, JSON.stringify({ ...stored, playlists: [...stored.playlists, { id: 'p-clock', name: 'Clock', items: [] }], channels: [...stored.channels, { id: 'clock', name: 'Clock', kind: 'timer', playlistId: 'p-clock', timer }] }));
+    const set = (cookie: string, change: Doc) => save(cookie, doc => { Object.assign(channel(doc, 'clock').timer, change); }), on = { after: { enabled: true, when: 'always', outputs: { a: 'stage' } } };
+    assert.equal((await set(keeper, { durationMs: 5000 })).status, 200);
+    for (const change of [on, { actionsEnabled: true }, { after: { enabled: true } }]) assert.equal((await set(keeper, change)).status, 403, JSON.stringify(change));
+    assert.equal((await set(all, on)).status, 200); assert.equal((await set(keeper, { durationMs: 6000 })).status, 403, 'and afterwards that timer is theirs');
+    const saved = channel(await read(), 'clock').timer; assert.equal(saved.after.enabled, true); assert.equal(saved.actionsEnabled, false); assert.equal(saved.durationMs, 5000);
   });
 
   await t.test('an unreadable station file answers with an error and keeps the station running', async () => {

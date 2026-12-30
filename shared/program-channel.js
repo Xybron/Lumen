@@ -10,10 +10,19 @@ export function programChannelLayer(state, channelId) {
   const insert = state.channelInsert;
   if (insert?.channelId === channelId && onCanvas(insert.layer)) return insert.layer;
   if (insert?.mode === 'fullscreen') return null;
+  return sceneChannelLayer(state, state.program, channelId);
+}
+
+function sceneChannelLayer(state, scene, channelId) {
   const sources = new Set(state.sources.filter(source => source.kind === 'channel' && source.channelId === channelId).map(source => source.id));
-  return [...(state.program?.layers ?? [])].reverse().find(layer => layer.kind === 'source' && sources.has(layer.sourceId) && onCanvas(layer)) ?? null;
+  return [...(scene?.layers ?? [])].reverse().find(layer => layer.kind === 'source' && sources.has(layer.sourceId) && onCanvas(layer)) ?? null;
 }
 
 export function programChannelVisible(state, channelId) {
   return programChannelLayer(state, channelId) !== null;
+}
+
+// The screens that show this channel in a scene of their own. A blanked screen shows nothing.
+export function screensWithChannel(state, channelId) {
+  return (state?.outputs ?? []).filter(output => output.mode === 'scene' && !output.blanked && sceneChannelLayer(state, output.scene, channelId));
 }

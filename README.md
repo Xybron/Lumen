@@ -119,9 +119,15 @@ slides to a song** to review and save older stanza-based slides.
   edits pointed at the same playlist. Unlinked legacy playlists are preserved;
   **Open as presentation** explicitly creates their channel without moving or
   replacing the slides or starting playback.
-- Use **Import** or drag media into the slide editor. List/grid view preferences
+- Use **Import** or drag media into the slide list. List/grid view preferences
   are local to the controller. Current/Next labels show the playback order;
   double-click a slide (or press Enter on its focused card) to show it.
+- The slide window is the same for adding and editing: words or media on the
+  left, the audience's view with its look below it on the right, and the group and
+  duration next to **Save**. Switch between **Prayer**, **Text**, **Media** and
+  **Notes** without losing what the slide had. A media slide takes an image or a
+  video; the chosen file decides which. Escape or a click beside the window asks
+  before it discards changes.
 - Presentation sessions start **Manual** with the timer paused, including legacy
   channels previously saved with Auto. **Start timer** runs the prayer clock
   without advancing slides; Manual holds at zero. Explicitly choosing **Auto**
@@ -162,6 +168,13 @@ slides to a song** to review and save older stanza-based slides.
   Studio; publishing never takes over Program. Previous/Next traverses
   verses; choose an end verse for passages of up to 12 verses. Long text scales
   down to fit; shorter passages remain easier to read at a distance.
+- Prepared and Live text have boxes of a fixed height here and on Lyrics. Longer
+  text scrolls inside its box, from the top, so **Send live**, **Previous** and
+  **Next** never move.
+- Teams that want it can turn on **Settings → Data & defaults → Live keys**: ↑ and
+  ↓ then show the previous or next verse, song part or slide at once on Scripture,
+  Lyrics and Presentation. It is off by default and never acts from a field, a
+  menu or an open window.
 - KJV includes all 66 books / 31,102 verses offline. The version catalogue also
   includes **NKJV, NIV, NLT, AMP (Amplified), GNT (Good News), TPT**. These other
   editions are **not bundled**: import authorised JSON using **Manage versions**.
@@ -695,6 +708,13 @@ capture require **localhost or HTTPS** and explicit browser permission.
    audio files, and existing presentation channels are supported.
    File sources have play/pause, restart, and loop controls in Sources. They are
    shared live players: pausing or restarting affects every scene using them.
+   A video with **Loop** off plays once, from the beginning each time it goes to
+   Program, in a scene, on a presentation slide or as a background. If its
+   presentation is blanked, it waits at the beginning until you show it. It keeps
+   its place only when you paused it, when its sound is already on Program (**Main**
+   or **Always on**) and it is still playing, or when its presentation runs on Auto.
+   A screen with its own scene does the same, but never moves a video that is on
+   Program; on a second screen it joins the video where it is.
 4. Use **Cut** (Space) for an instant switch or **Fade** (Shift+Space) for a
    smooth transition. The compact controls sit between Preview and Program;
    both exchange the two scenes: Preview goes live and the previous Program

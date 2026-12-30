@@ -72,6 +72,7 @@
     "test:studio:source-stills": "npm run build && node backend/test/source-still-thumbnails-browser.mjs",
     "test:studio:multiview": "npm run build && node backend/test/multiview-browser.mjs",
     "test:studio:media": "npm run build && node backend/test/source-media-browser.mjs",
+    "test:studio:video-restart": "npm run build && node --import ./backend/node_modules/tsx/dist/loader.mjs --test backend/test/program-videos.test.ts && node backend/test/program-video-restart-browser.mjs",
     "test:media": "npm run build && node backend/test/media-library-browser.mjs && node backend/test/media-types-browser.mjs && node backend/test/media-navigation-browser.mjs && node backend/test/dock-interaction-browser.mjs",
     "test:worship": "npm run build && node backend/test/worship-browser.mjs",
     "test:ai": "npm run build && node backend/test/worship-browser.mjs --ai",
@@ -82,6 +83,8 @@
     "listening:evaluate": "node --import ./backend/node_modules/tsx/dist/loader.mjs backend/scripts/listening-evaluate.ts evaluate",
     "listening:export-training": "node --import ./backend/node_modules/tsx/dist/loader.mjs backend/scripts/listening-evaluate.ts export-training",
     "test:scripture:auto": "npm run build && node backend/test/scripture-auto-browser.mjs",
+    "test:listening:typing": "npm run build && node backend/test/listening-while-typing-browser.mjs",
+    "test:live-keys": "npm run build && node --import ./backend/node_modules/tsx/dist/loader.mjs --test backend/test/live-arrow-keys.test.ts && node backend/test/live-arrow-keys-browser.mjs",
     "test:listening:input": "npm run build && node backend/test/listening-input-browser.mjs",
     "test:confirmations": "npm run build && node backend/test/confirmation-dialog-browser.mjs",
     "test:accessibility": "npm run build && node backend/test/dialog-keyboard-browser.mjs && node backend/test/confirmation-dialog-browser.mjs && node backend/test/overlay-stacking-browser.mjs && node backend/test/dialog-responsive-browser.mjs && node backend/test/editor-dialog-responsive-browser.mjs && node backend/test/notes-short-viewport-browser.mjs",
@@ -91,7 +94,7 @@
     "test:offline": "npm run build && node --import ./backend/node_modules/tsx/dist/loader.mjs --test backend/test/connectivity.test.ts backend/test/offline-station.test.ts backend/test/media-status-poller.test.ts && node backend/test/offline-platform-browser.mjs && node backend/test/offline-authoring-browser.mjs",
     "test:worship:loading": "npm run build && node backend/test/worship-loading-browser.mjs",
     "test:navigation": "npm run build && node backend/test/platform-navigation-browser.mjs",
-    "test:timers": "npm run build && node --import ./backend/node_modules/tsx/dist/loader.mjs --test backend/test/timers.test.ts backend/test/timer-schedule.test.ts backend/test/timer-render.test.ts backend/test/timer-start-notices.test.ts && node backend/test/timer-browser.mjs && node backend/test/timer-schedule-browser.mjs"
+    "test:timers": "npm run build && node --import ./backend/node_modules/tsx/dist/loader.mjs --test backend/test/timers.test.ts backend/test/timer-actions.test.ts backend/test/timer-actions-clock.test.ts backend/test/timer-schedule.test.ts backend/test/timer-render.test.ts backend/test/timer-start-notices.test.ts backend/test/timer-end-notices.test.ts && node backend/test/timer-browser.mjs && node backend/test/timer-schedule-browser.mjs && node backend/test/timer-end-browser.mjs && node backend/test/timer-warning-browser.mjs"
   },
   "devDependencies": {
     "@aws-sdk/client-s3": "3.1194.0",

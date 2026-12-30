@@ -124,7 +124,7 @@ try {
   await navigate(targetUrl('/?channel=alpha&slide=image_slide'));
   let dialog = page.getByRole('dialog', { name: 'Edit slide', exact: true });
   await dialog.waitFor();
-  assert.equal(await dialog.locator('input').first().inputValue(), 'Image slide target');
+  assert.equal(await dialog.getByLabel('Title', { exact: true }).inputValue(), 'Image slide target');
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(new URL(page.url()).searchParams.has('slide'), false, 'Consumed slide query does not reopen the dialog');
@@ -132,7 +132,7 @@ try {
   checks.push('Presentation deep link works when Worship was focused, without changing playback');
   await navigate(targetUrl('/?playlist=p_orphan&slide=orphan_slide'));
   await dialog.waitFor();
-  assert.equal(await dialog.locator('input').first().inputValue(), 'Orphan image target');
+  assert.equal(await dialog.getByLabel('Title', { exact: true }).inputValue(), 'Orphan image target');
   await page.keyboard.press('Escape');await dialog.waitFor({ state: 'hidden' });
   await unchangedLive('Orphan playlist reference');
   checks.push('Orphan playlist opens its exact slide without creating a channel');

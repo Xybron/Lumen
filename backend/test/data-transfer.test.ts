@@ -148,6 +148,21 @@ test('settings replacement is explicit and missing selections do not create a ba
   } finally { await source.close(); await target.close(); }
 });
 
+test('which keys go live stays each station’s own choice when settings move between stations', async () => {
+  const source = await fixture(), target = await fixture();
+  const saveKeys = (station: typeof source, arrowKeysLive?: boolean) => fs.writeFile(path.join(station.root, 'content.json'), JSON.stringify({ ...station.content, settings: { ...station.content.settings, arrowKeysLive } }));
+  const keysAfterImport = async () => {
+    const exported = await source.transfer.export({ ...none, settings: true });
+    assert.equal('arrowKeysLive' in unpack(exported).payload.settings, false, 'the archive does not carry it, so an older Lumen can read it too');
+    const preview = await target.transfer.preview(exported); await target.transfer.import(preview.archive, { ...none, settings: true });
+    return JSON.parse(await fs.readFile(path.join(target.root, 'content.json'), 'utf8')).settings.arrowKeysLive;
+  };
+  try {
+    await saveKeys(source, true); assert.equal(await keysAfterImport(), undefined, 'an import never switches it on');
+    await saveKeys(source); await saveKeys(target, true); assert.equal(await keysAfterImport(), true, 'nor off');
+  } finally { await source.close(); await target.close(); }
+});
+
 test('symlink assets and symlink media directories cannot export or receive imported media', async () => {
   const source = await fixture(), target = await fixture();
   try {
@@ -304,7 +319,7 @@ test('v2 validates application paths and exact asset references before extractin
 test('timer imports remap action destinations and require explicit enabling on the new station', async () => {
   const source = await fixture(), target = await fixture();
   try {
-    const { defaultTimerConfig } = await import('../../shared/timers.js');
+    const { defaultTimerConfig, timerAfter, FOLLOW_PROGRAM } = await import('../../shared/timers.js');
     source.content.playlists.push({ id: 'timer_pl', name: 'Timer', items: [] }, { id: 'welcome_pl', name: 'Welcome', items: [] });
     source.content.channels.push({ id: 'timer', name: 'Timer', kind: 'timer', playlistId: 'timer_pl', defaultMode: 'manual', timer: {
       ...defaultTimerConfig(), style: 'flip', actionsEnabled: true, actions: [
@@ -312,7 +327,8 @@ test('timer imports remap action destinations and require explicit enabling on t
         { id: 'wait', type: 'wait', seconds: 2 },
         { id: 'presentation', type: 'presentation', channelId: 'welcome' },
         { id: 'missing', type: 'scene', sceneId: 'not_exported' },
-      ],
+        { id: 'back', type: 'scene', sceneId: FOLLOW_PROGRAM },
+      ], after: { enabled: true, when: 'on-screen', outputs: { scene: 'stage_there', back: 'stage_there' } },
     } }, { id: 'welcome', name: 'Welcome', kind: 'presentation', playlistId: 'welcome_pl', defaultMode: 'manual' });
     await fs.writeFile(path.join(source.root, 'content.json'), JSON.stringify(source.content));
     const sceneState = initialProduction(); sceneState.scenes = [{ ...sceneState.scenes[0], id: 'celebration', name: 'Celebration' }]; sceneState.previewSceneId = 'celebration';
@@ -332,5 +348,8 @@ test('timer imports remap action destinations and require explicit enabling on t
     assert.deepEqual(timer.actions[2], { id: 'presentation', type: 'presentation', channelId: content.channels.find(channel => channel.name === 'Welcome')!.id });
     assert.ok(timer.actions[3].type === 'scene' && timer.actions[3].sceneId.startsWith('missing_'));
     assert.ok(result.warnings.some(warning => warning.includes('after-timer')));
+    // A screen of the other station is not replaced by Program: the page asks for one of this station's.
+    assert.deepEqual({ ...timerAfter(timer), steps: timerAfter(timer).steps.map(step => step.type === 'wait' ? '' : step.outputId) }, { enabled: false, acts: false, when: 'on-screen', steps: ['stage_there', '', null, null, 'stage_there'] });
+    assert.ok(timer.actions[4].type === 'scene' && timer.actions[4].sceneId === FOLLOW_PROGRAM);
   } finally { await source.close(); await target.close(); }
 });

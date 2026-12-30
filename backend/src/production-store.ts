@@ -4,9 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { atomicWriteJson } from './atomic.js';
 import { animationPresetNameKey, initialProduction, ProductionSchema } from './production-schema.js';
-import type { ProductionState, StudioCommand, StudioScene, StudioSource } from '../../shared/production.js';
+import type { ProductionState, StudioCommand, StudioOutput, StudioScene, StudioSource } from '../../shared/production.js';
 import { programChannelVisible } from '../../shared/program-channel.js';
 import { channelFullScreenScene, channelLayerArea, channelProgramScene, channelSceneName, fullScreenChannelScene, linkedChannelScene, sceneHasChannel } from '../../shared/channel-scenes.js';
+import { timerRunId } from '../../shared/timers.js';
 import type { MediaTransitionSnapshot } from './media-usage.js';
 
 export class ProductionError extends Error {
@@ -245,10 +246,7 @@ export class ProductionStore {
         else {
           const scene = command.sceneId ? draft.scenes.find(s => s.id === command.sceneId) : null;
           if (command.sceneId && !scene) throw new ProductionError(404, 'Scene not found.');
-          output.mode = scene ? 'scene' : 'program';
-          output.scene = scene ? structuredClone(scene) : null;
-          if (scene) output.sceneRunId = randomUUID();
-          else delete output.sceneRunId;
+          this.showOnScreen(output, scene ?? null, randomUUID());
         }
       } else {
         const presets = draft.animationPresets ??= [];
@@ -281,7 +279,15 @@ export class ProductionStore {
     }, authorize);
   }
 
-  private async takeScene(draft: ProductionState, scene: StudioScene, command: { transition?: 'cut' | 'fade'; durationMs?: number; swapPreview?: boolean }) {
+  /** A screen shows its own scene, or what Program shows. */
+  private showOnScreen(output: StudioOutput, scene: StudioScene | null, runId: string) {
+    output.mode = scene ? 'scene' : 'program';
+    output.scene = structuredClone(scene);
+    if (scene) output.sceneRunId = runId;
+    else delete output.sceneRunId;
+  }
+
+  private async takeScene(draft: ProductionState, scene: StudioScene, command: { transition?: 'cut' | 'fade'; durationMs?: number; swapPreview?: boolean; byTimer?: boolean }) {
     const previousProgramId = draft.program?.id;
     const sourceIds = new Set(scene.layers.filter(layer => layer.kind === 'source' && layer.visible && layer.opacity > 0
       && layer.x < 100 && layer.y < 100 && layer.x + layer.width > 0 && layer.y + layer.height > 0).map(layer => layer.sourceId));
@@ -293,7 +299,7 @@ export class ProductionStore {
     if (gates.length) draft.programCueGates = gates;
     else delete draft.programCueGates;
     const kind = command.transition ?? 'cut';
-    draft.programTransition = { id: randomUUID(), kind, durationMs: kind === 'fade' ? command.durationMs ?? 300 : 0 };
+    draft.programTransition = { id: command.byTimer ? timerRunId(randomUUID()) : randomUUID(), kind, durationMs: kind === 'fade' ? command.durationMs ?? 300 : 0 };
     if (command.swapPreview) {
       // One revision/broadcast exchanges both buses. Do not restore the
       // committed snapshot over its saved draft or resurrect a deleted
@@ -306,11 +312,17 @@ export class ProductionStore {
   /** Send to Program for one channel: its linked scene, else the scene that
    * shows it largest (which becomes the link), else a new full-screen scene.
    * One revision, so two operators can never make two scenes. Preview stays. */
-  takeChannel(revision: number, request: { channel: { id: string; name: string }; transition?: 'cut' | 'fade'; durationMs?: number;
-    fullScreen?: boolean; fallback?: { scene: StudioScene; sources: StudioSource[] } }, authorize: () => void = () => {}) {
+  takeChannel(revision: number | null, request: { channel: { id: string; name: string }; transition?: 'cut' | 'fade'; durationMs?: number;
+    fullScreen?: boolean; fallback?: { scene: StudioScene; sources: StudioSource[] }; byTimer?: boolean }, authorize: () => void = () => {}) {
     const caller = authorize;
     authorize = () => { this.assertProduction(); caller(); };
-    return this.mutate(revision, draft => { authorize(); return this.showChannel(draft, request); }, authorize);
+    let made = false;
+    return this.mutate(revision, async draft => {
+      authorize();
+      const scenes = draft.scenes.length, unchanged = await this.showChannel(draft, request);
+      made = draft.scenes.length !== scenes;
+      return unchanged;
+    }, authorize, () => revision === null && !made);
   }
   private async showChannel(draft: ProductionState, request: Parameters<ProductionStore['takeChannel']>[1]) {
     const { channel } = request;
@@ -320,9 +332,43 @@ export class ProductionStore {
     const keep = request.fullScreen && !!linkedChannelScene(draft, channel.id);
     const linked = keep || draft.channelScenes?.some(link => link.channelId === channel.id && link.sceneId === scene.id);
     if (!linked) draft.channelScenes = [...(draft.channelScenes ?? []).filter(link => link.channelId !== channel.id), { channelId: channel.id, sceneId: scene.id }];
-    // Pressing again while the scene is on Program must not replay its fade.
-    if (draft.program?.id === scene.id && !draft.channelInsert) return linked ? false : undefined;
-    await this.takeScene(draft, scene, { transition: request.transition, durationMs: request.durationMs });
+    // Pressing again while the scene is on Program must not replay its fade. A channel added to
+    // the scene since then is missing from Program's copy, so that one is taken again.
+    const missing = channelLayerArea(draft, scene, channel.id) > 0 && !programChannelVisible(draft, channel.id);
+    // A timer does take it again, so that its video plays again; the engine replays nothing else.
+    if (draft.program?.id === scene.id && !draft.channelInsert && !missing && !request.byTimer) return linked ? false : undefined;
+    await this.takeScene(draft, scene, { transition: request.transition, durationMs: request.durationMs, byTimer: request.byTimer });
+  }
+
+  /** A timer's own cut. Like a phone's it starts from the newest state: someone saving in Studio
+   * at that moment neither refuses it, nor has their own change refused by it. */
+  automaticTake(sceneId: string, authorize: () => void) {
+    const allow = () => { this.assertProduction(); authorize(); };
+    return this.mutate(null, async draft => {
+      allow();
+      await this.takeScene(draft, this.timerScene(draft, sceneId), { transition: 'cut', byTimer: true });
+    }, allow, () => true);
+  }
+  private timerScene(draft: ProductionState, sceneId: string) {
+    const scene = draft.scenes.find(item => item.id === sceneId);
+    if (!scene) throw new ProductionError(404, 'The chosen scene was deleted. Choose another one under After timer.');
+    return scene;
+  }
+  /** The same for one screen, as if someone had chosen this under Your screens: a scene, the scene that shows
+   * a presentation, or null for what Program shows. Program, Preview and a blanked screen stay as they are. */
+  automaticRoute(outputId: string, shows: { sceneId: string } | { channel: { id: string; name: string } } | null, authorize: () => void) {
+    const allow = () => { this.assertProduction(); authorize(); };
+    let made = false;
+    return this.mutate(null, draft => {
+      allow();
+      const output = draft.outputs.find(item => item.id === outputId);
+      if (!output) throw new ProductionError(404, 'The chosen screen was removed. Choose another one under After timer.');
+      const scenes = draft.scenes.length;
+      const scene = !shows ? null : 'sceneId' in shows ? this.timerScene(draft, shows.sceneId)
+        : channelProgramScene(draft, shows.channel.id)?.scene ?? this.addChannelScene(draft, shows.channel);
+      made = draft.scenes.length !== scenes;
+      this.showOnScreen(output, scene, timerRunId(randomUUID()));
+    }, allow, () => !made);
   }
 
   // ── Phones ──────────────────────────────────────────────────────────────────

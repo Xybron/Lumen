@@ -275,3 +275,16 @@ test('content-only updates retain production revision and gate, while invalid ga
   await assert.rejects(second.store.channelProgram(0,channel,'auto',allowed,()=>commits++,-1),/greater than or equal to 0/);
   assert.equal(commits,1);assert.equal(second.store.get().programCueGate,undefined);
 });
+
+test('sending a channel again takes its scene when Program still has the copy from before it was added',async t=>{
+  const initial=base();initial.sources.push(source());
+  const {store}=await fixture(t,initial);
+  // The scene is on Program; the operator then adds the channel to it in Studio, without a Take.
+  const draft=store.get(),live=draft.scenes.find(scene=>scene.id===draft.program!.id)!;
+  live.layers.push(layer());await store.save(draft);
+  assert.equal(programChannelVisible(store.get(),channel.id),false);
+  const sent=await store.takeChannel(store.get().revision,{channel});
+  assert.equal(sent.program?.id,live.id);assert.equal(programChannelVisible(sent,channel.id),true);
+  const again=await store.takeChannel(sent.revision,{channel});
+  assert.equal(again.programTransition?.id,sent.programTransition?.id,'pressing again never replays its fade');
+});

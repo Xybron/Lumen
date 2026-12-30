@@ -1,6 +1,7 @@
 import type { SceneLayer } from '../../../../shared/production';
 import { MediaPlayback } from './media-playback';
 import { mediaAssetUrl } from './media-library';
+import type { ProgramVideo } from './program-videos';
 
 type BackgroundLayer = Pick<SceneLayer, 'id' | 'mediaBackground'>;
 type VideoStatus = { status: 'processing' | 'ready' | 'failed' | 'missing'; path?: string };
@@ -56,6 +57,13 @@ export class LayerBackgroundMedia {
   video(layer: BackgroundLayer): HTMLVideoElement | undefined {
     const key = videoKey(layer);
     return key ? this.videos.get(key)?.element : undefined;
+  }
+
+  /** The same player as Program sees it: silent, and there only while its layer shows. */
+  programVideo(layer: BackgroundLayer): ProgramVideo | undefined {
+    const key = videoKey(layer), entry = key ? this.videos.get(key) : undefined;
+    return entry && { element: entry.element, loop: !!layer.mediaBackground?.loop, entered: true, paused: false, underWay: false,
+      play: () => this.play(entry), pause: () => entry.playback.pause() };
   }
 
   error(layer: BackgroundLayer): string | undefined {

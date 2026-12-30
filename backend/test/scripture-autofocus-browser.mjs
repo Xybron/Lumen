@@ -43,7 +43,6 @@ try {
   assert.equal(login.status(), 200, await login.text());
   const channels = [
     { id: 'scripture', name: 'Main Scripture', kind: 'scripture' },
-    { id: 'scripture_two', name: 'Second Scripture', kind: 'scripture' },
     { id: 'lyrics', name: 'Lyrics', kind: 'lyrics' },
   ];
   const saved = await request.put(`${base}/api/content`, { data: await withStationNotes(request, base, {
@@ -82,8 +81,8 @@ try {
   const input = () => page.getByLabel('Search scripture', { exact: true });
   const active = locator => locator.evaluate(element => document.activeElement === element);
   const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  const scriptureChip = name => page.getByRole('button', { name: `${name} — scripture`, exact: true });
-  const lyricsChip = () => page.getByRole('button', { name: 'Lyrics — lyrics', exact: true });
+  const scriptureChip = () => page.getByRole('button', { name: 'Open Scripture', exact: true });
+  const lyricsChip = () => page.getByRole('button', { name: 'Open Lyrics', exact: true });
   async function focused(label) {
     await until(async () => await input().count() === 1 && await active(input()), label);
     assert.equal(await input().evaluate(element => element.selectionStart === element.selectionEnd), true, 'The search receives a caret, not an unrelated selected control');
@@ -102,6 +101,8 @@ try {
     // its actual DOM can still finish rendering while the menu is active.
     await page.locator('.w-search-heading h2').filter({ hasText: /^Find a passage$/ }).waitFor(); await settle();
   }
+  /** A fresh load of the channel pages. A plain reload may open Studio, the start page of an author. */
+  async function reopen() { await page.goto('about:blank'); await page.goto(`${base}/#channels`); }
   async function lyrics() {
     await lyricsChip().click(); await page.getByRole('heading', { name: 'Find a song', exact: true }).waitFor(); await settle();
     assert.equal(await active(page.getByLabel('Search songs', { exact: true })), false, 'Lyrics retains its existing non-autofocus behavior');
@@ -121,7 +122,7 @@ try {
   }
 
   const firstLoad = await holdChannel();
-  await page.goto(base); await firstLoad.wait();
+  await page.goto(`${base}/#channels`); await firstLoad.wait();
   await focused('direct initial load exposes and focuses Scripture before channel data arrives');
   assert.equal(await page.locator('.w-loading-layout').count(), 0, 'Delayed data never replaces the workspace chrome');
   await firstLoad.release();
@@ -163,16 +164,13 @@ try {
   checks.push('Search responses, result preparation, chapter browsing and library-dialog closure never steal an operator-selected focus');
 
   await lyrics();
-  await scriptureChip('Main Scripture').click(); await focused('returning from Lyrics focuses Scripture again');
+  await scriptureChip().click(); await focused('returning from Lyrics focuses Scripture again');
   await typeSearch('jer20 11', 'Jeremiah 20:11');
-  await scriptureChip('Second Scripture').click(); await focused('each independent Scripture channel autofocuses');
-  await typeSearch('ps23 1', 'Psalms 23:1');
-  await scriptureChip('Main Scripture').click(); await focused('returning between Scripture channel IDs autofocuses');
   await page.getByRole('button', { name: 'Open Production Studio', exact: true }).click();
   await until(() => page.url() === `${base}/studio`, 'open Studio without switching scenes');
-  await scriptureChip('Main Scripture').click(); await focused('returning through the Studio toolbar autofocuses Scripture');
-  await page.reload(); await focused('reloading directly into Scripture autofocuses');
-  checks.push('Lyrics remains unchanged; re-entering from Lyrics, another Scripture channel, Studio or a direct reload always focuses the new Scripture search');
+  await scriptureChip().click(); await focused('returning through the Studio toolbar autofocuses Scripture');
+  await reopen(); await focused('reloading directly into Scripture autofocuses');
+  checks.push('Lyrics remains unchanged; re-entering from Lyrics, Studio or a direct reload always focuses the new Scripture search');
 
   // Search is already mounted before the data arrives. Keeping a modal open
   // (and then closing it) must not let a late response re-arm autofocus.
@@ -181,7 +179,7 @@ try {
     const delayed = await holdChannel();
     // A reload resets in-memory caches and starts on the first Scripture
     // channel, keeping the delayed-data focus scenario deterministic.
-    await page.reload(); await delayed.wait();
+    await reopen(); await delayed.wait();
     await focused('fresh delayed Scripture entry initially focuses search');
     let focusedControl;
     if (kind === 'menu') {
@@ -191,8 +189,9 @@ try {
       focusedControl = page.getByRole('button', { name: 'Open Outputs', exact: true });
       await focusedControl.click(); await page.getByRole('dialog').waitFor();
     } else if (kind === 'header') {
+      // Not a click: the logo opens the start page.
       focusedControl = page.getByRole('link', { name: 'Lumen home', exact: true });
-      await focusedControl.click();
+      await focusedControl.focus();
     } else {
       await page.getByRole('button', { name: 'Open Multiview', exact: true }).click();
       const region = page.getByTestId('floating-multiview'); await region.waitFor();
@@ -215,7 +214,7 @@ try {
 
   // An abandoned channel load must not move focus in the next channel.
   await lyrics(); const abandoned = await holdChannel();
-  await page.reload(); await abandoned.wait();
+  await reopen(); await abandoned.wait();
   await focused('fresh delayed entry before leaving Scripture');
   await lyrics(); const lyricsInput = page.getByLabel('Search songs', { exact: true });
   await lyricsInput.click(); await page.keyboard.type('grace');
@@ -224,7 +223,7 @@ try {
   assert.equal(await lyricsInput.inputValue(), 'grace');
   checks.push('Leaving before loading finishes cancels the old focus request without stealing focus in the next channel');
 
-  await scriptureChip('Main Scripture').click(); await focused('fresh entry after cancellation focuses normally');
+  await scriptureChip().click(); await focused('fresh entry after cancellation focuses normally');
   await typeSearch('jn3 16', 'John 3:16');
   await page.screenshot({ path: path.join(dir, 'scripture-autofocus.png'), fullPage: true });
   assert.equal(publications.length, 0, 'Focus, typing, preparing and channel navigation never publish Scripture or switch Studio scenes');

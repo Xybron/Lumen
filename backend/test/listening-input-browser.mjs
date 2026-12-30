@@ -129,7 +129,7 @@ try {
   page.on('request', request => {
     if (['POST', 'DELETE', 'PUT'].includes(request.method())) calls.push({ path: new URL(request.url()).pathname, session: new URL(request.url()).searchParams.get('session'), sequence:Number(new URL(request.url()).searchParams.get('sequence')), method: request.method(), body: request.headers()['content-type']?.startsWith('application/json') ? request.postDataJSON() : null, bytes: request.headers()['content-type']?.startsWith('audio/wav') ? request.postDataBuffer() : null });
   });
-  await page.goto(base); await page.getByRole('heading', { name: 'Find a passage', exact: true }).waitFor();
+  await page.goto(`${base}/#channels`); await page.getByRole('heading', { name: 'Find a passage', exact: true }).waitFor();
   const media = () => page.evaluate(() => ({ calls: window.__listeningMedia.calls, stops: window.__listeningMedia.stops, connections: window.__listeningMedia.connections, ...window.__listeningMedia.status() }));
   const audioRequests = () => calls.filter(call => /\/listening\/audio$/.test(call.path));
   const sessionRequests = () => calls.filter(call => /\/listening$/.test(call.path) && call.method === 'POST');
@@ -177,7 +177,7 @@ try {
   await page.screenshot({ path: path.join(dir, 'listening-popover-open.png'), fullPage: true });
   await page.keyboard.press('Escape'); await controls().waitFor({ state: 'hidden' });
   await until(() => controlsTrigger().evaluate(element => element === document.activeElement), 'Escape returns focus to the Listening button');
-  await openControls(); await page.getByRole('heading', { name: 'Find a passage', exact: true }).click();
+  await openControls(); await page.getByRole('heading', { name: 'Your Bible', exact: true }).click();
   await controls().waitFor({ state: 'hidden' });
   await openControls();
   for (const width of [390, 320]) {

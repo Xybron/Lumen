@@ -8,6 +8,8 @@ import ChannelNav from '@/components/shell/ChannelNav.vue';
 import { navigateWorkspace, workspaceDockVisible } from '@/composables/useWorkspaceDock';
 import SceneShortcutListener from '@/components/studio/SceneShortcutListener.vue';
 import TimerStartNotifications from '@/components/timer/TimerStartNotifications.vue';
+import TimerEndNotifications from '@/components/timer/TimerEndNotifications.vue';
+import TimerWarnings from '@/components/timer/TimerWarnings.vue';
 import RemoteShare from '@/components/remote/RemoteShare.vue';
 import StudioMultiviewOverlay from '@/components/studio/StudioMultiviewOverlay.vue';
 import ConfirmationDialog from '@/components/shell/ConfirmationDialog.vue';
@@ -94,7 +96,7 @@ const broadcastSurface = computed(() => identity.ready && identity.isAuthenticat
   </div>
   <ChannelNav v-if="dockVisible" :studio="route.name === 'studio'" :status-height="studioStatusHeight" />
   <SceneShortcutListener v-if="identity.ready && identity.isAuthenticated && operatorSurface" />
-  <TimerStartNotifications v-if="identity.ready && identity.isAuthenticated && operatorSurface" />
+  <template v-if="identity.ready && identity.isAuthenticated && operatorSurface"><TimerStartNotifications /><TimerEndNotifications /><TimerWarnings /></template>
   <RemoteShare v-if="identity.ready && identity.isAuthenticated && identity.can('*', 'author') && operatorSurface" />
   <KeyboardShortcutsDialog v-if="identity.ready && identity.isAuthenticated && operatorSurface" />
   <StudioMultiviewOverlay v-if="identity.ready && identity.isAuthenticated && identity.can('*', 'author') && floatingMultiviewSurface" />

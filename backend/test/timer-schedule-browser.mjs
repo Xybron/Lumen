@@ -46,7 +46,7 @@ try {
   assert.equal((await request.put(base + '/api/content', { data: content })).status(), 200);
   page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
   const openTimer = async () => { await page.getByRole('button', { name: 'Open Timers', exact: true }).click(); await page.locator('.timer-preview canvas').waitFor(); };
-  await page.goto(base); await openTimer();
+  await page.goto(base + '/#channels'); await openTimer();
   await page.getByRole('button', { name: 'Edit timer', exact: true }).click(); await page.getByRole('tab', { name: 'Schedule', exact: true }).click();
   await page.getByRole('button', { name: 'After a delay', exact: true }).click();
   await until(async () => (await config()).schedule.mode === 'delay', 'delay saved');

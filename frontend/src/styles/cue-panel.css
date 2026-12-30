@@ -1,0 +1,61 @@
+/* The right-hand panel of Scripture and Lyrics: Prepared, Channel live and
+   Program. Both text boxes share what the fixed rows leave over, so their size
+   comes from the window alone and the live buttons never move with the text. */
+.w-layout > .w-cue-panel.panel { container: cue-panel / size; padding: 0; overflow: hidden auto; }
+.cue-panel {
+  display: grid; box-sizing: border-box; height: 100%; min-height: 0;
+  grid-template-rows: minmax(184px, 390px) minmax(184px, 390px) auto;
+  align-content: start; padding: 0 14px calc(var(--w-toolbar-clearance) - 12px);
+}
+.cue-group { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding-bottom: 12px; }
+.w-cue-group-live { border-top: 1px solid var(--border-hair); }
+.cue-heading { display: flex; align-items: center; gap: 4px; flex: none; height: 44px; margin-bottom: -4px; }
+.w-cue-group-live > .cue-heading { height: 40px; }
+.cue-heading h2 { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.cue-range { display: flex; align-items: center; gap: 7px; margin-right: 2px; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.w-workspace .cue-range > input { width: 44px; height: 28px; min-height: 0; padding: 0 6px; font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; appearance: textfield; }
+.cue-range > input::-webkit-inner-spin-button { appearance: none; margin: 0; }
+.w-live-dot, .w-preview-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--status-live); }
+.w-preview-dot, .w-live-dot.idle { background: var(--text-subtle); }
+.w-preview-dot.active { background: var(--accent); }
+
+.cue-box { position: relative; display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; overflow: hidden; border: 1px solid var(--border-hair); border-radius: var(--radius-control); background: var(--surface-2); }
+.cue-box.w-live-preview.active { border-color: var(--status-live-border); }
+.cue-box-heading { display: flex; align-items: baseline; gap: 10px; flex: none; margin: 0; padding: 8px 12px 0; font-size: 11px; line-height: 18px; }
+.cue-box-heading b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text-primary); }
+.cue-box-heading span { flex: 1 1 0; min-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--text-muted); }
+.cue-box-text { flex: 1; min-height: 0; padding: 4px 12px 10px; overflow-y: auto; overscroll-behavior: contain; }
+.cue-box-text p { margin: 0; font-size: 13px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-primary); }
+.cue-box-text small { display: block; margin-top: 10px; font-size: 10px; line-height: 15px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-subtle); }
+/* Scrollbars are hidden in Lumen, so a fade says there is more below. */
+.cue-box.has-more .cue-box-text { mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent); }
+.cue-box-loading { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 12px; padding: 12px; }
+.w-preview-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 10px 14px; font-size: 11px; line-height: 16px; text-align: center; color: var(--text-muted); }
+.w-preview-empty > svg { flex: none; opacity: .6; }
+.w-preview-empty small { display: block; margin-top: 2px; font-size: 11px; color: var(--text-subtle); }
+
+.w-take { display: flex; align-items: center; gap: 8px; flex: none; height: 36px; padding: 0 11px; border-radius: var(--radius-control); background: var(--accent); color: var(--accent-foreground); font-size: 12px; font-weight: 600; }
+.w-take:hover:not(:disabled) { background: var(--accent-hover); }
+.w-workspace .w-take:disabled { background: var(--surface-2); color: var(--text-muted); box-shadow: inset 0 0 0 1px var(--border-hair); opacity: 1; }
+.w-take > span { margin-right: auto; }
+.w-take kbd { padding: 1px 5px; border: 1px solid #18201330; border-radius: 4px; font: inherit; font-size: 10px; font-weight: 500; opacity: .7; }
+.w-take:disabled kbd { border-color: var(--border-hair); }
+.w-ownership { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; height: 36px; margin: 0; padding: 0 4px 0 10px; border: 1px solid var(--status-pending-border); border-radius: var(--radius-control); background: var(--status-pending-fill); font-size: 11px; color: var(--status-pending); }
+.w-ownership > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-ownership > button { flex: none; height: 26px; padding: 0 9px; border: 1px solid var(--status-pending-border); border-radius: 6px; font-weight: 600; }
+.w-ownership > button:hover { background: var(--status-pending-fill); }
+.w-step-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: none; }
+.w-step-controls .w-button { height: 36px; color: var(--text-primary); }
+.w-step-controls kbd { min-width: 20px; padding: 1px 5px; border: 1px solid var(--border-glow); border-radius: 4px; font: inherit; font-size: 11px; text-align: center; color: var(--text-muted); }
+
+/* A short window keeps the buttons and gives the rest to the text. */
+@container cue-panel (max-height: 640px) {
+  .cue-panel { grid-template-rows: minmax(168px, 1fr) minmax(168px, 1fr) auto; padding-top: 5px; }
+  .cue-heading, .w-cue-group-live > .cue-heading { height: 36px; margin-bottom: -6px; }
+  .cue-group { gap: 7px; padding-bottom: 8px; }
+}
+/* Stacked under the lists on a phone-sized screen, the page scrolls instead. */
+@container channel-workspace (max-width: 560px) {
+  .w-layout > .w-cue-panel.panel { container: none; overflow: visible; }
+  .cue-panel { height: auto; grid-template-rows: 250px 250px auto; padding-bottom: 14px; }
+}

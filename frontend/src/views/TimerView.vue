@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import ChannelRail from '@/components/channel/ChannelRail.vue';
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { Plus, Minus, Play, Pause, MoreHorizontal, RotateCcw, SlidersHorizontal, Clapperboard, ArrowUpRight, X, Check, Repeat2, ChevronDown, ChevronRight, ArrowUp, ExternalLink, CalendarClock, AlarmClockCheck, Info, Globe2, Pencil } from 'lucide-vue-next';
+import { useResizeObserver } from '@vueuse/core';
+import { Plus, Minus, Play, Pause, MoreHorizontal, RotateCcw, SlidersHorizontal, Clapperboard, ArrowUpRight, X, Check, Repeat2, ChevronDown, ChevronRight, ExternalLink, CalendarClock, AlarmClockCheck, Info, Globe2, Pencil } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { useContentStore } from '@/stores/content';
@@ -10,14 +11,16 @@ import { useIdentityStore } from '@/stores/identity';
 import { usePresenceStore } from '@/stores/presence';
 import { useStudioStore } from '@/stores/studio';
 import { useTimers } from '@/lib/timer-client';
-import { defaultTimerConfig, defaultTimerSchedule, timerText, timerScheduledStart } from '../../../shared/timers.js';
-import type { TimerAction, TimerCommand, TimerConfig } from '../../../shared/timers';
+import { defaultTimerConfig, defaultTimerSchedule, timerAfter, timerText, timerScheduledStart, withTimerAfter } from '../../../shared/timers.js';
+import type { TimerCommand, TimerConfig } from '../../../shared/timers';
 import type { Background, Channel } from '@/types';
 import BackgroundPresetPicker from '@/components/appearance/BackgroundPresetPicker.vue';
 import TimerFace from '@/components/timer/TimerFace.vue';
 import TimerTypePicker from '@/components/timer/TimerTypePicker.vue';
 import TimerScheduleEditor from '@/components/timer/TimerScheduleEditor.vue';
 import TimerScheduleCue from '@/components/timer/TimerScheduleCue.vue';
+import TimerAfterSettings from '@/components/timer/TimerAfterSettings.vue';
+import TimerEndCue from '@/components/timer/TimerEndCue.vue';
 import ChannelProgramButton from '@/components/channel/ChannelProgramButton.vue';
 import { shortId } from '@/lib/ids';
 import { openProjection } from '@/lib/tauri';
@@ -29,11 +32,12 @@ const props = defineProps<{ channel: Channel }>();
 const content = useContentStore(), identity = useIdentityStore(), presence = usePresenceStore(), studio = useStudioStore();
 const timers = useTimers(), router = useRouter(), { confirmAction } = useConfirmation();
 const editTrigger = ref<HTMLButtonElement | null>(null);
+/** The height of all but the picture, which gets what is left: however long a line is, the foot of the page stays clear of the dock. */
+const stage = ref<HTMLElement | null>(null), picture = ref<HTMLElement | null>(null), rest = ref(168);
+useResizeObserver(stage, () => { if (stage.value && picture.value) rest.value = stage.value.offsetHeight - picture.value.offsetHeight; });
 type SettingsTab = 'timing' | 'schedule' | 'appearance';
 const editing = ref(false), tab = ref<SettingsTab>('timing'), detail = ref('');
 const draft = ref<TimerConfig>(defaultTimerConfig()), name = ref(''), busy = ref(false), saveError = ref(false);
-const actionType = ref<'scene' | 'presentation' | 'wait'>('scene'), rehearsal = ref(''), rehearsing = ref(false), activeStep = ref(-1);
-let rehearsalToken = 0;
 const timer = computed(() => timers.snapshot.value?.timers.find(timer => timer.channelId === props.channel.id));
 const canEdit = computed(() => identity.can(props.channel.id, 'author') && !presence.controlledByOther(props.channel.id));
 const canStudio = computed(() => canEdit.value && identity.can('*', 'author'));
@@ -60,26 +64,29 @@ const background = computed<Background>(() => draft.value.backgroundGradient
 const runtimeLabel = computed(() => !timer.value ? 'Opening timer…' : armed.value ? 'Scheduled' : fixed.value ? draft.value.mode === 'date' ? 'Fixed target' : 'Local time' : timer.value.runtime.running ? 'Running' : timer.value.runtime.finished ? 'Ended' : (timer.value.runtime.started ?? timer.value.runtime.valueMs !== (draft.value.mode === 'elapsed' ? 0 : draft.value.durationMs)) ? 'Paused' : 'Ready');
 function durationLabel(ms: number) { const minutes = Math.floor(ms / 60000), seconds = Math.floor(ms % 60000 / 1000); return minutes && seconds ? `${minutes} min ${seconds} sec` : minutes ? `${minutes} minute${minutes === 1 ? '' : 's'}` : `${seconds} second${seconds === 1 ? '' : 's'}`; }
 const title = computed(() => draft.value.mode === 'countdown' ? `${durationLabel(draft.value.durationMs)} · Countdown` : draft.value.mode === 'elapsed' ? 'Elapsed time' : draft.value.mode === 'clock' ? `Clock · ${draft.value.timeZone.replaceAll('_', ' ')}` : new Date(draft.value.targetAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
-const presentations = computed(() => content.channels.filter(channel => ['presentation', 'prayer', 'announcement', 'notes'].includes(channel.kind)));
 const minutes = computed({ get: () => Math.floor(draft.value.durationMs / 60000), set: value => { draft.value.durationMs = Math.min(2678400000, Math.max(1000, Math.min(44640, Number(value) || 0) * 60000 + draft.value.durationMs % 60000)); } });
 const seconds = computed({ get: () => Math.floor(draft.value.durationMs % 60000 / 1000), set: value => { draft.value.durationMs = Math.min(2678400000, Math.max(1000, Math.floor(draft.value.durationMs / 60000) * 60000 + Math.max(0, Math.min(59, Number(value) || 0)) * 1000)); } });
 const targetDate = computed({ get: () => { const date = new Date(draft.value.targetAt); return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16); }, set: value => { const date = new Date(value); if (Number.isFinite(date.getTime())) draft.value.targetAt = date.toISOString(); } });
 const stationZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const zones = [...new Set([stationZone, 'UTC', 'Africa/Accra', 'Africa/Lagos', 'Africa/Johannesburg', 'Europe/London', 'America/New_York', 'America/Los_Angeles', 'Asia/Dubai', 'Asia/Singapore', 'Australia/Sydney'])];
-watch(() => props.channel, channel => { draft.value = JSON.parse(JSON.stringify(channel.timer ?? defaultTimerConfig())); draft.value.schedule ??= defaultTimerSchedule(); name.value = channel.name; }, { immediate: true });
-watch(() => props.channel.id, () => { detail.value = ''; rehearsalToken++; rehearsal.value = ''; rehearsing.value = false; activeStep.value = -1; saveError.value = false; scheduleInvalid.value = false; });
+let saves = 0;
+function adopt(channel: Channel) { draft.value = JSON.parse(JSON.stringify(channel.timer ?? defaultTimerConfig())); draft.value.schedule ??= defaultTimerSchedule(); name.value = channel.name; }
+// The answer to one change must not take back the next one, or what is being typed.
+watch(() => props.channel, (channel, before) => { if (!saves || channel.id !== before?.id) adopt(channel); }, { immediate: true });
+watch(() => props.channel.id, () => { detail.value = ''; saveError.value = false; scheduleInvalid.value = false; });
 void studio.ensureLoaded();
-onUnmounted(() => { rehearsalToken++; });
 async function save() {
   if (!canEdit.value) return;
   if (draft.value.mode === 'date' && draft.value.atZero === 'overtime') draft.value.atZero = 'hold';
-  for (const action of draft.value.actions) if (action.type === 'wait') action.seconds = Math.max(1, Math.min(3600, Math.round(Number(action.seconds) || 1)));
-  const id = props.channel.id, value = JSON.parse(JSON.stringify(draft.value)) as TimerConfig;
+  const id = props.channel.id, sent = JSON.stringify(draft.value), value = JSON.parse(sent) as TimerConfig;
+  saves++;
   const ok = await content.save(document => { const channel = document.channels.find(channel => channel.id === id); if (channel) channel.timer = value; });
+  await nextTick();
+  if (!--saves && (!ok || JSON.stringify(draft.value) === sent)) adopt(props.channel);
   saveError.value = !ok; if (ok) await timers.refresh();
 }
 async function changeMode() {
-  if (['clock', 'elapsed'].includes(draft.value.mode)) draft.value.actionsEnabled = false;
+  if (['clock', 'elapsed'].includes(draft.value.mode) && timerAfter(draft.value).enabled) switchActions(false);
   if (fixed.value) schedule.value = { ...schedule.value, mode: 'manual' };
   if (draft.value.mode === 'elapsed') schedule.value = { ...schedule.value, anchor: 'start' };
   await save();
@@ -116,27 +123,12 @@ async function useInStudio() {
     await navigateWorkspace(() => router.push('/studio'));
   } catch (error) { toast.error((error as Error).message); } finally { busy.value = false; }
 }
-async function addAction() {
-  const id = shortId('action'); let action: TimerAction;
-  if (actionType.value === 'scene') { const scene = studio.state?.scenes[0]; if (!scene) { toast.info('Create a scene in Studio first.'); return; } action = { id, type: 'scene', sceneId: scene.id }; }
-  else if (actionType.value === 'presentation') { const channel = presentations.value[0]; if (!channel) { toast.info('Create a presentation first.'); return; } action = { id, type: 'presentation', channelId: channel.id }; }
-  else action = { id, type: 'wait', seconds: 5 };
-  draft.value.actions.push(action); await save();
-}
-async function removeAction(index: number) { draft.value.actions.splice(index, 1); if (!draft.value.actions.length) draft.value.actionsEnabled = false; await save(); }
-async function moveAction(index: number) { [draft.value.actions[index - 1], draft.value.actions[index]] = [draft.value.actions[index]!, draft.value.actions[index - 1]!]; await save(); }
-function actionLabel(action: TimerAction) { return action.type === 'wait' ? `Wait ${action.seconds} seconds` : action.type === 'scene' ? `Show scene: ${studio.state?.scenes.find(scene => scene.id === action.sceneId)?.name ?? 'Missing scene'}` : `Show presentation: ${content.channels.find(channel => channel.id === action.channelId)?.name ?? 'Missing presentation'}`; }
-async function rehearse() {
-  if (rehearsing.value) { rehearsalToken++; rehearsing.value = false; activeStep.value = -1; rehearsal.value = 'Rehearsal stopped.'; return; }
-  const token = ++rehearsalToken, actions = structuredClone(draft.value.actions.map(action => ({ ...action })));
-  rehearsing.value = true;
-  for (let i = 0; i < actions.length; i++) { if (token !== rehearsalToken) return; activeStep.value = i; rehearsal.value = actionLabel(actions[i]!); await new Promise(resolve => setTimeout(resolve, actions[i]!.type === 'wait' ? (actions[i] as { seconds: number }).seconds * 1000 : 1000)); }
-  if (token === rehearsalToken) { rehearsing.value = false; activeStep.value = -1; rehearsal.value = 'Rehearsal complete. Program was not changed.'; }
-}
 function siblingTime(id: string) { const timer = timers.snapshot.value?.timers.find(timer => timer.channelId === id); return timer?.runtime.schedule?.status === 'armed' ? 'Scheduled' : timer ? timerText(timer.config, timer.runtime, timers.now.value) : 'Ready'; }
 async function closeSettings() { editing.value = false; await nextTick(); editTrigger.value?.focus(); }
 async function toggleSettings() { if (editing.value) return closeSettings(); editing.value = true; await nextTick(); document.querySelector<HTMLButtonElement>('#timer-settings .timer-tabs button')?.focus(); }
 async function openSchedule() { editing.value = true; tab.value = 'schedule'; await nextTick(); document.querySelector<HTMLButtonElement>('#timer-tab-schedule')?.focus(); }
+async function openAfterTimer() { editing.value = true; tab.value = 'timing'; detail.value = 'after'; await nextTick(); const heading = document.querySelector<HTMLElement>('[aria-controls="timer-after-settings"]'); heading?.closest('section')?.scrollIntoView({ block: 'nearest' }); heading?.focus({ preventScroll: true }); }
+function switchActions(enabled: boolean) { draft.value = withTimerAfter(draft.value, { ...timerAfter(draft.value), enabled }); }
 function openPlayback() { if (scheduled.value) { void openSchedule(); return; } editing.value = true; tab.value = 'timing'; detail.value = 'program'; }
 async function navigateTab(event: KeyboardEvent) { if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return; event.preventDefault(); const tabs = settingsTabs.value, index = tabs.indexOf(tab.value); tab.value = tabs[event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length]!; await nextTick(); document.getElementById(`timer-tab-${tab.value}`)?.focus(); }
 </script>
@@ -145,7 +137,7 @@ async function navigateTab(event: KeyboardEvent) { if (!['ArrowLeft', 'ArrowRigh
     <ChannelRail kind="timer" class="timer-library" :status-for="siblingTime" />
 
     <main class="timer-main">
-      <div class="timer-stage">
+      <div ref="stage" class="timer-stage" :style="{ '--timer-rest': `${rest}px` }">
         <header class="timer-main-heading">
           <div>
             <h1>{{ channel.name }}</h1>
@@ -158,7 +150,7 @@ async function navigateTab(event: KeyboardEvent) { if (!['ArrowLeft', 'ArrowRigh
         </header>
 
         <div v-if="timers.error.value" class="timer-error" role="status">{{ timers.error.value }}<button type="button" class="timer-text-button" @click="timers.refresh">Retry</button></div>
-        <div class="timer-preview"><TimerFace :channel-id="channel.id" :config="draft" /></div>
+        <div ref="picture" class="timer-preview"><TimerFace :channel-id="channel.id" :config="draft" /></div>
 
         <div class="timer-transport">
           <div class="timer-start-group">
@@ -184,16 +176,14 @@ async function navigateTab(event: KeyboardEvent) { if (!['ArrowLeft', 'ArrowRigh
           <ChannelProgramButton :key="channel.id" :channel="channel" />
         </div>
 
+        <TimerEndCue :config="draft" :timer="timer" :can-edit="canEdit" :can-studio="canStudio" :busy="busy || content.saving" @edit="openAfterTimer" @enable="switchActions(true); save()" @stop="command({ type: 'cancel-actions' })" @restore="command({ type: 'restore-actions' })" />
+
         <div class="timer-channel-footer">
           <button v-if="scheduled" type="button" class="timer-text-button timer-schedule-status" :class="{ 'is-armed': armed }" @click="openSchedule"><CalendarClock :size="14" /><span>{{ scheduleStatus }}</span><ChevronRight :size="13" /></button>
           <button v-else type="button" class="timer-text-button" @click="openPlayback"><Repeat2 :size="13" />{{ fixed ? 'Always follows its clock' : draft.entry === 'restart' ? 'Starts afresh when it enters Program' : 'Continues when it enters Program' }}</button>
           <span :class="{ 'timer-error-text': saveError }"><Check v-if="!content.saving && !saveError" :size="13" />{{ content.saving ? 'Saving…' : saveError ? 'Changes not saved' : 'Saved on this station' }}</span>
         </div>
 
-        <div v-if="timer?.runtime.actionStatus !== 'idle' && timer?.runtime.actionMessage" class="timer-action-status" role="status">
-          <span>{{ timer.runtime.actionMessage }}</span>
-          <button v-if="timer.runtime.actionStatus === 'running'" type="button" class="timer-text-button" :disabled="busy || !canEdit" @click="command({ type: 'cancel-actions' })">Stop actions</button>
-        </div>
       </div>
     </main>
 
@@ -298,47 +288,7 @@ async function navigateTab(event: KeyboardEvent) { if (!['ArrowLeft', 'ArrowRigh
                 </div>
               </section>
 
-              <section class="timer-detail">
-                <button type="button" class="timer-detail-heading" :aria-expanded="detail === 'after'" aria-controls="timer-after-settings" @click="detail = detail === 'after' ? '' : 'after'">
-                  <span>After timer</span>
-                  <small>{{ draft.actions.length ? `${draft.actions.length} action${draft.actions.length === 1 ? '' : 's'}` : 'No action' }}</small>
-                  <ChevronDown :size="13" />
-                </button>
-                <div v-if="detail === 'after'" id="timer-after-settings" class="timer-detail-content">
-                  <p v-if="!draft.actions.length" class="timer-help">Choose what follows this timer.</p>
-                  <div v-for="(action, index) in draft.actions" :key="action.id" class="timer-cue" :class="{ 'is-active': activeStep === index }">
-                    <header>
-                      <span>{{ index + 1 }}. {{ action.type === 'scene' ? 'Show scene' : action.type === 'presentation' ? 'Show presentation' : 'Wait' }}</span>
-                      <button type="button" class="timer-icon" :disabled="index === 0 || rehearsing" :aria-label="`Move action ${index + 1} up`" @click="moveAction(index)"><ArrowUp :size="13" /></button>
-                      <button type="button" class="timer-icon" :disabled="rehearsing" :aria-label="`Remove action ${index + 1}`" @click="removeAction(index)"><X :size="13" /></button>
-                    </header>
-                    <select v-if="action.type === 'scene'" v-model="action.sceneId" :aria-label="`Scene for action ${index + 1}`" @change="save">
-                      <option v-if="!studio.state?.scenes.some(scene => scene.id === action.sceneId)" :value="action.sceneId">Missing scene</option>
-                      <option v-for="scene in studio.state?.scenes" :key="scene.id" :value="scene.id">{{ scene.name }}</option>
-                    </select>
-                    <select v-else-if="action.type === 'presentation'" v-model="action.channelId" :aria-label="`Presentation for action ${index + 1}`" @change="save">
-                      <option v-if="!presentations.some(channel => channel.id === action.channelId)" :value="action.channelId">Missing presentation</option>
-                      <option v-for="presentation in presentations" :key="presentation.id" :value="presentation.id">{{ presentation.name }}</option>
-                    </select>
-                    <label v-else class="timer-field timer-field-row"><span>Seconds</span><input v-model.number="action.seconds" type="number" min="1" max="3600" :aria-label="`Wait seconds for action ${index + 1}`" @change="save" /></label>
-                  </div>
-                  <div class="timer-add-action">
-                    <select v-model="actionType" aria-label="New action type">
-                      <option value="scene">Scene</option>
-                      <option value="presentation">Presentation</option>
-                      <option value="wait">Wait</option>
-                    </select>
-                    <button type="button" class="timer-add-action-btn" aria-label="Add after-timer action" :disabled="draft.actions.length >= 20 || rehearsing" @click="addAction"><Plus :size="14" />Add</button>
-                  </div>
-                  <label class="timer-switch-row">
-                    <span>Enable in Program</span>
-                    <span class="timer-switch"><input v-model="draft.actionsEnabled" type="checkbox" :disabled="!draft.actions.length || !canStudio" @change="save" /><span aria-hidden="true" /></span>
-                  </label>
-                  <p class="timer-help">Runs once when this timer ends in Program. A manual Program change stops remaining actions.</p>
-                  <button type="button" class="timer-button timer-rehearse-btn" :disabled="!draft.actions.length" @click="rehearse"><Play :size="12" />{{ rehearsing ? 'Stop rehearsal' : 'Rehearse' }}</button>
-                  <p v-if="rehearsal" class="timer-help" role="status">{{ rehearsal }}</p>
-                </div>
-              </section>
+              <TimerAfterSettings :key="channel.id" v-model="draft" :open="detail === 'after'" :can-studio="canStudio" @toggle="detail = detail === 'after' ? '' : 'after'" @change="save" />
             </template>
           </template>
 
@@ -348,7 +298,7 @@ async function navigateTab(event: KeyboardEvent) { if (!['ArrowLeft', 'ArrowRigh
               <TimerScheduleCue label="Starts automatically" :at="scheduledStart" :time-zone="schedule.timeZone" />
               <TimerScheduleCue :label="draft.mode === 'elapsed' ? 'Count up' : 'Finishes at'" :at="draft.mode === 'elapsed' ? null : scheduleFinish" text="Until you stop it" :time-zone="schedule.timeZone" />
               <p class="timer-schedule-zone-line"><Globe2 :size="13" />{{ schedule.timeZone.replaceAll('_', ' ') }}</p>
-              <dl class="timer-schedule-facts"><dt>While waiting</dt><dd>{{ { timer: 'Show timer', message: 'Holding message', hidden: 'Hidden' }[schedule.waiting] }}</dd><dt>At start</dt><dd>{{ schedule.takeOnStart ? 'Show on Program' : 'Keep current Program' }}</dd><dt>After timer</dt><dd>{{ draft.actionsEnabled && draft.actions.length ? `${draft.actions.length} action${draft.actions.length === 1 ? '' : 's'}` : 'No action' }}</dd></dl>
+              <dl class="timer-schedule-facts"><dt>While waiting</dt><dd>{{ { timer: 'Show timer', message: 'Holding message', hidden: 'Hidden' }[schedule.waiting] }}</dd><dt>At start</dt><dd>{{ schedule.takeOnStart ? 'Show on Program' : 'Keep current Program' }}</dd><dt>After timer</dt><dd>{{ timerAfter(draft).acts ? `${draft.actions.length} action${draft.actions.length === 1 ? '' : 's'}` : 'No action' }}</dd></dl>
             </section>
             <TimerScheduleEditor v-else v-model="schedule" :countdown="draft.mode === 'countdown'" :can-studio="canStudio" :error="scheduleError" @change="save" @invalid="scheduleInvalid = $event">
               <template #summary><TimerScheduleCue :label="cueStarts ? 'Starts automatically' : 'Finishes at'" :at="cueStarts ? scheduledStart : scheduleFinish" :time-zone="schedule.timeZone" /></template>

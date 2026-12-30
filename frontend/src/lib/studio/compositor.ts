@@ -5,7 +5,7 @@ import { drawPresentationGraphics } from '../presentation-graphics';
 import { clearPresentationTextLayouts, drawPresentationGradient, drawPresentationText, hasStructuredPresentation, presentationFrame, PRESENTATION_FRAME, type PresentationFrame, type PresentationRenderContext } from '../presentation-slide';
 import { SourceBank, type MediaInput, type SceneSourceBank } from './sources';
 import { blendScenes, sceneSourceWeights, transitionProgress, weightedScene, type SceneWeight } from './transition';
-import { AnimationRunTracker, animationTotalMs, sampleAnimation } from './animation';
+import { AnimationRunTracker, animationTotalMs, entranceOver, sampleAnimation } from './animation';
 import { resolveLayerClip, resolveMediaDrawRect, traceMaskPath, type PixelRect } from './layer-crop';
 import { paintSlideshow } from './slideshow';
 import { captureActiveMorphSnapshot, captureSceneSnapshot, channelLayerStyleMatches, createProgramMorph, morphOnFadeEnabled, sampleMorphFrame, type CapturedMorphLayer, type ProgramMorph } from './morph';
@@ -17,6 +17,7 @@ import { drawTimer } from '../timer-render';
 import { drawPreparedText, measureStyledText, prepareTextLine, textFont, textMetricsKey, transformText, type PreparedTextLine, type TextOptions } from './text-style';
 import { resolveTextPadding, type TextPaddingInsets } from './text-padding';
 import { blendProgramPictures, programPictureSources, withProgramInsert, type ProgramPicture } from './program-picture';
+import { ProgramVideos, type ProgramVideo } from './program-videos';
 import { outputAudioEnabled, sourceAudioWeight } from './audio-routing';
 import { BroadcastVideoSource, StreamCadence, captureCanvasFrames } from './broadcast-capture';
 import { ProgramFrameTiming } from './program-frame-timing';
@@ -486,6 +487,8 @@ interface Bus {
 /** A pinned screen with nothing moving still repaints this often, so a new
  * cue, a timer second or a late-loading image appears within this time. */
 const STILL_SCREEN_REPAINT_MS = 100;
+/** A display that is back within this time finds a video where it would have been. */
+const SCREEN_BACK_MS = 10_000;
 
 interface ProgramFade {
   startedAt: number;
@@ -523,6 +526,12 @@ export class StudioCompositor {
   private morph: ProgramMorph | null = null;
   private heldProgram: HeldProgram | null = null;
   private cueWaitAt: number | null = null;
+  private readonly programVideos = new ProgramVideos();
+  private readonly screenVideos = new ProgramVideos(this.programVideos);
+  /** The layers whose background video is on Program or on a screen now, by 'program' and the screens' ids. */
+  private backgroundLayers = new Map<string, readonly SceneLayer[]>();
+  private readonly screenSeenAt = new Map<string, number>();
+  private drawnAt = performance.now();
   private animationRuns: AnimationRunTracker;
   private programCanvas = document.createElement('canvas');
   private sceneCanvas = document.createElement('canvas');
@@ -628,13 +637,16 @@ export class StudioCompositor {
   }
   private previewHasMotion(scene: StudioScene | null) {
     return scene?.layers.some(layer => {
-      if (!layer.visible || layer.kind !== 'source' || !layer.sourceId) return false;
+      if (!layer.visible) return false;
+      // A video behind it moves, whatever the layer itself shows.
+      if (layer.mediaBackground?.kind === 'video') return true;
+      if (layer.kind !== 'source' || !layer.sourceId) return false;
       const input = this.bank.inputs.get(layer.sourceId);
       if (!input) return false;
       if (['camera', 'screen', 'video'].includes(input.source.kind)) return true;
       if (input.source.kind === 'slideshow') return this.bank.slideshowNeedsMotion(input.source);
       const item = input.source.kind === 'channel' ? this.bank.channelItem(input, false) : undefined;
-      return !!item && (layer.mediaBackground?.kind === 'video' || item.background?.kind === 'video');
+      return item?.background?.kind === 'video';
     }) ?? false;
   }
   private programMix(now: number): SceneWeight[] {
@@ -922,18 +934,58 @@ export class StudioCompositor {
       retain(picture.scene?.layers ?? [], picture.animationStartedAt === undefined ? null : now - picture.animationStartedAt);
       for (const insert of picture.inserts) retain([insert.layer]);
     }
+    this.backgroundLayers = new Map([['program', [...active]]]);
     if (this.buses.has('preview')) retain(this.state.scenes.find(scene => scene.id === this.state.previewSceneId)?.layers ?? []);
     for (const output of this.state.outputs) {
       if (!this.buses.has(output.id) || output.mode !== 'scene' || output.blanked) continue;
-      const run = this.animationRuns.output(output.id);
+      const run = this.animationRuns.output(output.id), before = active.length;
       retain(output.scene?.layers ?? [], run ? now - run.startedAt : null);
+      this.backgroundLayers.set(output.id, active.slice(before));
     }
     this.bank.syncLayerBackgrounds(active);
+  }
+  /** The videos of these layers on Program or on a screen. `again`: a timer shows them just now. */
+  private layerVideos(place: string, layers: readonly SceneLayer[], elapsedMs: number | null, { again = false, blanked = false } = {}): ProgramVideo[] {
+    const backgrounds = this.backgroundLayers.get(place) ?? [];
+    return layers.flatMap(layer => {
+      const input = layer.visible && layer.kind === 'source' && layer.sourceId ? this.bank.inputs.get(layer.sourceId) : undefined;
+      const { opacity } = sampleAnimation(layer.animation, elapsedMs);
+      return [backgrounds.includes(layer) ? this.bank.programBackground(layer) : undefined, input && this.bank.programVideo(input,
+        { drawn: !blanked && layer.opacity * opacity > 0.001, entered: opacity > 0 || entranceOver(layer.animation, elapsedMs) }, input.source.id === this.state.mainAudioSourceId)];
+    }).filter(video => video !== undefined).map(video => ({ ...video, again }));
+  }
+  /** Starts the videos that have come to Program. False until each shows its beginning. */
+  private programVideosReady(now: number) {
+    const { byTimer, program: run } = this.animationRuns, pictures = this.programPictures(now);
+    // What fades out plays on.
+    const incoming = pictures.find(picture => picture.scene === this.state.program || run && picture.runId === run.id);
+    const videos = pictures.flatMap(picture => [
+      ...this.layerVideos('program', picture.scene?.layers ?? [], picture.animationStartedAt === undefined ? null : now - picture.animationStartedAt, { again: picture === incoming && byTimer.has('program') }),
+      ...this.layerVideos('program', picture.inserts.map(insert => insert.layer), null)]);
+    if (incoming) byTimer.delete('program');
+    return this.programVideos.update(videos, now);
+  }
+  /** The same for the screens with a scene of their own. Returns those that keep their picture until a video shows its beginning. */
+  private screensWaiting(now: number) {
+    const { byTimer } = this.animationRuns, videos = new Map<string, ProgramVideo[]>();
+    for (const output of this.state.outputs) {
+      if (output.mode !== 'scene') continue;
+      // A display that is back within a moment finds its video where it would be.
+      if (this.buses.has(output.id)) this.screenSeenAt.set(output.id, now);
+      else if (now - (this.screenSeenAt.get(output.id) ?? -Infinity) > SCREEN_BACK_MS) continue;
+      const { blanked } = output, run = this.animationRuns.output(output.id);
+      const found = this.layerVideos(output.id, output.scene?.layers ?? [], run ? now - run.startedAt : null, { blanked, again: !blanked && byTimer.has(output.id) });
+      // What comes to a blanked screen starts when it can be seen. What was there plays on.
+      videos.set(output.id, blanked ? found.filter(video => this.screenVideos.has(video.element)) : found);
+      if (!blanked) byTimer.delete(output.id);
+    }
+    this.screenVideos.update([...videos.values()].flat(), now);
+    return new Set([...videos].filter(([, found]) => found.some(video => this.screenVideos.returning(video.element))).map(([id]) => id));
   }
   private draw() {
     const now = performance.now();
     try { this.drawFrame(now); }
-    finally { this.timing.recordDraw(now, performance.now()); }
+    finally { this.drawnAt = now; this.timing.recordDraw(now, performance.now()); }
   }
   private drawFrame(now: number) {
     const cueReady = this.bank.programCueReady(this.state.programCueGate) && this.bank.programCuesReady(this.state.programCueGates);
@@ -977,7 +1029,10 @@ export class StudioCompositor {
     // cue revision has arrived; never paint (or activate) a stale channel item.
     // Audio, Preview, pinned screens and peer streams continue normally while
     // this usually millisecond-long handoff waits. On restart it starts black.
-    if (cueReady) this.paintProgram(now);
+    if (cueReady && this.programVideosReady(now)) this.paintProgram(now);
+    // A video on its way back to its beginning delays an entrance or a Fade the same way.
+    else this.cueWaitAt = now;
+    const waiting = this.screensWaiting(now);
     const ids = ['program', 'preview', ...this.state.outputs.map(o => o.id)];
     for (const id of this.buses.keys()) {
       if (!ids.includes(id)) this.releaseOutput(id);
@@ -1017,6 +1072,10 @@ export class StudioCompositor {
           // A pinned screen showing scripture, notes or a plain timer (or a
           // blanked screen) needs no 30 fps repaint and video encode.
           painted = false;
+        } else if (waiting.has(id)) {
+          painted = false;
+          // Its entrance waits as well, as on Program.
+          if (run) run.startedAt += Math.min(now - run.startedAt, now - this.drawnAt);
         } else paintScene(bus.canvas, scene, this.bank, output?.blanked, run ? now - run.startedAt : null);
       }
       if (id === 'preview' && painted) this.previewPaintedAt = now;

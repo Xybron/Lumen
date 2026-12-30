@@ -17,11 +17,13 @@ import ChannelOutputControls from '@/components/channel/ChannelOutputControls.vu
 import { usePlaybackStore } from '@/stores/playback';
 import { usePresenceStore } from '@/stores/presence';
 import { useEnginesStore } from '@/stores/engines';
+import { useLiveArrowKeys } from '@/composables/useLiveArrowKeys';
 import type { Mode } from '@/types';
 
 const playback = usePlaybackStore();
 const presence = usePresenceStore();
 const engines = useEnginesStore();
+const arrowKeysLive = useLiveArrowKeys();
 
 // Who controls the focused channel, when it isn't us (drives the read-only badge).
 const controllerName = computed(() => {
@@ -72,7 +74,7 @@ const inlineModeClass = 'inline-flex';
          dedicated section below, rendered by ChannelView. Disabled when another
          operator controls the focused channel (read-only). -->
     <div :class="['items-center gap-1 md:gap-1.5 shrink-0', transportClass]">
-      <Button variant="ghost" size="icon" title="Previous slide (←)" aria-label="Previous slide" @click="playback.goPrev" :disabled="playback.index === 0 || playback.readOnly">
+      <Button variant="ghost" size="icon" :title="arrowKeysLive ? 'Previous slide (← or ↑)' : 'Previous slide (←)'" aria-label="Previous slide" @click="playback.goPrev" :disabled="playback.index === 0 || playback.readOnly">
         <ChevronLeft :size="18" />
       </Button>
       <Button
@@ -86,7 +88,7 @@ const inlineModeClass = 'inline-flex';
         <Pause v-if="playback.playing" :size="16" />
         <Play v-else :size="16" />
       </Button>
-      <Button variant="ghost" size="icon" title="Next slide (→)" aria-label="Next slide" @click="playback.goNext" :disabled="!playback.current || playback.readOnly">
+      <Button variant="ghost" size="icon" :title="arrowKeysLive ? 'Next slide (→ or ↓)' : 'Next slide (→)'" aria-label="Next slide" @click="playback.goNext" :disabled="!playback.current || playback.readOnly">
         <ChevronRight :size="18" />
       </Button>
     </div>

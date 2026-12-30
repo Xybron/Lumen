@@ -1,20 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { patiently } from '../patiently.js';
 import { guard } from './guard.js';
 
 // The door's own files. Only this account can read them, and each is there whole or not at all.
 
 const MOST_BYTES = 4 * 1024 * 1024;
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException | undefined)?.code ?? '';
-/** On Windows a virus scanner or a backup can have a file open for a moment. */
-async function patiently<T>(run: () => Promise<T>): Promise<T> {
-  for (const ms of process.platform === 'win32' ? [50, 100, 250, 500] : []) {
-    try { return await run(); } catch (error) { if (!['EPERM', 'EACCES', 'EBUSY'].includes(codeOf(error))) throw error; }
-    await new Promise(resolve => { setTimeout(resolve, ms); });
-  }
-  return run();
-}
 
 export async function privateFolder(directory: string) {
   await fs.mkdir(directory, { recursive: true, mode: 0o700 });

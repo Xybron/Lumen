@@ -119,7 +119,7 @@ try {
     if (request.url().endsWith('/api/worship/channels/lyrics/command') && request.postDataJSON().command?.type === 'take') takes.push(request);
     if (/\/listening(?:\/|$)/.test(new URL(request.url()).pathname)) listeningWrites.push(request);
   });
-  await page.goto(base); await page.getByRole('heading', { name: 'Find a song', exact: true }).waitFor();
+  await page.goto(`${base}/#channels`); await page.getByRole('heading', { name: 'Find a song', exact: true }).waitFor();
   const input = page.getByLabel('Search songs', { exact: true });
   const rows = page.locator('.w-song-select');
   const send = page.getByRole('button', { name: 'Send live', exact: true });

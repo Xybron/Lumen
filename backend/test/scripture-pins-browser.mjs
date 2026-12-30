@@ -64,7 +64,7 @@ try {
   page.on('request', request => {
     if (request.method() === 'POST' && request.url().endsWith('/api/worship/channels/scripture/command') && request.postDataJSON().command?.type === 'take') takes.push(request);
   });
-  await page.goto(base); await page.getByRole('heading', { name: 'Find a passage', exact: true }).waitFor();
+  await page.goto(`${base}/#channels`); await page.getByRole('heading', { name: 'Find a passage', exact: true }).waitFor();
   const input = page.getByLabel('Search scripture', { exact: true }), rows = page.locator('.w-verse-result');
   const prepared = page.getByTestId('prepared-cue'), send = page.getByRole('button', { name: 'Send live', exact: true });
   const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));

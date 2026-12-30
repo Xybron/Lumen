@@ -1,4 +1,4 @@
-import type { Content, Item, ProjectionState } from '@/types';
+import type { Background, Content, Item, ProjectionState } from '@/types';
 import { subscribeWs, subscribeTopics } from '@/lib/ws';
 import { startWs } from '@/lib/ws';
 import type { LayerMediaFrame, ProductionState, SceneLayer, StudioSource } from '../../../../shared/production';
@@ -16,6 +16,7 @@ import { presentationItem, samePresentationItem } from '../presentation-state';
 import { startTimerClient, timerSnapshot, timerNow } from '../timer-client';
 import type { TimerSnapshot } from '../../../../shared/timers';
 import { SlideshowPlayer, type SlideshowFrameState } from './slideshow';
+import type { ProgramVideo } from './program-videos';
 
 export interface MediaInput {
   source: StudioSource;
@@ -32,7 +33,9 @@ export interface MediaInput {
   playback: MediaPlayback;
   streamAudioTracks?: MediaStreamTrack[];
   stopStreamEvents?: () => void;
+  /** The slide whose video plays, and that video's own settings. */
   channelItemKey?: string;
+  channelVideo?: Background;
   audioTarget?: number;
   channelAudioMuted?: boolean;
 }
@@ -59,6 +62,8 @@ const artworkGraceMs = 10_000;
 const standbyImageLimit = 12;
 const standbyPixelLimit = 16 * 1024 * 1024; // About 64 MiB at four bytes per pixel.
 const playlistPrayerLabels = new WeakMap<Item[], ReturnType<typeof computePrayerLabels>>();
+/** A slide and its video file. When either changes, the slide needs a new player. */
+const slideVideoKey = (item: Item | undefined) => item?.background?.kind === 'video' && item.background.src ? `${item.id}:${item.background.src}` : undefined;
 
 export class SourceBank {
   readonly inputs = new Map<string, MediaInput>();
@@ -93,7 +98,7 @@ export class SourceBank {
         this.channelClocks.set(message.channel, { elapsedMs: elapsed, receivedAt: now });
         this.channelStates.set(message.channel, message.payload);
         for (const input of this.inputs.values()) if (input.source.channelId === message.channel)
-          this.applyChannelAudio(input, this.channelItem(input, false));
+          this.applyChannelAudio(input);
         this.pruneMultiviewVideos();
       }
       if (message.t === 'tick' && message.channel && this.channelStates.has(message.channel) && Number.isFinite(message.elapsedMs))
@@ -106,7 +111,7 @@ export class SourceBank {
     try { const r = await fetch('/api/content'); if (r.ok) {
       this.content = await r.json();
       for (const input of this.inputs.values()) if (input.source.kind === 'channel')
-        this.applyChannelAudio(input, this.channelItem(input, false));
+        this.applyChannelAudio(input);
       this.pruneMultiviewVideos();
     } } catch { /* retry on next update */ }
   }
@@ -139,7 +144,7 @@ export class SourceBank {
         const frame = player.sample(source, performance.now());
         if (frame) for (const slideUrl of frame.preloadUrls) this.image(mediaAssetUrl(slideUrl));
       }
-      if (source.kind === 'channel') this.applyChannelAudio(input, this.channelItem(input, false));
+      if (source.kind === 'channel') this.applyChannelAudio(input);
       else {
         const target = source.audio.muted ? 0 : source.audio.volume;
         if (input.audioTarget !== target) {
@@ -150,7 +155,8 @@ export class SourceBank {
       input.delay.delayTime.setTargetAtTime(source.audio.delayMs / 1000, this.audio.currentTime, 0.015);
       if (input.element instanceof HTMLMediaElement) {
         const element = input.element;
-        element.loop = source.loop;
+        // A presentation's video has its slide's Loop, set in channelItem.
+        if (source.kind !== 'channel') element.loop = source.loop;
         if (['audio', 'video'].includes(source.kind)) {
           const restarted = (previous.playback?.restart ?? 0) !== (source.playback?.restart ?? 0);
           if (restarted) element.currentTime = 0;
@@ -259,10 +265,12 @@ export class SourceBank {
     input.error = '';
     input.playback.play(error => { input.error = playbackError(error, live); });
   }
-  private applyChannelAudio(input: MediaInput, item: Item | undefined) {
-    const background = item?.background?.kind === 'video' ? item.background : undefined;
-    const muted = input.source.audio.muted || background?.muted === true;
-    const level = muted ? 0 : input.source.audio.volume * (background?.volume ?? 1);
+  private applyChannelAudio(input: MediaInput) {
+    // The level belongs to the slide whose video plays, until the next slide's player takes over.
+    const item = this.currentItem(input.source.channelId);
+    if (!input.channelItemKey || input.channelItemKey === slideVideoKey(item)) input.channelVideo = item?.background?.kind === 'video' ? item.background : undefined;
+    const muted = input.source.audio.muted || input.channelVideo?.muted === true;
+    const level = muted ? 0 : input.source.audio.volume * (input.channelVideo?.volume ?? 1);
     if (input.audioTarget === level && input.channelAudioMuted === muted) return;
     if (muted) input.gain.gain.setValueAtTime(0, this.audio.currentTime);
     else input.gain.gain.setTargetAtTime(level, this.audio.currentTime, 0.015);
@@ -361,31 +369,57 @@ export class SourceBank {
     const item = presentationItem(items, state);
     return { prayerLabel: item ? labels[item.id]?.display : undefined };
   }
-  channelItem(input: MediaInput, prepareMedia = true): Item | undefined {
-    const channelId = input.source.channelId;
+  /** What a channel stands on, also while its picture is blanked. */
+  private currentItem(channelId: string | undefined): Item | undefined {
     if (!channelId || !this.content) return;
-    const state = this.channelStates.get(channelId);
-    if (state?.blanked) return;
+    const state = this.channelStates.get(channelId), channel = this.content.channels.find(c => c.id === channelId);
     if (state && 'cue' in state) return state.cue ?? undefined;
-    if (['scripture','lyrics'].includes(this.content.channels.find(c=>c.id===channelId)?.kind??'')) return;
-    const playlistId = state?.playlistId ?? this.content.channels.find(c => c.id === channelId)?.playlistId;
-    const item = presentationItem(this.content.playlists.find(p => p.id === playlistId)?.items, state);
-    if (!prepareMedia) return item;
-    const background = item?.background?.kind === 'video' ? item.background : undefined;
-    const url = background?.src;
-    const key = url ? `${item?.id}:${url}` : undefined;
-    this.applyChannelAudio(input, item);
-    if (key !== input.channelItemKey) {
-      input.channelItemKey = key;
-      if (url) this.setMedia(input, url);
+    if (['scripture','lyrics'].includes(channel?.kind ?? '')) return;
+    const playlistId = state?.playlistId ?? channel?.playlistId;
+    return presentationItem(this.content.playlists.find(p => p.id === playlistId)?.items, state);
+  }
+  channelItem(input: MediaInput, prepareMedia = true): Item | undefined {
+    const channelId = input.source.channelId, state = channelId ? this.channelStates.get(channelId) : undefined;
+    if (!channelId || !this.content) return;
+    const item = this.currentItem(channelId), shown = state?.blanked ? undefined : item;
+    if (!prepareMedia || state && 'cue' in state) return shown;
+    const background = item?.background?.kind === 'video' ? item.background : undefined, video = slideVideoKey(item);
+    // Blanked, a slide's video goes on unseen, sound included. One chosen meanwhile starts when it is shown.
+    const key = shown || video === input.channelItemKey ? video : undefined, changed = key !== input.channelItemKey;
+    input.channelItemKey = key;
+    this.applyChannelAudio(input);
+    if (changed) {
+      if (key) this.setMedia(input, background!.src!);
       else {
         input.node?.disconnect(); input.node = null;
         this.clearElement(input);
       }
     }
     if (input.element instanceof HTMLVideoElement) input.element.loop = background?.loop ?? true;
-    return item;
+    return shown;
   }
+  /** The video a source has on Program. Like the painter, only a layer that is drawn gives a new slide its player. */
+  programVideo(input: MediaInput, layer: { entered: boolean; drawn: boolean }, mainAudio: boolean): ProgramVideo | undefined {
+    const { source } = input, channelId = source.kind === 'channel' ? source.channelId : undefined;
+    if (!channelId && source.kind !== 'video') return;
+    if (channelId) this.channelItem(input, layer.drawn);
+    const { element } = input, item = this.currentItem(channelId);
+    const entered = layer.entered && !(channelId && this.channelStates.get(channelId)?.blanked);
+    // A layer that is never drawn can still hold the video of an earlier slide.
+    if (!(element instanceof HTMLVideoElement) || channelId && entered && input.channelItemKey !== slideVideoKey(item)) return;
+    const heard = (input.audioTarget ?? 0) > 0 && (mainAudio || source.audio.mode === 'always');
+    return { element, entered, paused: !!source.playback?.paused,
+      loop: channelId ? item?.background?.loop ?? true : source.loop, underWay: heard || !!channelId && this.keepsPace(channelId, element),
+      play: () => { if (!input.source.playback?.paused) this.play(input, false); }, pause: () => input.playback.pause() };
+  }
+  /** On Auto the slide's own clock moves the presentation on. Started again, its video would be cut short. */
+  private keepsPace(channelId: string, element: HTMLVideoElement) {
+    const state = this.channelStates.get(channelId);
+    if (state?.mode !== 'auto' || !state.playing) return false;
+    const elapsedMs = presentationElapsed(this.channelClocks.get(channelId), state.durationMs, true, performance.now());
+    return elapsedMs < state.durationMs && Math.abs(elapsedMs - element.currentTime * 1000) < 1000;
+  }
+  programBackground(layer: SceneLayer) { return this.backgrounds.programVideo(layer); }
   /**
    * Inspecting inactive scenes must not activate/replace their production
    * players. Unmuted "always" channel audio could otherwise start just by
@@ -401,7 +435,7 @@ export class SourceBank {
       const item = this.channelItem(input, false);
       const url = item?.background?.kind === 'video' ? item.background.src : undefined;
       let element: HTMLVideoElement | null = null;
-      if (url && input.channelItemKey === `${item?.id}:${url}` && input.element instanceof HTMLVideoElement) {
+      if (url && input.channelItemKey === slideVideoKey(item) && input.element instanceof HTMLVideoElement) {
         // Observe the exact live playback time without restarting/pausing it.
         element = input.element;
       } else if (url) {

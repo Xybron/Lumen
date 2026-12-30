@@ -74,9 +74,9 @@ try {
     if (pathname.endsWith('/command') && ['take', 'go', 'next', 'previous'].includes(req.postDataJSON()?.command?.type)) outputActions.push(pathname);
   });
   const nav = () => page.getByRole('navigation', { name: 'Channel toolbar', exact: true });
-  const switchTo = async name => { await nav().getByRole('button', { name: new RegExp(`^${name} —`) }).click(); };
+  const switchTo = async name => { await nav().getByRole('button', { name: new RegExp(`^Open ${name}$`) }).click(); };
   const noFullLoader = async () => assert.equal(await page.locator('.w-loading-layout').count(), 0, 'Do not replace channel chrome with a full skeleton');
-  await page.goto(base);
+  await page.goto(base + '/#channels');
   await switchTo('Lyrics');
   await page.getByRole('heading', { name: 'Service setlist', exact: true }).waitFor();
   await page.getByRole('heading', { name: 'Find a song', exact: true }).waitFor();

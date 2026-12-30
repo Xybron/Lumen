@@ -9,6 +9,7 @@ import { blendScenes, weightedScene } from '../../frontend/src/lib/studio/transi
 import { initialProduction, LayerAnimationSchema, ProductionSchema } from '../src/production-schema.js';
 import { ProductionStore } from '../src/production-store.js';
 import { testTempDir } from '../../scripts/test-temp.mjs';
+import { timerRunId } from '../../shared/timers.js';
 
 const identity = { x: 0, y: 0, scale: 1, opacity: 1, rotation: 0 };
 const scene = () => initialProduction().scenes[0];
@@ -188,6 +189,22 @@ test('animation snapshots and run IDs persist safely without draft saves changin
     assert.equal(state.outputs[0].sceneRunId, undefined);
     assert.equal(state.outputs[0].mode, 'program');
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('a timer that shows what is there already replays no entrance, but says that it was there', () => {
+  const state = initialProduction(), next = (change: (state: ProductionState) => void) => { const copy = structuredClone(state); change(copy); Object.assign(state, copy); return copy; };
+  state.program = structuredClone(state.scenes[0]); const tracker = new AnimationRunTracker(structuredClone(state));
+  const take = (id: string, change = (_: ProductionState) => {}) => next(state => { state.programTransition = { id, kind: 'cut', durationMs: 0 }; change(state); });
+  const pin = (sceneRunId: string, change = (_: ProductionState) => {}) => next(state => { state.outputs[0] = { ...state.outputs[0], mode: 'scene', scene: structuredClone(state.scenes[0]), sceneRunId }; change(state); });
+  assert.equal(tracker.update(take('by_hand'), 100), true); assert.deepEqual([...tracker.byTimer], []);
+  assert.equal(tracker.update(take(timerRunId('a')), 200), false); assert.equal(tracker.program?.startedAt, 100); assert.deepEqual([...tracker.byTimer], ['program']);
+  assert.equal(tracker.update(next(state => { state.revision++; }), 250), false); assert.deepEqual([...tracker.byTimer], ['program'], 'until someone has drawn it');
+  assert.equal(tracker.update(take(timerRunId('b'), state => { state.program!.name = 'Another'; }), 300), true); assert.equal(tracker.program?.startedAt, 300);
+  assert.equal(tracker.update(take('by_hand_again'), 400), true); assert.deepEqual([...tracker.byTimer], [], 'a Take after it takes over');
+  tracker.update(pin(timerRunId('c')), 500); assert.equal(tracker.output('screen_main')?.startedAt, 500, 'it followed Program before');
+  tracker.update(pin(timerRunId('d')), 600); assert.equal(tracker.output('screen_main')?.startedAt, 500); assert.deepEqual([...tracker.byTimer], ['screen_main']);
+  tracker.update(pin('pinned_by_hand'), 700); assert.equal(tracker.output('screen_main')?.startedAt, 700); assert.deepEqual([...tracker.byTimer], []);
+  tracker.update(pin(timerRunId('e')), 800); tracker.update(next(state => { state.outputs.shift(); }), 900); assert.deepEqual([...tracker.byTimer], [], 'the screen was removed');
 });
 
 test('new output inputs cannot forge a pinned animation run', async () => {

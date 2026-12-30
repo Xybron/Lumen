@@ -31,7 +31,7 @@ await page.goto(base);
 rendererScripts=await page.locator('script[src]').evaluateAll(elements=>elements.map(el=>new URL(el.src).pathname));
 console.log(`Renderer: ${rendererScripts.join(', ')}`);
 const dock=()=>page.getByRole('navigation',{name:'Channel toolbar',exact:true});
-const channel=async(name)=>{await dock().getByRole('button',{name:`${name} — ${name.toLowerCase()}`,exact:true}).click();};
+const channel=async(name)=>{await dock().getByRole('button',{name:`Open ${name}`,exact:true}).click();};
 const inspect=async(name,selector,{close=true,verify=async()=>{}}={})=>{
  const dialog=page.getByRole('dialog',{name,exact:true});await dialog.waitFor();
  for(const size of [{width:1280,height:600},{width:900,height:400},{width:640,height:360},{width:390,height:300}]){

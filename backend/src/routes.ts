@@ -12,6 +12,7 @@ import { mayEditOnly } from './content-access.js';
 import { atomicWriteJson, backupContent } from './atomic.js';
 import { withContentLock } from './content-writer.js';
 import { pruneOrphanTargets } from './stream-targets.js';
+import { timerAfter } from '../../shared/timers.js';
 import {
   CONTENT_FILE,
   DATA_DIR,
@@ -127,7 +128,7 @@ router.put('/content', requireSession, asyncRoute(async (req, res) => {
         for (const channel of [...current.channels, ...next.channels].filter(channel => channel.kind === 'timer')) {
           const before = current.channels.find(item => item.id === channel.id), after = next.channels.find(item => item.id === channel.id);
           if (JSON.stringify(before) === JSON.stringify(after)) continue;
-          if (!userCan(user, channel.id, 'author') || (after?.timer?.actionsEnabled || after?.timer?.schedule?.takeOnStart) && !userCan(user, '*', 'author')) { denied = 'Editing this timer requires channel access. Automatic Program actions require Studio access.'; return; }
+          if (!userCan(user, channel.id, 'author') || (after?.timer && timerAfter(after.timer).enabled || after?.timer?.schedule?.takeOnStart) && !userCan(user, '*', 'author')) { denied = 'Editing this timer requires channel access. Automatic Program actions require Studio access.'; return; }
         }
         if (!everyChannel && !mayEditOnly(current, next, id => userCan(user, id, 'author'))) {
           denied = 'You can change the channels you edit. Other channels and shared station settings need access to all channels.'; return;

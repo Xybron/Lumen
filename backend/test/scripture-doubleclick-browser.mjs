@@ -81,7 +81,7 @@ try {
     if (request.url().endsWith('/api/worship/preview')) previews.push(request);
     if (request.url().endsWith('/api/worship/channels/scripture/command') && request.postDataJSON().command?.type === 'take') takes.push(request);
   });
-  await page.goto(base); await page.getByRole('heading', { name: 'Find a passage', exact: true }).waitFor();
+  await page.goto(`${base}/#channels`); await page.getByRole('heading', { name: 'Find a passage', exact: true }).waitFor();
   const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const send = page.getByRole('button', { name: 'Send live', exact: true });
   const dock = page.getByRole('navigation', { name: 'Channel toolbar', exact: true });
@@ -105,7 +105,7 @@ try {
   }
   async function switchChannel(kind) {
     const expand = dock.getByRole('button', { name: 'Expand toolbar', exact: true }); if (await expand.isVisible()) await expand.click();
-    await dock.getByRole('button', { name: `${kind === 'scripture' ? 'Scripture' : 'Lyrics'} — ${kind}`, exact: true }).click();
+    await dock.getByRole('button', { name: `Open ${kind === 'scripture' ? 'Scripture' : 'Lyrics'}`, exact: true }).click();
     await page.getByRole('heading', { name: kind === 'scripture' ? 'Find a passage' : 'Find a song', exact: true }).waitFor();
   }
   async function holdPreviews() {
@@ -197,7 +197,7 @@ try {
   assert.equal((await request.post(`${base}/api/users/${otherUser.id}/grants`, { data: { channelId: 'scripture', role: 'author' } })).status(), 200);
   const other = await browser.newContext();
   assert.equal((await other.request.post(`${base}/api/auth/login`, { data: { username: 'other-scripture', password: 'test-password' } })).status(), 200);
-  const otherPage = await other.newPage(); await otherPage.goto(base); await otherPage.getByRole('heading', { name: 'Find a passage', exact: true }).waitFor();
+  const otherPage = await other.newPage(); await otherPage.goto(`${base}/#channels`); await otherPage.getByRole('heading', { name: 'Find a passage', exact: true }).waitFor();
   const ownership = await holdPreviews(), ownershipCount = takes.length;
   await row(25).dblclick(); await ownership.ready(); await live(25, false);
   const beforeOwnershipRelease = await workspace();
@@ -207,7 +207,7 @@ try {
     socket.onopen = () => socket.send(JSON.stringify({ t: 'takeover', channel: 'scripture' }));
     socket.onmessage = event => { const message = JSON.parse(event.data); if (message.t === 'presence' && message.owners.scripture === id) resolve(true); };
   }), otherUser.id);
-  await page.getByText('Another team member controls this channel.', { exact: false }).waitFor();
+  await page.locator('.w-ownership').filter({ hasText: 'controls this channel' }).waitFor();
   await row(26).dblclick(); await settle();
   await ownership.release();
   await noLatePublication('Another operator owns Scripture', beforeOwnershipRelease, ownershipCount + 1);

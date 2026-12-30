@@ -48,10 +48,18 @@ including their ability to publish over an already-open connection.
 Unsaved account and church-profile edits are protected when leaving Settings.
 
 **Offline readiness** reports actual connection and installed-resource status.
-**Data & defaults** holds import/export, Presentation defaults, and capture
-agents. Presentation defaults keep a local draft, report changes made elsewhere,
+**Data & defaults** holds import/export, Presentation defaults, live keys, and
+capture agents. Presentation defaults keep a local draft, report changes made elsewhere,
 and stay open if saving fails. Native selects use the same spacing and chevron
 treatment as the rest of the platform.
+
+**Live keys → Up and Down keys send live** is off by default, belongs to the
+station and applies to every open window at once. When it is on, ↑ and ↓ on
+Lyrics, Scripture and Presentation show the previous or next part, verse or
+slide immediately, as a double-click does. A held key goes one step. With nothing
+live, ↓ sends what is prepared. The keys keep their normal use in fields, menus,
+tabs, popovers and dialogs. Exports leave the choice out, and an import never
+changes it.
 
 Shared preparation, team presence and People & access have been removed from
 navigation. Old `/team` links return to Settings. The app no longer mounts team

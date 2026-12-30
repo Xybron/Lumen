@@ -10,10 +10,11 @@ function accept(value: TimerState) {
   if (old?.epoch === value.epoch && (old.revision > value.revision || old.revision === value.revision && old.serverNow > value.serverNow)) return;
   snapshot.value = value; receivedAt = performance.now(); error.value = ''; updated.value++;
 }
+const UNREACHABLE = 'The local timer service could not be reached.';
 async function request<T>(path = '', body?: unknown): Promise<T> {
-  const response = await fetch(`/api/timers${path}`, { credentials: 'include', ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
-  const value = await response.json();
-  if (!response.ok) throw new Error(value.error || 'The local timer service could not be reached.');
+  const response = await fetch(`/api/timers${path}`, { credentials: 'include', ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) }).catch(() => { throw new Error(UNREACHABLE); });
+  const value = await response.json().catch(() => null);
+  if (!response.ok || !value) throw new Error(value?.error || UNREACHABLE);
   return value;
 }
 export function refreshTimers(): Promise<void> {

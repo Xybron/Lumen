@@ -119,9 +119,10 @@ try {
 
   await selectAsset(images.slide.id); await inspector().getByRole('link', { name: /^Open Presentation:/ }).click();
   const slideDialog = page.getByRole('dialog', { name: 'Edit slide', exact: true }); await slideDialog.waitFor();
-  await slideDialog.getByRole('button', { name: 'Choose from Media', exact: true }).click(); await picker.waitFor();
-  await picker.getByLabel('Search images', { exact: true }).fill('shared-new'); await picker.locator('.media-asset-button').click();
-  await picker.getByRole('button', { name: 'Use image', exact: true }).click(); await picker.waitFor({ state: 'hidden' });
+  await slideDialog.getByRole('button', { name: 'Choose from Media', exact: true }).click();
+  const slidePicker = page.getByRole('dialog', { name: 'Choose media', exact: true }); await slidePicker.waitFor();
+  await slidePicker.getByLabel('Search media', { exact: true }).fill('shared-new'); await slidePicker.locator('.media-asset-button').click();
+  await slidePicker.getByRole('button', { name: 'Use image', exact: true }).click(); await slidePicker.waitFor({ state: 'hidden' });
   await slideDialog.getByRole('button', { name: 'Save', exact: true }).click(); await slideDialog.waitFor({ state: 'hidden' });
   await until(async () => (await getContent()).playlists.find(p => p.id === 'media_playlist').items[0].background.src === uploaded.url.slice(1), 'slide replaced');
   assert.deepEqual((await getContent()).program, initialRouting, 'Usage navigation never changes routing selection');

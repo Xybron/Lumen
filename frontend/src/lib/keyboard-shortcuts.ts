@@ -4,13 +4,14 @@ import { keyName, keyPlatform, keys, type KeyPlatform } from './platform-keys';
  * (see platform-keys.ts), so one list reads right on a Mac and on Windows.
  * Only list keys that work today; the dock and scene rows are added live. */
 export type ShortcutSectionId = 'dock' | 'presentation' | 'worship' | 'notes' | 'timer' | 'studio' | 'clips' | 'shorts' | 'library';
-export interface ShortcutRow { label: string; keys: string[]; join?: 'or' | 'to' | '/'; detail?: string }
+export interface ShortcutRow { label: string; keys: string[]; join?: 'or' | 'to' | '/'; detail?: string; /** Works once this station setting is on. */ setting?: 'arrowKeysLive' }
 export interface ShortcutGroup { title: string; note?: string; rows: ShortcutRow[]; dock?: boolean; scenes?: boolean }
 export interface ShortcutSection { id: ShortcutSectionId; label: string; groups: ShortcutGroup[] }
 
 const row = (label: string, combos: string | string[], join?: ShortcutRow['join']): ShortcutRow =>
   ({ label, keys: Array.isArray(combos) ? combos : [combos], ...(join ? { join } : {}) });
 const sendToProgram = row('Send to Program', 'mod+shift+enter');
+const arrowsLive = (label: string): ShortcutRow => ({ ...row(label, ['up', 'down'], '/'), setting: 'arrowKeysLive' });
 
 export const EVERY_PAGE: ShortcutRow[] = [
   row('Show keyboard shortcuts', '?'),
@@ -28,14 +29,14 @@ export function shortcutSections(platform: KeyPlatform = keyPlatform): ShortcutS
       { title: 'Every page', rows: EVERY_PAGE },
     ] },
     { id: 'presentation', label: 'Presentation', groups: [
-      { title: 'Slides', rows: [row('Next slide', ['right', 'enter'], 'or'), row('Previous slide', 'left'), row('Go to slide 1 to 9', ['1', '9'], 'to'),
+      { title: 'Slides', rows: [row('Next slide', ['right', 'enter'], 'or'), row('Previous slide', 'left'), arrowsLive('Previous or next slide'), row('Go to slide 1 to 9', ['1', '9'], 'to'),
         row('Start or pause the slide timer', 'space'), row('Switch between Auto and Manual', 'm')] },
       { title: 'Screen', rows: [row('Blank or show the screen', 'b'), sendToProgram] },
     ] },
     { id: 'worship', label: 'Lyrics & Scripture', groups: [
       { title: 'Find', rows: [row('Search songs or passages', 'mod+k'), row('Move through the results', ['up', 'down'], '/'), row('Prepare the chosen result', 'enter')] },
       { title: 'Live', rows: [row('Send the prepared verse or section live', 'mod+enter'), row('Next verse or section, while live', 'right'),
-        row('Previous verse or section, while live', 'left'), sendToProgram] },
+        row('Previous verse or section, while live', 'left'), arrowsLive('Previous or next verse or section, live at once'), sendToProgram] },
     ] },
     { id: 'notes', label: 'Notes', groups: [
       { title: 'Notes page', rows: [sendToProgram] },

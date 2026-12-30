@@ -9,6 +9,8 @@ export interface LyricsViewState {
   selectedSongSnapshot: Song | null;
   rememberedSongs: Record<string, Song>;
   completedSearch: string;
+  /** The list chosen where the setlist and all songs share one column. */
+  songList: 'setlist' | 'library' | null;
   scroll: { library: number; setlist: number; results: number; cues: number };
 }
 

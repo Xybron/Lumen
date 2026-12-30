@@ -16,6 +16,7 @@ import { MAX_ARCHIVE_BYTES, writeArchiveFile, readArchiveFile, isV2Archive, copy
 import { PortableStudioSchema, PortableRecordingSchema, PortableClipsSchema, selectPortableStudio, selectPortableClips, portableStudioDependencies, portableClipsDependencies, portableClipFiles, type ProductionTransferAdapter, type ProductionTransferTransaction } from './production-data-transfer.js';
 import type { NotesStore } from './notes-store.js';
 import { PortableNotesSchema, exportNotes, insertNotes, isNotesPlaylist, notesDetail, notesCatalogDetail, type PortableNotes } from './notes-data-transfer.js';
+import { FOLLOW_PROGRAM } from '../../shared/timers.js';
 import type { TransferCatalog, TransferCounts, TransferResult, TransferSelection } from '../../shared/data-transfer.js';
 
 export const MAX_TRANSFER_COMPRESSED_BYTES = 128 * 1024 * 1024;
@@ -33,7 +34,9 @@ const item = ItemSchema.extend({
 }).strict();
 const playlist = PlaylistSchema.innerType().extend({ id: entityId, name: z.string().trim().min(1).max(300), items: z.array(item).max(10_000) }).strict().superRefine(validatePlaylistGroups);
 const channel = ChannelSchema.extend({ id: entityId, playlistId: entityId, name: z.string().trim().min(1).max(300) }).strict();
-const settings = SettingsSchema.extend({ fontFamily: z.string().max(300), globalFontScale: z.number().positive().max(20) }).strict();
+const settings = SettingsSchema.omit({ arrowKeysLive: true }).extend({ fontFamily: z.string().max(300), globalFontScale: z.number().positive().max(20) }).strict();
+/** Archives carry how things look. Which keys go live is each station's own choice. */
+const displaySettings = ({ arrowKeysLive: _own, ...display }: Content['settings']) => display;
 const song = z.object({ id: entityId, title: z.string().trim().min(1).max(160), author: z.string().max(300), copyright: z.string().max(1500), sections: z.array(SongSectionSchema.strict()).min(1).max(100), showSectionLabels: z.boolean().optional() }).strict();
 const bible = BibleImportSchema.omit({ replace: true }).extend({ version: BibleImportSchema.shape.version.strict() }).strict();
 const asset = z.object({ id: mediaId, bytes: z.number().int().nonnegative().max(MAX_ARCHIVE_BYTES), sha256: z.string().regex(/^[a-f0-9]{64}$/), data: z.string().max(Math.ceil(MAX_ASSET_BYTES / 3) * 4).optional() }).strict();
@@ -254,7 +257,7 @@ export class DataTransfer {
     // Adapter paths must obey the same root and symlink restrictions as public
     // media, including all recording and Clips parent directories.
     for (const source of sources) source.path = await this.safePath(path.relative(this.root, source.path).split(path.sep).join('/'), true);
-    const metadata = { bibles, songs: select(this.allSongs(), songIds, s => s.id, 'song'), presentations, notes, settings: selection.settings ? value.settings : null, setlists, studio, recordings, clips: clipExport?.bundle ?? null };
+    const metadata = { bibles, songs: select(this.allSongs(), songIds, s => s.id, 'song'), presentations, notes, settings: selection.settings ? displaySettings(value.settings) : null, setlists, studio, recordings, clips: clipExport?.bundle ?? null };
     const result = await writeArchiveFile(destination, (assets: ArchiveAsset[]) => {
       const data = validatePayload({ ...metadata, media: assets.filter(asset => isMediaId(asset.id)) }, false);
       this.validateAssets(data, assets); return data;
@@ -319,7 +322,7 @@ export class DataTransfer {
         media.push({ id, bytes: bytes.length, sha256: digest(bytes), data: bytes.toString('base64') });
       } finally { await handle.close(); }
     }
-    const payload = validatePayload({ bibles, songs: select(this.allSongs(), selection.songs, s => s.id, 'song'), presentations, media, settings: selection.settings ? value.settings : null });
+    const payload = validatePayload({ bibles, songs: select(this.allSongs(), selection.songs, s => s.id, 'song'), presentations, media, settings: selection.settings ? displaySettings(value.settings) : null });
     const { studio: _studio, recordings: _recordings, setlists: _setlists, clips: _clips, notes: _notes, ...legacyPayload } = payload;
     const bytes = Buffer.from(JSON.stringify({ format: 'lumen', version: 1, createdAt: new Date().toISOString(), payload: legacyPayload }));
     if (bytes.length > MAX_TRANSFER_DECOMPRESSED_BYTES) error('Selected content exceeds the transfer limit.', 413);
@@ -456,16 +459,17 @@ export class DataTransfer {
           }
           if (p.channels.some(c => c.kind === 'notes')) imported.notes++; else imported.presentations++;
         }
-        if (selection.settings) { next.settings = data.settings!; imported.settings = 1; }
+        if (selection.settings) { next.settings = { ...data.settings!, ...(next.settings.arrowKeysLive ? { arrowKeysLive: true } : {}) }; imported.settings = 1; }
         if (tx && studio) imported.scenes = await tx.importScenes(studio, { media: Object.fromEntries(rewrite), channels: Object.fromEntries(channelRewrite), scenes: sceneRewrite });
         const importedChannels = new Set(channelRewrite.values());
         for (const channel of next.channels) {
           if (!importedChannels.has(channel.id) || !channel.timer) continue;
           channel.timer.actionsEnabled = false;
+          if (channel.timer.after) channel.timer.after.enabled = false;
           channel.timer.actions = channel.timer.actions.map(action => action.type === 'scene'
-            ? { ...action, sceneId: sceneRewrite[action.sceneId] ?? `missing_${randomUUID()}` }
+            ? { ...action, sceneId: sceneRewrite[action.sceneId] ?? (action.sceneId === FOLLOW_PROGRAM ? action.sceneId : `missing_${randomUUID()}`) }
             : action.type === 'presentation' ? { ...action, channelId: channelRewrite.get(action.channelId) ?? `missing_${randomUUID()}` } : action);
-          if (channel.timer.actions.length) warnings.push(`Review and enable the after-timer actions for “${channel.name}” on this station.`);
+          if (channel.timer.actions.length) warnings.push(`Review and enable the after-timer actions and their screens for “${channel.name}” on this station.`);
         }
         const shouldWriteContent = presentations.length > 0 || selection.settings;
         if (shouldWriteContent) {

@@ -268,9 +268,6 @@
 .inspector-control-label { display: block; margin-bottom: 6px; font-size: 10px; color: var(--text-muted); }
 .inspector-look { margin-bottom: 4px; }
 .inspector-look .inspector-channel-note { margin-bottom: 12px; }
-.inspector-segmented { display: flex; gap: 2px; padding: 2px; margin-bottom: 8px; border: 1px solid var(--border-hair); border-radius: 8px; background: #0000002e; }
-.inspector-segmented > button { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 5px 8px; border-radius: 6px; font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background-color .12s ease, color .12s ease; }
-.inspector-segmented > button:hover { color: var(--text-primary); }
 .inspector-placement-field { margin-bottom: 14px; }
 .inspector-placement { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .inspector-placement > button { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; padding: 7px 5px 6px; border: 1px solid var(--border-hair); border-radius: 8px; background: #ffffff04; font-size: 10px; color: var(--text-muted); white-space: nowrap; transition: border-color .12s ease, color .12s ease, background-color .12s ease; }
@@ -281,24 +278,12 @@
 .inspector-segmented > button:focus-visible, .inspector-placement > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .inspector-fields:disabled .inspector-segmented, .inspector-fields:disabled .inspector-placement { pointer-events: none; }
 @media (pointer: coarse) { .inspector-segmented > button { min-height: 44px; } .inspector-placement > button { min-height: 56px; } }
-/* Figma-style property rows: a short label, then one compact control. Icon
-   choices sit at field height, numbers show their unit inside the field and
-   no native spinners (arrow keys still step them), and on/off settings use a
-   switch drawn like Speaker tracking's. */
-.inspector-segmented.is-icons > button { min-height: 26px; padding: 4px 6px; }
+/* Property rows, segmented choices and number fields are shared with other
+   editors: styles/inspector-fields.css. */
 .placement-glyph > i.is-faint { opacity: .55; }
-.inspector-prop { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); align-items: center; gap: 10px; min-height: 32px; margin-bottom: 8px; font-size: 10px; color: var(--text-muted); }
-.inspector-prop > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.inspector-prop > .inspector-segmented { margin: 0; }
-.inspector-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; min-width: 0; }
 .inspector-unit, .inspector-swatch { position: relative; display: flex; align-items: center; min-width: 0; height: 32px; border: 1px solid transparent; border-radius: 6px; background: var(--surface-2); color: var(--text-primary); font-size: 11px; transition: border-color .12s ease; }
 .inspector-unit:hover, .inspector-swatch:hover { border-color: var(--border-hair); }
 .inspector-unit:focus-within, .inspector-swatch:focus-within { border-color: var(--field-focus-border); box-shadow: var(--field-focus-ring); }
-.inspector-unit > input { flex: 1; width: 100%; min-width: 0; height: 100%; padding: 0 26px 0 8px; border: 0; background: transparent; color: inherit; font: inherit; font-variant-numeric: tabular-nums; outline: none; }
-.inspector-unit > i, .inspector-unit > b { position: absolute; top: 50%; transform: translateY(-50%); font-size: 10px; font-style: normal; font-weight: 400; color: var(--text-subtle); pointer-events: none; }
-.inspector-unit > i { right: 8px; }
-.inspector-unit > b { left: 8px; }
-.inspector-unit.has-prefix > input { padding-left: 21px; }
 .inspector-swatch { gap: 8px; padding: 0 8px; cursor: pointer; }
 .inspector-swatch > input[type="color"] { width: 18px; height: 18px; flex-shrink: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; cursor: pointer; }
 .inspector-swatch > input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
@@ -306,7 +291,6 @@
 .inspector-swatch > code { font-size: 10px; color: var(--text-muted); }
 .studio-inspector input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
 .studio-inspector input[type="number"]::-webkit-inner-spin-button, .studio-inspector input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.inspector-toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; font-size: 11px; color: var(--text-primary); cursor: pointer; }
 @media (pointer: coarse) { .inspector-segmented.is-icons > button { min-height: 40px; } .inspector-prop { min-height: 40px; } .inspector-unit, .inspector-swatch { height: 40px; } .inspector-unit > input { font-size: 16px; } }
 @media (max-width: 1050px) {
   .studio-app .studio-inspector { position: fixed; top: calc(var(--update-banner-height, 0px) + var(--studio-header-height, 64px) + 12px); right: 12px; bottom: calc(var(--studio-footer-height, 44px) + 12px); width: min(280px, calc(100vw - 24px)); z-index: 20; margin: 0; background: var(--surface-1, #18191c); box-shadow: 0 16px 60px #0006; }

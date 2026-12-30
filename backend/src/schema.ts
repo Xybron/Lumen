@@ -146,6 +146,8 @@ export const SettingsSchema = z.object({
   transitionMs: z.number().int().nonnegative().default(600),
   fontFamily: z.string().default('Inter'),
   globalFontScale: z.number().positive().default(1),
+  /** Up and Down put the previous or next verse, part or slide live. Off unless a team switches it on. */
+  arrowKeysLive: z.boolean().optional(),
 });
 
 export const MusicSchema = z.object({

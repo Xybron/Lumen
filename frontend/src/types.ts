@@ -177,6 +177,8 @@ export interface Settings {
   transitionMs: number;
   fontFamily: string;
   globalFontScale: number;
+  /** Up and Down put the previous or next verse, part or slide live. Off unless a team switches it on. */
+  arrowKeysLive?: boolean;
 }
 
 export interface Music {

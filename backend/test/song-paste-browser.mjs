@@ -93,7 +93,7 @@ try {
   page.on('request', (req) => {
     if (req.method() === 'POST' && req.url() === channel + '/command') commands.push(req.postDataJSON().command);
   });
-  await page.goto(base);
+  await page.goto(base + '/#channels');
   await page.getByRole('heading', { name: 'Find a song' }).waitFor();
   await projector.goto(base + '/live/lyrics');
   const audience = projector.locator('.cue-canvas:visible').last();

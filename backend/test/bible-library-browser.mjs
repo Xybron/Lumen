@@ -60,7 +60,7 @@ try {
     return route.continue();
   });
   page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
-  await page.goto(base); await page.getByRole('button', { name: 'Manage Bible library', exact: true }).click();
+  await page.goto(base + '/#channels'); await page.getByRole('button', { name: 'Manage Bible library', exact: true }).click();
   await dialog().locator('[data-version-id="KJV"]').waitFor();
   assert.equal(await dialog().getByText('Ready offline', { exact: true }).count(), 1);
   assert.equal(await dialog().getByRole('checkbox').count(), 0, 'Library starts with readiness, not an import form');
@@ -127,7 +127,7 @@ try {
   context = await chromium.launchPersistentContext(profile, { executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, viewport: null, args: ['--window-size=1280,887'] }); context.setDefaultTimeout(12000);
   await json(await context.request.post(`${base}/api/auth/login`, { data: { username: 'admin', password: 'admin' } }));
   await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
-  page = context.pages()[0]; await page.goto(base); await page.getByRole('button', { name: 'Manage Bible library', exact: true }).click();
+  page = context.pages()[0]; await page.goto(base + '/#channels'); await page.getByRole('button', { name: 'Manage Bible library', exact: true }).click();
   assert.equal(await page.evaluate(() => devicePixelRatio), 2);
   await geometry('200%-library', [dialog().getByRole('button', { name: 'Import translation', exact: true }), dialog().getByRole('button', { name: 'Done', exact: true })]);
   await dialog().getByRole('button', { name: 'Import translation', exact: true }).click(); await choose(edition('CUSTOM', 1));

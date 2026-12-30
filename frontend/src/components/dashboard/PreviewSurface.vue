@@ -42,6 +42,8 @@ const props = withDefaults(
     prayerLabel?: string;
     /** Small cards use still artwork and release off-screen rendering. */
     thumbnail?: boolean;
+    /** Plays the sound of the slide's video through this computer. */
+    listen?: boolean;
   }>(),
   { designWidth: 1920, expandable: false, navigable: false },
 );
@@ -169,7 +171,7 @@ const totalLabel = computed(() => fmtTime(playback.totalMs));
   >
     <div class="absolute inset-0 overflow-hidden">
       <div v-if="renderStage" :style="stageStyle" class="relative overflow-hidden">
-        <BackgroundLayer :background="previewBackground" :listen="monitorAudio && !blanked" />
+        <BackgroundLayer :background="previewBackground" :listen="(monitorAudio || listen) && !blanked" />
         <ContentLayer :item="item" :prayer-label="prayerLabel" />
         <PresentationGraphics v-if="showGraphics" :graphics="graphicsChannel?.presentationGraphics" :clock="graphicsClock"
           :duration-ms="playback.totalMs" :playing="playback.playing" :countdown-at-ms="content.content.settings.countdownAtMs"

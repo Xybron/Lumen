@@ -5,8 +5,10 @@
 @import './dialogs.css';
 @import './selection.css';
 @import './switch.css';
+@import './inspector-fields.css';
 @import './status-controls.css';
 @import './channel-fields.css';
+@import './slide-editor.css';
 
 @custom-variant dark (&:is(.dark *));
 

@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { BACKUPS_DIR, CONTENT_FILE } from './paths.js';
+import { patiently } from './patiently.js';
 
 const MAX_BACKUPS = 10;
 
@@ -19,7 +20,12 @@ export async function atomicWriteJson(target: string, data: unknown): Promise<vo
   } finally {
     await handle.close();
   }
-  await fs.rename(tmp, target);
+  try {
+    await patiently(() => fs.rename(tmp, target));
+  } catch (error) {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    throw error;
+  }
 }
 
 // Snapshot the live content.json before mutating, then prune to MAX_BACKUPS.

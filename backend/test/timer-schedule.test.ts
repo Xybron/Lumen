@@ -18,7 +18,7 @@ async function fixture(patch: Partial<TimerConfig> = {}) {
     schedule: { ...defaultTimerSchedule(), mode: 'at', at: '2026-12-31T23:59:00Z', timeZone: 'Africa/Accra', ...patch.schedule } };
   const channel = { id: 'timer', name: 'New year', kind: 'timer', playlistId: 'pl', timer: config } as Channel;
   const actions: string[] = [], takes: string[] = [];
-  const deps: TimerDependencies = { channels: async () => [channel], now: () => now, visible: () => visible, programToken: () => program,
+  const deps: TimerDependencies = { channels: async () => [channel], now: () => now, shown: () => ({ program: visible, screen: visible }), place: () => ({ name: 'Program', token: program }),
     execute: async (action, expected) => { assert.equal(expected, program); actions.push(action.type); return program = `action-${actions.length}`; },
     presentTimer: async (id, expected) => { assert.equal(expected, program); takes.push(id); visible = true; program = `timer-${takes.length}`; }, changed: () => {} };
   let store = new TimerStore(directory, deps); await store.init();
@@ -159,7 +159,7 @@ test('sleeping past a running scheduled timer does not replay a late completion 
   const f = await fixture({ actionsEnabled: true, actions: [{ id: 'next', type: 'scene', sceneId: 'celebration' }] });
   try {
     f.take(); await f.store.command('timer', { type: 'arm' }); f.advance(60000); await f.store.tick();
-    f.advance(80000); await f.store.tick(); assert.equal(f.actions.length, 0); assert.equal(f.snapshot().runtime.actionStatus, 'cancelled');
+    f.advance(80000); await f.store.tick(); assert.equal(f.actions.length, 0); assert.equal(f.snapshot().runtime.actionStatus, 'skipped');
   } finally { await f.close(); }
 });
 

@@ -23,12 +23,16 @@ import { shortId } from '@/lib/ids';
 import { presentationOutline, groupOptions, groupDescendants, orderPresentationGroups } from '@/lib/presentation-groups';
 import { probeVideoDurationMs } from '@/lib/media-duration';
 import { MAX_MEDIA_BYTES, mediaExtensions } from '@/lib/studio/media-library';
+import { useLiveArrowKeys } from '@/composables/useLiveArrowKeys';
+import { startingBackground } from '@/lib/slide-kinds';
+import { keys as keyLabel } from '@/lib/platform-keys';
 import type { Channel, Item, PresentationGroup } from '@/types';
 
 const props = defineProps<{ channel: Channel | null; notesRefreshKey?: number }>();
 const emit = defineEmits<{ (e: 'edit', item: Item): void; (e: 'create', draft: Item): void; (e: 'open-shortcuts'): void }>();
 const content = useContentStore(), playback = usePlaybackStore(), identity = useIdentityStore(), presence = usePresenceStore();
 const canEdit = computed(() => !!props.channel && identity.can(props.channel.id, 'author') && !playback.readOnly);
+const arrowKeysLive = useLiveArrowKeys();
 const notesView = ref<'library'|'slides'>('library');
 watch(() => props.channel?.id, () => { notesView.value = 'library'; });
 const notesMode = computed(() => props.channel?.kind === 'notes');
@@ -86,9 +90,10 @@ async function addSlide(kind: typeof choices[number]['kind']) {
   if (kind !== 'notes') {
     // Prayer and media slides open as an unsaved draft with a live preview;
     // nothing is added to the presentation until the operator chooses Add slide.
-    emit('create', { id: shortId('itm'), type: kind === 'media' ? 'image' : kind, groupId, title: '', body: '', reference: '', layout: 'general',
+    const type = kind === 'media' ? 'image' : kind;
+    emit('create', { id: shortId('itm'), type, groupId, title: '', body: '', reference: '', layout: 'general',
       durationMs: content.content.settings.defaultDurationMs, typography: { size: 'lg', align: 'center', weight: 500 },
-      background: kind === 'media' ? undefined : kind === 'text' ? { kind: 'gradient', gradient: 'linear-gradient(135deg, #182b45 0%, #0b111e 100%)', overlayOpacity: 0 } : { kind: 'color', color: '#831843', overlayOpacity: 0 } });
+      background: startingBackground(type) });
     return;
   }
   const item = await content.addItem(editorPlaylistId.value, { type: 'notes', groupId, title: 'Untitled notes', body:'', layout: 'key-points', background: {kind:'gradient',gradient:'linear-gradient(135deg, #182b45 0%, #0b111e 100%)',overlayOpacity:0}, typography:{size:'lg',align:'left',weight:500} });
@@ -238,7 +243,7 @@ async function handleDrop(files: File[] | null) {
         <SlideCard v-else-if="row.item" :item="row.item" :index="row.index!" :is-current="row.index===playback.index" :view="slideView" :editable="canEdit" :playlist-id="editorPlaylistId" @edit="canEdit && emit('edit',row.item)" @duplicate="canEdit && content.duplicateItem(editorPlaylistId!,row.item.id)" @delete="canEdit && content.removeItem(editorPlaylistId!,row.item.id)" @jump="playback.jumpTo(row.index!)"/>
       </div>
     </VueDraggable>
-    <div class="presentation-editor-footer"><span role="status">{{!canEdit?'Read-only workspace':uploading?uploadStatus:'Double-click to show · Drag to reorder'}}</span><span>{{playback.mode==='auto'?'Auto advance':'Manual control'}}</span></div>
+    <div class="presentation-editor-footer"><span role="status">{{!canEdit?'Read-only workspace':uploading?uploadStatus:arrowKeysLive&&!playback.readOnly?`Double-click, or ${keyLabel('up')} and ${keyLabel('down')}, to show · Drag to reorder`:'Double-click to show · Drag to reorder'}}</span><span>{{playback.mode==='auto'?'Auto advance':'Manual control'}}</span></div>
     </template>
   </main>
   <PresentationGraphicsDialog v-if="channel && !notesMode" v-model:open="graphicsOpen" :channel="channel"/>

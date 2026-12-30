@@ -241,7 +241,7 @@ try{
   await page.getByLabel('Search scripture',{exact:true}).fill('John 3:16');await until(()=>page.locator('.w-verse-result').first().innerText().then(value=>value.includes('3:16')),'restore initial verse after shortcut regression');
   await prepareClick(page.locator('.w-verse-result').first(),'3:16');await page.keyboard.press('Control+Enter');await until(async()=>(await workspace('scripture')).live.selection.verse===16,'restore initial live verse after shortcut regression');
   assert.deepEqual(await (await request.get(`${base}/api/studio`)).json(),beforePublishing,'Send live never routes, takes or modifies a Studio scene');
-  assert.equal(await page.getByTestId('channel-live-status').innerText(),'Ready to present');
+  assert.equal(await page.getByTestId('channel-program').getByRole('status').first().innerText(),'Not on Program');
   const outputOpened=context.waitForEvent('page');await page.getByRole('button',{name:'Open channel output',exact:true}).click();
   const output=await outputOpened;await output.waitForURL(`${base}/live/scripture`);await output.getByText('For God so loved the world',{exact:false}).waitFor();
   await page.getByRole('button',{name:'Next',exact:true}).click();await until(()=>output.locator('.cue-reference').textContent().then(s=>s.includes('3:17')),'next verse mirrors output');
@@ -363,7 +363,7 @@ try{
   await until(()=>page.locator('.program-panel video').evaluate(v=>v.readyState>=2&&v.videoWidth>0),'Scripture in Studio');
   const brightPixels=()=>page.locator('.program-panel video').evaluate(video=>{const canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;const ctx=canvas.getContext('2d');ctx.drawImage(video,0,0,320,180);const data=ctx.getImageData(0,0,320,180).data;let count=0;for(let i=0;i<data.length;i+=4)if(data[i]>120&&data[i+1]>120&&data[i+2]>120)count++;return count;});
   await until(async()=>(await brightPixels())>100,'Scripture text pixels in composed feed');await page.screenshot({path:path.join(dir,'scripture-studio-output.png'),fullPage:true});
-  await openScripture();await until(()=>page.getByTestId('channel-live-status').innerText().then(s=>s==='On Program'),'Committed Studio scene is identified quietly in the channel');
+  await openScripture();await until(()=>page.getByTestId('channel-program').getByRole('status').first().innerText().then(s=>s==='On Program'),'Committed Studio scene is identified quietly in the channel');
   const committedBeforeUpdate=await (await request.get(`${base}/api/studio`)).json();
   await page.getByLabel('Search scripture',{exact:true}).fill('John 3:18');await until(()=>page.locator('.w-verse-result').first().innerText().then(s=>s.includes('John 3:18')),'new verse results');
   await page.locator('.w-verse-result').first().click();await until(()=>page.getByTestId('prepared-cue').textContent().then(s=>s.includes('3:18')),'prepare while Studio is live');

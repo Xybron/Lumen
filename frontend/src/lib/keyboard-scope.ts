@@ -22,3 +22,14 @@ export function isPrimaryKey(event: KeyboardEvent, key: string, allowShift = fal
   return !event.defaultPrevented && !event.isComposing && !event.getModifierState('AltGraph') &&
     (event.ctrlKey !== event.metaKey) && !event.altKey && (allowShift || !event.shiftKey) && event.key.toLowerCase() === key;
 }
+
+// Fields and controls that answer to Up and Down themselves.
+const usesArrows = `${editableKeyboardTarget}, [role="tab"], [role="radio"], [role="menuitem"], [role="treeitem"], [aria-haspopup="menu"], audio, video`;
+
+/** Up or Down as a command of the page: -1 or 1, and 0 when it belongs to a field, a menu, a dialog or another key combination.
+ * A row or button keeps the focus after a click, so those don't stand in the way. */
+export function arrowStep(event: KeyboardEvent, popupOpen: () => boolean = hasKeyboardPopup): 1 | -1 | 0 {
+  const direction = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+  if (!direction || event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return 0;
+  return (event.target as Element | null)?.closest?.(usesArrows) || popupOpen() ? 0 : direction;
+}

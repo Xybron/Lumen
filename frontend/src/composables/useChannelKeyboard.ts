@@ -1,4 +1,6 @@
+import { nextTick } from 'vue';
 import { useShortcuts } from '@/lib/keyboard';
+import { useLiveArrowKeys } from '@/composables/useLiveArrowKeys';
 import { usePlaybackStore } from '@/stores/playback';
 
 // Operator keyboard shortcuts for the focused channel, scoped through the
@@ -19,4 +21,12 @@ export function useChannelKeyboard(opts: { enabled?: () => boolean } = {}) {
     ),
   };
   useShortcuts(Object.fromEntries(Object.entries(handlers).map(([key, handler]) => [key, () => { if (opts.enabled?.() !== false) handler(); }])));
+  useLiveArrowKeys({
+    enabled: () => opts.enabled?.() !== false && !!playback.current && !playback.readOnly,
+    step: async direction => {
+      if (direction === 1) playback.goNext(); else playback.goPrev();
+      await nextTick();
+      document.querySelector('.presentation-slide-list [aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+    },
+  });
 }

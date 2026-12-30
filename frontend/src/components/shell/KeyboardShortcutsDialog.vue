@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useEventListener } from '@vueuse/core';
 import { Clapperboard, Images, Keyboard, Music2, NotebookPen, PanelBottom, Presentation, Scissors, Search, Smartphone, Timer, X } from 'lucide-vue-next';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -18,7 +18,7 @@ import { editableKeyboardTarget, hasKeyboardPopup } from '@/lib/keyboard-scope';
 import { sceneShortcutCombo } from '@/lib/studio/scene-shortcuts';
 import { keys } from '@/lib/platform-keys';
 
-const route = useRoute(), content = useContentStore(), engines = useEnginesStore(), identity = useIdentityStore(), studio = useStudioStore();
+const route = useRoute(), router = useRouter(), content = useContentStore(), engines = useEnginesStore(), identity = useIdentityStore(), studio = useStudioStore();
 const multiview = useMultiview(), dock = useDockItems(), scenes = useSceneShortcutPreferences();
 const icons = { dock: PanelBottom, presentation: Presentation, worship: Music2, notes: NotebookPen, timer: Timer, studio: Clapperboard, clips: Scissors, shorts: Smartphone, library: Images };
 const section = ref<ShortcutSectionId>('dock'), query = ref(''), search = ref<HTMLInputElement | null>(null), sceneShortcutsOpen = ref(false);
@@ -50,6 +50,8 @@ function focusSearch(event: Event) {
   search.value?.focus();
 }
 function changeSceneShortcuts() { open.value = false; sceneShortcutsOpen.value = true; }
+const isOff = (row: ShortcutRow) => !!row.setting && !content.content.settings[row.setting];
+function openSetting() { open.value = false; void router.push({ path: '/settings', query: { section: 'data' } }); }
 // ? opens the list on any page, unless you are typing or a menu or dialog is open.
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   if (event.key !== '?' || event.ctrlKey || event.metaKey || event.altKey || event.repeat || event.isComposing || event.defaultPrevented) return;
@@ -79,7 +81,7 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
           <div v-for="group in shown" :key="group.key" class="shortcuts-group">
             <h4>{{ group.title }}<small v-if="'note' in group && group.note">{{ group.note }}</small></h4>
             <div v-for="item in group.rows" :key="item.label + item.keys.join()" class="shortcuts-row">
-              <span class="shortcuts-label">{{ item.label }}<small v-if="item.detail">{{ item.detail }}</small></span>
+              <span class="shortcuts-label">{{ item.label }}<small v-if="item.detail">{{ item.detail }}</small><small v-if="isOff(item)">Off<template v-if="canChangeScenes"> · <button type="button" class="shortcuts-setting" @click="openSetting">Turn on in Settings</button></template></small></span>
               <span class="shortcuts-keys"><template v-for="(combo, index) in item.keys" :key="combo"><span v-if="index && item.join" class="shortcuts-join">{{ item.join }}</span><kbd>{{ keys(combo) }}</kbd></template></span>
             </div>
             <template v-if="'scenes' in group && group.scenes">
@@ -122,6 +124,8 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
 .shortcuts-row:last-of-type { border-bottom: 0; }
 .shortcuts-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
 .shortcuts-label small { color: var(--text-muted); font-size: 11px; }
+.shortcuts-setting { color: var(--text-primary); text-decoration: underline; text-decoration-color: var(--border-glow); text-underline-offset: 3px; }
+.shortcuts-setting:hover { text-decoration-color: currentColor; }
 .shortcuts-keys { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; flex-shrink: 0; color: var(--text-muted); font-size: 11px; }
 .keyboard-shortcuts-dialog kbd { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 22px; min-width: 22px; padding: 0 6px; border: 1px solid rgba(255,255,255,.1); border-radius: 6px; background: rgba(255,255,255,.06); color: var(--text-primary); font-family: inherit; font-size: 11px; font-weight: 500; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .shortcuts-empty, .shortcuts-none { margin: 10px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.55; }

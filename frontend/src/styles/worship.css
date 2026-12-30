@@ -1,0 +1,218 @@
+/* Scripture and Lyrics. Lists on the left, the work in the middle, and what is
+   prepared and live always on the right (styles/cue-panel.css). The columns
+   follow the room the page really has, so a docked Multiview reflows them too.
+   Panels keep their place; only what is inside them scrolls. */
+.w-workspace {
+  --w-toolbar-clearance: calc(104px + env(safe-area-inset-bottom, 0px));
+  height: 100%; box-sizing: border-box; padding: 12px; overflow: hidden auto;
+  background: var(--bg-base); color: var(--text-primary); font-size: 12px;
+}
+.w-workspace button { cursor: pointer; transition: background .14s, border-color .14s, color .14s, opacity .14s; }
+.w-workspace button:disabled { opacity: .4; cursor: not-allowed; }
+.w-workspace :is(button, a, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.w-workspace select { width: 100%; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+
+.w-layout { display: grid; grid-template: minmax(0, 1fr) / 216px minmax(0, 1fr) 320px; gap: 12px; height: 100%; }
+.w-lyrics-layout { grid-template-columns: 220px minmax(0, .9fr) minmax(0, 1.1fr) 320px; }
+.w-lists { display: contents; }
+.w-layout .panel {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 0; overflow: hidden;
+  border: 1px solid var(--border-hair); border-radius: var(--radius-panel); background: var(--surface-1); box-shadow: none; backdrop-filter: none;
+}
+@container channel-workspace (min-width: 1600px) {
+  .w-layout { grid-template-columns: 236px minmax(0, 1fr) 360px; }
+  .w-lyrics-layout { grid-template-columns: 248px minmax(0, .85fr) minmax(0, 1.15fr) 360px; }
+}
+
+/* One heading height, so every panel starts its content on the same line. */
+.w-panel-heading { display: flex; align-items: center; gap: 8px; flex: none; box-sizing: border-box; height: 46px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--border-hair); }
+.w-panel-heading > svg { flex: none; color: var(--text-muted); }
+.w-panel-heading h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
+.w-panel-heading .inspector-segmented { margin: 0; }
+.w-panel-heading .inspector-segmented > button { min-height: 28px; padding: 4px 10px; }
+.w-search-heading { padding-inline: 12px; }
+.w-setlist-heading h2 { flex: none; }
+.w-setlist-heading > .w-icon { margin-left: auto; }
+.w-count { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.w-songs-switch { display: none; }
+.w-passage-tabs { padding: 1px; }
+
+/* Lists scroll under the floating dock, with room to bring their last row clear of it. */
+.w-sidebar-body, .w-results, .w-song-cues { flex: 1; min-height: 0; padding: 8px 8px var(--w-toolbar-clearance); overflow-y: auto; scroll-padding: 8px 0 var(--w-toolbar-clearance); }
+.w-list-note { margin: 0; padding: 8px; font-size: 11px; line-height: 1.6; color: var(--text-muted); }
+.w-search-panel > .w-list-note { padding: 10px 14px 0; }
+.w-search-panel > .w-error { margin: 10px 12px 0; }
+
+/* Your Bible */
+.w-browse { display: grid; gap: 12px; padding: 6px 4px 16px; }
+.w-workspace .w-label { gap: 6px; font-size: 11px; letter-spacing: 0; }
+.w-browse-fields { display: grid; grid-template-columns: minmax(0, 1fr) 72px; gap: 8px; }
+.w-recents { display: grid; gap: 2px; padding-top: 12px; border-top: 1px solid var(--border-hair); }
+.w-recents h3 { padding: 0 8px 6px; font-size: 11px; font-weight: 500; color: var(--text-muted); }
+.w-recent { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border-radius: 6px; text-align: left; color: var(--text-primary); }
+.w-recent:hover { background: var(--bg-hover); }
+.w-recent b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 400; }
+.w-recent small { flex: none; font-size: 10px; color: var(--text-muted); }
+
+/* Search */
+.w-search-box { display: flex; align-items: center; flex: none; margin: 12px 12px 0; color: var(--text-muted); }
+.w-search-box > svg { flex: none; }
+.w-search-box input { flex: 1; min-width: 0; outline: none !important; color: var(--text-primary); }
+.w-search-box .w-icon { min-width: 24px; min-height: 24px; padding: 2px; }
+.w-search-box kbd { flex: none; padding: 1px 5px; border: 1px solid var(--border-hair); border-radius: 4px; font: inherit; font-size: 10px; white-space: nowrap; }
+.w-search-panel > .listening-strip { margin: 10px 12px 0; }
+.w-results-meta { display: flex; align-items: center; gap: 14px; flex: none; height: 34px; padding: 2px 14px 0 20px; font-size: 11px; color: var(--text-muted); }
+.w-results-meta > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-search-interpretation b { margin-right: 8px; font-weight: 500; color: var(--text-primary); }
+.w-search-interpretation .w-match-note { margin-right: 8px; }
+.w-match-note { padding: 2px 5px; border-radius: 4px; background: var(--bg-hover); font-size: 10px; font-weight: 400; color: var(--text-muted); }
+.w-workspace .w-text-button { flex: none; }
+.w-search-panel .w-results { padding-top: 2px; }
+.w-search-panel .w-pinned-passages { margin-top: 10px; }
+.w-search-skeleton { flex: 1; min-height: 0; padding: 0 20px; overflow: hidden; }
+.w-search-skeleton > div { display: flex; flex-direction: column; gap: 11px; min-width: 0; padding: 16px 0; }
+
+/* Working rows: verses, pinned passages, songs and song sections. */
+.w-result-row { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+.w-result-row > .w-icon { flex: none; color: var(--text-subtle); }
+.w-result-row > .w-icon.pinned { color: var(--accent); }
+.w-verse-result, .w-section-cue { display: block; min-width: 0; padding: 9px 11px 10px; border: 1px solid transparent; border-radius: 8px; text-align: left; }
+.w-verse-result { flex: 1; }
+.w-verse-result:hover, .w-section-cue:hover, .w-song-result:hover { background: var(--bg-hover); }
+.w-row-heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; line-height: 18px; }
+.w-row-heading > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 600; }
+.w-row-heading > small { font-size: 10px; color: var(--text-muted); }
+.w-row-heading > i { font-size: 10px; font-style: normal; font-variant-numeric: tabular-nums; color: var(--text-subtle); }
+.w-verse-result p { margin-top: 3px; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; color: var(--text-primary); opacity: .88; }
+.w-pinned-row .w-verse-result p { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.w-scripture-result-row > .w-icon:not([aria-pressed="true"]) { opacity: 0; }
+.w-scripture-result-row:is(:hover, :focus-within) > .w-icon:not([aria-pressed="true"]) { opacity: 1; }
+.w-result-row > .w-icon[aria-pressed="true"] { background: none !important; box-shadow: none !important; }
+.w-section-cue { width: 100%; margin-bottom: 4px; border-color: var(--border-hair); }
+.w-section-cue p { margin-top: 3px; font-size: 12px; line-height: 19px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-muted); }
+.w-workspace :is(.w-verse-result, .w-section-cue).is-live { border-color: var(--status-live-border); background: var(--status-live-fill); }
+:is(.w-verse-result, .w-section-cue).is-live .w-row-heading b { color: var(--status-live); }
+.w-section-cue:is(.selected, .is-live) p { color: var(--text-primary); }
+/* The row the arrow keys are on, while the search field has them. */
+.w-search-panel:has(.w-search-box input:focus) .keyboard-active { outline: 1px solid var(--accent); outline-offset: -1px; }
+.w-setlist-select, .w-song-select, .w-section-cue { touch-action: manipulation; }
+
+.w-song-result.selected { background: var(--selection-fill); box-shadow: inset 0 0 0 1px var(--selection-border); }
+.w-song-result { padding-right: 4px; margin-bottom: 2px; }
+.w-song-select { flex: 1; min-width: 0; padding: 9px 11px 10px; border-radius: 8px; text-align: left; }
+.w-song-select h3 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 12px; font-weight: 500; line-height: 18px; overflow-wrap: anywhere; }
+.w-song-select h3 .w-match-note { margin-left: 7px; }
+.w-song-select p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 17px; color: var(--text-muted); }
+.w-song-select .w-song-match { display: -webkit-box; margin-top: 4px; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; color: var(--text-primary); opacity: .88; }
+.w-song-match b { margin-right: 7px; font-size: 10px; font-weight: 500; color: var(--accent); }
+.w-song-match mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text-primary); }
+.w-song-heading > div { flex: 1; min-width: 0; }
+.w-song-heading p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 14px; color: var(--text-muted); }
+.w-icon.pinned { color: var(--accent); }
+
+/* Nothing here yet */
+.w-search-welcome, .w-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 180px; padding: 20px 16px; text-align: center; color: var(--text-muted); }
+.w-search-welcome { min-height: 100%; }
+.w-song-panel > .w-empty { flex: 1; min-height: 0; padding-bottom: var(--w-toolbar-clearance); }
+:is(.w-search-welcome, .w-empty) h3 { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+:is(.w-search-welcome, .w-empty) p { max-width: 320px; font-size: 12px; line-height: 1.6; }
+.w-search-welcome > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.w-search-welcome button { height: 30px; padding: 0 11px; border: 1px solid var(--border-hair); border-radius: var(--radius-control); font-size: 12px; white-space: nowrap; color: var(--text-primary); }
+.w-search-welcome button:hover { background: var(--bg-hover); border-color: var(--border-glow); }
+.w-search-welcome small { font-size: 11px; color: var(--text-subtle); }
+.w-search-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 8px; padding: 2px 4px 12px; }
+.w-search-choices > button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 1px solid var(--border-hair); border-radius: var(--radius-control); background: var(--surface-2); text-align: left; color: var(--text-primary); }
+.w-search-choices > button:hover { border-color: var(--border-glow); }
+.w-search-choices > button > span { flex: 1; }
+.w-search-choices > button > svg { flex: none; color: var(--text-muted); }
+.w-search-choices > p { grid-column: 1 / -1; padding: 4px; font-size: 11px; line-height: 1.6; color: var(--text-muted); }
+
+/* Service setlist. A separate grip keeps reordering away from prepare and send. */
+.w-setlist-list { display: flex; flex-direction: column; gap: 2px; }
+.w-setlist-song { display: flex; align-items: center; gap: 4px; flex: none; padding: 0 3px; border: 1px solid transparent; border-radius: 8px; transition: background .12s, border-color .12s; }
+.w-setlist-song:hover { background: var(--bg-hover); }
+.w-setlist-song.selected { background: var(--selection-fill); box-shadow: inset 0 0 0 1px var(--selection-border); }
+.w-setlist-select { display: grid; gap: 2px; flex: 1; min-width: 0; padding: 9px 0; border-radius: 6px; text-align: left; }
+.w-setlist-select b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; line-height: 17px; color: var(--text-primary); }
+.w-setlist-select small { font-size: 10px; line-height: 14px; color: var(--text-muted); }
+.w-setlist-select em { font-style: normal; font-weight: 500; color: var(--status-live); }
+.w-setlist-handle { position: relative; display: grid; place-items: center; flex: none; width: 24px; height: 32px; border-radius: 5px; color: var(--text-muted); cursor: grab; touch-action: none; user-select: none; }
+.w-setlist-handle span { font-size: 10px; font-variant-numeric: tabular-nums; }
+.w-setlist-handle svg { position: absolute; opacity: 0; }
+:is(.w-setlist-song:hover .w-setlist-handle:not(:disabled), .w-setlist-handle:focus-visible) span { opacity: 0; }
+:is(.w-setlist-song:hover .w-setlist-handle:not(:disabled), .w-setlist-handle:focus-visible) svg { opacity: 1; }
+.w-setlist-handle:active { cursor: grabbing; }
+.w-setlist-song .w-setlist-menu { opacity: 0; }
+.w-setlist-song:is(:hover, :focus-within) .w-setlist-menu, .w-setlist-menu[data-state="open"] { opacity: 1; }
+.w-setlist-song.w-setlist-ghost { opacity: .3; border: 1px dashed var(--selection-border); background: var(--selection-fill); }
+.w-setlist-song.w-setlist-chosen { background: var(--surface-2); box-shadow: 0 5px 18px #0003; }
+.w-setlist-copy { align-self: flex-start; padding: 10px 8px; }
+
+/* Smaller windows. Scripture keeps its three columns; Lyrics puts the setlist
+   and the library behind one switch, so the song and the live side stay whole. */
+@container channel-workspace (max-width: 1199px) {
+  .w-layout { grid-template-columns: 184px minmax(0, 1fr) 300px; }
+  .w-lyrics-layout { grid-template-columns: 240px minmax(0, 1fr) 300px; }
+}
+@container channel-workspace (max-width: 860px) {
+  .w-layout { grid-template-columns: 168px minmax(0, 1fr) 272px; gap: 10px; }
+  .w-lyrics-layout { grid-template-columns: 208px minmax(0, 1fr) 272px; }
+  .w-browse-fields { grid-template-columns: minmax(0, 1fr) 62px; }
+}
+@container channel-workspace (min-width: 561px) and (max-width: 1199px) {
+  .w-lyrics-layout > .w-lists {
+    display: grid; grid-template: repeat(5, auto) minmax(0, 1fr) / minmax(0, 1fr) auto; min-width: 0; min-height: 0; overflow: hidden;
+    border: 1px solid var(--border-hair); border-radius: var(--radius-panel); background: var(--surface-1);
+  }
+  .w-lyrics-layout > .w-lists > .panel { display: contents; }
+  .w-lyrics-layout .channel-group-workspace { grid-area: 1 / 1 / 2 / 3; }
+  .w-lyrics-layout .w-search-box { grid-area: 2 / 1 / 3 / 2; margin-right: 0; }
+  .w-lyrics-layout .w-search-heading { grid-area: 2 / 2 / 3 / 3; height: auto; padding: 12px 12px 0 8px; border: 0; }
+  .w-lyrics-layout .w-setlist-heading { grid-area: 3 / 1 / 4 / 3; height: 48px; padding: 0 9px 0 12px; border: 0; }
+  .w-lyrics-layout .w-results-meta { grid-area: 4 / 1 / 5 / 3; height: 26px; padding-top: 0; }
+  .w-lyrics-layout .w-search-panel > :is(.w-error, .w-list-note) { grid-area: 5 / 1 / 6 / 3; }
+  .w-lyrics-layout :is(.w-setlist-list, .w-lyrics-results, .w-search-skeleton) { grid-area: 6 / 1 / 7 / 3; }
+  .w-lists:not(.shows-library) :is(.w-results-meta, .w-lyrics-results, .w-search-skeleton), .w-lists.shows-library .w-setlist-list { display: none; }
+  .w-lyrics-layout .w-setlist-list { padding-top: 0; }
+  .w-lyrics-layout :is(.w-setlist-heading > svg, .w-setlist-heading > .w-count, .w-new-song, .w-search-box kbd) { display: none; }
+  .w-lyrics-layout :is(.w-setlist-heading, .w-search-heading) h2,
+  .w-lyrics-layout :is(.w-listening-trigger, .w-listening-stop) > span:not(.w-listening-dot) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .w-lyrics-layout .w-song-result > .w-icon:last-child { display: none; }
+  .w-lyrics-layout .w-song-select .w-song-match { -webkit-line-clamp: 3; }
+  .w-lyrics-layout .w-songs-switch { display: flex; flex: 1; }
+  .w-lyrics-layout .w-songs-switch > button { padding-inline: 6px; }
+  .w-lyrics-layout :is(.w-listening-trigger, .w-listening-stop).w-button { width: 36px; min-height: 36px; padding: 0; }
+}
+/* Beside a wide Multiview: one column of lists, and the live side still whole. */
+@container channel-workspace (max-width: 760px) {
+  .w-layout { grid-template-columns: minmax(0, 1fr) 272px; }
+  .w-scripture-layout > .w-lists { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow-y: auto; border-radius: var(--radius-panel); }
+  .w-scripture-layout > .w-lists > .w-search-panel { flex: none; order: -1; height: 100%; }
+  .w-scripture-layout > .w-lists > .w-library { flex: none; }
+  .w-lyrics-layout { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .w-lyrics-layout > .w-lists { grid-area: 1 / 1; }
+  .w-lyrics-layout > .w-song-panel { grid-area: 2 / 1; }
+  .w-lyrics-layout > .w-cue-panel { grid-area: 1 / 2 / 3 / 3; }
+  .w-lyrics-layout :is(.w-setlist-list, .w-lyrics-results) { padding-bottom: 8px; scroll-padding-bottom: 8px; }
+}
+/* A phone-sized browser stacks everything and scrolls the page. */
+@container channel-workspace (max-width: 560px) {
+  .w-workspace { --w-toolbar-clearance: calc(84px + env(safe-area-inset-bottom, 0px)); }
+  .w-layout, .w-lyrics-layout { display: flex; flex-direction: column; height: auto; padding-bottom: var(--w-toolbar-clearance); }
+  .w-layout > .w-lists { display: contents; }
+  .w-layout .w-search-panel { order: 0; flex: none; height: 460px; }
+  .w-layout .w-song-panel { order: 1; flex: none; height: 420px; }
+  .w-layout .w-cue-panel { order: 2; flex: none; }
+  .w-layout .w-library { order: 3; flex: none; max-height: 460px; }
+  .w-layout :is(.w-sidebar-body, .w-results, .w-song-cues) { padding-bottom: 8px; scroll-padding-bottom: 8px; }
+}
+@media (hover: none) { .w-scripture-result-row > .w-icon:not([aria-pressed="true"]), .w-setlist-song .w-setlist-menu { opacity: 1; } }
+@media (pointer: coarse) {
+  .w-result-row > .w-icon, .w-panel-heading > .w-icon, .w-setlist-menu { min-width: 44px; min-height: 44px; }
+  .w-panel-heading .inspector-segmented > button { min-height: 38px; }
+  .w-setlist-handle { width: 32px; height: 44px; }
+  .w-setlist-handle:not(:disabled) span { opacity: 0; }
+  .w-setlist-handle:not(:disabled) svg { opacity: 1; }
+  .w-recent { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .w-workspace button, .w-setlist-song { transition: none !important; } }

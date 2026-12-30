@@ -23,8 +23,8 @@ try{
  const command=async(kind,command)=>json(await api.post(base+'/api/worship/channels/'+kind+'/command',{data:{revision:(await state(kind)).revision,command}}));
  await command('lyrics',{type:'setlist',songIds:songs.map(s=>s.id)});
  for(const [chapter,verse] of [[3,16],[1,1],[14,6]])await command('scripture',{type:'take',selection:{kind:'scripture',versionId:'KJV',book:43,chapter,verse}});
- page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(base);await page.getByRole('heading',{name:'Find a passage',exact:true}).waitFor();
- await page.getByRole('button',{name:'Lyrics — lyrics',exact:true}).click();await page.getByRole('heading',{name:'Find a song',exact:true}).waitFor();
+ page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(`${base}/#channels`);await page.getByRole('heading',{name:'Find a passage',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Open Lyrics',exact:true}).click();await page.getByRole('heading',{name:'Find a song',exact:true}).waitFor();
  const rail=page.getByRole('complementary',{name:'Service setlist'}),rows=rail.locator('.w-setlist-song:not(.sortable-fallback)');
  await rail.locator('.w-setlist-select').filter({hasText:'My Meditation'}).click();await page.getByTestId('prepared-cue').filter({hasText:'This is our song of praise'}).waitFor();
  await command('lyrics',{type:'take',selection:{kind:'lyrics',songId:songs[0].id,sectionId:'chorus'}});
@@ -52,7 +52,7 @@ try{
  const beforeConcurrent=writes.length;
  await drag(0,2,async()=>{await command('lyrics',{type:'setlist',songIds:[ids[2],ids[1],ids[0]]});await until(async()=>(await page.evaluate(()=>document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('worship').workspaces.lyrics.setlist[0]))===ids[2]);});
  await settled([ids[2],ids[1],ids[0]]);assert.equal(writes.length,beforeConcurrent,'Concurrent update is preserved');
- console.log('Reloading persisted order');await page.reload();await page.getByRole('button',{name:'Lyrics — lyrics',exact:true}).click();await page.getByRole('heading',{name:'Find a song',exact:true}).waitFor();await settled([ids[2],ids[1],ids[0]]);
+ console.log('Reloading persisted order');await page.reload();await page.getByRole('button',{name:'Open Lyrics',exact:true}).click();await page.getByRole('heading',{name:'Find a song',exact:true}).waitFor();await settled([ids[2],ids[1],ids[0]]);
  await rail.screenshot({path:dir+'/drag-setlist.png'});
  console.log('Testing touch');const cdp=await context.newCDPSession(page);await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
  const a=await rows.nth(0).locator('.w-setlist-handle').boundingBox(),b=await rows.nth(2).boundingBox();
@@ -62,9 +62,11 @@ try{
  assert.equal(previews.length,0,'Touch drag does not prepare');assert.deepEqual((await state('lyrics')).live,initialLive);
  await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false});
  console.log('Testing auto scroll');const longIds=[...ids];for(let i=0;i<17;i++){const song=await json(await api.post(base+'/api/worship/songs',{data:{title:'Service song '+i,sections:[{id:'verse',label:'Verse',text:'Test lyrics'}]}}));longIds.push(song.id);}
- await command('lyrics',{type:'setlist',songIds:longIds});await page.reload();await page.getByRole('button',{name:'Lyrics — lyrics',exact:true}).click();await until(async()=>(await rows.count())===20);
+ await command('lyrics',{type:'setlist',songIds:longIds});await page.reload();await page.getByRole('button',{name:'Open Lyrics',exact:true}).click();await until(async()=>(await rows.count())===20);
  const area=rail.locator('.w-setlist-list'),bounds=await area.boundingBox(),first=await rows.first().locator('.w-setlist-handle').boundingBox();
  await page.mouse.move(first.x+10,first.y+12);await page.mouse.down();await page.mouse.move(first.x+18,first.y+20,{steps:3});await page.waitForTimeout(100);await page.mouse.move(bounds.x+20,bounds.y+bounds.height-10,{steps:20});
+ // Sortable drops a move that follows another within 30 ms. A hand always moves once more, so do the same.
+ await page.waitForTimeout(60);await page.mouse.move(bounds.x+21,bounds.y+bounds.height-10);
  await until(()=>area.evaluate(e=>e.scrollTop>100));await page.keyboard.press('Escape');await page.mouse.up();await settled(longIds);
  assert.deepEqual((await state('lyrics')).live,initialLive);
  await command('lyrics',{type:'setlist',songIds:[ids[0]]});await until(async()=>(await rows.count())===1);assert(await rows.first().locator('.w-setlist-handle').isDisabled());

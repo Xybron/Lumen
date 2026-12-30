@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { defaultTimerConfig, defaultTimerSchedule } from '../../shared/timers.js';
+import { defaultTimerConfig, defaultTimerSchedule, timerAfter, withTimerAfter } from '../../shared/timers.js';
 import { isBackgroundGradient } from '../../shared/backgrounds.js';
 const defaults = defaultTimerConfig();
 const key = z.string().min(1).max(160);
@@ -12,11 +12,16 @@ export const TimerScheduleSchema = z.object({
   waiting: z.enum(['timer', 'message', 'hidden']).default('timer'), waitingMessage: z.string().max(160).default(scheduleDefaults.waitingMessage),
   takeOnStart: z.boolean().default(false),
 }).strict();
+// Never add a field or a type here. A Lumen before that would refuse the whole content file over it, so going back
+// one version would leave a station without its channels. TimerAfterSchema has room: unknown keys there are dropped.
 export const TimerActionSchema = z.discriminatedUnion('type', [
   z.object({ id: key, type: z.literal('scene'), sceneId: key }).strict(),
   z.object({ id: key, type: z.literal('presentation'), channelId: key }).strict(),
   z.object({ id: key, type: z.literal('wait'), seconds: z.number().int().min(1).max(3600) }).strict(),
 ]);
+export const TimerAfterSchema = z.object({
+  enabled: z.boolean(), when: z.enum(['always', 'on-screen']).default('always'), outputs: z.record(key, key).default({}),
+});
 export const TimerConfigSchema = z.object({
   mode: z.enum(['countdown', 'date', 'elapsed', 'clock']).default('countdown'),
   durationMs: z.number().int().min(1000).max(31 * 86400000).default(600000),
@@ -30,6 +35,7 @@ export const TimerConfigSchema = z.object({
   backgroundGradient: z.string().max(2000).refine(isBackgroundGradient, 'Choose a supported background gradient.').optional(),
   heading: z.string().max(100).default(defaults.heading), subheading: z.string().max(160).default(defaults.subheading), showHeadings: z.boolean().default(true),
   actionsEnabled: z.boolean().default(false), actions: z.array(TimerActionSchema).max(20).default([]),
+  after: TimerAfterSchema.optional(),
   schedule: TimerScheduleSchema.optional(),
 }).superRefine((value, ctx) => {
   if (new Set(value.actions.map(action => action.id)).size !== value.actions.length) ctx.addIssue({ code: 'custom', path: ['actions'], message: 'Action IDs must be unique.' });
@@ -38,8 +44,9 @@ export const TimerConfigSchema = z.object({
     if (!['countdown', 'elapsed'].includes(value.mode)) ctx.addIssue({ code: 'custom', path: ['schedule'], message: 'Scheduled starts are for countdown and count-up timers.' });
     if (value.mode === 'elapsed' && value.schedule.anchor === 'finish') ctx.addIssue({ code: 'custom', path: ['schedule', 'anchor'], message: 'Count-up timers use a start time.' });
   }
-});
+// Screens of deleted actions are dropped.
+}).transform(config => config.after ? withTimerAfter(config, timerAfter(config)) : config);
 export const TimerCommandSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.enum(['start', 'pause', 'restart', 'reset', 'cancel-actions', 'arm', 'disarm']) }).strict(),
+  z.object({ type: z.enum(['start', 'pause', 'restart', 'reset', 'cancel-actions', 'restore-actions', 'arm', 'disarm']) }).strict(),
   z.object({ type: z.literal('adjust'), deltaMs: z.number().int().min(-3600000).max(3600000) }).strict(),
 ]);

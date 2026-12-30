@@ -202,9 +202,9 @@ Lumen channel** to add Notes, select its layer, then choose **Full screen**, **B
 **Top** in the inspector. Full screen uses the saved slide design. Bottom and
 Top use the layer's own text and background controls over the scene.
 
-Notes, Presentation, Timer and Studio share 28 built-in backgrounds. In Notes or a
-Presentation slide editor, choose **Background → More backgrounds**; for Timer,
-open **Edit timer → Appearance → Channel design**. The gallery previews each
+Notes, Presentation, Timer and Studio share 30 built-in backgrounds. In Notes,
+choose **Background → More backgrounds**; in a Presentation slide, **Background →
+More**; for Timer, open **Edit timer → Appearance → Channel design**. The gallery previews each
 style and works offline. Presentation changes apply when saved; Notes keeps
 them in its private draft until you update the slide. Timer saves its design
 automatically. Studio's **Full design** includes the Timer background, while
@@ -693,8 +693,12 @@ and exit/pause policies so scene changes cannot shift their deadline.
 entire timer layer. **Show on Program at start** is optional and
 requires Studio access. Arming this option prepares the engine; the timer takes
 Program only at its start. Otherwise, it runs wherever it has already been placed.
-Existing **At zero** and **After timer** settings apply. After-timer actions
-still run only when the timer completes in Program.
+Existing **At zero** and **After timer** settings apply. After-timer actions run
+wherever the timer is, or only while it is on a screen, as chosen there; the line
+under the preview says so beforehand, and why they did not run afterwards. Ten
+seconds before, every operator can cancel them ([Timer channels](TIMERS.md)).
+**Show on Program at start** applies to an armed start. After a reset, arm the timer
+again or use **Send to Program**.
 
 Keep Lumen open on an awake computer. The station persists the absolute start
 time (including delays) and owns all timing; navigating or reloading an operator

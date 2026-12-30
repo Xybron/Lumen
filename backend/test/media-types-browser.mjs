@@ -109,9 +109,10 @@ try {
   await select(video.id); await inspector().getByRole('link', { name: /^Open Presentation:/ }).click();
   const slide = page.getByRole('dialog', { name: 'Edit slide', exact: true }); await slide.waitFor();
   await slide.getByRole('button', { name: 'Choose from Media', exact: true }).click();
-  let picker = page.getByRole('dialog', { name: 'Choose a video', exact: true }); await picker.waitFor();
+  let picker = page.getByRole('dialog', { name: 'Choose media', exact: true }); await picker.waitFor();
   await picker.locator('[data-asset-id]').first().waitFor();
-  assert.equal(await picker.locator('[data-asset-id]').count(), 2, 'Video picker contains only shared videos');
+  const forSlides = (await catalog()).filter(asset => asset.origin === 'library' && asset.kind !== 'audio');
+  assert.equal(await picker.locator('[data-asset-id]').count(), forSlides.length, 'The slide picker offers shared images and videos, and no audio');
   const replacementVideo = (await catalog()).find(asset => asset.libraryPath === alternateVideo.path);
   await tile(replacementVideo.id, picker).locator('.media-asset-button').click();
   await picker.getByRole('button', { name: 'Use video', exact: true }).click();

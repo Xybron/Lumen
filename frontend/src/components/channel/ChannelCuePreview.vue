@@ -1,19 +1,33 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { useResizeObserver } from '@vueuse/core';
+import type { LiveCue } from '../../../../shared/worship';
+
 // A readable content proof, not a miniature scene or a source of display styles.
-defineProps<{text:string;reference?:string;attribution?:string}>();
+// The box has one size for every text: the reference stays on its first line,
+// longer text scrolls below it, and each new verse or part starts at the top.
+const props = defineProps<{ cue?: LiveCue | null }>();
+const text = ref<HTMLElement>(), more = ref(false);
+const lyrics = computed(() => props.cue?.selection.kind === 'lyrics');
+const heading = computed(() => props.cue ? props.cue.reference || props.cue.title : '');
+const song = computed(() => lyrics.value && props.cue?.reference ? props.cue.title : '');
+function measure() { const box = text.value; more.value = !!box && box.scrollHeight - box.scrollTop - box.clientHeight > 4; }
+useResizeObserver(text, measure);
+watch(() => [props.cue?.reference, props.cue?.title, props.cue?.text], () => {
+  if (text.value) text.value.scrollTop = 0;
+  measure();
+}, { flush: 'post' });
 </script>
 
 <template>
-  <div class="channel-cue-proof">
-    <p class="channel-cue-proof-text">{{text}}</p>
-    <p v-if="reference" class="channel-cue-proof-reference">{{reference}}</p>
-    <p v-if="attribution" class="channel-cue-proof-attribution">{{attribution}}</p>
+  <div class="w-preview cue-box" :class="{ 'has-more': more }">
+    <template v-if="cue">
+      <p class="cue-box-heading" :title="song ? `${heading} · ${song}` : heading"><b>{{ heading }}</b><span v-if="song">{{ song }}</span></p>
+      <div ref="text" class="cue-box-text" @scroll.passive="measure">
+        <p>{{ cue.text }}</p>
+        <small v-if="cue.attribution">{{ cue.attribution }}</small>
+      </div>
+    </template>
+    <slot v-else />
   </div>
 </template>
-
-<style scoped>
-.channel-cue-proof{display:flex;flex-direction:column;gap:12px;padding:14px;color:var(--text-primary,#f1f2f3)}
-.channel-cue-proof-text{font-size:13px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
-.channel-cue-proof-reference{font-size:10px;line-height:1.5;font-weight:550;color:var(--text-muted,#9fa2a9);overflow-wrap:anywhere}
-.channel-cue-proof-attribution{font-size:9px;line-height:1.5;color:var(--text-muted,#9fa2a9);opacity:.8;white-space:pre-wrap;overflow-wrap:anywhere}
-</style>
