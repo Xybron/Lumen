@@ -9,6 +9,8 @@ import { useChannelOperations } from '@/composables/useChannelOperations';
 import { newChannelKind, pendingDocumentImport } from '@/composables/useNewChannel';
 import { backgroundPresets, presetBackground } from '@/lib/background-presets';
 import { describeError, type DescribedError } from '@/lib/errors';
+import { startingLook } from '@/lib/slide-start';
+import { useContentStore } from '@/stores/content';
 import type { Background, Item } from '@/types';
 
 /** Create a channel with its name and starting point decided up front, and
@@ -31,7 +33,7 @@ const STARTS = [
 ] as const;
 const defaultBackground = () => presetBackground(backgroundPresets.find(preset => preset.name === 'Midnight') ?? backgroundPresets[0]);
 
-const ops = useChannelOperations();
+const ops = useChannelOperations(), content = useContentStore();
 const kind = ref<Kind>('presentation'), name = ref(''), start = ref<Start>('blank');
 const title = ref(''), lineAbove = ref(''), background = ref<Background>(defaultBackground());
 const busy = ref(false), error = ref<DescribedError | null>(null), nameInput = ref<HTMLInputElement>();
@@ -50,7 +52,7 @@ const titleSlide = computed<Item>(() => {
   const message = title.value.trim() || name.value.trim() || 'Welcome', above = lineAbove.value.trim();
   return { id: 'new_title_slide', type: 'text', layout: 'statement', durationMs: 0, reference: '',
     title: above || message, body: above ? message : '',
-    background: background.value, typography: { size: 'lg', align: 'center', weight: 600 } };
+    background: background.value, typography: startingLook(content.content.settings, [], { weight: 600 }) };
 });
 const placeholder = computed(() => {
   if (kind.value === 'lyrics') return { icon: Music2, heading: name.value.trim() || 'Lyrics', text: 'Build a setlist from your song library, then cue each line live.' };

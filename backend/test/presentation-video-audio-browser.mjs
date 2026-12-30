@@ -101,7 +101,7 @@ try {
   assert.equal(await dialog.getByRole('button', { name: 'Mute slide', exact: true }).getAttribute('aria-pressed'), 'true');
   await dialog.getByRole('button', { name: 'Text', exact: true }).click();
   assert.equal(await dialog.getByLabel('Body', { exact: true }).count(), 1);
-  assert.equal(await dialog.getByRole('group', { name: 'Text size', exact: true }).count(), 1);
+  assert.equal(await dialog.getByLabel('Font size', { exact: true }).count(), 1);
   assert.equal(await dialog.getByLabel('Loop video', { exact: true }).count(), 1, 'The video stays, behind the words');
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   assert.deepEqual(errors, []);

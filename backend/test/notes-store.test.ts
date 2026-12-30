@@ -35,6 +35,31 @@ test('Notes private drafts retain styling and split mode across restart without 
   }finally{store.close();await fs.rm(directory,{recursive:true,force:true});}
 });
 
+test('a draft keeps all its text settings, and an older Lumen can still open and save it',async()=>{
+  const directory=await testTempDir('lumen-notes-look-'),file=path.join(directory,'notes.db');
+  let store=new NotesStore(file);
+  try {
+    const typography={size:'xl' as const,align:'left' as const,weight:700,scale:1.2,fontFamily:'lora',textShadow:null,title:{fontFamily:'bebas-neue',textTransform:'capitalize' as const}};
+    const draft={title:'Hope',body:'He is faithful',reference:'',layout:'key-points' as const,typography};
+    assert.deepEqual(store.get('channel','note',draft).draft,draft,'a new note starts with all of them');
+    assert.deepEqual(store.saveDraft('channel','note',0,draft).draft,draft);
+    store.close();store=new NotesStore(file);
+    assert.deepEqual(store.get('channel','note').draft,draft);
+    // What that version reads: it refuses a draft with settings it does not know.
+    const older=()=>JSON.parse((store.db.prepare('SELECT draft FROM notes_documents').get() as {draft:string}).draft);
+    const save=(value:unknown)=>store.db.prepare('UPDATE notes_documents SET draft=?,revision=revision+1').run(JSON.stringify(value));
+    assert.deepEqual(older().typography,{size:'xl',align:'left',weight:700});
+    save({...older(),body:'Changed there'});
+    assert.deepEqual(store.get('channel','note').draft,{...draft,body:'Changed there'},'the look stays when only words changed');
+    save({...older(),typography:{size:'sm',align:'left',weight:700}});
+    assert.deepEqual(store.get('channel','note').draft.typography,{size:'sm',align:'left',weight:700},'a look chosen there wins');
+    const {typography:_look,...plain}=draft;
+    assert.deepEqual(store.saveDraft('channel','note',3,plain).draft,plain);
+    assert.equal((store.db.prepare('SELECT look FROM notes_documents').get() as {look:string|null}).look,null);
+    for(const wrong of [{fontFamily:'Not a font'},{title:{fontSize:0}},{scale:0},{width:101},{extra:1}])assert.throws(()=>NotesDraftSchema.parse({...draft,typography:wrong}),JSON.stringify(wrong));
+  }finally{store.close();await fs.rm(directory,{recursive:true,force:true});}
+});
+
 test('frequent private autosaves do not reread a long transcript and still enforce revisions',async()=>{
   const directory=await testTempDir('lumen-notes-autosave-');
   const store=new NotesStore(path.join(directory,'notes.db'));

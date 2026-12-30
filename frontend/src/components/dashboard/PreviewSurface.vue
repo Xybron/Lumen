@@ -178,6 +178,8 @@ const totalLabel = computed(() => fmtTime(playback.totalMs));
           :warning-at-ms="content.content.settings.warningAtMs" :title="item?.title" />
       </div>
     </div>
+    <!-- What can be chosen in the slide, under the buttons of the preview itself. -->
+    <slot />
 
     <div
       v-if="blanked"

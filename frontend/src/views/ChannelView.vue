@@ -24,6 +24,7 @@ import { useChannelKeyboard } from '@/composables/useChannelKeyboard';
 import { openKeyboardShortcuts } from '@/composables/useKeyboardShortcuts';
 import { workspaceNavigating } from '@/composables/useWorkspaceDock';
 import { orderPresentationGroups } from '@/lib/presentation-groups';
+import { startingLook } from '@/lib/slide-start';
 import { notesRoot, notesSeries, replaceNotesSeries } from '@/lib/notes-slides';
 import { resolveSuspendedNote } from '@/lib/notes-editor-memory';
 import type { Item } from '@/types';
@@ -123,11 +124,11 @@ function openCreate(draft: Item, channelId = channel.value?.id) {
   creatingSlide.value = true;
   editOpen.value = true;
 }
-async function saveEdit(item: Item) {
+async function saveEdit(item: Item, everySlide: boolean) {
   const destination = editDestination.value;
   if (!destination || !identity.can(destination.channelId, 'author') || presence.controlledByOther(destination.channelId)) return;
-  if (!creatingSlide.value) { await content.updateItem(destination.playlistId, item.id, item); return; }
-  const added = await content.addItem(destination.playlistId, item);
+  if (!creatingSlide.value) { await content.updateItem(destination.playlistId, item.id, item, everySlide); return; }
+  const added = await content.addItem(destination.playlistId, item, everySlide);
   // Keep the operator's work if the save failed: reopen the same draft.
   if (!added) openCreate(item, destination.channelId);
 }
@@ -136,7 +137,7 @@ async function newNotesCreation() {
   if(!destination||creatingNote.value)return;
   creatingNote.value=true;
   try {
-    const item=await content.addItem(destination.playlistId,{type:'notes',title:'Untitled notes',body:'',layout:'key-points',background:{kind:'gradient',gradient:'linear-gradient(135deg, #182b45 0%, #0b111e 100%)',overlayOpacity:0},typography:{size:'lg',align:'left',weight:500}});
+    const item=await content.addItem(destination.playlistId,{type:'notes',title:'Untitled notes',body:'',layout:'key-points',background:{kind:'gradient',gradient:'linear-gradient(135deg, #182b45 0%, #0b111e 100%)',overlayOpacity:0},typography:startingLook(content.content.settings,content.playlists.find(playlist=>playlist.id===destination.playlistId)?.items,{align:'left',lineUp:true})});
     if(item)openEdit(item,destination.id);
   } finally { creatingNote.value=false; }
 }

@@ -136,7 +136,7 @@ export interface LayerElementTextStyle {
   underline?: boolean;
   lineHeight?: number;
   letterSpacing?: number;
-  textTransform?: 'none' | 'uppercase' | 'lowercase';
+  textTransform?: StudioTextCase;
 }
 export type ScriptureTextStyle = LayerElementTextStyle;
 export type LyricsElement = 'body' | 'title' | 'section' | 'credits';
@@ -160,7 +160,9 @@ export interface ScriptureLayerDesign {
   version?: ScriptureTextStyle;
 }
 
-export type StudioFontFamily = 'system' | 'arial' | 'verdana' | 'trebuchet' | 'georgia' | 'times' | 'courier';
+/** A font's id in shared/fonts.js. Text in a font this Lumen does not know is drawn with the system's. */
+export type StudioFontFamily = string;
+export type StudioTextCase = 'none' | 'uppercase' | 'lowercase' | 'capitalize';
 export interface LayerTextStroke {
   color: string;
   width: number; // pixels on the 1920 × 1080 design canvas; 0 disables the outline
@@ -204,14 +206,14 @@ export interface SceneLayer {
   fontWeight: number;
   align: 'left' | 'center' | 'right';
   // Optional to preserve the appearance of scenes saved before rich typography.
-  // Font keys resolve to the same fixed, local stacks in canvas and DOM previews.
+  // Font ids resolve to the same local fonts in canvas and DOM previews.
   fontFamily?: StudioFontFamily;
   italic?: boolean;
   underline?: boolean;
   lineHeight?: number; // line-height multiplier; legacy rendering uses 1.24
   letterSpacing?: number; // design pixels
   verticalAlign?: 'top' | 'middle' | 'bottom';
-  textTransform?: 'none' | 'uppercase' | 'lowercase';
+  textTransform?: StudioTextCase;
   textStroke?: LayerTextStroke;
   textShadow?: LayerTextShadow;
   textPadding?: LayerTextPadding; // omitted layers keep their existing implicit margins

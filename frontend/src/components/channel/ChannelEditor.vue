@@ -25,6 +25,7 @@ import { probeVideoDurationMs } from '@/lib/media-duration';
 import { MAX_MEDIA_BYTES, mediaExtensions } from '@/lib/studio/media-library';
 import { useLiveArrowKeys } from '@/composables/useLiveArrowKeys';
 import { startingBackground } from '@/lib/slide-kinds';
+import { startingLook } from '@/lib/slide-start';
 import { keys as keyLabel } from '@/lib/platform-keys';
 import type { Channel, Item, PresentationGroup } from '@/types';
 
@@ -92,11 +93,11 @@ async function addSlide(kind: typeof choices[number]['kind']) {
     // nothing is added to the presentation until the operator chooses Add slide.
     const type = kind === 'media' ? 'image' : kind;
     emit('create', { id: shortId('itm'), type, groupId, title: '', body: '', reference: '', layout: 'general',
-      durationMs: content.content.settings.defaultDurationMs, typography: { size: 'lg', align: 'center', weight: 500 },
+      durationMs: content.content.settings.defaultDurationMs, typography: startingLook(content.content.settings, playback.items),
       background: startingBackground(type) });
     return;
   }
-  const item = await content.addItem(editorPlaylistId.value, { type: 'notes', groupId, title: 'Untitled notes', body:'', layout: 'key-points', background: {kind:'gradient',gradient:'linear-gradient(135deg, #182b45 0%, #0b111e 100%)',overlayOpacity:0}, typography:{size:'lg',align:'left',weight:500} });
+  const item = await content.addItem(editorPlaylistId.value, { type: 'notes', groupId, title: 'Untitled notes', body:'', layout: 'key-points', background: {kind:'gradient',gradient:'linear-gradient(135deg, #182b45 0%, #0b111e 100%)',overlayOpacity:0}, typography: startingLook(content.content.settings, playback.items, { align: 'left', lineUp: true }) });
   if (item) emit('edit', item);
 }
 // A presentation created from New presentation › PDF or PowerPoint continues

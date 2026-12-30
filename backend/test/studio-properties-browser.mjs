@@ -199,7 +199,7 @@ try {
   await until(async () => (await currentLayer(textId)).name === 'Sermon heading', 'layer name edit persists');
   await edit(inspector.getByLabel('Text', { exact: true }), 'New words in Preview');
   await until(async () => (await currentLayer(textId)).text === 'New words in Preview', 'text edit persists');
-  await edit(inspector.getByLabel('Text color', { exact: false }), '#ad70c7');
+  await edit(inspector.getByLabel('Text color code', { exact: true }), '#ad70c7');
   await until(async () => (await currentLayer(textId)).color === '#ad70c7', 'text color edit persists');
   await setFill('#334455');
   await until(async () => (await currentLayer(textId)).background === '#334455', 'fill edit persists');
@@ -319,8 +319,10 @@ try {
   await background.evaluate(node => { node.value = '#453729'; node.dispatchEvent(new Event('input', { bubbles: true })); });
   await until(async () => (await scene()).background === '#453729', 'color input applies without closing the native picker');
   await selectLayer(textId);
-  await inspector.getByLabel('Text color', { exact: false }).evaluate(node => { node.value = '#c981a2'; node.dispatchEvent(new Event('input', { bubbles: true })); });
-  await until(async () => (await currentLayer(textId)).color === '#c981a2', 'text color input applies without closing the native picker');
+  await inspector.getByRole('button', { name: 'Text color', exact: true }).click();
+  const textHex = page.getByLabel('Hex color', { exact: true }); await textHex.fill('#c981a2'); await textHex.press('Enter');
+  await until(async () => (await currentLayer(textId)).color === '#c981a2', 'a text color applies while its picker stays open');
+  assert.ok(await textHex.isVisible()); await page.keyboard.press('Escape'); await textHex.waitFor({ state: 'hidden' });
   // The Fill picker's hue slider applies on every input event, and a typed hex
   // applies on Enter, both while the Fill popover stays open. A hue drag merges
   // into the in-flight and latest saves. Hue 30 keeps the saturation and
@@ -350,7 +352,7 @@ try {
   assert.ok(await fill.isVisible(), 'Fill colour changes apply while the Fill popover stays open');
   await closeFill();
   await unchangedLive('Picker input');
-  checks.push('scene and text colors apply while the native picker is being adjusted; fill hue and hex apply while the Fill popover stays open, and a hue drag saves only the in-flight/latest values');
+  checks.push('scene and text colors apply while their pickers stay open; fill hue and hex apply while the Fill popover stays open, and a hue drag saves only the in-flight/latest values');
 
   // High-frequency native color events are coalesced, and returning to the
   // original A must not accidentally leave the intermediate B saved.
@@ -416,7 +418,7 @@ try {
   assert.ok(opacityRequests <= 2, `Opacity changes should coalesce to the in-flight and latest saves, received ${opacityRequests}`);
   await page.unroute('**/api/studio');
   checks.push('high-frequency opacity changes coalesce and retain the final pending slider value');
-  const size = inspector.getByLabel('Size', { exact: true }), radius = inspector.getByLabel('Corner radius', { exact: true });
+  const size = inspector.getByLabel('Font size', { exact: true }), radius = inspector.getByLabel('Corner radius', { exact: true });
   await edit(size, '999');
   await until(async () => (await currentLayer(textId)).fontSize === 300, 'font size clamps to its supported maximum');
   assert.equal(await size.inputValue(), '300');
@@ -505,7 +507,7 @@ try {
   await openFill();
   assert.equal(await fillHex.inputValue(), '#506070');
   await closeFill();
-  assert.equal(await inspector.getByLabel('Text color', { exact: false }).inputValue(), '#c981a2');
+  assert.equal(await inspector.getByLabel('Text color code', { exact: true }).inputValue(), 'C981A2');
   assert.equal(await inspector.getByLabel('X', { exact: true }).inputValue(), '288');
   assert.equal(await inspector.getByLabel('Width', { exact: true }).inputValue(), '960');
   checks.push('all property values survive page reload');

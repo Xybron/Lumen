@@ -15,8 +15,9 @@ The main workspace has the preview, Start/Pause, additional controls and
 - **Count up:** measure elapsed time, with pause and restart.
 - **Clock:** show the current time in a chosen time zone.
 
-Appearance includes Minimal, Flip and Digital styles, typeface, color, heading,
-subheading and background. Studio supplies the surrounding media and composition.
+Appearance includes Minimal, Flip and Digital styles, any font and weight for the
+time, a font for the headings, color, heading, subheading and background. Studio
+supplies the surrounding media and composition.
 
 ## Program and Studio
 

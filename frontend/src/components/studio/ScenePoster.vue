@@ -4,7 +4,8 @@ import { backgroundCss, SMALL_BACKGROUND } from '@/lib/background-art';
 import { observePosterWidth, POSTER_SCALE, POSTER_WIDTH } from '@/lib/studio/poster-scale';
 import { sampleAnimation } from '@/lib/studio/animation';
 import { ensureScenePosterMedia, scenePosterMedia } from '@/lib/studio/scene-poster-media';
-import { textCss } from '@/lib/studio/text-style';
+import { drawnWeight } from '@/lib/fonts';
+import { textCss, transformText } from '@/lib/studio/text-style';
 import { textPaddingForLayer } from '@/lib/studio/text-padding';
 import { layerClipPathCss, layerMediaCss } from '@/lib/studio/layer-crop';
 import ChannelPoster from './ChannelPoster.vue';
@@ -63,7 +64,7 @@ function styleFor(layer: SceneLayer) {
   return {
     left: layer.x + pose.x / 19.2 + '%', top: layer.y + pose.y / 10.8 + '%', width: layer.width + '%', height: layer.height + '%', opacity: layer.opacity * pose.opacity,
     transform: `rotate(${pose.rotation}deg) scale(${pose.scale})`, transformOrigin: 'center',
-    color: layer.color, fontSize: layer.fontSize / 19.2 + 'cqw', fontWeight: layer.fontWeight,
+    color: layer.color, fontSize: layer.fontSize / 19.2 + 'cqw', fontWeight: drawnWeight(layer.fontFamily, layer.fontWeight),
     alignItems: layer.kind === 'text' && layer.verticalAlign === 'top' ? 'flex-start' : layer.kind === 'text' && layer.verticalAlign === 'bottom' ? 'flex-end' : 'center',
     textAlign: layer.align, justifyContent: layer.align === 'left' ? 'flex-start' : layer.align === 'right' ? 'flex-end' : 'center',
     borderRadius: clipPath ? undefined : layer.radius / 19.2 + 'cqw',
@@ -78,8 +79,8 @@ function styleFor(layer: SceneLayer) {
       <div class="layer-fill" :style="{ background: layer.background, backgroundImage: layer.backgroundGradient || undefined, opacity: layer.fillOpacity ?? 1 }">
       <img v-if="layer.mediaBackground && backgroundPoster(layer)" class="layer-media-background" :src="backgroundPoster(layer)" :style="{ objectFit: layer.mediaBackground.fit, objectPosition: `${(layer.mediaBackground.position?.x ?? .5) * 100}% ${(layer.mediaBackground.position?.y ?? .5) * 100}%`, filter: `brightness(${1 - layer.mediaBackground.dim})` }" loading="lazy" decoding="async" draggable="false" alt="" />
       </div>
-      <span v-if="layer.kind === 'text' && !layer.textPadding" :style="textCss(layer)">{{ layer.text }}</span>
-      <div v-else-if="layer.kind === 'text'" class="poster-text-area" :style="textAreaStyle(layer)"><span :style="textCss(layer)">{{ layer.text }}</span></div>
+      <span v-if="layer.kind === 'text' && !layer.textPadding" :style="textCss(layer)">{{ transformText(layer.text, layer) }}</span>
+      <div v-else-if="layer.kind === 'text'" class="poster-text-area" :style="textAreaStyle(layer)"><span :style="textCss(layer)">{{ transformText(layer.text, layer) }}</span></div>
       <TimerFace v-else-if="timerId(layer.sourceId)" :channel-id="timerId(layer.sourceId)!" :only="layer.channelStyle === 'overlay'" :color="layer.channelStyle === 'overlay' && layer.timerUseChannelStyle === false ? layer.color : undefined" />
       <ChannelPoster v-else-if="channelFor(layer.sourceId)?.item" class="poster-channel" :item="channelFor(layer.sourceId)!.item!" :layer="layer" :overlay="channelFor(layer.sourceId)!.textChannel || layer.channelStyle === 'overlay'" :poster-for-media="posterForMedia" />
       <template v-else-if="channelFor(layer.sourceId)" />

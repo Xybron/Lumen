@@ -1,20 +1,15 @@
 import type { SceneLayer } from '../../../../shared/production';
+import { drawnWeight, fontNames, fontVersion } from '../fonts';
 import { textPaddingKey } from './text-padding';
 
-export const FONT_FAMILIES = [
-  { value: 'system', label: 'System', css: '-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif' },
-  { value: 'arial', label: 'Arial', css: 'Arial, Helvetica, sans-serif' },
-  { value: 'verdana', label: 'Verdana', css: 'Verdana, Geneva, sans-serif' },
-  { value: 'trebuchet', label: 'Trebuchet MS', css: '"Trebuchet MS", Arial, sans-serif' },
-  { value: 'georgia', label: 'Georgia', css: 'Georgia, "Times New Roman", serif' },
-  { value: 'times', label: 'Times New Roman', css: '"Times New Roman", Times, serif' },
-  { value: 'courier', label: 'Courier New', css: '"Courier New", Courier, monospace' },
-] as const;
 export type TextOptions = Pick<SceneLayer, 'fontFamily' | 'italic' | 'underline' | 'lineHeight' | 'letterSpacing' | 'verticalAlign' | 'textTransform' | 'textStroke' | 'textShadow' | 'textPadding'>;
-export const fontFamily = (style: TextOptions = {}) => FONT_FAMILIES.find(font => font.value === style.fontFamily)?.css ?? FONT_FAMILIES[0].css;
-export const textFont = (style: TextOptions, size: number, weight: number) => `${style.italic ? 'italic ' : ''}${weight} ${size}px ${fontFamily(style)}`;
-export const transformText = (text: string, style: TextOptions = {}) => style.textTransform === 'uppercase' ? text.toUpperCase() : style.textTransform === 'lowercase' ? text.toLowerCase() : text;
-export const textMetricsKey = (style: TextOptions = {}) => JSON.stringify([style.fontFamily ?? 'system', !!style.italic, style.lineHeight ?? 1.24, style.letterSpacing ?? 0, style.verticalAlign ?? 'middle', style.textTransform ?? 'none', textPaddingKey(style.textPadding)]);
+export const fontFamily = (style: TextOptions = {}) => fontNames(style.fontFamily);
+export const textFont = (style: TextOptions, size: number, weight: number) => `${style.italic ? 'italic ' : ''}${drawnWeight(style.fontFamily, weight)} ${size}px ${fontFamily(style)}`;
+/** A capital for the first letter of every word. What follows an apostrophe belongs to the same word. */
+const titleCase = (text: string) => text.replace(/(^|[^\p{L}\p{M}\p{N}'’])(\p{L})/gu, (_, before: string, letter: string) => before + letter.toUpperCase());
+export const transformText = (text: string, style: TextOptions = {}) => style.textTransform === 'uppercase' ? text.toUpperCase()
+  : style.textTransform === 'lowercase' ? text.toLowerCase() : style.textTransform === 'capitalize' ? titleCase(text) : text;
+export const textMetricsKey = (style: TextOptions = {}) => JSON.stringify([fontVersion.value, style.fontFamily ?? 'system', !!style.italic, style.lineHeight ?? 1.24, style.letterSpacing ?? 0, style.verticalAlign ?? 'middle', style.textTransform ?? 'none', textPaddingKey(style.textPadding)]);
 
 const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
 const nativeSpacing = (ctx: CanvasRenderingContext2D): boolean => 'letterSpacing' in ctx;
@@ -69,13 +64,14 @@ export function drawPreparedText(ctx: CanvasRenderingContext2D, line: PreparedTe
   ctx.restore();
 }
 
-/** CSS sizes are expressed relative to the complete 1920px scene, not the layer. */
+/** CSS sizes are expressed relative to the complete 1920px scene, not the layer. The text
+ * itself comes through transformText: CSS sees other word starts than the canvas does. */
 export function textCss(style: TextOptions, scale = 1) {
   const px = (value: number) => `${value * scale / 19.2}cqw`;
   return {
     fontFamily: fontFamily(style), fontStyle: style.italic ? 'italic' : 'normal',
     letterSpacing: px(style.letterSpacing ?? 0), textDecorationLine: style.underline ? 'underline' : 'none',
-    textTransform: style.textTransform ?? 'none', lineHeight: style.lineHeight ?? 1.24,
+    textTransform: style.textTransform === 'capitalize' ? 'none' : style.textTransform ?? 'none', lineHeight: style.lineHeight ?? 1.24,
     WebkitTextStroke: style.textStroke?.width ? `${px(style.textStroke.width * 2)} ${style.textStroke.color}` : undefined,
     paintOrder: 'stroke fill',
     textShadow: style.textShadow ? `${px(style.textShadow.offsetX)} ${px(style.textShadow.offsetY)} ${px(style.textShadow.blur)} ${style.textShadow.color}` : undefined,

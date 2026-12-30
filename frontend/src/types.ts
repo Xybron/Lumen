@@ -1,3 +1,7 @@
+import type { Typography } from '../../shared/typography';
+
+export type { TextLook, Typography } from '../../shared/typography';
+
 export type ItemType =
   | 'scripture'
   | 'text'
@@ -38,12 +42,6 @@ export interface Background {
   loop?: boolean;
   muted?: boolean;
   volume?: number;
-}
-
-export interface Typography {
-  size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
-  align?: 'left' | 'center' | 'right';
-  weight?: number;
 }
 
 export interface Item {

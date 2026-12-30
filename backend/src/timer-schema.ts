@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { defaultTimerConfig, defaultTimerSchedule, timerAfter, withTimerAfter } from '../../shared/timers.js';
 import { isBackgroundGradient } from '../../shared/backgrounds.js';
+import { FONT_ID } from '../../shared/fonts.js';
 const defaults = defaultTimerConfig();
 const key = z.string().min(1).max(160);
 const timeZone = z.string().max(100).refine(value => { try { new Intl.DateTimeFormat('en', { timeZone: value }); return true; } catch { return false; } }, 'Choose a valid time zone.');
@@ -31,6 +32,7 @@ export const TimerConfigSchema = z.object({
   atZero: z.enum(['hold', 'overtime', 'message']).default('hold'), endMessage: z.string().max(160).default(defaults.endMessage),
   warning: z.boolean().default(false), style: z.enum(['minimal', 'flip', 'digital']).default('minimal'),
   font: z.enum(['modern', 'editorial', 'mono']).default('modern'),
+  fontFamily: z.string().regex(FONT_ID).optional(), fontWeight: z.number().int().min(100).max(900).optional(), headingFont: z.string().regex(FONT_ID).optional(),
   color: z.string().regex(/^#[\da-f]{6}$/i).default(defaults.color), background: z.string().regex(/^#[\da-f]{6}$/i).default(defaults.background),
   backgroundGradient: z.string().max(2000).refine(isBackgroundGradient, 'Choose a supported background gradient.').optional(),
   heading: z.string().max(100).default(defaults.heading), subheading: z.string().max(160).default(defaults.subheading), showHeadings: z.boolean().default(true),

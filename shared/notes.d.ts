@@ -1,9 +1,11 @@
+import type { Typography } from './typography';
+
 export type NotesLayout = 'general' | 'statement' | 'quote' | 'key-points';
 export interface NotesBackground {
   kind: 'image' | 'video' | 'color' | 'gradient'; src?: string; color?: string; gradient?: string;
   fit?: 'cover' | 'contain' | 'fill'; overlayOpacity?: number; loop?: boolean; muted?: boolean; volume?: number;
 }
-export interface NotesTypography { size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl'; align?: 'left' | 'center' | 'right'; weight?: number }
+export type NotesTypography = Typography;
 export interface NotesDraft {
   title: string; body: string; reference: string; layout: NotesLayout;
   /** Optional for documents saved before the live Notes editor. */

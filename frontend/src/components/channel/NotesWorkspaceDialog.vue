@@ -10,10 +10,13 @@ import NotesRecapDialog from './NotesRecapDialog.vue';
 import { ContextMenuRoot, ContextMenuTrigger, ContextMenuPortal, ContextMenuContent, ContextMenuItem } from 'reka-ui';
 import { useOverlayLayer } from '@/composables/useOverlayLayer';
 import BackgroundPresetPicker from '@/components/appearance/BackgroundPresetPicker.vue';
+import SlideTextAreas from '@/components/slide-editor/SlideTextAreas.vue';
+import SlideTextPanel from '@/components/slide-editor/SlideTextPanel.vue';
+import { useSlideText } from '@/composables/useSlideText';
 import { backgroundPresetName } from '@/lib/background-presets';
 import SegmentedMeter from '@/components/audio/SegmentedMeter.vue';
 import { computed,nextTick,onBeforeUnmount,ref,watch } from 'vue';
-import { Images,ArrowLeft,Trash2,Copy,GripVertical,Mic,Square,Check,AudioLines,Link,Unlink,NotebookPen,Monitor,ChevronLeft,ChevronRight,ArrowDownToLine,AlignLeft,AlignCenter,AlignRight,Image,ArrowUpRight,ChevronDown,Quote,List,Type,Layers,LoaderCircle,Cloud,Cpu,X,Settings2,Share2,MoreHorizontal } from 'lucide-vue-next';
+import { Images,ArrowLeft,Trash2,Copy,GripVertical,Mic,Square,Check,AudioLines,Link,Unlink,NotebookPen,Monitor,ChevronLeft,ChevronRight,ArrowDownToLine,Image,ArrowUpRight,ChevronDown,Quote,List,Type,Layers,LoaderCircle,Cloud,Cpu,X,Settings2,Share2,MoreHorizontal } from 'lucide-vue-next';
 import { Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu,DropdownMenuTrigger,DropdownMenuContent,DropdownMenuItem,DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
@@ -122,13 +125,13 @@ const previewItems=computed<Item[]>(()=>{
   }));
 });
 const previewItem=computed(()=>previewItems.value[previewIndex.value]??previewItems.value[0]);
+const {chosen:chosenText,tried:triedFont,target:textTarget,shown:shownPreview,reset:resetText}=useSlideText(()=>previewItem.value);
+watch(()=>[props.open,props.item?.id],resetText);
 const thumbnails=computed(()=>{const start=Math.max(0,Math.min(previewIndex.value-3,previewItems.value.length-7));return previewItems.value.slice(start,start+7).map((item,index)=>({item,index:start+index}));});
 function publicationSignature(items:Item[]){return JSON.stringify(items.map(({id,title,body,reference,layout,background,typography})=>({id,title:title??'',body:body??'',reference:reference??'',layout,background,typography})));}
 const changesToApply=computed(()=>publicationSignature(previewItems.value)!==lastApplied.value);
 const canUpdate=computed(()=>canEdit.value&&!updating.value&&!!draft.value.body.trim()&&lines.value.length<=100&&changesToApply.value);
 const canPresentNote=computed(()=>canEdit.value&&canPresentChannel.value&&!updating.value&&!!draft.value.body.trim()&&lines.value.length<=100&&!!presentTarget.value);
-const textSize=computed({get:()=>draft.value.typography?.size??'lg',set:(size:NonNullable<Item['typography']>['size'])=>{draft.value.typography={...draft.value.typography,size};}});
-const textAlign=computed(()=>draft.value.typography?.align??(previewItem.value?.layout==='key-points'?'left':'center'));
 const backgroundName=computed(()=>backgroundPresetName(draft.value.background));
 const endpoint=computed(()=>props.channel&&props.item?`/api/notes/channels/${encodeURIComponent(props.channel.id)}/items/${encodeURIComponent(props.item.id)}`:'');
 const canEdit=computed(()=>!!props.channel&&identity.can(props.channel.id,'author')&&!presence.controlledByOther(props.channel.id));
@@ -528,7 +531,6 @@ function onKeydown(event:KeyboardEvent){
   event.stopPropagation();
   if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){event.preventDefault();void(event.shiftKey?presentNow():updateSlides());}
 }
-function setAlignment(align:'left'|'center'|'right'){draft.value.typography={...draft.value.typography,align};}
 function chooseImage(asset:MediaLibraryAsset){if(asset.kind!=='image'||asset.origin!=='library'||!canEdit.value)return;draft.value.background={kind:'image',src:mediaAssetReference(asset,true),fit:'cover',overlayOpacity:.35};}
 watch(()=>[shared.session?.id,JSON.stringify(shared.session?.linkedChannels)],()=>{if(props.open&&privateDocument.value)void refreshLink();});
 // Interim words already arrive on the shared event stream. Fetch persisted
@@ -639,10 +641,10 @@ onBeforeUnmount(()=>{endPhraseDrag();clearTimeout(autosaveTimer);++generation;++
           <div class="notes-writing-meta"><span>{{draft.body.trim()?draft.body.trim().split(/\s+/).length:0}} words</span><span v-if="grouping==='pointers'">{{lines.length}} {{lines.length===1?'point':'points'}}</span><span v-else>Preview updates as you type</span></div>
           <label class="notes-reference-label"><span>Reference or speaker <small>optional</small></span><input ref="referenceElement" v-model="draft.reference" maxlength="500" aria-label="Notes slide reference" placeholder="Scripture reference or attribution" /></label>
         </section>
-        <aside ref="previewPaneElement" class="notes-preview-pane" aria-label="Notes slide design">
+        <aside ref="previewPaneElement" class="notes-preview-pane" aria-label="Notes slide design" data-picker-side>
           <header class="notes-pane-heading"><div><Monitor :size="15" /><h3>Slide preview</h3></div><span class="notes-preview-live">Private preview</span></header>
           <div class="notes-build-row"><label><Layers :size="13" /><select v-model="grouping" aria-label="Notes slide grouping"><option value="single">One slide</option><option value="pointers">One slide per line</option></select></label><span>{{previewIndex+1}} / {{previewItems.length}}</span></div>
-          <div class="notes-preview-stage" aria-label="Slide preview"><PreviewSurface v-if="previewItem" :item="previewItem" :expandable="true" /><div v-if="!draft.body.trim()" class="notes-empty-preview"><EmptyStateIcon subject="output" /><span>Your words take shape here</span></div></div>
+          <div class="notes-preview-stage" aria-label="Slide preview"><PreviewSurface v-if="shownPreview" :item="shownPreview" :expandable="true"><SlideTextAreas v-if="canEdit" :item="shownPreview" :target="textTarget" @choose="chosenText=$event" /></PreviewSurface><div v-if="!draft.body.trim()" class="notes-empty-preview"><EmptyStateIcon subject="output" /><span>Your words take shape here</span></div></div>
           <p v-if="lines.length>100" class="notes-inline-error">Use up to 100 points. The first 100 are previewed.</p>
           <div v-if="previewItems.length>1" class="notes-filmstrip" aria-label="Slide previews">
             <button class="notes-filmstrip-arrow" :disabled="previewIndex===0" aria-label="Previous preview slide" @click="previewIndex--"><ChevronLeft :size="15" /></button>
@@ -657,10 +659,9 @@ onBeforeUnmount(()=>{endPhraseDrag();clearTimeout(autosaveTimer);++generation;++
             <button class="notes-appearance-heading" aria-label="Slide appearance" :aria-expanded="styleOpen" @click="styleOpen=!styleOpen"><span><Settings2 :size="14" />Slide appearance</span><span>{{backgroundName}}<ChevronDown :size="14" :class="{'is-expanded':styleOpen}" /></span></button>
             <Transition name="notes-appearance-reveal"><div v-if="styleOpen" class="notes-properties-collapse"><div class="notes-properties-clip"><div class="notes-properties">
               <div class="notes-property-row"><span>Background</span><BackgroundPresetPicker v-model="draft.background" :disabled="!canEdit" /></div>
-              <div class="notes-property-row"><label for="notes-type-size">Text size</label><select id="notes-type-size" v-model="textSize" aria-label="Notes text size"><option value="sm">Small</option><option value="md">Medium</option><option value="lg">Large</option><option value="xl">Extra large</option><option value="2xl">Display</option></select></div>
-              <div class="notes-property-row"><span>Alignment</span><div class="notes-property-align" role="group" aria-label="Text alignment"><button :aria-pressed="textAlign==='left'" aria-label="Align left" @click="setAlignment('left')"><AlignLeft :size="15" /></button><button :aria-pressed="textAlign==='center'" aria-label="Align center" @click="setAlignment('center')"><AlignCenter :size="15" /></button><button :aria-pressed="textAlign==='right'" aria-label="Align right" @click="setAlignment('right')"><AlignRight :size="15" /></button></div></div>
               <div class="notes-property-row"><span>Image</span><button class="notes-property-image" @click="imagePickerOpen=true"><Image :size="14" />{{draft.background?.kind==='image'?'Change image':'Choose image'}}</button></div>
               <label v-if="draft.background?.kind==='image'||draft.background?.kind==='video'" class="notes-property-row"><span>Dimming</span><input v-model.number="draft.background.overlayOpacity" type="range" min="0" max="0.9" step="0.05" aria-label="Notes background dimming" /></label>
+              <SlideTextPanel v-if="previewItem" class="notes-text-settings" :item="previewItem" :target="textTarget" :disabled="!canEdit" @change="draft.typography=$event" @target="chosenText=$event" @preview="triedFont=$event" />
             </div></div></div></Transition>
           </section>
         </aside>
@@ -815,7 +816,10 @@ button.notes-appearance-heading{width:100%;display:flex;justify-content:space-be
 .notes-properties{display:grid;gap:12px;padding:14px 12px;border-top:1px solid var(--border-hair)}
 .notes-property-row{display:grid;grid-template-columns:90px minmax(0,1fr);gap:12px;align-items:center;font-size:11px;color:var(--text-muted)}
 .notes-property-row>label{font:inherit;color:inherit}.notes-property-row>input[type=range]{width:100%;accent-color:var(--accent)}
-.notes-property-align{display:flex;gap:3px;padding:3px;width:max-content;border:1px solid var(--border-hair);border-radius:8px;background:var(--surface-2)}.notes-property-align button{width:32px;height:28px;padding:0;border:0;background:transparent}.notes-property-image{justify-content:flex-start}
+.notes-text-settings{padding-top:10px;border-top:1px solid var(--border-hair)}
+/* The slide stays in sight while its settings scroll, and nothing shows in the gap above it. */
+@media(min-width:961px) and (min-height:760px){.notes-preview-stage{position:sticky;top:-6px;z-index:1}.notes-preview-stage::before{content:'';position:absolute;inset:-17px -1px auto;height:16px;background:#121418}}
+.notes-property-image{justify-content:flex-start}
 .notes-transcript-follow{display:flex;justify-content:center;min-height:28px;flex-shrink:0;color:var(--text-subtle);font-size:10px;align-items:center}.notes-latest{color:var(--accent);border-radius:20px;padding:5px 12px}
 .notes-transcript .notes-live-words{padding:12px 10px;border-top:1px solid var(--border-hair)}.notes-transcript .notes-live-words p{max-height:none;overflow:visible}
 

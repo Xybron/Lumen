@@ -7,6 +7,9 @@ import { useContentStore } from '@/stores/content';
 import { useIdentityStore } from '@/stores/identity';
 import type { Settings } from '@/types';
 import { Notice } from '@/components/ui/notice';
+import FontPicker from '@/components/text/FontPicker.vue';
+import { fontNames } from '@/lib/fonts';
+import { savedFont, settingsFont } from '@/lib/slide-start';
 
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ (e: 'update:open', v: boolean): void }>();
@@ -15,8 +18,7 @@ const formId = useId();
 type DraftNumber = string | number;
 const draft = reactive<{ duration: DraftNumber; transition: DraftNumber; warning: DraftNumber; countdown: DraftNumber; font: string; scale: number }>({ duration: '', transition: '', warning: '', countdown: '', font: '', scale: 1 });
 const baseline = ref(''), error = ref(''), busy = ref(false);
-const fonts = [{ value: 'Inter', label: 'Inter · Lumen default' }, { value: 'system-ui', label: 'System · This device' }, { value: 'Georgia', label: 'Georgia · Serif' }, { value: 'JetBrains Mono', label: 'JetBrains Mono · Monospace' }];
-const customFont = computed(() => !!draft.font && !fonts.some(font => font.value === draft.font));
+const triedFont = ref<string | null>(null), sample = computed(() => ({ fontFamily: fontNames(triedFont.value ?? settingsFont(draft.font)), fontSize: `${22 * (Number.isFinite(draft.scale) ? draft.scale : 1)}px` }));
 function fingerprint(settings: Settings) { return JSON.stringify([settings.defaultDurationMs, settings.transitionMs, settings.warningAtMs, settings.countdownAtMs, settings.fontFamily, settings.globalFontScale]); }
 function reset() {
   const settings = content.content.settings;
@@ -89,17 +91,17 @@ async function save() {
         <section class="presentation-defaults-section" :aria-labelledby="`${formId}-type`">
           <div class="presentation-defaults-section-heading"><Type :size="15" aria-hidden="true" /><h3 :id="`${formId}-type`">Typography</h3></div>
           <div class="presentation-defaults-group">
-            <label class="presentation-defaults-row presentation-defaults-font">
-              <span class="presentation-defaults-label"><span>Font family</span><small>The default typeface for your slides.</small></span>
-              <select v-model="draft.font" aria-label="Font family" :disabled="busy"><option v-if="customFont" :value="draft.font">{{ draft.font }} · Current font</option><option v-for="font in fonts" :key="font.value" :value="font.value">{{ font.label }}</option></select>
-            </label>
+            <div class="presentation-defaults-row presentation-defaults-font">
+              <span class="presentation-defaults-label"><span>Font family</span><small>New slides start with this font and size.</small></span>
+              <FontPicker label="Font family" :value="settingsFont(draft.font)" :disabled="busy" @change="draft.font = savedFont($event)" @preview="triedFont = $event" />
+            </div>
             <label class="presentation-defaults-scale">
               <span class="presentation-defaults-scale-heading"><span>Font scale</span><output :for="`${formId}-scale`">{{ scaleLabel }}</output></span>
               <input :id="`${formId}-scale`" aria-label="Font scale" v-model.number="draft.scale" :style="{ '--scale-progress': `${Math.max(0, Math.min(100, (draft.scale - .6) * 100))}%` }" type="range" min="0.6" max="1.6" step="0.05" :disabled="busy" />
               <span class="presentation-defaults-range-labels"><small>Smaller · 0.60×</small><small>Larger · 1.60×</small></span>
             </label>
           </div>
-          <div class="presentation-defaults-preview" aria-label="Font preview"><span>Font preview</span><p :style="{ fontFamily: draft.font, fontSize: `${22 * (Number.isFinite(draft.scale) ? draft.scale : 1)}px` }">Welcome to our service</p></div>
+          <div class="presentation-defaults-preview" aria-label="Font preview"><span>Font preview</span><p :style="sample">Welcome to our service</p></div>
         </section>
         <div v-if="changedElsewhere && !busy" class="presentation-defaults-warning" role="status"><p>These defaults were updated elsewhere. Your draft has been kept.</p><button type="button" class="dialog-action" @click="reset"><RefreshCw :size="14" />Reload latest defaults</button></div>
         <Notice v-if="error" class="presentation-defaults-error" :message="error" />
@@ -128,8 +130,7 @@ async function save() {
 .presentation-defaults-number > span { padding-right: 10px; color: var(--text-subtle); font-size: 11px; }
 .presentation-defaults-number:focus-within { border-color: var(--field-focus-border); box-shadow: var(--field-focus-ring); }
 .presentation-defaults-number input:focus-visible { outline: none; }
-.presentation-defaults-font select { width: 230px; max-width: 100%; min-width: 0; min-height: 36px; padding: 8px 38px 8px 11px; border: 1px solid var(--border-glow); border-radius: 6px; background-color: var(--surface-1); color: var(--text-primary); font: inherit; font-size: 12px; }
-.presentation-defaults-font select:focus-visible { outline: none; border-color: var(--field-focus-border); box-shadow: var(--field-focus-ring); }
+.presentation-defaults-dialog .presentation-defaults-font > .font-trigger { width: 230px; max-width: 100%; height: 36px; border-color: var(--border-glow); background: var(--surface-1); }
 .presentation-defaults-dialog input:disabled, .presentation-defaults-dialog select:disabled { opacity: .5; cursor: not-allowed; }
 .presentation-defaults-scale { display: grid; gap: 8px; padding: 12px 14px; min-width: 0; font-size: 12px; color: var(--text-primary); }
 .presentation-defaults-scale-heading, .presentation-defaults-range-labels { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -146,7 +147,7 @@ async function save() {
 .presentation-defaults-preview p { font-weight: 400; line-height: 1.4; color: var(--text-primary); margin: 10px 0 0; }
 .presentation-defaults-warning { display: grid; justify-items: start; gap: 10px; padding: 13px 15px; background: var(--status-pending-fill); border: 1px solid var(--status-pending-border); border-radius: 8px; color: var(--status-pending); font-size: 12px; line-height: 1.6; }
 .presentation-defaults-error { font-size: 12px; line-height: 1.6; color: var(--status-live); margin: 0; }
-@media (max-width: 540px) { .presentation-defaults-row { gap: 12px; padding: 13px; }.presentation-defaults-font { flex-direction: column; align-items: stretch; gap: 10px; }.presentation-defaults-font select { width: 100%; }.presentation-defaults-scale { padding: 13px; }.presentation-defaults-number { flex-basis: 92px; } }
-@media (pointer: coarse) { .presentation-defaults-number input, .presentation-defaults-font select { min-height: 44px; font-size: 16px; } }
+@media (max-width: 540px) { .presentation-defaults-row { gap: 12px; padding: 13px; }.presentation-defaults-font { flex-direction: column; align-items: stretch; gap: 10px; }.presentation-defaults-dialog .presentation-defaults-font > .font-trigger { width: 100%; }.presentation-defaults-scale { padding: 13px; }.presentation-defaults-number { flex-basis: 92px; } }
+@media (pointer: coarse) { .presentation-defaults-number input { min-height: 44px; font-size: 16px; }.presentation-defaults-dialog .presentation-defaults-font > .font-trigger { height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .presentation-defaults-number { transition: none; } }
 </style>

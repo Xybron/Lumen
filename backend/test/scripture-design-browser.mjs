@@ -7,6 +7,7 @@ import net from 'node:net';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { pickFont } from './font-picker.mjs';
 import ffmpeg from 'ffmpeg-static';
 import { testTempDir } from '../../scripts/test-temp.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -53,7 +54,7 @@ try {
   await page.locator('[data-scripture-preset="broadcast"]').click();
   await until(async () => (await getLayer()).scripture?.layout === 'split', 'broadcast preset saves');
   await page.getByRole('button', { name: 'Style reference', exact: true }).click();
-  await page.getByLabel('Scripture font', { exact: true }).selectOption('courier'); await edit('Scripture font size', 46);
+  await pickFont(page, page.getByRole('button', { name: /^Scripture font: / }), 'Courier New'); await edit('Scripture font size', 46);
   await page.getByRole('button', { name: 'Align reference left', exact: true }).click();
   await page.getByLabel('Reference format').selectOption('numbers');
   await page.getByRole('button', { name: 'Hide bible version', exact: true }).click();

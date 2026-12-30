@@ -100,7 +100,7 @@ try {
     const at = checks++; if (only && !name.includes(only) || half && at % 2 !== Number(half)) return;
     const from = Date.now();
     try { await work(); console.log(`ok    ${name} (${((Date.now() - from) / 1000).toFixed(1)} s)`); }
-    catch (error) { failed++; console.log(`FAIL  ${name}\n${error.stack}`); await shot(`failed-${failed}`).catch(() => {}); }
+    catch (error) { failed++; console.log(`FAIL  ${name}\n${error.stack}`); await shot(`failed-${failed}`)?.catch(() => {}); }
     for (const at of browser.contexts()) if (at !== context) await at.close();
     for (const at of context.pages()) if (at !== page && at !== teller) await at.close();
     await page.evaluate(() => document.fullscreenElement && document.exitFullscreen()); await command('reset'); await command('reset', 'speaker'); await clear();
@@ -158,8 +158,8 @@ try {
     }
     assert(Number(await page.locator('.timer-warning-count').innerText()) < 10); assert.equal(await shown(), 'worship worship', 'Nothing has switched yet');
     await until(async () => await shown() === 'welcome time-up', 'both screens switch'); await until(async () => !await cards().count(), 'the card goes', 2000);
-    assert.equal((await studio()).outputs.find(output => output.id === 'screen_main').scene.name, 'Announcements · Full screen'); await studioCommand({ type: 'route', outputId: 'screen_main', sceneId: null });
-    assert.equal((await timer()).runtime.actionStatus, 'complete'); assert.equal(await toasts.filter({ hasText: 'did not switch' }).count(), 0); await says('After-timer actions complete.'); await shot('done');
+    await until(async () => (await studio()).outputs.find(output => output.id === 'screen_main').scene?.name === 'Announcements · Full screen', 'the third screen switches'); await studioCommand({ type: 'route', outputId: 'screen_main', sceneId: null });
+    await until(async () => (await timer()).runtime.actionStatus === 'complete', 'all actions are done'); assert.equal(await toasts.filter({ hasText: 'did not switch' }).count(), 0); await says('After-timer actions complete.'); await shot('done');
   });
 
   await check('Cancel stops the switch and not the timer, and Undo takes that back', async () => {

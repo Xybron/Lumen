@@ -435,10 +435,11 @@ Scripture and Lyrics supply live text, not designs or Program routes:
    Cameras and other content can still be separate layers below the text.
    Dedicated Scripture/Lyrics layers always use Studio styling,
    including layers saved with the older slide-design mode.
-   **Typography** offers font family, size, weight, italic, underline, text case,
-   horizontal/vertical alignment, line height and letter spacing. Expand
-   **Text effects** for an outline or shadow. These settings also work on text
-   layers, stay in Preview until a Take, and persist in saved scenes and exports.
+   **Typography** offers every font in Lumen's library with its weights, size,
+   italic, underline, text case, horizontal/vertical alignment, line height and
+   letter spacing, and an outline or shadow below. These settings also work on
+   text layers, stay in Preview until a Take, and persist in saved scenes and
+   exports.
    **Layout → Text padding** places Top, Right, Bottom and Left controls around
    a link button. Edit each side or link all four for equal spacing; linking
    mixed values preserves them until the next edit. Padding changes only the
@@ -634,6 +635,14 @@ hides its editor rows. The group's play button shows its first slide, and
 ungrouping keeps every slide. Existing playlists and prayer sub-numbering remain
 compatible. Slide layout and group membership are separate settings.
 
+The slide window shows the audience's view in the middle and its **Text** settings
+on the right: font, weight, size in pixels, line height, letter spacing,
+alignment, case, color, text width, the gap between texts, outline and shadow.
+**All** changes every text of the slide; click one text in the preview to change
+only that. Resting on a font in the list tries it on the slide. **Reset** returns
+to the layout's own look, and **Use text style on all slides** gives it to the
+whole presentation. Notes slides have the same settings.
+
 PDF and PowerPoint imports render locally, show selectable page previews, then
 add the selected pages as image slides in a named group. PPT/PPTX animations,
 builds, transitions and embedded audio/video do not play. Review fonts and slide
@@ -688,6 +697,29 @@ or correcting a point does not create duplicates. Editing a generated slide
 reopens its source Notes. Typing and transcript updates do not publish content;
 the channel's **Send to Program** control remains separate. Updating a
 slide already displayed changes that slide's saved content.
+
+### Fonts
+
+Lumen brings 190 font families with open licences, sorted into sans serif,
+headline, serif, display, handwriting, script and mono, next to the basic fonts
+that every Mac and Windows PC has. Their files are part of the app, so text looks
+the same on every computer and without internet. A page loads a font when a text
+first uses it, and Program waits for it before it shows that text. Most fonts have
+no ɛ and ɔ. They borrow such letters from a font that looks alike, at the same
+height and thickness.
+
+`scripts/font-sources.json` lists every font with its version and the checksum of
+each file. `node scripts/fonts.mjs` checks the files, `node scripts/fonts.mjs
+fetch` downloads missing ones, and `node scripts/fonts.mjs list` writes
+`shared/font-library.js` again after the list changed. `node
+backend/test/font-library-browser.mjs` draws every font in a browser and checks
+its letters, its weights and the letters it borrows. A desktop build stops when a
+font file is missing.
+
+Lumen 1.1.31 and older can still open a station that uses these fonts. They show
+the nearest basic font, and scenes, notes and timers have the chosen one back when
+a newer version opens the station. Slides that an older version saves keep only
+their size step, alignment and weight.
 
 ### Requirements and first service
 

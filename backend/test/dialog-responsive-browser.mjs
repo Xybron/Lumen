@@ -184,7 +184,7 @@ try {
     const duration = defaults.getByLabel('Default duration (s)', { exact: true }); if (!baseline) await duration.fill('47');
     await resizeOpen(defaults, 'presentation-defaults', () => [
       ['title', defaults.locator('[data-slot="dialog-title"]')], ['close', defaults.getByRole('button', { name: 'Close', exact: true })], ['duration', duration],
-      ['font', defaults.getByLabel('Font family', { exact: true })], ['font scale', defaults.getByLabel('Font scale', { exact: true })],
+      ['font', defaults.getByRole('button', { name: /^Font family: / })], ['font scale', defaults.getByLabel('Font scale', { exact: true })],
       ['cancel footer', defaults.getByRole('button', { name: 'Cancel', exact: true })], ['save footer', defaults.getByRole('button', { name: /^(Save|Save defaults)$/ })],
     ], baseline ? undefined : async () => assert.equal(await duration.inputValue(), '47', 'Defaults draft survives resize'));
     await defaults.getByRole('button', { name: 'Cancel', exact: true }).click(); await defaults.waitFor({ state: 'hidden' });

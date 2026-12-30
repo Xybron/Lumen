@@ -110,14 +110,14 @@ async function openMediaLocation() {
   } finally { resolvingMediaLocation = false; }
 }
 watch([() => route.fullPath, contentReady, () => identity.ready], () => { void openMediaLocation(); }, { immediate: true, flush: 'post' });
-async function saveMediaEdit(item: Item) {
+async function saveMediaEdit(item: Item, everySlide: boolean) {
   const destination = mediaEditDestination.value;
   if (!destination || !identity.can(destination.channelId ?? '*', 'author') ||
     (destination.channelId && presence.controlledByOther(destination.channelId))) return;
   if (!content.playlists.find(playlist => playlist.id === destination.playlistId)?.items.some(slide => slide.id === item.id)) {
     toast.error('This slide was removed while it was open.'); return;
   }
-  await content.updateItem(destination.playlistId, item.id, item);
+  await content.updateItem(destination.playlistId, item.id, item, everySlide);
 }
 
 function claimFocused() {

@@ -10,10 +10,13 @@ import { api } from '@/lib/api';
 import { LayerBackgroundMedia } from './layer-background-media';
 import { mediaAssetUrl } from './media-library';
 import { presentationElapsed, presentationGraphics, type PresentationClock, type PresentationGraphicsFrame } from '../presentation-graphics';
+import { fontsReady } from '../fonts';
 import type { PresentationRenderContext } from '../presentation-slide';
+import { slideFonts } from '../slide-text';
 import { computePrayerLabels } from '../prayers';
 import { presentationItem, samePresentationItem } from '../presentation-state';
 import { startTimerClient, timerSnapshot, timerNow } from '../timer-client';
+import { timerFonts } from '../timer-render';
 import type { TimerSnapshot } from '../../../../shared/timers';
 import { SlideshowPlayer, type SlideshowFrameState } from './slideshow';
 import type { ProgramVideo } from './program-videos';
@@ -107,9 +110,17 @@ export class SourceBank {
     });
     void this.loadContent();
   }
+  private contentTurn = 0;
+  private loadedTurn = 0;
   private async loadContent() {
+    const turn = ++this.contentTurn;
     try { const r = await fetch('/api/content'); if (r.ok) {
-      this.content = await r.json();
+      const content = await r.json() as Content;
+      // A slide in a new font waits for it, so the audience never sees it in another one first.
+      await fontsReady([...content.playlists.flatMap(playlist => playlist.items.flatMap(slideFonts)),
+        ...content.channels.flatMap(channel => channel.timer ? timerFonts(channel.timer) : [])]);
+      if (turn < this.loadedTurn) return;
+      this.loadedTurn = turn; this.content = content;
       for (const input of this.inputs.values()) if (input.source.kind === 'channel')
         this.applyChannelAudio(input);
       this.pruneMultiviewVideos();

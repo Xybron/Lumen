@@ -161,7 +161,7 @@ function previewAnimation() {
 }
 </script>
 <template>
-  <aside id="studio-inspector" class="studio-inspector" aria-label="Design inspector">
+  <aside id="studio-inspector" class="studio-inspector" aria-label="Design inspector" data-picker-side>
     <div class="inspector-heading">
       <SlidersHorizontal :size="14" /><h2>Design</h2><button type="button" class="inspector-scope inspector-scene-settings" aria-label="Edit scene settings" :aria-pressed="!layer" @click="studio.selectedLayerId = null"><Layers :size="12" />Scene</button>
       <span v-if="studio.saving" class="saving-dot" title="Saving" />

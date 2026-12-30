@@ -7,6 +7,7 @@
 .inspector-segmented > button { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 5px 8px; border-radius: 6px; font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background-color .12s ease, color .12s ease; }
 .inspector-segmented > button:hover { color: var(--text-primary); }
 .inspector-segmented > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.inspector-segmented > button[disabled] { opacity: .4; cursor: default; }
 .inspector-segmented > button > svg { flex: none; }
 .inspector-segmented > button > small { font: inherit; font-variant-numeric: tabular-nums; opacity: .7; }
 .inspector-segmented.is-icons > button { min-height: 26px; padding: 4px 6px; }

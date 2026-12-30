@@ -7,6 +7,7 @@ import { AnimationPresetSchema, SceneSchema, SourceSchema, ProductionSchema, ani
 import { ProductionStore, ProductionError } from './production-store.js';
 import { RecordingStore, type SavedRecording } from './production-recordings.js';
 import { atomicWriteJson } from './atomic.js';
+import { withoutNewFonts } from '../../shared/production-fonts.js';
 import type { ProductionState } from '../../shared/production.js';
 import type { ClipTimeline } from '../../shared/clips.js';
 import { savedDraftSchema, savedExportSchema, clipDraftInputSchema, clipIndexSchema, type ClipTransferAccess, type ClipTransferSession } from './clips.js';
@@ -423,7 +424,7 @@ export class ProductionDataTransfer implements ProductionTransferAdapter {
         assertMutable();
         if (productionChanged) { state.revision++; state.updatedAt = new Date().toISOString(); state = ProductionSchema.parse(state); }
         if (clipsChanged && clipData) { clipData = clipIndexSchema.parse(clipData); assets = z.array(clipAssetSchema).max(2000).parse(assets); }
-        for (const filename of [production.file, recordingStore.dir, backupPath, ...newFiles.map(file => file.target), ...deletedPaths,
+        for (const filename of [production.file, production.fontsFile, recordingStore.dir, backupPath, ...newFiles.map(file => file.target), ...deletedPaths,
           ...(clips ? [clips.file, clips.assetFile, clips.assetDir, clips.exportsDir] : [])]) await safeStationPath(stationRoot, filename);
         await fs.mkdir(stage, { recursive: true });
         const stageJson = async (target: string, value: unknown, label: string) => {
@@ -432,7 +433,11 @@ export class ProductionDataTransfer implements ProductionTransferAdapter {
           try { await fs.lstat(target); moves.push({ from: target, to: backup }); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
           moves.push({ from: temp, to: target });
         };
-        if (productionChanged) await stageJson(production.file, state, 'production.json');
+        if (productionChanged) {
+          const { plain, kept } = withoutNewFonts(state);
+          await stageJson(production.fontsFile, kept, 'production-fonts.json');
+          await stageJson(production.file, plain, 'production.json');
+        }
         if (clipsChanged && clips) { await stageJson(clips.file, clipData, 'clips.json'); await stageJson(clips.assetFile, assets, 'clip-assets.json'); }
         for (const item of newRecordingDirs) {
           if (!path.relative(stationRoot, item.source).startsWith('..')) await safeStationPath(stationRoot, item.source);

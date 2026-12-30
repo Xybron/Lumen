@@ -1,5 +1,6 @@
 import type { SceneLayer, ScriptureElement, ScriptureLayerDesign } from '../../../../shared/production';
 import type { Item } from '../../types';
+import { fontVersion } from '../fonts';
 import { resolveTextPadding } from './text-padding';
 import { fitTextGroup, type ElementTextStyle, type LayerTextBlock, type MeasureElementText } from './layer-text-layout';
 import { keepBookTogether, shortBookName } from './scripture-book-names';
@@ -67,7 +68,7 @@ export function createScriptureLayoutCache(measure: Measure) {
   return (item: Item, layer: SceneLayer, w: number, h: number) => {
     const key = JSON.stringify([item.body, item.title, item.reference, item.subtitle, w, h, layer.scripture, layer.fontSize,
       layer.fontWeight, layer.color, layer.align, layer.fontFamily, layer.italic, layer.underline, layer.lineHeight,
-      layer.letterSpacing, layer.textTransform, layer.verticalAlign, layer.textPadding, layer.textStroke, layer.textShadow]);
+      layer.letterSpacing, layer.textTransform, layer.verticalAlign, layer.textPadding, layer.textStroke, layer.textShadow, fontVersion.value]);
     let variants = cache.get(item);
     if (!variants) { variants = new Map(); cache.set(item, variants); }
     let layout = variants.get(key);

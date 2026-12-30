@@ -2,12 +2,15 @@ import { z } from 'zod';
 import type { ProductionState, SceneLayer } from '../../shared/production.js';
 import { PROGRAM_MONITOR_OUTPUT_ID } from '../../shared/program-monitor.js';
 import { isBackgroundGradient } from '../../shared/backgrounds.js';
+import { FONT_ID } from '../../shared/fonts.js';
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 const name = z.string().trim().min(1).max(100);
 const color = z.string().regex(/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/);
 const unit = z.number().finite().min(0).max(1);
 const stationMediaUrl = z.string().regex(/^\/?media\/(backgrounds|music)\/[\w.\-]+$/);
+// Any font id: one this Lumen does not have, from a later version, must not lock the scenes.
+const font = z.string().regex(FONT_ID), textCase = z.enum(['none', 'uppercase', 'lowercase', 'capitalize']);
 const cropInset = z.number().finite().min(0).max(95);
 export const LayerCropSchema = z.object({
   top: cropInset, right: cropInset, bottom: cropInset, left: cropInset,
@@ -29,14 +32,14 @@ export const LayerMediaBackgroundSchema = z.object({
 }).strict();
 const LayerElementTextStyleSchema = z.object({
   visible: z.boolean().optional(),
-  fontFamily: z.enum(['system', 'arial', 'verdana', 'trebuchet', 'georgia', 'times', 'courier']).optional(),
+  fontFamily: font.optional(),
   fontSize: z.number().finite().min(12).max(300).optional(),
   fontWeight: z.number().int().min(100).max(900).optional(),
   color: color.optional(), align: z.enum(['left', 'center', 'right']).optional(),
   italic: z.boolean().optional(), underline: z.boolean().optional(),
   lineHeight: z.number().finite().min(.8).max(2.5).optional(),
   letterSpacing: z.number().finite().min(-5).max(20).optional(),
-  textTransform: z.enum(['none', 'uppercase', 'lowercase']).optional(),
+  textTransform: textCase.optional(),
 }).strict();
 export const ScriptureLayerDesignSchema = z.object({
   layout: z.enum(['stack', 'split', 'header']).optional(),
@@ -93,12 +96,12 @@ export const LayerSchema = z.object({
   backgroundGradient: z.string().max(2000).refine(isBackgroundGradient).nullable().optional(),
   fillOpacity: unit.optional(), scripture: ScriptureLayerDesignSchema.optional(), lyrics: LyricsLayerDesignSchema.optional(),
   fontWeight: z.number().int().min(100).max(900), align: z.enum(['left', 'center', 'right']),
-  fontFamily: z.enum(['system', 'arial', 'verdana', 'trebuchet', 'georgia', 'times', 'courier']).optional(),
+  fontFamily: font.optional(),
   italic: z.boolean().optional(), underline: z.boolean().optional(),
   lineHeight: z.number().finite().min(.8).max(2.5).optional(),
   letterSpacing: z.number().finite().min(-5).max(20).optional(),
   verticalAlign: z.enum(['top', 'middle', 'bottom']).optional(),
-  textTransform: z.enum(['none', 'uppercase', 'lowercase']).optional(),
+  textTransform: textCase.optional(),
   textStroke: z.object({ color, width: z.number().finite().min(0).max(10) }).strict().optional(),
   textShadow: z.object({ color, blur: z.number().finite().min(0).max(30),
     offsetX: z.number().finite().min(-30).max(30), offsetY: z.number().finite().min(-30).max(30) }).strict().optional(),

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { NotesDraftSchema, type NotesStore } from './notes-store.js';
+import { draftColumns, NotesDraftSchema, readDraft, type NotesStore } from './notes-store.js';
 import { RecapContentSchema, RecapDesignSchema } from './notes-recap.js';
 import { SocialContentSchema } from './notes-social.js';
 import type { Content } from './schema.js';
@@ -31,9 +31,9 @@ export function exportNotes(store: NotesStore | undefined, content: Pick<Content
   return store.db.transaction(() => content.channels.flatMap(channel => {
     const playlist = content.playlists.find(playlist => playlist.id === channel.playlistId);
     return (playlist?.items ?? []).filter(item => item.type === 'notes').flatMap(item => {
-      const row = store.db.prepare('SELECT updatedAt,draft FROM notes_documents WHERE channelId=? AND itemId=?').get(channel.id, item.id) as { updatedAt: string; draft: string } | undefined;
+      const row = store.db.prepare('SELECT updatedAt,draft,look FROM notes_documents WHERE channelId=? AND itemId=?').get(channel.id, item.id) as { updatedAt: string; draft: string; look: string | null } | undefined;
       if (!row) return [];
-      return [PortableNotesSchema.parse({ channelId: channel.id, itemId: item.id, updatedAt: row.updatedAt, draft: JSON.parse(row.draft),
+      return [PortableNotesSchema.parse({ channelId: channel.id, itemId: item.id, updatedAt: row.updatedAt, draft: readDraft(row),
         segments: store.segmentsSince(channel.id, item.id).filter(segment => segment.text.trim()).map(({ id: _id, ...segment }) => segment),
         creativeSets: store.listRecaps(channel.id, item.id).reverse().map(recap => store.getRecap(channel.id, item.id, recap.id)),
       })];
@@ -72,11 +72,11 @@ export function notesDraftMedia(store: NotesStore | undefined) {
 
 /** Call inside a Notes database transaction, after all IDs/media are remapped. */
 export function insertNotes(store: NotesStore, documents: PortableNotes[]) {
-  const document = store.db.prepare('INSERT INTO notes_documents(channelId,itemId,revision,updatedAt,draft,clearedThrough) VALUES(?,?,0,?,?,0)');
+  const document = store.db.prepare('INSERT INTO notes_documents(channelId,itemId,revision,updatedAt,draft,look,clearedThrough) VALUES(?,?,0,?,?,?,0)');
   const segment = store.db.prepare('INSERT INTO notes_segments(channelId,itemId,sessionId,sequence,text,receivedAt,uncertain) VALUES(?,?,?,?,?,?,?)');
   const recap = store.db.prepare('INSERT INTO notes_creative_sets(channelId,itemId,id,revision,payload) VALUES(?,?,?,?,?)');
   for (const note of documents) {
-    document.run(note.channelId, note.itemId, note.updatedAt, JSON.stringify(note.draft));
+    document.run(note.channelId, note.itemId, note.updatedAt, ...draftColumns(note.draft));
     for (const value of note.segments) segment.run(note.channelId, note.itemId, value.sessionId, value.sequence, value.text, value.receivedAt, Number(value.uncertain));
     for (const value of note.creativeSets) recap.run(note.channelId, note.itemId, value.id, value.revision, JSON.stringify(value));
   }

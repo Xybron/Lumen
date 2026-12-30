@@ -75,6 +75,8 @@ function commit() {
 function keydown(event: KeyboardEvent) {
   if (event.isComposing) return;
   if (event.key === 'Escape') {
+    // With nothing typed to take back, a picker around the field closes, as it does from its other parts.
+    if (!dirty.value && (event.target as HTMLElement).closest('[data-slot="popover-content"]')) return;
     event.preventDefault(); event.stopPropagation();
     draft.value = submitted ?? String(props.value); dirty.value = false;
   } else if (event.key === 'Enter' && !props.multiline) {

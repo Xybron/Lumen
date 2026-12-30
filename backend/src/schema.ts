@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FONT_ID } from '../../shared/fonts.js';
 import { TimerConfigSchema } from './timer-schema.js';
 
 export const BackgroundSchema = z.object({
@@ -13,10 +14,22 @@ export const BackgroundSchema = z.object({
   volume: z.number().min(0).max(1).optional(),
 });
 
+const weight = z.number().min(100).max(900), color = z.string().max(100), look = {
+  fontFamily: z.string().regex(FONT_ID).optional(), fontWeight: weight.optional(),
+  italic: z.boolean().optional(), underline: z.boolean().optional(),
+  lineHeight: z.number().min(.5).max(4).optional(), letterSpacing: z.number().min(-100).max(200).optional(),
+  textTransform: z.enum(['none', 'uppercase', 'lowercase', 'capitalize']).optional(),
+  color: color.optional(), align: z.enum(['left', 'center', 'right']).optional(),
+};
+const TextLookSchema = z.object({ ...look, fontSize: z.number().min(1).max(1000).optional() });
+/** A slide's text settings (see Typography in frontend/src/types.ts). A Lumen before the font library knows size, align and weight, and drops the rest. */
 export const TypographySchema = z.object({
-  size: z.enum(['sm', 'md', 'lg', 'xl', '2xl']).optional(),
-  align: z.enum(['left', 'center', 'right']).optional(),
-  weight: z.number().min(100).max(900).optional(),
+  size: z.enum(['sm', 'md', 'lg', 'xl', '2xl']).optional(), weight: weight.optional(), ...look,
+  scale: z.number().min(.01).max(20).optional(), lineUp: z.boolean().optional(), verticalAlign: z.enum(['top', 'middle', 'bottom']).optional(),
+  width: z.number().min(5).max(100).optional(), gap: z.number().min(0).max(500).optional(),
+  textStroke: z.object({ color, width: z.number().min(0).max(50) }).optional(),
+  textShadow: z.object({ color, blur: z.number().min(0).max(200), offsetX: z.number().min(-200).max(200), offsetY: z.number().min(-200).max(200) }).nullable().optional(),
+  label: TextLookSchema.optional(), title: TextLookSchema.optional(), body: TextLookSchema.optional(), reference: TextLookSchema.optional(),
 });
 
 export const StanzaSchema = z.object({

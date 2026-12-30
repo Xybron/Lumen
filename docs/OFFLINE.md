@@ -4,7 +4,8 @@ Lumen Desktop runs its station on this computer. Internet access is optional for
 local production: launching/signing in, presentation and Notes editing, saved
 lyrics, installed scripture translations, uploaded images/video/audio, Studio,
 local outputs, recording, and local clip export use station files and services.
-Fonts and the operator interface are included in the app, not loaded from a CDN.
+The operator interface and every font Lumen offers are included in the app, not
+loaded from a CDN.
 
 A browser or phone connected to another station still needs that station's LAN
 connection. Internet loss and losing the station are different conditions. Lumen

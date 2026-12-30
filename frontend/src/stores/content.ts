@@ -7,6 +7,8 @@ import { broadcast } from '@/lib/broadcast';
 import { subscribeWs } from '@/lib/ws';
 import { shortId } from '@/lib/ids';
 import { orderPresentationGroups, groupDescendants } from '@/lib/presentation-groups';
+import { startingLook } from '@/lib/slide-start';
+import { shareLook } from '@/lib/slide-text';
 import { defaultTimerConfig } from '../../../shared/timers.js';
 import { removeChannelsFromContent, restoreChannelsToContent, type RemovedChannels } from '@/lib/channel-removal';
 import type { BroadcastMsg, Channel, ChannelKind, Content, Item, Playlist } from '@/types';
@@ -265,7 +267,8 @@ export const useContentStore = defineStore('content', () => {
     });
   }
 
-  async function addItem(playlistId: string, item: Partial<Item>) {
+  /** `everySlide` gives its text settings to all slides of the presentation. */
+  async function addItem(playlistId: string, item: Partial<Item>, everySlide = false) {
     const next: Item = {
       id: shortId('itm'),
       type: 'prayer',
@@ -273,22 +276,22 @@ export const useContentStore = defineStore('content', () => {
       body: '',
       reference: '',
       durationMs: content.value.settings.defaultDurationMs,
-      typography: { size: 'lg', align: 'center', weight: 500 },
+      typography: startingLook(content.value.settings, content.value.playlists.find(p => p.id === playlistId)?.items),
       ...item,
     };
     const saved = await save((d) => {
       const playlist = d.playlists.find((p) => p.id === playlistId);
-      if (playlist) { playlist.items.push(next); orderPresentationGroups(playlist); }
+      if (playlist) { playlist.items.push(next); if (everySlide) shareLook(playlist.items, next.typography); orderPresentationGroups(playlist); }
     });
     return saved ? next : null;
   }
 
-  async function updateItem(playlistId: string, itemId: string, patch: Partial<Item>) {
+  async function updateItem(playlistId: string, itemId: string, patch: Partial<Item>, everySlide = false) {
     return await save((d) => {
       const p = d.playlists.find((x) => x.id === playlistId);
       if (!p) return;
       const i = p.items.findIndex((x) => x.id === itemId);
-      if (i >= 0) { p.items[i] = { ...p.items[i], ...patch }; orderPresentationGroups(p); }
+      if (i >= 0) { p.items[i] = { ...p.items[i], ...patch }; if (everySlide) shareLook(p.items, p.items[i].typography); orderPresentationGroups(p); }
     });
   }
 

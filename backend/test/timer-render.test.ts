@@ -107,3 +107,35 @@ test('shared backgrounds persist and paint full designs while timer-only layers 
   assert.equal(TimerConfigSchema.parse(defaultTimerConfig()).backgroundGradient, undefined, 'Existing solid timers need no migration');
   assert.equal(TimerConfigSchema.safeParse({ ...defaultTimerConfig(), backgroundGradient: 'url(https://example.com/background)' }).success, false, 'Timer presets cannot request remote assets');
 });
+
+test('a timer takes any font and weight, and one from before the font library keeps its look', async () => {
+  const { drawTimer, timerFont, timerFonts, withTimerFont } = await import('../../frontend/src/lib/timer-render.js');
+  const { TimerConfigSchema } = await import('../src/timer-schema.js');
+  const now = 1800000000000, runtime = { channelId: 'fonts', generation: 0, valueMs: 600000, anchorMs: now, running: false, finished: false };
+  const fonts = (config: Partial<ReturnType<typeof defaultTimerConfig>>) => {
+    const ctx = createCanvas(640, 360).getContext('2d'), said: string[] = [], fill = ctx.fillText.bind(ctx);
+    let wanted = '';
+    // The canvas drops names it cannot find, so what was asked for is written down here.
+    const watched = new Proxy(ctx, {
+      set: (target, key, value) => { if (key === 'font') wanted = value; return Reflect.set(target, key, value); },
+      get: (target, key) => key === 'fillText' ? (...args: Parameters<typeof fill>) => { said.push(`${args[0]}: ${wanted.replace(/[\d.]+px /, '')}`); fill(...args); }
+        : typeof target[key as never] === 'function' ? (target[key as never] as () => void).bind(target) : target[key as never],
+    });
+    drawTimer(watched as never, { ...defaultTimerConfig(), heading: 'Begins', subheading: 'Welcome', ...config }, runtime, now, 640, 360, false, undefined, false);
+    return said;
+  };
+  const before = { modern: '400 Inter, ', editorial: '400 Georgia, ', mono: '400 "Courier New", ' };
+  for (const font of ['modern', 'editorial', 'mono'] as const) assert.ok(fonts({ font }).find(line => line.startsWith('10: '))!.startsWith(`10: ${before[font]}`), font);
+  assert.match(fonts({ style: 'digital' }).join(), /10: 400 "Courier New"/, 'digital timers had one font');
+  const set = fonts({ fontFamily: 'bebas-neue', fontWeight: 800, headingFont: 'playfair-display' });
+  assert.ok(set.some(line => line.startsWith('10: 400 lumen-bebas-neue, ')), 'the nearest weight that font has');
+  assert.ok(set.some(line => line.startsWith('BEGINS: 400 lumen-playfair-display, ')) && set.some(line => line.startsWith('Welcome: 400 lumen-playfair-display, ')));
+  assert.ok(fonts({}).some(line => line.startsWith('BEGINS: 400 Inter, ')));
+  const config = defaultTimerConfig();
+  assert.deepEqual(timerFonts({ ...config, fontFamily: 'lora', fontWeight: 700 }), [{ id: 'lora', weight: 700 }, { id: 'inter', weight: 400 }]);
+  for (const [id, old] of [['lora', 'editorial'], ['bebas-neue', 'modern'], ['vt323', 'mono'], ['times', 'editorial'], ['verdana', 'modern']]) {
+    const next = withTimerFont(config, id); assert.equal(next.font, old, id); assert.equal(timerFont(next), id); assert.deepEqual(TimerConfigSchema.parse(next).fontFamily, id);
+  }
+  for (const wrong of [{ fontFamily: 'Not a font' }, { headingFont: '' }, { fontWeight: 50 }, { fontWeight: 450.5 }]) assert.equal(TimerConfigSchema.safeParse({ ...config, ...wrong }).success, false, JSON.stringify(wrong));
+  assert.deepEqual(TimerConfigSchema.parse(config), config, 'existing timers need no migration');
+});

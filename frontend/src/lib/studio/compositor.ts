@@ -1,8 +1,11 @@
 import type { AnimationPose, ProductionState, SceneLayer, StudioScene, StudioSource } from '../../../../shared/production';
+import { watch } from 'vue';
 import type { Item } from '@/types';
 import { drawBackground, keepBackgrounds } from '../background-art';
+import { fontVersion } from '../fonts';
 import { drawPresentationGraphics } from '../presentation-graphics';
 import { clearPresentationTextLayouts, drawPresentationGradient, drawPresentationText, hasStructuredPresentation, presentationFrame, PRESENTATION_FRAME, type PresentationFrame, type PresentationRenderContext } from '../presentation-slide';
+import { hasLayout } from '../slide-text';
 import { SourceBank, type MediaInput, type SceneSourceBank } from './sources';
 import { blendScenes, sceneSourceWeights, transitionProgress, weightedScene, type SceneWeight } from './transition';
 import { AnimationRunTracker, animationTotalMs, entranceOver, sampleAnimation } from './animation';
@@ -137,8 +140,9 @@ function fittedSlideText(ctx: CanvasRenderingContext2D, item: Item, w: number, h
 export function drawPresentationItem(ctx: CanvasRenderingContext2D, item: Item, bank: SceneSourceBank, video: HTMLVideoElement | null, w: number, h: number,
   context: PresentationRenderContext = {}, frame: Readonly<PresentationFrame> = PRESENTATION_FRAME) {
   const bg = item.background;
-  const structured = hasStructuredPresentation(item);
-  ctx.fillStyle = bg?.color ?? (structured ? '#0a0a0c' : '#121820'); ctx.fillRect(0, 0, w, h);
+  // Text settings of its own leave the background of a slide without a layout as it was.
+  const structured = hasStructuredPresentation(item), layout = !item.id.startsWith('cue_') && hasLayout(item);
+  ctx.fillStyle = bg?.color ?? (layout ? '#0a0a0c' : '#121820'); ctx.fillRect(0, 0, w, h);
   if (bg?.kind === 'image' && bg.src) drawFitted(ctx, bank.image(bg.src), 0, 0, w, h, bg.fit ?? 'cover');
   if (bg?.kind === 'video' && video) drawFitted(ctx, video, 0, 0, w, h, bg.fit ?? 'cover');
   if (bg?.kind === 'gradient' && !drawBackground(ctx, bg.gradient, w, h)) {
@@ -147,20 +151,20 @@ export function drawPresentationItem(ctx: CanvasRenderingContext2D, item: Item, 
     colors.forEach((color, i) => gradient.addColorStop(i / Math.max(1, colors.length - 1), color));
     ctx.fillStyle = gradient; ctx.fillRect(0, 0, w, h);
   }
-  const overlay = bg?.overlayOpacity ?? (structured ? .35 : 0);
+  const overlay = bg?.overlayOpacity ?? (layout ? .35 : 0);
   if (overlay) { ctx.fillStyle = `rgba(0,0,0,${overlay})`; ctx.fillRect(0, 0, w, h); }
   if (['image', 'video'].includes(item.type)) return;
   if (structured) { drawPresentationText(ctx, item, context, w, h, frame); return; }
-  const layout = fittedSlideText(ctx, item, w, h);
+  const text = fittedSlideText(ctx, item, w, h);
   ctx.save(); ctx.translate(w * 0.07, h * 0.14);
-  drawText(ctx, layout.body, w * 0.86, h * 0.66); ctx.restore();
-  if (layout.reference) {
+  drawText(ctx, text.body, w * 0.86, h * 0.66); ctx.restore();
+  if (text.reference) {
     ctx.save(); ctx.translate(w * 0.08, h * 0.83);
-    drawText(ctx, layout.reference, w * 0.84, h * 0.06); ctx.restore();
+    drawText(ctx, text.reference, w * 0.84, h * 0.06); ctx.restore();
   }
-  if (layout.credit) {
+  if (text.credit) {
     ctx.save(); ctx.translate(w * 0.08, h * 0.92); ctx.globalAlpha *= .65;
-    drawText(ctx, layout.credit, w * .84, h * .06); ctx.restore();
+    drawText(ctx, text.credit, w * .84, h * .06); ctx.restore();
   }
 }
 
@@ -540,8 +544,8 @@ export class StudioCompositor {
   private programMonitor: { canvas: HTMLCanvasElement; stream: MediaStream; requestFrame?: () => void; paintedAt: number } | null = null;
   private broadcastVideo: BroadcastVideoSource | null = null;
   private broadcastCadence = new StreamCadence();
+  private stopFonts = watch(fontVersion, clearTextLayouts, { flush: 'sync' });
   constructor(private state: ProductionState) {
-    document.fonts.addEventListener('loadingdone', clearTextLayouts);
     this.animationRuns = new AnimationRunTracker(state);
     this.programCanvas.width = this.sceneCanvas.width = 1920;
     this.programCanvas.height = this.sceneCanvas.height = 1080;
@@ -1160,5 +1164,5 @@ export class StudioCompositor {
     for (const route of bus.routes.values()) { try { route.input.disconnect(route.gain); } catch { /* removed input */ } route.gain.disconnect(); }
     bus.master.disconnect(); bus.analyser.disconnect(); bus.stream.getTracks().forEach(t => t.stop());
   }
-  close() { document.fonts.removeEventListener('loadingdone', clearTextLayouts); clearInterval(this.timer); this.tracking.close(); this.broadcastVideo?.close(); this.broadcastVideo = null; this.releaseProgramMonitor(); this.releaseMultiview(); for (const bus of this.buses.values()) this.dispose(bus); this.bank.close(); void this.audio.close(); }
+  close() { this.stopFonts(); clearInterval(this.timer); this.tracking.close(); this.broadcastVideo?.close(); this.broadcastVideo = null; this.releaseProgramMonitor(); this.releaseMultiview(); for (const bus of this.buses.values()) this.dispose(bus); this.bank.close(); void this.audio.close(); }
 }

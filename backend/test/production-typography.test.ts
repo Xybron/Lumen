@@ -21,14 +21,15 @@ test('rich typography is optional for existing scenes and rejects invalid or uns
   const legacy = initialProduction().scenes[0].layers[0];
   assert.deepEqual(LayerSchema.parse(legacy), legacy, 'Reading a legacy layer must not inject style defaults');
   assert.deepEqual(typography(LayerSchema.parse({ ...legacy, ...style })), style);
-  for (const fontFamily of ['system', 'arial', 'verdana', 'trebuchet', 'georgia', 'times', 'courier']) {
+  // Any font id is fine: one that only a later Lumen has must not lock the scenes.
+  for (const fontFamily of ['system', 'arial', 'verdana', 'trebuchet', 'georgia', 'times', 'courier', 'playfair-display', 'font-of-a-later-lumen']) {
     assert.equal(LayerSchema.safeParse({ ...legacy, fontFamily }).success, true);
   }
   for (const patch of [
-    { fontFamily: 'url(https://example.invalid/font.woff2)' }, { fontFamily: 'unregistered-font' },
+    { fontFamily: 'url(https://example.invalid/font.woff2)' }, { fontFamily: 'Playfair Display' }, { fontFamily: '' },
     { italic: 'yes' }, { underline: 1 }, { lineHeight: .79 }, { lineHeight: 2.51 }, { lineHeight: NaN },
     { letterSpacing: -5.01 }, { letterSpacing: 20.01 }, { letterSpacing: Infinity },
-    { verticalAlign: 'baseline' }, { textTransform: 'capitalize' },
+    { verticalAlign: 'baseline' }, { textTransform: 'title' },
     { textStroke: { color: 'red', width: 1 } }, { textStroke: { color: '#000000', width: 10.1 } },
     { textStroke: { color: '#000000', width: -1 } }, { textStroke: { color: '#000000', width: 1, extra: true } },
     { textShadow: { ...style.textShadow, blur: 30.1 } }, { textShadow: { ...style.textShadow, offsetX: -30.1 } },

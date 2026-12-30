@@ -10,6 +10,8 @@ import { StudioBroadcastRecorder } from '@/lib/studio/broadcast-recorder';
 import { ProgramBroadcastCapture } from '@/lib/studio/broadcast-capture';
 import { prepareProgramMedia } from '@/lib/studio/program-readiness';
 import { OutputEncodingPolicy } from '@/lib/studio/output-encoding';
+import { sceneFonts } from '@/lib/studio/scene-fonts';
+import { fontsReady } from '@/lib/fonts';
 import { peerOperations } from '@/lib/studio/peer-operation-diagnostics';
 import { createRendererHeartbeat } from '@/lib/studio/renderer-heartbeat';
 
@@ -98,6 +100,15 @@ async function offerOutput(peerId: string, outputKey: string, outputId: string, 
   catch (error) { if (peers.get(key) === peer) closePeer(key); throw error; }
 }
 
+/** Scenes with a new font wait until it is here, so the audience never sees them in another one first.
+ * Messages after them wait too: they may count on what those scenes changed. */
+let fontTurn: Promise<unknown> | null = null;
+function receiveInOrder(m: StudioSignalMessage) {
+  const fonts = m.state ? fontsReady(sceneFonts(m.state)) : null;
+  if (!fontTurn && !fonts) return receive(m);
+  const turn = fontTurn = Promise.all([fontTurn, fonts]);
+  return turn.then(() => { if (fontTurn === turn) fontTurn = null; return receive(m); });
+}
 async function receive(m: StudioSignalMessage) {
   if (!compositor || !signal) return;
   if (m.state) compositor.update(m.state);
@@ -209,7 +220,7 @@ function startRecording(recording: StudioRecording) {
 onMounted(async () => {
   try {
     const state = await studioRequest<ProductionState>('/engine/bootstrap');
-    await document.fonts.ready;
+    await Promise.all([document.fonts.ready, fontsReady(sceneFonts(state), 3000)]);
     const prepared = await prepareProgramMedia(() => new StudioCompositor(state), { signal: startupController.signal });
     compositor = prepared.program;
     (window as unknown as { __lumenDiagnostics: () => Promise<unknown> }).__lumenDiagnostics = async () => ({
@@ -254,7 +265,7 @@ onMounted(async () => {
       })),
     });
     signal = new StudioSignal();
-    signal.subscribe(m => { void receive(m).catch(e => console.error('Renderer signaling:', e)); });
+    signal.subscribe(m => { void receiveInOrder(m).catch(e => console.error('Renderer signaling:', e)); });
     signal.onDisconnected = () => { broadcast.stop(); outputEncodingPolicy.clear(); for (const id of peers.keys()) closePeer(id); };
     heartbeat.start();
     // On a socket of their own: whatever phones do, /studio/ws keeps the stream and the recording going.

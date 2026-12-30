@@ -72,14 +72,15 @@ try {
   const save = async (id, expected, label) => { await button('Save').click(); await closed(); return until(async () => { const item = await saved(id); return expected(item) && item; }, `${label} is saved`); };
   const kind = name => dialog.getByRole('group', { name: 'Slide type', exact: true }).getByRole('button', { name, exact: true });
 
-  // 1. Two columns, and nothing to scroll for: whatever the kind, every control is in sight and the window stands still.
+  // 1. Up to three columns, and nothing to scroll for: whatever the kind, every control is in sight and the window stands still.
   const measure = () => panel.evaluate(element => {
     const box = el => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); };
     const inside = el => { const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!hit && (el.contains(hit) || hit.contains(el) && hit.closest('label') === el.closest('label')); };
-    const controls = [...element.querySelectorAll('button, input:not([type="file"]), textarea, select')].filter(el => !el.closest('.slide-media-grid'));
+    // A narrow look column shows fewer of the quick backgrounds. All of them are behind “More”.
+    const controls = [...element.querySelectorAll('button, input:not([type="file"]), textarea, select')].filter(el => !el.closest('.slide-media-grid') && !(el.closest('.background-preset-quick') && !el.getClientRects().length));
     return { still: [box(element), box(element.querySelector('.slide-kinds')), box(element.querySelector('.slide-editor-actions')), box(element.querySelector('.dialog-action-primary'))], stage: box(element.querySelector('.slide-stage > div')),
       hidden: controls.filter(el => !el.disabled && !inside(el)).map(el => el.getAttribute('aria-label') || el.textContent.trim() || el.tagName), clipped: controls.filter(el => el.matches('button') && el.scrollWidth > el.clientWidth + 1).map(el => el.textContent.trim()),
-      scrolls: ['.slide-editor-content', '.slide-editor-look', '.slide-editor-body', '.slide-editor-actions'].filter(name => { const el = element.querySelector(name); return el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1; }) };
+      scrolls: ['.slide-editor-content', '.slide-editor-look', '.slide-editor-text', '.slide-editor-body', '.slide-editor-actions'].filter(name => { const el = element.querySelector(name); return el && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1); }) };
   });
   for (const [width, height] of [[1000, 660], [1280, 720], [1512, 982]]) {
     await page.setViewportSize({ width, height }); let still;
@@ -103,12 +104,12 @@ try {
   await page.setViewportSize({ width: 1000, height: 660 }); await open('Saviour of the World!');
   const title = dialog.getByLabel('Prayer point', { exact: true }); assert.ok(await title.evaluate(el => el === document.activeElement), 'Typing can start at once');
   for (const [name, layout] of [['One thought', 'statement'], ['Quote', 'quote'], ['Key points', 'key-points'], ['General', 'general']]) { await button(name).click(); assert.ok(await pressed(name)); await save('prayer', item => item.layout === layout, name); await open('Saviour of the World!'); assert.ok(await pressed(name), `${name} opens selected`); }
-  await button('Extra large').click(); await button('Align left').click(); await dialog.getByLabel('Text weight', { exact: true }).selectOption('700');
+  await dialog.getByLabel('Font size', { exact: true }).fill('72'); await dialog.getByLabel('Font size', { exact: true }).press('Tab'); await button('Align text left').click(); await dialog.getByLabel('Font weight', { exact: true }).selectOption('700');
   await dialog.getByLabel('Place in group', { exact: true }).selectOption('prayers'); const duration = dialog.getByLabel('Duration in seconds', { exact: true }); await duration.fill('45');
   assert.equal(await duration.evaluate(el => getComputedStyle(el).appearance), 'textfield', 'No number arrows in the way of the unit');
   await dialog.getByLabel('Reference', { exact: true }).fill('1 John 4:14');
   const prayer = await save('prayer', item => item.groupId === 'prayers', 'the prayer');
-  assert.deepEqual([prayer.typography, prayer.durationMs, prayer.reference, prayer.body, prayer.background], [{ size: 'xl', align: 'left', weight: 700 }, 45000, '1 John 4:14', original('prayer').body, original('prayer').background]);
+  assert.deepEqual([prayer.typography, prayer.durationMs, prayer.reference, prayer.body, prayer.background], [{ size: 'xl', scale: 1.2, align: 'left', lineUp: true, weight: 700, fontWeight: 700 }, 45000, '1 John 4:14', original('prayer').body, original('prayer').background]);
   await open('An older song'); await dialog.getByRole('button', { name: 'Add stanza', exact: true }).click(); await dialog.getByLabel('Stanza 2 lines', { exact: true }).fill('Second verse'); await dialog.getByRole('button', { name: 'Remove stanza 1', exact: true }).click();
   assert.deepEqual((await save('song', item => item.stanzas?.[0]?.lines === 'Second verse', 'the older song')).stanzas.length, 1);
   await open('Potluck'); await dialog.getByLabel('Subtitle', { exact: true }).fill('At noon'); assert.equal((await save('notice', item => item.subtitle === 'At noon', 'the announcement')).type, 'announcement');
@@ -118,7 +119,8 @@ try {
   const style = () => dialog.locator('.slide-stage [style*="gradient"], .slide-stage img, .slide-stage video').first();
   await open('Welcome home'); await button('Use Emerald theme').click(); await button('Slide backgrounds').click();
   const gallery = page.getByRole('dialog', { name: 'Slide backgrounds', exact: true }); await gallery.getByRole('button', { name: 'Apply Aurora background', exact: true }).click();
-  const beside = async popover => { const [a, b] = await Promise.all([popover.boundingBox(), dialog.locator('.slide-stage').boundingBox()]); assert.ok(a.x + a.width <= b.x && a.x >= 0, 'It opens beside the preview, never on top of it'); };
+  // It finds its place and its width a moment after it appears.
+  const beside = popover => until(async () => { const [a, b] = await Promise.all([popover.boundingBox(), dialog.locator('.slide-stage').boundingBox()]); return a.y >= 0 && a.x > 0 && a.x + a.width <= b.x; }, 'it opens beside the preview, never on top of it', 3000);
   await beside(gallery); await page.keyboard.press('Escape'); await gallery.waitFor({ state: 'hidden' }); assert.match(await button('Slide backgrounds').innerText(), /Aurora/);
   await button('Image or video background').click(); const pictures = page.getByRole('dialog', { name: 'Image or video background', exact: true }); await pictures.waitFor(); await beside(pictures);
   assert.equal(await pictures.locator('.slide-media-grid button').nth(1).getAttribute('aria-label'), 'Use prayer-24.png', 'The newest files come first');

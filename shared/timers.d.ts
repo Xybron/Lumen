@@ -38,7 +38,12 @@ export interface TimerConfig {
   endMessage: string;
   warning: boolean;
   style: 'minimal' | 'flip' | 'digital';
+  /** What a Lumen up to 1.1.31 shows. Ask `timerFont` (lib/timer-render) instead. */
   font: 'modern' | 'editorial' | 'mono';
+  fontFamily?: string;
+  fontWeight?: number;
+  /** The heading and the line under the timer. */
+  headingFont?: string;
   color: string;
   background: string;
   backgroundGradient?: string;

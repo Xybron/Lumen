@@ -1,9 +1,12 @@
 import type { Item } from '../types';
+import { fontVersion } from './fonts';
+import { hasLayout, hasOwnLook, isKeyPoints, slideTexts, type SlideTextRole } from './slide-text';
+import { drawPreparedText, prepareTextLine, setTextFont, transformText, type TextOptions } from './studio/text-style';
 
 /** A slide's numbering belongs to its playlist, not to the saved Item. */
 export interface PresentationRenderContext { prayerLabel?: string }
 export interface PresentationTextBlock {
-  role: 'label' | 'title' | 'body' | 'reference';
+  role: SlideTextRole;
   lines: string[];
   x: number;
   y: number;
@@ -14,9 +17,9 @@ export interface PresentationTextBlock {
   color: string;
   tracking: number;
   align: CanvasTextAlign;
+  /** Font, slant, underline, outline and shadow, as every other text in Lumen is drawn. */
+  style: TextOptions;
 }
-const fontFamily = 'Inter, system-ui, -apple-system, sans-serif';
-const titleSizes = { sm: 36, md: 52, lg: 60, xl: 72, '2xl': 96 };
 /** The design frame a slide is laid out in. Full-screen slides use 1920×1080. */
 export interface PresentationFrame { width: number; height: number }
 export const PRESENTATION_FRAME: Readonly<PresentationFrame> = Object.freeze({ width: 1920, height: 1080 });
@@ -120,12 +123,13 @@ export function drawPresentationGradient(ctx: CanvasRenderingContext2D, css: str
   ctx.fillStyle = gradient; ctx.fillRect(0, 0, width, height); return true;
 }
 
+/** Keeps words readable on any picture until someone sets a shadow of their own. */
+export const softShadow = (role: SlideTextRole) => role === 'label' ? { color: 'rgba(125,211,252,.45)', blur: 18, offsetX: 0, offsetY: 2 }
+  : { color: 'rgba(0,0,0,.65)', blur: role === 'title' ? 24 : 0, offsetX: 0, offsetY: role === 'title' ? 10 : 2 };
+
 export function hasStructuredPresentation(item: Item) {
-  return !item.id.startsWith('cue_') && (['prayer', 'prayer-sub', 'notes'].includes(item.type) || item.type === 'text' && !!item.layout);
-}
-function font(ctx: CanvasRenderingContext2D, size: number, weight: number, tracking: number) {
-  ctx.font = `${weight} ${size}px ${fontFamily}`;
-  if ('letterSpacing' in ctx) ctx.letterSpacing = `${tracking}px`;
+  return !item.id.startsWith('cue_') && (hasLayout(item)
+    || ['text', 'scripture', 'lyrics', 'announcement'].includes(item.type) && hasOwnLook(item.typography));
 }
 function wrap(ctx: CanvasRenderingContext2D, text: string, width: number): string[] {
   const lines: string[] = [];
@@ -149,46 +153,38 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number): strin
 /** Geometry shared by the operator preview and Program, in a 1920×1080 frame
  * or the reflow frame of a non-16:9 layer (see presentationFrame). */
 export function layoutPresentationText(ctx: CanvasRenderingContext2D, item: Item, context: PresentationRenderContext = {}, frame: Readonly<PresentationFrame> = PRESENTATION_FRAME): PresentationTextBlock[] {
-  const key = JSON.stringify([item.type, item.layout, item.title, item.body, item.reference, item.typography, item.color, context.prayerLabel]);
+  const key = JSON.stringify([item.type, item.layout, item.title, item.body, item.reference, item.typography, item.color, context.prayerLabel,
+    fontVersion.value, ...(item.type === 'lyrics' || item.type === 'announcement' ? [item.stanzas, item.subtitle] : [])]);
   const frameKey = `${frame.width}x${frame.height}`;
   let variants = layouts.get(item);
   const cached = variants?.get(frameKey);
   if (cached?.key === key) return cached.blocks;
   const widthScale = frame.width / 1920, textHeight = 840 * frame.height / 1080;
-  const prayer = item.type === 'prayer' || item.type === 'prayer-sub';
-  const layout = item.layout ?? (item.type === 'notes' ? 'key-points' : 'general');
-  const notes = layout === 'key-points', quote = layout === 'quote', statement = layout === 'statement';
-  const align = item.typography?.align ?? (notes ? 'left' : 'center');
-  const baseSize = titleSizes[item.typography?.size ?? 'lg'];
-  const titleSize = quote ? baseSize * .6 : statement ? baseSize * (item.body?.trim() ? .5 : 1.6) : baseSize;
-  const bodySize = notes ? 38 * (item.type === 'notes' ? baseSize / titleSizes.lg : 1) : quote ? baseSize : statement ? baseSize * 1.6 : prayer ? 30 : baseSize;
-  const definitions = [
-    ...(prayer && context.prayerLabel ? [{ role: 'label' as const, text: `PRAYER ${context.prayerLabel}`, size: 30, line: 36, weight: 600, width: 1664, color: '#7dd3fc', tracking: 5.4 }] : []),
-    ...(item.title ? [{ role: 'title' as const, text: item.title, size: titleSize, line: titleSize * 1.2, weight: item.typography?.weight ?? 500, width: 1664, color: item.color ?? '#ffffff', tracking: -titleSize * .025 }] : []),
-    ...(item.body ? [{ role: 'body' as const, text: notes ? item.body.split('\n').filter(line => line.trim()).map(line => `• ${line.trim().replace(/^(?:[-*•]\s+|\d+[.)]\s+)/, '')}`).join('\n') : quote ? `“${item.body}”` : item.body,
-      size: bodySize, line: bodySize * (notes ? 1.58 : prayer && layout === 'general' ? 1.5 : 1.3), weight: quote || !prayer ? 500 : 400,
-      width: notes ? 1500 : prayer && layout === 'general' ? 896 : 1500, color: prayer && layout === 'general' ? 'rgba(255,255,255,.8)' : item.color ?? '#ffffff', tracking: 0 }] : []),
-    ...(item.reference ? [{ role: 'reference' as const, text: item.reference, size: 24, line: 32, weight: 500, width: 1664, color: 'rgba(125,211,252,.9)', tracking: .6 }] : []),
-  ];
+  const { width: share, lineUp, gap = 24 * (item.typography?.scale ?? 1), verticalAlign, textStroke, textShadow } = item.typography ?? {};
+  const texts = slideTexts(item, context.prayerLabel).map(text => ({ ...text, text: transformText(text.text, text) }));
   function measure(scale: number) {
-    return definitions.map(d => {
-      const width = d.width * widthScale;
-      font(ctx, d.size * scale, d.weight, d.tracking * scale);
-      let lines = wrap(ctx, d.text, width);
+    return texts.map(({ role, text, fontFamily, fontWeight: weight, italic, underline, align, ...look }) => {
+      const width = share ? frame.width * share / 100 : look.width * widthScale;
+      // Texts that line up start at the slide's margin instead of moving in with their box. A list stays indented.
+      const margin = share || lineUp && !(role === 'body' && isKeyPoints(item)) ? Math.min(128 * widthScale, (frame.width - width) / 2) : (frame.width - width) / 2;
+      const fontSize = look.fontSize * scale, tracking = look.letterSpacing * scale;
+      const style: TextOptions = { fontFamily, italic, underline, letterSpacing: tracking, textStroke, textShadow: textShadow === null ? undefined : textShadow ?? softShadow(role) };
+      setTextFont(ctx, style, fontSize, weight);
+      let lines = wrap(ctx, text, width);
       // Balance a multi-line prayer title without changing its chosen size.
-      if (d.role === 'title' && lines.length > 1 && !d.text.includes('\n')) {
+      if (role === 'title' && lines.length > 1 && !text.includes('\n')) {
         let low = width / 2, high = width;
         for (let i = 0; i < 10; i++) {
           const middle = (low + high) / 2;
-          if (wrap(ctx, d.text, middle).length <= lines.length) high = middle; else low = middle;
+          if (wrap(ctx, text, middle).length <= lines.length) high = middle; else low = middle;
         }
-        lines = wrap(ctx, d.text, high);
+        lines = wrap(ctx, text, high);
       }
-      return { role: d.role, lines, width, x: align === 'left' ? (frame.width - width) / 2 : align === 'right' ? (frame.width + width) / 2 : frame.width / 2,
-        y: 0, fontSize: d.size * scale, lineHeight: d.line * scale, weight: d.weight, color: d.color, tracking: d.tracking * scale, align } satisfies PresentationTextBlock;
+      return { role, lines, width, x: align === 'left' ? margin : align === 'right' ? frame.width - margin : frame.width / 2,
+        y: 0, fontSize, lineHeight: look.fontSize * look.lineHeight * scale, weight, color: look.color, tracking, align, style } satisfies PresentationTextBlock;
     });
   }
-  const height = (blocks: PresentationTextBlock[], scale: number) => blocks.reduce((sum, block) => sum + block.lines.length * block.lineHeight, 0) + Math.max(0, blocks.length - 1) * 24 * scale;
+  const height = (blocks: PresentationTextBlock[], scale: number) => blocks.reduce((sum, block) => sum + block.lines.length * block.lineHeight, 0) + Math.max(0, blocks.length - 1) * gap * scale;
   let scale = 1, blocks = measure(scale);
   if (height(blocks, scale) > textHeight) {
     let low = .05, high = 1;
@@ -198,13 +194,29 @@ export function layoutPresentationText(ctx: CanvasRenderingContext2D, item: Item
     }
     scale = low; blocks = measure(scale);
   }
-  let y = (frame.height - height(blocks, scale)) / 2;
-  for (const block of blocks) { block.y = y; y += block.lines.length * block.lineHeight + 24 * scale; }
+  const room = textHeight - height(blocks, scale);
+  let y = (frame.height - textHeight) / 2 + (verticalAlign === 'top' ? 0 : verticalAlign === 'bottom' ? room : room / 2);
+  for (const block of blocks) { block.y = y; y += block.lines.length * block.lineHeight + gap * scale; }
   if (!variants) { variants = new Map(); layouts.set(item, variants); }
   // Keep a few frames per slide: Program, a side panel and a morph in flight.
   if (!variants.has(frameKey) && variants.size >= 4) variants.delete(variants.keys().next().value!);
   variants.set(frameKey, { key, blocks });
   return blocks;
+}
+
+let ruler: CanvasRenderingContext2D | undefined;
+const rule = () => ruler ??= document.createElement('canvas').getContext('2d')!;
+/** How much smaller a slide's texts are drawn so that all of them fit. 1: not at all. */
+export function fitOf(item: Item, prayerLabel?: string) {
+  const [text] = slideTexts(item, prayerLabel);
+  return text ? layoutPresentationText(rule(), item, { prayerLabel })[0].fontSize / text.fontSize : 1;
+}
+/** Where each text stands on the slide, in percent of it. */
+export function textAreas(item: Item, prayerLabel?: string) {
+  return layoutPresentationText(rule(), item, { prayerLabel }).map(({ role, lines, x, y, lineHeight, fontSize, weight, align, style }) => {
+    const width = Math.max(...lines.map(line => prepareTextLine(rule(), line, style, fontSize, weight).width));
+    return { role, left: (align === 'left' ? x : align === 'right' ? x - width : x - width / 2) / 19.2, top: y / 10.8, width: width / 19.2, height: lines.length * lineHeight / 10.8 };
+  });
 }
 
 export function clearPresentationTextLayouts() { layouts = new WeakMap(); surfaces.clear(); }
@@ -222,13 +234,9 @@ export function drawPresentationText(ctx: CanvasRenderingContext2D, item: Item, 
     const canvas = document.createElement('canvas'); canvas.width = frame.width; canvas.height = frame.height;
     const target = canvas.getContext('2d')!;
     target.textBaseline = 'middle';
-    for (const block of blocks) {
-      font(target, block.fontSize, block.weight, block.tracking);
-      target.fillStyle = block.color; target.textAlign = block.align;
-      target.shadowColor = block.role === 'label' ? 'rgba(125,211,252,.45)' : 'rgba(0,0,0,.65)';
-      target.shadowBlur = block.role === 'label' ? 18 : block.role === 'title' ? 24 : 0;
-      target.shadowOffsetY = block.role === 'title' ? 10 : 2;
-      block.lines.forEach((line, index) => target.fillText(line, block.x, block.y + block.lineHeight * (index + .5)));
+    for (const { lines, x, y, fontSize, lineHeight, weight, color, align, style } of blocks) {
+      target.fillStyle = color;
+      lines.forEach((line, index) => drawPreparedText(target, prepareTextLine(target, line, style, fontSize, weight), x, y + lineHeight * (index + .5), fontSize, weight, style, align));
     }
     surface = { blocks, canvas };
   }

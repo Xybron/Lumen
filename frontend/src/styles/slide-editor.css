@@ -1,15 +1,19 @@
-/* The slide window. Words or media on the left; on the right the audience's view with its
-   look right below. Everything fits a 1000 × 660 window without scrolling: the long text
-   and the preview give way first, and the buttons stay where they are for every kind. */
-.slide-editor-dialog.workspace-dialog-panel { container: slide-editor / inline-size; width: 1120px; max-width: calc(100vw - 40px); height: 640px; }
+/* The slide window. Words or media on the left, in the middle the audience's view with its
+   look right below, and on the right how the words look. Everything fits a 1000 × 660 window
+   without scrolling: the long text and the preview give way first, and the buttons stay where
+   they are for every kind. */
+.slide-editor-dialog.workspace-dialog-panel { container: slide-editor / inline-size; width: 1240px; max-width: calc(100vw - 40px); height: 680px; }
 @media (max-width: 700px) { .slide-editor-dialog.workspace-dialog-panel { max-width: calc(100vw - 20px); } }
 .slide-editor-dialog.workspace-dialog-panel .dialog-heading { align-items: center; gap: 16px; padding-block: 12px; border-bottom: 1px solid var(--border-hair); }
 .slide-editor-dialog.workspace-dialog-panel [data-slot="dialog-close"] { top: 14px; right: 14px; }
 .slide-kinds { width: min(400px, 100%); margin: 0 0 0 auto; }
-.slide-editor-body { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); transition: grid-template-columns .18s ease; }
+.slide-editor-body { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(280px, 1fr) minmax(0, 2.9fr); transition: grid-template-columns .18s ease; }
 .slide-editor-body.is-media { grid-template-columns: minmax(0, .66fr) minmax(0, 1fr); }
-.slide-editor-content, .slide-editor-look { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; padding: 16px 24px; overflow-y: auto; overscroll-behavior: contain; }
+.slide-editor-design { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+.slide-editor-content, .slide-editor-look, .slide-editor-text { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; padding: 16px 24px; overflow-y: auto; overscroll-behavior: contain; }
 .slide-editor-look { container: slide-look / inline-size; gap: 12px; border-left: 1px solid var(--border-hair); background: #0000002e; }
+.slide-editor-text { container: slide-text / size; width: 256px; padding: 0; border-left: 1px solid var(--border-hair); scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .18) transparent; }
+.slide-editor-text > .slide-text-panel { flex: none; padding: 14px 16px; }
 
 .slide-stage { container-type: size; position: relative; flex: 1 1 calc(100cqi * 9 / 16); min-height: 150px; max-height: calc(100cqi * 9 / 16); }
 .slide-stage > div { position: relative; width: min(100cqw, 100cqh * 16 / 9); margin-inline: auto; }
@@ -67,10 +71,6 @@
 .slide-rows .inspector-segmented { margin: 0; min-width: 0; }
 .slide-rows .inspector-segmented > button { min-height: 26px; padding: 3px 6px; }
 .slide-look-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.slide-type-line > .inspector-segmented:first-child { flex: 1.5 1 0; }
-.slide-type-line > .inspector-segmented > button { padding-inline: 2px; }
-.slide-type-line > .inspector-segmented:nth-child(2) { flex: 1 1 0; }
-.slide-type-line > .inspector-select { flex: 0 1 92px; }
 .slide-background-line > .background-preset-picker { flex: 1 1 auto; }
 .slide-background-line .background-preset-browse { margin-left: auto; }
 .slide-fit-line > * { flex: 1 1 0; }
@@ -90,16 +90,39 @@
 .slide-place :is(.inspector-select, .inspector-unit) { border-color: var(--border-glow); }
 .slide-place .inspector-select { width: 168px; }
 .slide-place .inspector-unit { width: 72px; }
+.slide-share { display: flex; align-items: center; gap: 10px; margin-right: 6px; color: var(--text-primary); font-size: 11px; cursor: pointer; }
 
-@container slide-look (max-width: 460px) { .slide-rows [data-testid="slide-layout-options"] svg { display: none; } }
+@container slide-look (max-width: 460px) {
+  .slide-rows [data-testid="slide-layout-options"] svg, .slide-background-line .background-preset-quick > :nth-child(n + 5) { display: none; }
+  .slide-rows [data-testid="slide-layout-options"] > button { flex: 1 1 auto; padding-inline: 4px; }
+  .slide-fit-line > .inspector-segmented { flex: 0 1 auto; }
+  .slide-fit-line > .inspector-segmented > button { flex: 1 1 auto; padding-inline: 5px; }
+}
+/* In a low window the signs in the fields say enough, and every setting stays in sight. */
+@container slide-text (max-height: 489px) {
+  .slide-editor-text > .slide-text-panel { --text-gap: 6px; padding-block: 10px; }
+  .slide-text-panel :is(.slide-text-setting, .text-setting) > span { display: none; }
+  .slide-text-panel .inspector-toggle-row { min-height: 30px; }
+}
 
-/* One column where two do not fit: the preview, then the words, then the look. */
+/* Two columns where three do not fit: the text settings follow the look and scroll with it. */
+@container slide-editor (max-width: 900px) {
+  .slide-editor-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+  .slide-editor-design { display: flex; flex-direction: column; border-left: 1px solid var(--border-hair); background: #0000002e; overflow-y: auto; overscroll-behavior: contain; }
+  .slide-editor-look { flex: none; border: 0; background: none; overflow: visible; }
+  .slide-editor-text { container: none; width: auto; flex: none; border: 0; overflow: visible; }
+  .slide-editor-text > .slide-text-panel { padding: 0 24px 20px; }
+  .slide-editor-design > .slide-editor-look > .slide-stage { flex: none; height: calc(100cqi * 9 / 16); max-height: 40dvh; }
+}
+/* One column where two do not fit: the preview, then the words, the look and the text settings. */
 @container slide-editor (max-width: 700px) {
   .slide-editor-body, .slide-editor-body.is-media { display: flex; flex-direction: column; gap: 18px; padding: 16px 18px 20px; overflow-y: auto; overscroll-behavior: contain; }
-  .slide-editor-look { display: contents; }
+  .slide-editor-design, .slide-editor-look { display: contents; }
+  .slide-editor-text { order: 3; border-top: 1px solid var(--border-hair); }
+  .slide-editor-text > .slide-text-panel { padding: 14px 0 0; }
   .slide-editor-content { order: 1; flex: none; padding: 0; overflow: visible; }
   .slide-rows { order: 2; }
-  .slide-stage { flex: none; height: min(calc((100cqi - 36px) * 9 / 16), 36dvh); min-height: 0; max-height: none; }
+  .slide-editor-design > .slide-editor-look > .slide-stage { flex: none; height: min(calc((100cqi - 36px) * 9 / 16), 36dvh); min-height: 0; max-height: none; }
   .slide-field.is-long { flex: none; }
   .slide-field.is-long textarea { min-height: 116px; }
   .slide-media { flex: none; }
@@ -114,11 +137,14 @@
   .slide-background-line { flex-wrap: wrap; }
   .slide-editor-actions .slide-place { flex: 1 0 100%; gap: 8px 14px; }
   .slide-place > label:has(select) { flex: 1 1 120px; }
+  .slide-share { flex: 1 0 100%; justify-content: space-between; margin-right: 0; }
   .slide-place .inspector-select { width: 100%; }
 }
 /* With hardly any height, for example beside the dock in a very low window, all of it scrolls. */
 .slide-editor-dialog.workspace-dialog-short .slide-editor-body { flex: 1 0 auto; }
 .slide-editor-dialog.workspace-dialog-short { height: auto; overflow-y: auto; }
-.slide-editor-dialog.workspace-dialog-short :is(.slide-editor-content, .slide-editor-look) { overflow: visible; }
+.slide-editor-dialog.workspace-dialog-short :is(.slide-editor-content, .slide-editor-look, .slide-editor-text) { overflow: visible; }
 .slide-editor-dialog.workspace-dialog-short .slide-media-grid { max-height: 190px; }
+.slide-editor-dialog.workspace-dialog-short .slide-field.is-long { flex: none; }
+.slide-editor-dialog.workspace-dialog-short .slide-field.is-long textarea { min-height: 116px; }
 @media (prefers-reduced-motion: reduce) { .slide-editor-body { transition: none; } }

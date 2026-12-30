@@ -7,6 +7,7 @@ import { animationPresetNameKey, initialProduction, ProductionSchema } from './p
 import type { ProductionState, StudioCommand, StudioOutput, StudioScene, StudioSource } from '../../shared/production.js';
 import { programChannelVisible } from '../../shared/program-channel.js';
 import { channelFullScreenScene, channelLayerArea, channelProgramScene, channelSceneName, fullScreenChannelScene, linkedChannelScene, sceneHasChannel } from '../../shared/channel-scenes.js';
+import { withNewFonts, withoutNewFonts, type KeptFonts } from '../../shared/production-fonts.js';
 import { timerRunId } from '../../shared/timers.js';
 import type { MediaTransitionSnapshot } from './media-usage.js';
 
@@ -28,6 +29,8 @@ export class ProductionStore {
   /** What phones set on Main audio since then: an older document must not undo it. */
   private phoneAudio: { revision: number; sourceId: string; patch: { muted?: boolean; volume?: number } }[] = [];
   private listeners = new Set<(state: ProductionState) => void>();
+  /** What production-fonts.json says now. */
+  private savedFonts = '{}';
   subscribe(listener: (state: ProductionState) => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   /** The change is saved by now, so a listener that fails can't undo it, or keep it from the others. */
   private publish() {
@@ -40,16 +43,37 @@ export class ProductionStore {
     private assertProduction: () => void = () => {}) {}
   async init() {
     await fs.mkdir(this.dir, { recursive: true });
-    try { this.state = ProductionSchema.parse(JSON.parse(await fs.readFile(path.join(this.dir, 'production.json'), 'utf8'))); }
-    catch (e) {
+    try {
+      const plain = JSON.parse(await fs.readFile(path.join(this.dir, 'production.json'), 'utf8')), kept = await this.readFonts();
+      // Fonts are never worth a station that does not start: without a usable list the scenes open in their nearest ones.
+      const complete = ProductionSchema.safeParse(withNewFonts(plain, kept));
+      this.state = complete.success ? complete.data : ProductionSchema.parse(plain);
+    } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
       this.state = initialProduction();
       if (process.env.LUMEN_DISTRIBUTION === '1') {
         this.state.scenes = [{ id: 'scene_main', name: 'Main', background: '#101112', layers: [] }];
         this.state.previewSceneId = 'scene_main';
       }
-      await atomicWriteJson(path.join(this.dir, 'production.json'), this.state);
+      await this.write(this.state);
     }
+  }
+  private async readFonts(): Promise<KeptFonts> {
+    try {
+      const kept = JSON.parse(await fs.readFile(path.join(this.dir, 'production-fonts.json'), 'utf8')) as KeptFonts;
+      this.savedFonts = JSON.stringify(kept);
+      return kept && typeof kept === 'object' ? kept : {};
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') this.savedFonts = '';
+      return {};
+    }
+  }
+  /** The scenes as every Lumen can read them. Fonts from the library go beside them, and there first:
+   * a choice that no scene has yet does nothing, a scene without its choice would show another font. */
+  private async write(state: ProductionState) {
+    const { plain, kept } = withoutNewFonts(state), fonts = JSON.stringify(kept);
+    if (fonts !== this.savedFonts) { await atomicWriteJson(path.join(this.dir, 'production-fonts.json'), kept); this.savedFonts = fonts; }
+    await atomicWriteJson(path.join(this.dir, 'production.json'), plain);
   }
   get(): ProductionState { return structuredClone(this.state); }
   /** Outgoing fade frames remain in the compositor briefly after a Take. */
@@ -63,9 +87,10 @@ export class ProductionStore {
     this.mediaTransitions = this.mediaTransitions.filter(snapshot => snapshot.revision === undefined || snapshot.revision > revision);
   }
   /** The transfer coordinator publishes only after all other stores commit. */
-  withTransferLock<T>(operation: (session: { state: ProductionState; file: string; replaceSync(state: ProductionState): void; publish(): void }) => Promise<T>): Promise<T> {
-    const run = this.chain.then(() => operation({ state: this.get(), file: path.join(this.dir, 'production.json'),
-      replaceSync: state => { this.state = structuredClone(state); this.phonesSince = null; this.phoneAudio = []; }, publish: () => this.publish() }));
+  withTransferLock<T>(operation: (session: { state: ProductionState; file: string; fontsFile: string; replaceSync(state: ProductionState): void; publish(): void }) => Promise<T>): Promise<T> {
+    const run = this.chain.then(() => operation({ state: this.get(), file: path.join(this.dir, 'production.json'), fontsFile: path.join(this.dir, 'production-fonts.json'),
+      // The transfer has written both files itself.
+      replaceSync: state => { this.state = structuredClone(state); this.savedFonts = ''; this.phonesSince = null; this.phoneAudio = []; }, publish: () => this.publish() }));
     this.chain = run.catch(() => {});
     return run;
   }
@@ -83,12 +108,12 @@ export class ProductionStore {
       next.updatedAt = new Date().toISOString();
       const parsed = ProductionSchema.safeParse(next);
       if (!parsed.success) throw new ProductionError(422, parsed.error.issues[0].message);
-      await atomicWriteJson(path.join(this.dir, 'production.json'), parsed.data);
+      await this.write(parsed.data);
       try { commit?.(); }
       catch (error) {
         // The cue store is revisioned independently. If its final synchronous
         // check rejects, restore the unpublished production document as well.
-        await atomicWriteJson(path.join(this.dir, 'production.json'), this.state);
+        await this.write(this.state);
         throw error;
       }
       if ((this.state.program || this.state.channelInsert) && parsed.data.programTransition

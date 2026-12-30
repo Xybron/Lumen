@@ -11,6 +11,23 @@ export const NotesDraftSchema = z.object({ title:z.string().max(500), body:z.str
   grouping:z.enum(['single','pointers']).optional(), background:BackgroundSchema.strict().optional(), typography:TypographySchema.strict().optional(),
 }).strict();
 
+/** A draft as every Lumen can save it again, and the full text settings beside it. One before the font
+ * library knows three of them, and refuses a draft that has more. */
+export function draftColumns(value:NotesDraft):[draft:string,look:string|null] {
+  const {typography,...draft}=NotesDraftSchema.parse(value);
+  if(!typography)return [JSON.stringify(draft),null];
+  const plain=plainLook(typography),all=JSON.stringify(typography);
+  return [JSON.stringify({...draft,typography:plain}),all===JSON.stringify(plain)?null:all];
+}
+const plainLook=({size,align,weight}:NonNullable<NotesDraft['typography']>)=>({...(size&&{size}),...(align&&{align}),...(weight&&{weight})});
+/** The full settings, unless an older Lumen has changed the ones it knows. */
+export function readDraft(row:{draft:string;look?:string|null}):NotesDraft {
+  const draft=JSON.parse(row.draft) as NotesDraft;
+  if(!row.look)return draft;
+  const look=JSON.parse(row.look) as NonNullable<NotesDraft['typography']>;
+  return JSON.stringify(plainLook(look))===JSON.stringify(plainLook(draft.typography??{}))?{...draft,typography:look}:draft;
+}
+
 // Rolling recognition windows overlap. Only remove a matching boundary, never
 // an earlier occurrence elsewhere in the document or a single repeated word.
 export function novelNotesText(previous:string, current:string):string {
@@ -41,6 +58,7 @@ export class NotesStore {
       INSERT OR IGNORE INTO notes_creative_sets(channelId,itemId,id,revision,payload)
       SELECT channelId,itemId,'original',revision,payload FROM notes_recaps;`);
     if(!(this.db.pragma('table_info(notes_documents)') as Array<{name:string}>).some(column=>column.name==='clearedThrough'))this.db.exec('ALTER TABLE notes_documents ADD COLUMN clearedThrough INTEGER NOT NULL DEFAULT 0');
+    if(!(this.db.pragma('table_info(notes_documents)') as Array<{name:string}>).some(column=>column.name==='look'))this.db.exec('ALTER TABLE notes_documents ADD COLUMN look TEXT');
     this.db.exec('CREATE TABLE IF NOT EXISTS notes_deletions (channelId TEXT NOT NULL,itemId TEXT NOT NULL,deletedAt TEXT NOT NULL,PRIMARY KEY(channelId,itemId))');
   }
   deleteNotes(channelId:string,itemIds:string[],deletedAt:string) {
@@ -63,7 +81,7 @@ export class NotesStore {
   }
   private ensure(channelId:string,itemId:string,initial:Partial<NotesDraft>={}) {
     if(this.db.prepare('SELECT 1 FROM notes_deletions WHERE channelId=? AND itemId=?').get(channelId,itemId))throw new ProductionError(410,'This note was deleted. Refresh Notes.');
-    this.db.prepare('INSERT OR IGNORE INTO notes_documents(channelId,itemId,updatedAt,draft) VALUES(?,?,?,?)').run(channelId,itemId,new Date().toISOString(),JSON.stringify(NotesDraftSchema.parse({title:'',body:'',reference:'',layout:'key-points',...initial})));
+    this.db.prepare('INSERT OR IGNORE INTO notes_documents(channelId,itemId,updatedAt,draft,look) VALUES(?,?,?,?,?)').run(channelId,itemId,new Date().toISOString(),...draftColumns({title:'',body:'',reference:'',layout:'key-points',...initial}));
   }
   segmentsSince(channelId:string,itemId:string,after=0):NotesSegment[] {
     const segments=this.db.prepare('SELECT id,sessionId,sequence,text,receivedAt,uncertain FROM notes_segments WHERE channelId=? AND itemId=? AND id>? ORDER BY id').all(channelId,itemId,Math.max(after,this.clearedThrough(channelId,itemId))) as Array<Omit<NotesSegment,'uncertain'>&{uncertain:number}>;
@@ -74,12 +92,12 @@ export class NotesStore {
     return this.document(channelId,itemId,true);
   }
   private document(channelId:string,itemId:string,includeTranscript:boolean):NotesDocument {
-    const row=this.db.prepare('SELECT * FROM notes_documents WHERE channelId=? AND itemId=?').get(channelId,itemId) as {revision:number;updatedAt:string;draft:string};
-    return {channelId,itemId,clearedThrough:this.clearedThrough(channelId,itemId),revision:row.revision,updatedAt:row.updatedAt,draft:JSON.parse(row.draft),segments:includeTranscript?this.segmentsSince(channelId,itemId):[]};
+    const row=this.db.prepare('SELECT * FROM notes_documents WHERE channelId=? AND itemId=?').get(channelId,itemId) as {revision:number;updatedAt:string;draft:string;look:string|null};
+    return {channelId,itemId,clearedThrough:this.clearedThrough(channelId,itemId),revision:row.revision,updatedAt:row.updatedAt,draft:readDraft(row),segments:includeTranscript?this.segmentsSince(channelId,itemId):[]};
   }
   saveDraft(channelId:string,itemId:string,revision:number,draft:NotesDraft,includeTranscript=true) {
-    const next=NotesDraftSchema.parse(draft);this.ensure(channelId,itemId);
-    const result=this.db.prepare('UPDATE notes_documents SET draft=?,revision=revision+1,updatedAt=? WHERE channelId=? AND itemId=? AND revision=?').run(JSON.stringify(next),new Date().toISOString(),channelId,itemId,revision);
+    const columns=draftColumns(draft);this.ensure(channelId,itemId);
+    const result=this.db.prepare('UPDATE notes_documents SET draft=?,look=?,revision=revision+1,updatedAt=? WHERE channelId=? AND itemId=? AND revision=?').run(...columns,new Date().toISOString(),channelId,itemId,revision);
     if(!result.changes)throw new ProductionError(409,'These private notes changed in another window. Reload them before saving.');
     // Autosave reads only the document row. Long sermon transcripts are fetched
     // independently by the incremental link endpoint, not on every keystroke.

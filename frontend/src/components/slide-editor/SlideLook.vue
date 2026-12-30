@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useElementBounding } from '@vueuse/core';
-import { AlignCenter, AlignLeft, AlignRight, Crop, Image, List, Maximize, MoveHorizontal, PanelTop, Quote, SunDim, Type } from 'lucide-vue-next';
+import { Crop, Image, List, Maximize, MoveHorizontal, PanelTop, Quote, SunDim, Type } from 'lucide-vue-next';
 import BackgroundPresetPicker from '@/components/appearance/BackgroundPresetPicker.vue';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { hasWords, isMediaSlide, isPicture } from '@/lib/slide-kinds';
@@ -18,8 +18,6 @@ const LAYOUTS = [
   { value: 'quote', label: 'Quote', hint: 'Words worth reflecting on', icon: Quote },
   { value: 'key-points', label: 'Key points', hint: 'One point per line', icon: List },
 ] as const;
-const SIZES = [['sm', 'S', 'Small'], ['md', 'M', 'Medium'], ['lg', 'L', 'Large'], ['xl', 'XL', 'Extra large'], ['2xl', '2XL', 'Largest']] as const;
-const ALIGNMENTS = [{ value: 'left', label: 'Align left', icon: AlignLeft }, { value: 'center', label: 'Align center', icon: AlignCenter }, { value: 'right', label: 'Align right', icon: AlignRight }] as const;
 const FITS = [
   { value: 'cover', label: 'Cover', hint: 'Fills the screen and crops what does not fit', icon: Crop },
   { value: 'contain', label: 'Contain', hint: 'Shows all of it, with bars where needed', icon: Maximize },
@@ -30,8 +28,7 @@ const picture = computed(() => isPicture(props.item.background) ? props.item.bac
 const darken = computed(() => picture.value?.overlayOpacity ?? 0.35), pictureOpen = ref(false);
 // Pictures and styles open over the words, so the preview shows each one as it is tried.
 // In one column there is no room beside it, and they open from their button.
-const rows = ref<HTMLElement | null>(null), { left } = useElementBounding(rows), beside = computed(() => left.value > 360 ? rows.value : null);
-const type = (patch: NonNullable<Item['typography']>) => emit('change', { typography: { ...props.item.typography, ...patch } });
+const rows = ref<HTMLElement | null>(null), { left } = useElementBounding(rows), beside = computed(() => left.value > 300 ? rows.value : null);
 const number = (event: Event) => Number((event.target as HTMLInputElement).value);
 </script>
 
@@ -40,13 +37,6 @@ const number = (event: Event) => Number((event.target as HTMLInputElement).value
     <template v-if="words">
       <div class="inspector-prop"><span>Layout</span>
         <div class="inspector-segmented" data-testid="slide-layout-options" role="group" aria-label="Slide layout"><button v-for="layout in LAYOUTS" :key="layout.value" type="button" :aria-pressed="(item.layout ?? 'general') === layout.value" :title="layout.hint" @click="emit('change', { layout: layout.value })"><component :is="layout.icon" :size="14" />{{ layout.label }}</button></div>
-      </div>
-      <div class="inspector-prop"><span>Text</span>
-        <div class="slide-look-line slide-type-line">
-          <div class="inspector-segmented" role="group" aria-label="Text size"><button v-for="[size, short, label] in SIZES" :key="size" type="button" :aria-label="label" :title="label" :aria-pressed="(item.typography?.size ?? 'lg') === size" @click="type({ size })">{{ short }}</button></div>
-          <div class="inspector-segmented" role="group" aria-label="Text alignment"><button v-for="align in ALIGNMENTS" :key="align.value" type="button" :aria-label="align.label" :title="align.label" :aria-pressed="(item.typography?.align ?? 'center') === align.value" @click="type({ align: align.value })"><component :is="align.icon" :size="15" /></button></div>
-          <select class="inspector-select" aria-label="Text weight" title="Text weight" :value="item.typography?.weight ?? 500" @change="type({ weight: number($event) })"><option :value="400">Regular</option><option :value="500">Medium</option><option :value="600">Semibold</option><option :value="700">Bold</option></select>
-        </div>
       </div>
       <div class="inspector-prop"><span>Background</span>
         <div class="slide-look-line slide-background-line">

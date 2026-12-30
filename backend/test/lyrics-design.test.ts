@@ -77,7 +77,7 @@ test('layout caching invalidates for cue changes, stanza edits, geometry and ind
 
 test('all presets validate and malformed element or layout values are rejected', () => {
   for (const preset of LYRICS_PRESETS) assert.equal(LayerSchema.safeParse(layer(lyricsPreset(preset.id))).success, true);
-  for (const lyrics of [{ metadataWidth: 99 }, { body: { fontSize: 0 } }, { title: { color: 'red' } }, { section: { fontFamily: 'unknown' } }, { credits: { visible: 'yes' } }, { reference: {} }]) {
+  for (const lyrics of [{ metadataWidth: 99 }, { body: { fontSize: 0 } }, { title: { color: 'red' } }, { section: { fontFamily: 'Not a font' } }, { credits: { visible: 'yes' } }, { reference: {} }]) {
     assert.equal(LayerSchema.safeParse({ ...layer(), lyrics }).success, false);
   }
 });

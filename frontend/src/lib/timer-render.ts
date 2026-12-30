@@ -1,8 +1,22 @@
+import { basicFont } from '../../../shared/fonts.js';
 import { timerParts, timerValue, timerWaiting } from '../../../shared/timers.js';
 import type { TimerConfig, TimerRuntime } from '../../../shared/timers';
 import { drawBackground } from './background-art';
+import { drawnWeight, fontNames, type FontUse } from './fonts';
 
-const fonts = { modern: 'Inter, Arial, sans-serif', editorial: 'Georgia, serif', mono: '"Courier New", monospace' };
+/** Timers from before the font library have one of three fonts, and digital ones always the last. */
+const FIRST_FONTS = { modern: 'inter', editorial: 'georgia', mono: 'courier' };
+/** The font of the time itself. */
+export const timerFont = (config: TimerConfig) => config.fontFamily ?? FIRST_FONTS[config.style === 'digital' ? 'mono' : config.font];
+/** The way back: a chosen font, with the nearest of the three for an older Lumen. */
+export function withTimerFont(config: TimerConfig, fontFamily: string): TimerConfig {
+  const basic = basicFont(fontFamily);
+  return { ...config, fontFamily, font: basic === 'courier' ? 'mono' : basic === 'georgia' || basic === 'times' ? 'editorial' : 'modern' };
+}
+/** Everything that has to be loaded before this timer can be shown. */
+export function timerFonts(config: TimerConfig): FontUse[] {
+  return [{ id: timerFont(config), weight: config.fontWeight ?? 400 }, { id: config.headingFont ?? 'inter', weight: 400 }];
+}
 export const timerMotionPreference = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
   ? window.matchMedia('(prefers-reduced-motion: reduce)') : undefined;
 const flipDuration = 520;
@@ -23,7 +37,7 @@ function flipFrame(ctx: CanvasRenderingContext2D, config: TimerConfig, runtime: 
   if (!states) { states = new Map(); flipStates.set(ctx, states); }
   const id = runtime.channelId;
   const prior = states.get(id);
-  const key = [config.style, config.mode, config.font, config.timeZone, config.targetAt, runtime.generation].join('|');
+  const key = [config.style, config.mode, timerFont(config), config.fontWeight, config.timeZone, config.targetAt, runtime.generation].join('|');
   const completing = prior?.runtime.running && runtime.finished && !prior.runtime.finished;
   const continuous = motion && config.style === 'flip' && prior && prior.key === key && now >= prior.now && now - prior.now < 1500
     && prior.runtime.anchorMs === runtime.anchorMs && (completing || prior.runtime.running === runtime.running && prior.runtime.valueMs === runtime.valueMs);
@@ -99,22 +113,22 @@ export function drawTimer(ctx: CanvasRenderingContext2D, config: TimerConfig, ru
   const value = timerValue(config, runtime, now), parts = timerParts(config, runtime, now);
   const flip = flipFrame(ctx, config, runtime, now, parts, motion);
   const ink = color ?? (value < 0 && config.mode === 'countdown' ? '#efa69b' : config.warning && config.mode === 'countdown' && value > 0 && value <= 60000 ? '#dfbd7e' : config.color);
-  const font = config.style === 'digital' ? fonts.mono : fonts[config.font];
+  const font = fontNames(timerFont(config)), weight = drawnWeight(timerFont(config), config.fontWeight ?? 400);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = ink;
   if (waiting && config.schedule?.waiting === 'message') {
-    const size = Math.min(width * .06, height * .25); ctx.font = `400 ${size}px ${font}`;
+    const size = Math.min(width * .06, height * .25); ctx.font = `${weight} ${size}px ${font}`;
     wrapped(ctx, config.schedule.waitingMessage, width / 2, height / 2 - size * .45, width * .86, size, 3); ctx.restore(); return;
   }
   const ended = runtime.finished || ['countdown', 'date'].includes(config.mode) && value <= 0 && (runtime.running || config.mode === 'date');
   if (ended && config.atZero === 'message') {
-    const size = Math.min(width * .06, height * .25); ctx.font = `400 ${size}px ${font}`;
+    const size = Math.min(width * .06, height * .25); ctx.font = `${weight} ${size}px ${font}`;
     wrapped(ctx, config.endMessage, width / 2, height / 2 - size * .45, width * .86, size, 3); ctx.restore(); return;
   }
   const maxHeight = height * (only ? config.mode === 'date' ? .54 : config.style === 'flip' ? .70 : .76 : .34), maxWidth = width * .86;
   const gap = width * (config.style === 'flip' ? .025 : .018);
   let size = Math.min(maxHeight, width * (parts.length === 4 ? .105 : parts.length === 3 ? .135 : .18));
   if (only) size = Math.min(maxHeight, width * (parts.length === 4 ? .13 : parts.length === 3 ? .17 : .23));
-  const measure = () => { ctx.font = `400 ${size}px ${font}`; return parts.map(part => config.style === 'flip'
+  const measure = () => { ctx.font = `${weight} ${size}px ${font}`; return parts.map(part => config.style === 'flip'
     ? Math.max(ctx.measureText(part.value).width, ctx.measureText('8'.repeat(part.value.length)).width)
     : ctx.measureText(part.value).width); };
   let widths = measure();
@@ -128,7 +142,7 @@ export function drawTimer(ctx: CanvasRenderingContext2D, config: TimerConfig, ru
     } else { ctx.fillStyle = ink; ctx.fillText(parts[i].value, center, cy + size * .035); }
     if (config.mode === 'date') {
       ctx.font = `400 ${Math.max(8, size * .13)}px Inter, Arial, sans-serif`; ctx.globalAlpha = .65;
-      ctx.fillStyle = ink; ctx.fillText(parts[i].label.toUpperCase(), center, cy + size * .94); ctx.globalAlpha = 1; ctx.font = `400 ${size}px ${font}`;
+      ctx.fillStyle = ink; ctx.fillText(parts[i].label.toUpperCase(), center, cy + size * .94); ctx.globalAlpha = 1; ctx.font = `${weight} ${size}px ${font}`;
     }
     x += tileWidth;
     if (i < parts.length - 1) {
@@ -138,9 +152,10 @@ export function drawTimer(ctx: CanvasRenderingContext2D, config: TimerConfig, ru
   }
   if (!only && config.showHeadings) {
     const titleSize = Math.min(width * .021, height * .06), subSize = Math.min(width * .018, height * .05);
-    ctx.fillStyle = config.color; ctx.globalAlpha = .7; ctx.font = `400 ${titleSize}px Inter, Arial, sans-serif`;
+    const heading = config.headingFont ?? 'inter', style = drawnWeight(heading, 400), names = fontNames(heading);
+    ctx.fillStyle = config.color; ctx.globalAlpha = .7; ctx.font = `${style} ${titleSize}px ${names}`;
     wrapped(ctx, config.heading.toUpperCase(), width / 2, height * .22, width * .88, titleSize);
-    ctx.globalAlpha = .55; ctx.font = `400 ${subSize}px Inter, Arial, sans-serif`;
+    ctx.globalAlpha = .55; ctx.font = `${style} ${subSize}px ${names}`;
     wrapped(ctx, config.subheading, width / 2, height * .79, width * .88, subSize);
   }
   ctx.restore();

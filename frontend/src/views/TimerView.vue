@@ -11,10 +11,12 @@ import { useIdentityStore } from '@/stores/identity';
 import { usePresenceStore } from '@/stores/presence';
 import { useStudioStore } from '@/stores/studio';
 import { useTimers } from '@/lib/timer-client';
+import { timerFont, withTimerFont } from '@/lib/timer-render';
 import { defaultTimerConfig, defaultTimerSchedule, timerAfter, timerText, timerScheduledStart, withTimerAfter } from '../../../shared/timers.js';
 import type { TimerCommand, TimerConfig } from '../../../shared/timers';
 import type { Background, Channel } from '@/types';
 import BackgroundPresetPicker from '@/components/appearance/BackgroundPresetPicker.vue';
+import FontPicker from '@/components/text/FontPicker.vue';
 import TimerFace from '@/components/timer/TimerFace.vue';
 import TimerTypePicker from '@/components/timer/TimerTypePicker.vue';
 import TimerScheduleEditor from '@/components/timer/TimerScheduleEditor.vue';
@@ -24,6 +26,7 @@ import TimerEndCue from '@/components/timer/TimerEndCue.vue';
 import ChannelProgramButton from '@/components/channel/ChannelProgramButton.vue';
 import { shortId } from '@/lib/ids';
 import { openProjection } from '@/lib/tauri';
+import { closestWeight, fontById, WEIGHT_NAMES } from '../../../shared/fonts.js';
 import { useConfirmation } from '@/composables/useConfirmation';
 import { navigateWorkspace } from '@/composables/useWorkspaceDock';
 import '@/styles/timers.css';
@@ -91,6 +94,12 @@ async function changeMode() {
   if (draft.value.mode === 'elapsed') schedule.value = { ...schedule.value, anchor: 'start' };
   await save();
 }
+/** A font that is only being looked at shows in the picture and is not saved. */
+const tried = ref<Partial<TimerConfig>>({}), pictured = computed(() => ({ ...draft.value, ...tried.value }));
+const font = computed(() => timerFont(draft.value)), weights = computed(() => fontById(font.value)?.weights ?? [400]);
+function pickFont(id: string) { draft.value = withTimerFont(draft.value, id); void save(); }
+function pickWeight(event: Event) { draft.value.fontWeight = Number((event.target as HTMLSelectElement).value); void save(); }
+function pickHeadingFont(id: string) { draft.value.headingFont = id; void save(); }
 function pickBackground(value: Background) {
   draft.value.background = value.color ?? '#101113';
   if (value.kind === 'gradient') draft.value.backgroundGradient = value.gradient;
@@ -150,7 +159,7 @@ async function navigateTab(event: KeyboardEvent) { if (!['ArrowLeft', 'ArrowRigh
         </header>
 
         <div v-if="timers.error.value" class="timer-error" role="status">{{ timers.error.value }}<button type="button" class="timer-text-button" @click="timers.refresh">Retry</button></div>
-        <div ref="picture" class="timer-preview"><TimerFace :channel-id="channel.id" :config="draft" /></div>
+        <div ref="picture" class="timer-preview"><TimerFace :channel-id="channel.id" :config="pictured" /></div>
 
         <div class="timer-transport">
           <div class="timer-start-group">
@@ -320,12 +329,13 @@ async function navigateTab(event: KeyboardEvent) { if (!['ArrowLeft', 'ArrowRigh
                   </div>
                 </div>
                 <div class="timer-card-row">
-                  <label class="timer-field timer-field-row"><span>Typeface</span>
-                    <select v-model="draft.font" @change="save">
-                      <option value="modern">Modern</option>
-                      <option value="editorial">Editorial</option>
-                      <option value="mono">Monospace</option>
-                    </select>
+                  <div class="timer-field timer-field-row"><span>Font</span>
+                    <FontPicker label="Timer font" :value="font" :disabled="!canEdit" @change="pickFont" @preview="tried = $event ? { fontFamily: $event } : {}" />
+                  </div>
+                </div>
+                <div class="timer-card-row">
+                  <label class="timer-field timer-field-row"><span>Weight</span>
+                    <select aria-label="Timer font weight" :value="closestWeight(font, draft.fontWeight ?? 400)" :disabled="weights.length < 2" @change="pickWeight"><option v-for="step in weights" :key="step" :value="step">{{ WEIGHT_NAMES[step] }}</option></select>
                   </label>
                 </div>
                 <div class="timer-card-row">
@@ -359,6 +369,11 @@ async function navigateTab(event: KeyboardEvent) { if (!['ArrowLeft', 'ArrowRigh
                   <label class="timer-field">Subheading
                     <input v-model="draft.subheading" maxlength="160" @change="save" />
                   </label>
+                </div>
+                <div class="timer-card-row" :class="{ 'is-dimmed': !draft.showHeadings }">
+                  <div class="timer-field timer-field-row"><span>Font</span>
+                    <FontPicker label="Heading font" :value="draft.headingFont ?? 'inter'" :disabled="!canEdit" @change="pickHeadingFont" @preview="tried = $event ? { headingFont: $event } : {}" />
+                  </div>
                 </div>
                 <div class="timer-card-row timer-card-row-stack">
                   <span class="timer-field-label">Background</span>

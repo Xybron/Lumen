@@ -551,9 +551,15 @@
 }
 
 .timer-field-row > select,
-.timer-field-row > input {
+.timer-field-row > input,
+.timer-workspace .timer-field-row > .font-trigger {
   width: 56%;
   flex: 0 0 56%;
+}
+.timer-workspace .timer-field-row > .font-trigger {
+  border-color: var(--border-hair);
+  border-radius: 7px;
+  background: var(--surface-1);
 }
 
 .timer-field small {

@@ -2,6 +2,7 @@
 import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue';
 import { onBackgroundReady } from '@/lib/background-art';
 import { POSTER_SCALE } from '@/lib/studio/poster-scale';
+import { fontVersion } from '@/lib/fonts';
 import { timerNow, useTimers } from '@/lib/timer-client';
 import { drawTimer, timerMotionPreference } from '@/lib/timer-render';
 import { timerText, timerWaiting } from '../../../../shared/timers.js';
@@ -36,7 +37,7 @@ function paint() {
   if (next === 0) frame = requestAnimationFrame(paint);
   else if (next !== undefined) wake = setTimeout(paint, next);
 }
-watch([label, config, timer, () => props.only, () => props.color, () => posterScale?.value], paint, { deep: true, flush: 'post' });
+watch([label, config, timer, fontVersion, () => props.only, () => props.color, () => posterScale?.value], paint, { deep: true, flush: 'post' });
 onMounted(() => {
   mounted = true; observer = new ResizeObserver(paint); if (canvas.value) observer.observe(canvas.value);
   document.addEventListener('visibilitychange', paint); timerMotionPreference?.addEventListener('change', paint);
