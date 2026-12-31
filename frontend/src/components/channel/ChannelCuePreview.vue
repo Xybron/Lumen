@@ -25,7 +25,7 @@ watch(() => [props.cue?.reference, props.cue?.title, props.cue?.text], () => {
       <p class="cue-box-heading" :title="song ? `${heading} · ${song}` : heading"><b>{{ heading }}</b><span v-if="song">{{ song }}</span></p>
       <div ref="text" class="cue-box-text" @scroll.passive="measure">
         <p>{{ cue.text }}</p>
-        <small v-if="cue.attribution">{{ cue.attribution }}</small>
+        <small v-if="lyrics && cue.attribution">{{ cue.attribution }}</small>
       </div>
     </template>
     <slot v-else />

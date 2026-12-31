@@ -20,7 +20,7 @@ const elements = computed(() => props.kind === 'lyrics' ? [
   { key: 'body', label: 'Lyric lines', icon: Type }, { key: 'title', label: 'Song title', icon: Music2 },
   { key: 'section', label: 'Section label', icon: Hash }, { key: 'credits', label: 'Credits', icon: Copyright },
 ] as const : [
-  { key: 'body', label: 'Verse body', icon: Type }, { key: 'reference', label: 'Reference', icon: Hash }, { key: 'version', label: 'Bible version', icon: BookOpen },
+  { key: 'body', label: 'Verse body', icon: Type }, { key: 'reference', label: 'Reference', icon: Hash }, { key: 'version', label: 'Bible version', icon: BookOpen }, { key: 'attribution', label: 'Copyright line', icon: Copyright },
 ] as const);
 function elementStyle(layer: SceneLayer, key: Element) { return props.kind === 'lyrics' ? lyricsStyle(layer, key as LyricsElement) : scriptureStyle(layer, key as ScriptureElement); }
 const style = computed(() => elementStyle(props.layer, selected.value));

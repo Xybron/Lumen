@@ -1,5 +1,6 @@
 import { REMOTE_LIMITS } from '../../../shared/remote-control.js';
 import type { RemoteAnswers, RemoteArea, RemoteCue, RemoteQuestion } from '../../../shared/remote-control.js';
+import { partName } from '../../../shared/song-parts.js';
 import type { CueSelection, Verse } from '../../../shared/worship.js';
 import { ProductionError } from '../production-store.js';
 import { BOOK_NAMES } from '../scripture-reference.js';
@@ -108,7 +109,7 @@ export function createAnswers(library: WorshipLibrary, deck: (channel: string) =
       case 'pinned': return library.scripturePins().map(({ reference, text, selection }) => ({ title: reference, text, selection }));
       case 'song': {
         const { id, title, sections } = library.song(question.song);
-        return { id, title, sections: sections.map(({ id, label, text }, at) => ({ id, label: label || `Section ${at + 1}`, text })) };
+        return { id, title, sections: sections.map(({ id, label, text }, at) => ({ id, label: partName(label) || `Section ${at + 1}`, text })) };
       }
       case 'groups': return found.groups.map(({ id, title, count }) => ({ id, title, count }));
       case 'slides': {

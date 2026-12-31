@@ -60,7 +60,7 @@ test('manual typo suggestions cannot broaden Lyrics listening or automatically p
   }finally{db.close();}
 });
 
-test('existing labels stay visible after migration while songs can hide or omit their section names', t => {
+test('songs from before the name setting survive the migration, and every part keeps its name for the operator', t => {
   const directory = testTempDirSync('lumen-lyrics-labels-');
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const file = path.join(directory, 'worship.db'), old = new Database(file);
@@ -81,14 +81,16 @@ test('existing labels stay visible after migration while songs can hide or omit 
     assert.equal(hidden.sections[1].label, '');
     assert.equal(db.songs('new day')[0].showSectionLabels, false);
     assert.deepEqual(db.searchSongs('unnamed final')[0].song, hidden);
-    assert.equal(db.cue(selection).reference, '');
+    assert.equal(db.cue(selection).reference, 'Chorus', 'The operator always sees which part it is. Screens show it once a scene asks for it');
     assert.equal(db.cue(selection).attribution, 'Choir · Test credit');
     assert.deepEqual(db.workspace('lyrics'), before);
     const { showSectionLabels: _, ...legacyEdit } = hidden;
     const updated = db.saveSong({ ...legacyEdit, title: 'New Title' });
-    assert.equal(updated.showSectionLabels, false, 'Older clients editing a title preserve visibility');
-    db.saveSong({ ...updated, showSectionLabels: true });
-    assert.equal(db.cue(selection).reference, 'Chorus');
+    assert.equal(updated.showSectionLabels, false, 'An edit that does not mention it keeps what older versions go by');
     assert.equal(db.cue({ ...selection, sectionId: 'end' }).reference, '');
+    for (const [label, name] of [['Section 1', ''], ['Chorus (continued 1)', ''], ['Chorus 2:', 'Chorus 2']]) {
+      db.saveSong({ ...db.song('legacy'), sections: [{ id: 'chorus', label, text: 'A new day is here' }] });
+      assert.equal(db.cue(selection).reference, name, 'A name that only counts is no name');
+    }
   } finally { db.close(); }
 });

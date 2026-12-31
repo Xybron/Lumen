@@ -290,6 +290,9 @@ try {
   await inspector.getByRole('button', { name: 'Style song title', exact: true }).click();
   await pickFont(page, fontField(), 'Georgia'); await edit('Size', 32);
   await inspector.getByRole('button', { name: 'Align song title right', exact: true }).click();
+  assert.equal(await page.locator('.preview-panel [data-lyrics-element="section"]').count(), 0, 'The name of a part waits for its switch');
+  await inspector.getByRole('button', { name: 'Show section label', exact: true }).click();
+  await until(() => page.locator('.preview-panel [data-lyrics-element="section"]').count().then(n => n === 1), 'section label appears');
   await inspector.getByRole('button', { name: 'Hide section label', exact: true }).click();
   await inspector.getByRole('button', { name: 'Style credits', exact: true }).click();
   await pickFont(page, fontField(), 'Times New Roman'); await edit('Size', 20);

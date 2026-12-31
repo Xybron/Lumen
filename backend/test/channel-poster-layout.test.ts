@@ -17,8 +17,7 @@ test('channel poster layouts reuse measurements but follow mutable lyrics and cr
   assert.equal(edited.blocks[0].lines.join('\n'), item.body);
   item.reference = 'Chorus'; item.subtitle = 'Updated credit';
   const credited = layout(item, 1920, 300, 68, 500);
-  assert.equal(credited.blocks[1].lines.join('\n'), 'Chorus');
-  assert.equal(credited.blocks[2].lines.join('\n'), 'Updated credit');
+  assert.deepEqual(credited.blocks.slice(1).map(block => block.lines), [['Updated credit']], 'The name of a part is not on screen');
   assert.notStrictEqual(layout(item, 960, 300, 68, 500), credited, 'Different layer geometry needs its own fit');
 });
 

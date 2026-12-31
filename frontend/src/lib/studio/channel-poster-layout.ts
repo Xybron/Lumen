@@ -1,7 +1,7 @@
 import { createScriptureLayoutCache } from './scripture-design';
 import { createLyricsLayoutCache } from './lyrics-design';
 import type { Item } from '../../types';
-import { channelText, layoutChannelOverlay, type ChannelOverlayLayout } from './channel-overlay';
+import { channelText, layoutChannelOverlay, smallLines, type ChannelOverlayLayout } from './channel-overlay';
 import { measureStyledText, textMetricsKey, type TextOptions } from './text-style';
 import { layoutPresentationText, PRESENTATION_FRAME, type PresentationFrame } from '../presentation-slide';
 
@@ -14,8 +14,8 @@ export function createChannelPosterLayoutCache(measure: Measure, variantLimit = 
   return (item: Item, width: number, height: number, fontSize: number, fontWeight: number, style: TextOptions = {}) => {
     // Read every text input here so in-place presentation edits invalidate Vue
     // computeds too; object identity alone is insufficient for editable slides.
-    const key = JSON.stringify([channelText(item), item.type === 'notes' ? item.title ?? '' : '', item.reference ?? '',
-      item.id.startsWith('cue_') ? item.subtitle ?? '' : '', width, height, fontSize, fontWeight, textMetricsKey(style)]);
+    const key = JSON.stringify([channelText(item), item.type === 'notes' ? item.title ?? '' : '', smallLines(item),
+      width, height, fontSize, fontWeight, textMetricsKey(style)]);
     let variants = cache.get(item);
     if (!variants) { variants = new Map(); cache.set(item, variants); }
     const existing = variants.get(key);

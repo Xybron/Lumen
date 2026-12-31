@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import ContentLayer from '@/components/live/ContentLayer.vue';
 import TextCleanupField from './TextCleanupField.vue';
 import { worshipRequest } from '@/lib/worship/api';
+import { cleanSong, cleanSummary } from '@/lib/worship/song-cleanup';
 import { cutSongLines, formatSongLyrics, joinSongLines, splitSongLyrics } from '@/lib/worship/song-paste';
 import { useWorkspaceNavigationGuard, workspaceNavigating } from '@/composables/useWorkspaceDock';
 import { useWorkspaceDraftCache } from '@/composables/useWorkspaceDraftCache';
@@ -14,7 +15,8 @@ import type { Song, SongSection } from '../../../../shared/worship';
 import { Notice } from '@/components/ui/notice';
 
 type SongSplitMode = 'blank' | 'line';
-const props = defineProps<{ song: Song | null; initialSections?: SongSection[]; draftKey?: string }>();
+const props = defineProps<{ song: Song | null; initialSections?: SongSection[]; draftKey?: string;
+  /** Opens with repeats and marks taken out. Names the parts that are live or prepared. */ clean?: string[] }>();
 const open = defineModel<boolean>('open');
 const emit = defineEmits<{ saved: [song: Song] }>();
 const title = ref(''), author = ref(''), copyright = ref('');
@@ -22,11 +24,14 @@ const lyricsElement = ref<HTMLTextAreaElement | null>(null);
 const lyrics = ref(''), splitMode = ref<SongSplitMode>('blank');
 const sections = ref<SongSection[]>([]), index = ref(0);
 const lastSplit = new Map<SongSplitMode, SongSection[]>();
-const showSectionLabels = ref(false), busy = ref(false), error = ref('');
+// How the song is stored. Text that is back to it, by Undo or by hand, gets the same parts back.
+let stored = { text: '', splits: new Map<SongSplitMode, SongSection[]>() };
+const cleaned = ref<{ before: string; after: string; notice: string }>();
+const busy = ref(false), error = ref('');
 const names = ref(new Map<string, { heading: string; name: string }>());
 interface SongDraft {
   title: string; author: string; copyright: string; lyrics: string; splitMode: SongSplitMode;
-  sections: SongSection[]; index: number; showSectionLabels: boolean; sourceRevision?: number;
+  sections: SongSection[]; index: number; sourceRevision?: number;
   names: [string, { heading: string; name: string }][]; lastSplit: [SongSplitMode, SongSection[]][];
 }
 const drafts = useWorkspaceDraftCache<SongDraft>('songs');
@@ -49,52 +54,64 @@ const selectedName = computed({
 const previewItem = computed<Item | undefined>(() => {
   const section = active.value;
   if (!section?.text.trim()) return;
-  return { id: `cue_${section.id}`, type: 'lyrics', durationMs: 0, body: section.text.trim(),
-    reference: showSectionLabels.value ? sectionName(section).trim() : '', subtitle: attribution.value };
+  return { id: `cue_${section.id}`, type: 'lyrics', durationMs: 0, body: section.text.trim(), subtitle: attribution.value };
 });
+
+/** Nothing of this is stored before Save song. */
+function cleanUp() {
+  const before = lyrics.value, result = cleanSong(splitSongLyrics(before, lastSplit.get('blank')), props.clean);
+  if (!result) return;
+  lastSplit.set('blank', result.verses);
+  lyrics.value = formatSongLyrics(result.verses);
+  cleaned.value = { before, after: lyrics.value, notice: cleanSummary(result) };
+}
 
 watch(open, async visible => {
   if (!visible) return;
+  cleaned.value = undefined;
+  const song = props.song, parts = (song?.sections ?? props.initialSections ?? []).map(section => ({ ...section }));
+  // A song that was saved line by line opens as its verses, so Blank line can bring them back.
+  const joined = song ? joinSongLines(parts) : undefined, verses = joined?.map(({ verse }) => verse) ?? parts;
+  stored = { text: formatSongLyrics(verses), splits: new Map([['blank', verses]]) };
+  if (joined) stored.splits.set('line', parts);
   const saved = drafts.take(draftCacheKey.value);
   if (saved) {
     restoring = true;
     title.value = saved.title; author.value = saved.author; copyright.value = saved.copyright;
     lyrics.value = saved.lyrics; splitMode.value = saved.splitMode; sections.value = saved.sections;
-    index.value = saved.index; showSectionLabels.value = saved.showSectionLabels; sourceRevision.value = saved.sourceRevision;
+    index.value = saved.index; sourceRevision.value = saved.sourceRevision;
     names.value = new Map(saved.names); lastSplit.clear();
     for (const [mode, value] of saved.lastSplit) lastSplit.set(mode, value);
     error.value = '';
     await nextTick(); restoring = false;
+    if (props.clean) cleanUp();
     return;
   }
-  const song = props.song;
   sourceRevision.value = song?.revision;
   title.value = song?.title ?? '';
   author.value = song?.author ?? '';
   copyright.value = song?.copyright ?? '';
-  sections.value = (song?.sections ?? props.initialSections ?? []).map(section => ({ ...section }));
-  // A song that was saved line by line opens as its verses, so Blank line can bring them back.
-  const joined = song ? joinSongLines(sections.value) : undefined, verses = joined?.map(({ verse }) => verse) ?? sections.value;
+  sections.value = parts;
   splitMode.value = joined ? 'line' : 'blank';
   names.value = new Map(joined?.flatMap(({ verse, lines }) => lines.filter(line => line.label !== verse.label)
     .map((line): [string, { heading: string; name: string }] => [line.id, { heading: verse.label, name: line.label }])));
   lastSplit.clear();
-  lastSplit.set('blank', verses);
-  if (joined) lastSplit.set('line', sections.value);
-  lyrics.value = formatSongLyrics(verses);
-  showSectionLabels.value = song ? song.showSectionLabels !== false : !!props.initialSections?.length;
+  for (const [mode, value] of stored.splits) lastSplit.set(mode, value);
+  lyrics.value = stored.text;
   index.value = 0;
   error.value = '';
+  if (props.clean) cleanUp();
 }, { immediate: true });
 
-watch([lyrics, splitMode], ([text, mode]) => {
+watch([lyrics, splitMode], ([text, mode], [before]) => {
   if (!open.value || restoring) return;
   const previousId = active.value?.id;
   // Switching back to a split restores the names attached to its sections.
-  const verses = splitSongLyrics(text, lastSplit.get('blank'));
+  const known = text === stored.text && text !== before ? stored.splits : lastSplit;
+  const verses = splitSongLyrics(text, known.get('blank'));
   // Lines carry the name their verse was given in the preview, so it is there after saving as well.
   const named = verses.map(verse => ({ ...verse, label: sectionName(verse) }));
-  const parsed = mode === 'line' ? cutSongLines(named, lastSplit.get('line') ?? verses) : verses;
+  const parsed = mode === 'line' ? cutSongLines(named, known.get('line') ?? lastSplit.get('line') ?? verses) : verses;
   lastSplit.set('blank', verses).set(mode, parsed);
   const retainedIndex = parsed.findIndex(section => section.id === previousId);
   sections.value = parsed;
@@ -107,7 +124,7 @@ useWorkspaceNavigationGuard(() => {
   drafts.save(draftCacheKey.value, {
     title: title.value, author: author.value, copyright: copyright.value, lyrics: lyrics.value,
     splitMode: splitMode.value, sections: sections.value, index: index.value,
-    showSectionLabels: showSectionLabels.value, sourceRevision: sourceRevision.value,
+    sourceRevision: sourceRevision.value,
     names: [...names.value], lastSplit: [...lastSplit],
   });
   return true;
@@ -137,9 +154,9 @@ async function save() {
     const result = await worshipRequest<Song>('/songs', {
       method: 'POST',
       body: JSON.stringify({
-        ...(props.song ? { id: props.song.id, revision: sourceRevision.value ?? props.song.revision } : {}),
+        // Lumen up to 1.1.36 puts the names of a song's parts on screen unless the song says no.
+        ...(props.song ? { id: props.song.id, revision: sourceRevision.value ?? props.song.revision } : { showSectionLabels: false }),
         title: title.value.trim(), author: author.value.trim(), copyright: copyright.value.trim(),
-        showSectionLabels: showSectionLabels.value,
         sections: sections.value.map(section => ({ ...section, label: sectionName(section).trim(), text: section.text.trim() })),
       }),
     });
@@ -170,7 +187,7 @@ async function save() {
         <div class="song-grid">
           <div class="song-entry">
             <label>Song title<input v-model="title" required maxlength="160" placeholder="Song title" :disabled="busy" /></label>
-            <TextCleanupField v-model="lyrics" kind="lyrics" label="Lyrics" :target="lyricsElement" :active="!!open" :scope-key="draftCacheKey" :disabled="busy"><textarea ref="lyricsElement" v-model="lyrics" aria-label="Lyrics" rows="10" placeholder="Paste the whole song here…" :disabled="busy" /></TextCleanupField>
+            <TextCleanupField v-model="lyrics" kind="lyrics" label="Lyrics" :target="lyricsElement" :active="!!open" :scope-key="draftCacheKey" :cleaned="cleaned" :disabled="busy"><textarea ref="lyricsElement" v-model="lyrics" aria-label="Lyrics" rows="10" placeholder="Paste the whole song here…" :disabled="busy" /></TextCleanupField>
             <label class="song-split">New section at
               <select v-model="splitMode" aria-label="New section at" :disabled="busy"><option value="blank">Blank line</option><option value="line">Every line</option></select>
             </label>
@@ -196,7 +213,6 @@ async function save() {
             <label><span>Section name <small aria-hidden="true">Optional</small></span>
               <input v-model="selectedName" aria-label="Section name" maxlength="80" placeholder="e.g. Chorus" :disabled="busy || !active" />
             </label>
-            <label class="song-label-check"><input v-model="showSectionLabels" type="checkbox" :disabled="busy" />Show section names on screen</label>
           </section>
         </div>
 
@@ -231,8 +247,6 @@ async function save() {
 .song-empty{color:#a5abb2;font-size:12px}
 .song-navigation{justify-content:center;gap:12px}
 .song-navigation span{font-variant-numeric:tabular-nums}
-.song-review .song-label-check{flex-direction:row;align-items:center;font-size:12px}
-.song-label-check input{width:16px;height:16px;accent-color:var(--accent)}
 .song-footer{border-top:1px solid var(--border-hair);padding-top:12px;justify-content:space-between}
 @media(max-width:640px){
   .song-grid{grid-template-columns:minmax(0,1fr);gap:18px}
@@ -240,7 +254,7 @@ async function save() {
   .song-entry textarea{max-height:26vh}
 }
 @media(pointer:coarse){
-  .song-navigation .w-icon,.song-footer .w-button,.song-label-check{min-height:44px}
+  .song-navigation .w-icon,.song-footer .w-button{min-height:44px}
   .song-navigation .w-icon{min-width:44px}
 }
 </style>

@@ -52,7 +52,7 @@ test('selective .lumen roundtrip covers more than 500 songs, source ranges, conf
     assert.equal(target.library.song('s520').title, 'Song s520'); assert.equal(target.library.versions().find(v => v.id === 'OTHER')?.installed, undefined);
     assert.equal(target.library.song('s520').showSectionLabels, false);
     assert.equal(target.library.song('s520').sections[1].label, '');
-    assert.equal(target.library.cue({ kind: 'lyrics', songId: 's520', sectionId: 'v1' }).reference, '');
+    assert.equal(target.library.cue({ kind: 'lyrics', songId: 's520', sectionId: 'v1' }).reference, 'Verse 1');
     const verse = target.library.searchScripture('SPAN', 'Genesis 1:2').verses[0]; assert.equal(verse.verse, 1); assert.equal(verse.endVerse, 3);
     assert.deepEqual(target.library.workspace('lyrics-live'), beforeWorkspace);
     assert.equal((await fs.stat(path.join(result.backupPath, 'worship.db'))).isFile(), true);

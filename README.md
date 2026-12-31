@@ -187,8 +187,10 @@ slides to a song** to review and save older stanza-based slides.
   12 verses). Its text is stored once; searching any verse inside the group
   prepares the full passage with its actual range label. Overlapping entries
   are rejected, and missing verses are never filled from another edition.
-  Required publisher attribution is retained on the output. Importing or
-  replacing texts is a deliberate action and requires an author role.
+  The publisher's copyright line is kept with the Bible. Screens show it only
+  where a scene switches it on; the translation's letters stay beside the
+  reference. Importing or replacing texts is a deliberate action and requires an
+  author role.
 
 ### Lyrics
 
@@ -203,13 +205,22 @@ highlighting, clicking, or double-clicking a song never publishes it. **Send
 live** and **Cmd/Ctrl+Enter** remain separate actions; Studio scene switching
 stays manual. Manual typo matching never changes automatic listening rules.
 
-Add a song with named verse/chorus/bridge sections and the applicable writer /
-copyright credit. Search by title or lyric words. Pin and reorder songs in the
-channel's service setlist. Select a section to prepare, send it live, then use
-Previous/Next within that song. **New section at: Every line** shows a song one
-line at a time; **Blank line** brings its verses back, also after saving. Editing
-a song does not silently rewrite an already-live cue. Only use lyrics you are
-authorised to display.
+Add a song with the applicable writer / copyright credit; a blank line starts a
+new section. Names like Verse or Chorus are optional and help the operator find a
+place. No screen shows them unless a scene's design switches them on. Search by
+title or lyric words. Pin and reorder songs in the channel's service setlist.
+Select a section to prepare, send it live, then use Previous/Next within that
+song. **New section at: Every line** shows a song one line at a time; **Blank
+line** brings its verses back, also after saving. Editing a song does not silently
+rewrite an already-live cue. Only use lyrics you are authorised to display.
+
+**Clean up** appears beside a chosen song that repeats itself or carries marks for
+the band. It opens the editor with each verse and chorus there once, without marks
+like “x2” or “(repeat)”, verse numbers and headings between the words. A line sung
+again right away stands there once as well. The editor says how much was taken
+out, **Undo** brings it back, and nothing changes before **Save song**. It works
+without internet. The intelligent clean-up inside the editor is still there for
+text that needs more than that.
 
 Each channel has its own live cue and content clearing. Design belongs to its
 Studio layers; dedicated channel outputs are neutral text proofs. These cues

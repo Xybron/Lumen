@@ -68,8 +68,18 @@ try {
   await page.getByRole('button', { name: 'Hide verse body', exact: true }).click();
   await until(() => poster.locator('[data-scripture-element="body"]').count().then(n => n === 0), 'reference only');
   await page.getByRole('button', { name: 'Show verse body', exact: true }).click();
+  // The copyright line of the Bible is not on screen until somebody switches it on, and goes again.
+  const copyright = poster.locator('[data-scripture-element="attribution"]');
+  await until(() => poster.locator('[data-scripture-element="body"]').count().then(n => n > 0), 'verse body returns');
+  assert.equal(await copyright.count(), 0, 'No copyright line by default');
+  await page.getByRole('button', { name: 'Show copyright line', exact: true }).click();
+  await until(() => copyright.count().then(n => n > 0), 'copyright line appears');
+  assert.ok((await copyright.first().innerText()).trim());
+  await until(async () => (await getLayer()).scripture.attribution?.visible === true, 'copyright line is saved');
+  await page.getByRole('button', { name: 'Hide copyright line', exact: true }).click();
+  await until(async () => await copyright.count() === 0 && (await getLayer()).scripture.attribution?.visible === false, 'copyright line goes');
   await page.screenshot({ path: path.join(dir, 'scripture-controls.png'), fullPage: true });
-  checks.push('presets, independently styled reference, version visibility, body-only/reference-only controls and DOM preview');
+  checks.push('presets, independently styled reference, version visibility, body-only/reference-only controls, the copyright line and DOM preview');
   await page.getByRole('button', { name: 'Edit scripture background', exact: true }).click();
   await page.getByRole('button', { name: 'Gradient', exact: true }).click();
   await edit('Gradient angle', 145); await edit('Fill opacity', 72);

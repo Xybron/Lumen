@@ -20,7 +20,9 @@ export interface ScriptureSelection { kind: 'scripture'; versionId: string; book
 export interface LyricSelection { kind: 'lyrics'; songId: string; sectionId: string }
 export type CueSelection = ScriptureSelection | LyricSelection;
 export interface SongSection { id: string; label: string; text: string }
-export interface Song { id: string; revision: number; title: string; author: string; copyright: string; sections: SongSection[]; showSectionLabels?: boolean; updatedAt: string }
+export interface Song { id: string; revision: number; title: string; author: string; copyright: string; sections: SongSection[];
+  /** For Lumen up to 1.1.36, which asks each song. Now a scene's Lyrics design decides whether names are on screen. */
+  showSectionLabels?: boolean; updatedAt: string }
 export interface LyricsSearchHit {
   song: Song;
   /** highlights are [start, end) offsets of matched words within excerpt.

@@ -15,7 +15,7 @@ import { captureActiveMorphSnapshot, captureSceneSnapshot, channelLayerStyleMatc
 import { createScriptureLayoutCache } from './scripture-design';
 import { createLyricsLayoutCache } from './lyrics-design';
 import type { LayerTextBlock } from './layer-text-layout';
-import { channelText, layoutChannelOverlay, type ChannelOverlayLayout } from './channel-overlay';
+import { channelText, layoutChannelOverlay, smallLines, type ChannelOverlayLayout } from './channel-overlay';
 import { drawTimer } from '../timer-render';
 import { drawPreparedText, measureStyledText, prepareTextLine, textFont, textMetricsKey, transformText, type PreparedTextLine, type TextOptions } from './text-style';
 import { resolveTextPadding, type TextPaddingInsets } from './text-padding';
@@ -131,10 +131,9 @@ function fittedSlideText(ctx: CanvasRenderingContext2D, item: Item, w: number, h
   const size = ({ sm: 42, md: 54, lg: 68, xl: 82, '2xl': 100 })[item.typography?.size ?? 'lg'];
   const style = { fontWeight: item.typography?.weight ?? 500, color: item.color ?? '#ffffff', align: item.typography?.align ?? 'center' };
   const layout: SlideText = { width: w, height: h, body: { ...style, text, fontSize: fitSize(ctx, text, w * .86, h * .66, size, style.fontWeight, 2) } };
-  if (item.reference) layout.reference = { ...style, text: item.reference, fontSize: 28 };
-  if (item.id.startsWith('cue_') && item.subtitle) {
-    layout.credit = { ...style, text: item.subtitle, fontSize: fitSize(ctx, item.subtitle, w * .84, h * .06, 18, 500, 1) };
-  }
+  const { reference, credit } = smallLines(item);
+  if (reference) layout.reference = { ...style, text: reference, fontSize: 28 };
+  if (credit) layout.credit = { ...style, text: credit, fontSize: fitSize(ctx, credit, w * .84, h * .06, 18, 500, 1) };
   slideText.set(item, layout);
   return layout;
 }

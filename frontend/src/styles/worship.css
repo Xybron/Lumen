@@ -82,16 +82,20 @@
 .w-row-heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; line-height: 18px; }
 .w-row-heading > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 600; }
 .w-row-heading > small { font-size: 10px; color: var(--text-muted); }
-.w-row-heading > i { font-size: 10px; font-style: normal; font-variant-numeric: tabular-nums; color: var(--text-subtle); }
 .w-verse-result p { margin-top: 3px; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; color: var(--text-primary); opacity: .88; }
 .w-pinned-row .w-verse-result p { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .w-scripture-result-row > .w-icon:not([aria-pressed="true"]) { opacity: 0; }
 .w-scripture-result-row:is(:hover, :focus-within) > .w-icon:not([aria-pressed="true"]) { opacity: 1; }
 .w-result-row > .w-icon[aria-pressed="true"] { background: none !important; box-shadow: none !important; }
-.w-section-cue { width: 100%; margin-bottom: 4px; border-color: var(--border-hair); }
-.w-section-cue p { margin-top: 3px; font-size: 12px; line-height: 19px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-muted); }
+/* The number stands beside the words, so a part without a name starts with them. */
+.w-section-cue { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: baseline; width: 100%; margin-bottom: 4px; border-color: var(--border-hair); }
+.w-section-cue > i { grid-row: 1 / span 2; font-size: 10px; font-style: normal; font-variant-numeric: tabular-nums; color: var(--text-subtle); }
+.w-section-cue > :not(i) { grid-column: 2; }
+.w-section-cue p { font-size: 12px; line-height: 19px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-muted); }
+.w-section-cue .w-row-heading + p { margin-top: 3px; }
+.w-section-cue p > .cue-row-state { float: right; margin-left: 10px; }
 .w-workspace :is(.w-verse-result, .w-section-cue).is-live { border-color: var(--status-live-border); background: var(--status-live-fill); }
-:is(.w-verse-result, .w-section-cue).is-live .w-row-heading b { color: var(--status-live); }
+:is(.w-verse-result, .w-section-cue).is-live .w-row-heading b, .w-section-cue.is-live > i { color: var(--status-live); }
 .w-section-cue:is(.selected, .is-live) p { color: var(--text-primary); }
 /* The row the arrow keys are on, while the search field has them. */
 .w-search-panel:has(.w-search-box input:focus) .keyboard-active { outline: 1px solid var(--accent); outline-offset: -1px; }

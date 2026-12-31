@@ -4,6 +4,7 @@ import type { Item } from '@/types';
 import CueCanvas from './CueCanvas.vue';
 import PresentationTextCanvas from './PresentationTextCanvas.vue';
 import { hasStructuredPresentation } from '@/lib/presentation-slide';
+import { smallLines } from '@/lib/studio/channel-overlay';
 
 const props = defineProps<{ item?: Item; prayerLabel?: string }>();
 
@@ -25,6 +26,7 @@ const alignClass = computed(() => {
 
 const weight = computed(() => props.item?.typography?.weight ?? 500);
 
+const small = computed(() => props.item && smallLines(props.item));
 const isLyrics = computed(() => props.item?.type === 'lyrics');
 const isAnnouncement = computed(() => props.item?.type === 'announcement');
 
@@ -41,7 +43,7 @@ const lyricStanzas = computed(() =>
 <template>
   <!-- Prayer point — number/letter on top, prayer point as hero, supporting
        scripture and reference rendered smaller below. -->
-  <CueCanvas v-if="item?.id.startsWith('cue_')" :text="item.body ?? ''" :reference="item.reference" :attribution="item.subtitle" :theme="{background:item.background?.color ?? '#0a0a0c',color:item.color ?? '#f4f4f5',size:item.typography?.size ?? 'lg',align:item.typography?.align ?? 'center'}" />
+  <CueCanvas v-if="item?.id.startsWith('cue_')" :text="item.body ?? ''" :reference="small?.reference" :attribution="small?.credit" :theme="{background:item.background?.color ?? '#0a0a0c',color:item.color ?? '#f4f4f5',size:item.typography?.size ?? 'lg',align:item.typography?.align ?? 'center'}" />
   <PresentationTextCanvas v-else-if="item && hasStructuredPresentation(item)" :item="item" :prayer-label="prayerLabel" />
 
   <!-- Lyrics — stanzas stacked, centered, large. One slide = one projected group. -->

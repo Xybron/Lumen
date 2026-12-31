@@ -97,16 +97,17 @@ try {
   await page.getByRole('heading', { name: 'Find a song' }).waitFor();
   await projector.goto(base + '/live/lyrics');
   const audience = projector.locator('.cue-canvas:visible').last();
-  async function screenIs(canvas, text, reference) {
+  // The words, and never the name of their part: that waits for its switch in a scene's design.
+  async function screenIs(canvas, text) {
     await until(
       async () =>
         (await canvas.count()) &&
         (await canvas.locator('.cue-body').textContent()) === text &&
-        (await canvas.locator('.cue-reference').allTextContents()).join('') === reference,
-      'audience lyrics and section name',
+        (await canvas.locator('.cue-reference').count()) === 0,
+      'lyrics without a section name',
     );
   }
-  await screenIs(audience, old.sections[0].text, 'Verse 1');
+  await screenIs(audience, old.sections[0].text);
   await page.getByRole('option').filter({ hasText: old.title }).click();
   await page.locator('.w-section-cue').filter({ hasText: old.sections[1].text }).click();
   const prepared = page.getByTestId('prepared-cue');
@@ -123,7 +124,7 @@ try {
   const checkPrivate = async () => {
     assert.deepEqual(commands, [], 'Working in the library cannot send a channel command');
     assert.deepEqual(await workspace(), initial, 'The setlist and live cue are unchanged');
-    await screenIs(audience, old.sections[0].text, 'Verse 1');
+    await screenIs(audience, old.sections[0].text);
   };
 
   await open();
@@ -141,13 +142,16 @@ try {
   await field('Song title').fill(title);
   assert.equal(await button('Add to library').isDisabled(), true);
   await field('Lyrics').fill('[Verse 1]\r\n' + verse + '\r\n \t\r\n[Chorus]\n' + chorus + '\n\nOne last line');
-  const split = field('New section at'),
-    show = field('Show section names on screen');
+  const split = field('New section at');
+  const partIs = async (text, name) => {
+    await screenIs(preview, text);
+    assert.equal(await field('Section name').inputValue(), name);
+  };
   const next = button('Next section'),
     previous = button('Previous section');
-  assert.equal(await show.isChecked(), false);
+  assert.equal(await dialog.getByRole('checkbox').count(), 0, 'Whether names are on screen is up to each scene');
   assert.equal(await previous.isDisabled(), true);
-  await screenIs(preview, verse, '');
+  await screenIs(preview, verse);
   const centered = async label => {
     await until(async () => preview.evaluate(el => {
       const frame = el.getBoundingClientRect(), body = el.querySelector('.cue-body').getBoundingClientRect();
@@ -165,31 +169,27 @@ try {
   assert.ok(selectStyle.position.includes('12px') && selectStyle.image.includes('svg'), 'Inset dropdown chevron');
   await page.screenshot({path:path.join(artifacts,'preview-blank-line.png')});
   await split.selectOption({ label: 'Every line' });
-  await screenIs(preview, 'Through the open doors', '');
+  await screenIs(preview, 'Through the open doors');
   await centered('Every-line preview');
   await page.screenshot({path:path.join(artifacts,'preview-every-line.png')});
   await next.click();
-  await screenIs(preview, 'We gather with our song', '');
+  await screenIs(preview, 'We gather with our song');
   await split.selectOption({ label: 'Blank line' });
   if (await previous.isEnabled()) await previous.click();
   await next.click();
-  await show.check();
-  await screenIs(preview, chorus, 'Chorus');
+  await partIs(chorus, 'Chorus');
   await field('Section name').fill('Response');
-  await screenIs(preview, chorus, 'Response');
   await split.selectOption({ label: 'Every line' });
   await split.selectOption({ label: 'Blank line' });
   for (let i = 0; i < 2 && (await previous.isEnabled()); i++) await previous.click();
   assert.equal(await previous.isDisabled(), true);
   await next.click();
-  await screenIs(preview, chorus, 'Response');
+  await partIs(chorus, 'Response');
   await next.click();
-  await screenIs(preview, 'One last line', '');
+  await screenIs(preview, 'One last line');
   assert.equal(await next.isDisabled(), true);
   await previous.click();
-  await screenIs(preview, chorus, 'Response');
-  await show.uncheck();
-  await screenIs(preview, chorus, '');
+  await partIs(chorus, 'Response');
   await dialog.getByText('Credits', { exact: true }).click();
   await field('Writer / artist').fill('Lumen rehearsal team');
   await field('Copyright / licence credit').fill('Original rehearsal lyrics');
@@ -240,7 +240,7 @@ try {
   await checkPrivate();
   const send = page.getByRole('button', { name: 'Send live', exact: true });
   await send.click();
-  await screenIs(audience, chorus, '');
+  await screenIs(audience, chorus);
   assert.deepEqual(await colors(audience), appearance, 'Projection and rehearsal use the same cue appearance');
   const firstTake = await workspace();
   assert.deepEqual(firstTake.live.selection, { kind: 'lyrics', songId: saved.id, sectionId: saved.sections[1].id });
@@ -255,7 +255,7 @@ try {
   const checkEditPrivate = async () => {
     assert.equal(commands.length, 1, 'Editing cannot send a channel command');
     assert.deepEqual(await workspace(), editBaseline, 'Editing preserves the setlist and the song’s current live snapshot');
-    await screenIs(audience, chorus, '');
+    await screenIs(audience, chorus);
   };
 
   await edit();
@@ -265,15 +265,14 @@ try {
   assert.ok(existingLyrics.includes(chorus));
   assert.ok(existingLyrics.includes('One last line'));
   assert.equal(await split.inputValue(), 'blank');
-  assert.equal(await show.isChecked(), false);
   assert.equal(await field('Section name').inputValue(), 'Verse 1');
-  await screenIs(preview, verse, '');
+  await screenIs(preview, verse);
   await next.click();
   assert.equal(await field('Section name').inputValue(), 'Response');
-  await screenIs(preview, chorus, '');
+  await screenIs(preview, chorus);
   await next.click();
   assert.equal(await field('Section name').inputValue(), '');
-  await screenIs(preview, 'One last line', '');
+  await screenIs(preview, 'One last line');
   await dialog.getByText('Credits', { exact: true }).click();
   assert.equal(await field('Writer / artist').inputValue(), saved.author);
   assert.equal(await field('Copyright / licence credit').inputValue(), saved.copyright);
@@ -314,14 +313,13 @@ try {
   const revisedFirstLine = 'Through the open doors together';
   await field('Lyrics').fill('[Verse 1]\n' + revisedFirstLine + '\nWe gather with our song\n\n[Response]\n' + chorus + '\n\nOne last line');
   await split.selectOption({ label: 'Every line' });
-  await screenIs(preview, revisedFirstLine, '');
+  await screenIs(preview, revisedFirstLine);
   await field('Section name').fill('Opening');
-  await show.check();
-  await screenIs(preview, revisedFirstLine, 'Opening');
+  await partIs(revisedFirstLine, 'Opening');
   await next.click();
-  await screenIs(preview, 'We gather with our song', 'Verse 1');
+  await partIs('We gather with our song', 'Verse 1');
   await next.click();
-  await screenIs(preview, 'Evening voices carry', 'Response');
+  await partIs('Evening voices carry', 'Response');
   await checkEditPrivate();
   await button('Save song').click();
   await dialog.waitFor({ state: 'hidden' });
@@ -330,7 +328,7 @@ try {
   assert.equal(edited.id, saved.id);
   assert.equal(edited.author, saved.author);
   assert.equal(edited.copyright, saved.copyright);
-  assert.equal(edited.showSectionLabels, true);
+  assert.equal(edited.showSectionLabels, false);
   assert.equal(edited.revision, revised.revision + 1);
   assert.deepEqual(edited.sections.map((s) => [s.label, s.text]), [
     ['Opening', revisedFirstLine],
@@ -348,13 +346,13 @@ try {
   await edit();
   assert.equal(await split.inputValue(), 'line');
   assert.equal(await field('Lyrics').inputValue(), '[Verse 1]\n' + revisedFirstLine + '\nWe gather with our song\n\n[Response]\n' + chorus + '\n\nOne last line');
-  await screenIs(preview, revisedFirstLine, 'Opening');
+  await partIs(revisedFirstLine, 'Opening');
   await next.click();
-  await screenIs(preview, 'We gather with our song', 'Verse 1');
+  await partIs('We gather with our song', 'Verse 1');
   await next.click();
-  await screenIs(preview, 'Evening voices carry', 'Response');
+  await partIs('Evening voices carry', 'Response');
   await next.click();
-  await screenIs(preview, 'A quiet song of thanks', 'Response');
+  await partIs('A quiet song of thanks', 'Response');
   await button('Save song').click();
   await dialog.waitFor({ state: 'hidden' });
   assert.deepEqual((await readSong(saved.id)).sections, edited.sections);
@@ -362,7 +360,7 @@ try {
 
   await page.locator('.w-section-cue').filter({ hasText: 'Evening voices carry' }).click();
   await send.click();
-  await screenIs(audience, 'Evening voices carry', 'Response');
+  await screenIs(audience, 'Evening voices carry');
   assert.equal(commands.length, 2);
   assert.deepEqual((await workspace()).setlist, [old.id, saved.id]);
 
@@ -372,7 +370,7 @@ try {
   await count('Section 1 of 5');
   await split.selectOption({ label: 'Blank line' });
   await count('Section 1 of 3');
-  await screenIs(preview, revisedFirstLine + '\nWe gather with our song', 'Verse 1');
+  await partIs(revisedFirstLine + '\nWe gather with our song', 'Verse 1');
   await button('Save song').click();
   await dialog.waitFor({ state: 'hidden' });
   const whole = await readSong(saved.id);
@@ -381,7 +379,7 @@ try {
     [saved.sections[1].id, 'Response', chorus],
     [saved.sections[2].id, '', 'One last line'],
   ]);
-  await screenIs(audience, 'Evening voices carry', 'Response');
+  await screenIs(audience, 'Evening voices carry');
   assert.equal(commands.length, 2, 'Going back sends nothing to the screen');
 
   // A song that Lumen 1.1.35 saved line by line, with only the names on its lines.

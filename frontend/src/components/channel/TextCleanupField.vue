@@ -11,7 +11,9 @@ import { worshipRequest } from '@/lib/worship/api';
 import type { CleanupAction, CleanupResult } from '../../../../shared/authoring';
 import { Notice } from '@/components/ui/notice';
 
-const props = defineProps<{ kind: 'notes' | 'lyrics'; label: string; target: HTMLTextAreaElement | null; active: boolean; scopeKey: string; channelId?: string; disabled?: boolean }>();
+const props = defineProps<{ kind: 'notes' | 'lyrics'; label: string; target: HTMLTextAreaElement | null; active: boolean; scopeKey: string; channelId?: string; disabled?: boolean;
+  /** The words were cleaned up before this field opened. Undo and the note about it are the same as after a click here. */
+  cleaned?: { before: string; after: string; notice: string } }>();
 const connectivity = useConnectivityStore();
 const access = useAccessStore();
 const proTimeNote = computed(() => access.plan !== 'pro' && access.status?.proTime ? ` Uses ${access.status.proTime.aiQuickMinutes} min of Pro time.` : '');
@@ -30,6 +32,7 @@ const cleanupHelp = computed(() => props.kind === 'lyrics'
 function capture() { const el = props.target; selection.value = { start: el?.selectionStart ?? 0, end: el?.selectionEnd ?? 0 }; }
 function cancel() { generation++; controller?.abort(); controller = undefined; busy.value = false; }
 watch(() => [props.active, props.scopeKey], () => { cancel(); error.value = ''; notice.value = ''; undo.value = null; pending.value = null; });
+watch(() => props.cleaned, value => { if (value) { undo.value = value; notice.value = value.notice; } }, { immediate: true });
 watch(() => connectivity.internetUnavailable, offline => { if (offline && busy.value) { cancel(); notice.value = 'Intelligent cleanup paused while offline. Your draft is unchanged.'; } });
 onBeforeUnmount(cancel);
 async function write(value: string, start = value.length, end = start) {
@@ -88,7 +91,7 @@ async function clipboard(action: 'copy' | 'cut' | 'paste') {
     <div class="cleanup-label-row">
       <span>{{ label }}</span>
       <div class="cleanup-tools">
-        <button v-if="undo && text === undo.after" type="button" class="cleanup-action" aria-label="Undo intelligent cleanup" title="Restore text before cleanup" @click="undoEdit"><Undo2 :size="13" />Undo</button>
+        <button v-if="undo && text === undo.after" type="button" class="cleanup-action" aria-label="Undo cleanup" title="Restore text before cleanup" @click="undoEdit"><Undo2 :size="13" />Undo</button>
         <button v-if="busy" type="button" class="cleanup-action" @click="cancel"><LoaderCircle :size="13" class="cleanup-spinner" />Cleaning…<X :size="12" /></button>
         <template v-else>
           <button type="button" class="cleanup-action" :disabled="disabled || (access.allows('ai-writing') && (!text.trim() || connectivity.internetUnavailable))" :title="!access.allows('ai-writing') ? 'AI writing assistance is included with Pro' : connectivity.internetUnavailable ? 'Intelligent cleanup requires internet' : cleanupHelp + proTimeNote" @pointerdown="capture" @click="cleanup()"><Sparkles :size="13" />Clean up<ProBadge feature="ai-writing"/></button>
@@ -105,7 +108,7 @@ async function clipboard(action: 'copy' | 'cut' | 'paste') {
       <ContextMenuPortal><ContextMenuContent class="cleanup-context-menu panel" :side-offset="4" :collision-padding="8" :prioritize-position="true" sticky="always" @pointerup.capture="($event.button !== 0) && $event.preventDefault()" :style="{ zIndex }" :inert="covered || undefined" :aria-hidden="covered ? true : undefined" @close-auto-focus.prevent>
         <ContextMenuItem :disabled="busy || disabled || !text.trim() || connectivity.internetUnavailable" @select="cleanup()"><Sparkles :size="14" />Intelligently clean {{ hasSelection ? 'selection' : kind }}<ProBadge feature="ai-writing"/></ContextMenuItem>
         <template v-if="kind === 'notes'"><ContextMenuItem :disabled="busy || disabled || !text.trim() || connectivity.internetUnavailable" @select="cleanup('points')">Turn into key points</ContextMenuItem><ContextMenuItem :disabled="busy || disabled || !text.trim() || connectivity.internetUnavailable" @select="cleanup('concise')">Make concise</ContextMenuItem></template>
-        <ContextMenuItem v-if="undo && text === undo.after" @select="undoEdit">Undo intelligent cleanup</ContextMenuItem>
+        <ContextMenuItem v-if="undo && text === undo.after" @select="undoEdit">Undo cleanup</ContextMenuItem>
         <ContextMenuSeparator class="cleanup-menu-separator" />
         <ContextMenuItem :disabled="!hasSelection" @select="clipboard('copy')">Copy</ContextMenuItem><ContextMenuItem :disabled="!hasSelection || disabled" @select="clipboard('cut')">Cut</ContextMenuItem><ContextMenuItem :disabled="disabled" @select="clipboard('paste')">Paste</ContextMenuItem><ContextMenuItem @select="write(text, 0, text.length)">Select all</ContextMenuItem>
       </ContextMenuContent></ContextMenuPortal>

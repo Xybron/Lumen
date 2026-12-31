@@ -7,6 +7,11 @@ import { keepBookTogether, shortBookName } from './scripture-book-names';
 
 export type ScriptureStyle = ElementTextStyle;
 export function scriptureStyle(layer: SceneLayer, element: ScriptureElement): ScriptureStyle {
+  // The Bible's copyright line looks like the verse, only small, and stays off the screen until someone switches it on.
+  if (element === 'attribution') {
+    const body = scriptureStyle(layer, 'body');
+    return { ...body, visible: false, fontSize: Math.max(12, body.fontSize * .3), fontWeight: 400, italic: false, underline: false, ...layer.scripture?.attribution };
+  }
   const factor = element === 'body' ? 1 : element === 'reference' ? .62 : .4;
   return { fontFamily: layer.fontFamily, italic: layer.italic, underline: layer.underline,
     lineHeight: layer.lineHeight, letterSpacing: layer.letterSpacing, textTransform: layer.textTransform,
@@ -37,7 +42,7 @@ export function scriptureContent(item: Item, format: ScriptureLayerDesign['refer
     attribution: item.id.startsWith('cue_') ? item.subtitle?.trim() ?? '' : '' };
 }
 
-export type ScriptureBlock = LayerTextBlock<ScriptureElement | 'attribution'>;
+export type ScriptureBlock = LayerTextBlock<ScriptureElement>;
 export interface ScriptureLayout { blocks: ScriptureBlock[]; insets: ReturnType<typeof resolveTextPadding> }
 type Measure = MeasureElementText;
 /** Shared by the canvas and DOM posters. Each column fits independently. */
@@ -45,21 +50,19 @@ export function layoutScripture(item: Item, layer: SceneLayer, width: number, he
   const design = layer.scripture ?? {}, content = scriptureContent(item, design.referenceFormat, scriptureBookNames(design));
   const insets = resolveTextPadding(width, height, layer.textPadding, 'overlay');
   const w = Math.max(1, width - insets.left - insets.right), h = Math.max(1, height - insets.top - insets.bottom);
-  const styles = { body: scriptureStyle(layer, 'body'), reference: scriptureStyle(layer, 'reference'), version: scriptureStyle(layer, 'version') };
+  const styles = { body: scriptureStyle(layer, 'body'), reference: scriptureStyle(layer, 'reference'), version: scriptureStyle(layer, 'version'), attribution: scriptureStyle(layer, 'attribution') };
   const visible = (key: ScriptureElement) => styles[key].visible && !!content[key];
   const blocks: ScriptureBlock[] = [];
   const gap = Math.min(design.gap ?? 12, h / 6, w / 6);
   const group = (keys: ScriptureElement[], x: number, columnWidth: number) => {
-    const entries = keys.filter(visible).map(key => ({ key: key as ScriptureBlock['key'], text: content[key], style: styles[key] }));
-    if (keys.includes('body') && visible('body') && content.attribution) entries.push({ key: 'attribution', text: content.attribution,
-      style: { ...styles.body, fontSize: Math.max(12, styles.body.fontSize * .3), fontWeight: 400, italic: false, underline: false } });
+    const entries = keys.filter(visible).map(key => ({ key, text: content[key], style: styles[key] }));
     blocks.push(...fitTextGroup(entries, { x, y: insets.top, width: columnWidth, height: h }, gap, layer.verticalAlign, measure));
   };
   if (design.layout === 'split' && visible('body') && (visible('reference') || visible('version'))) {
     const referenceWidth = Math.max(1, (w - gap * 2) * (design.referenceWidth ?? 24) / 100);
     group(['version', 'reference'], insets.left, referenceWidth);
-    group(['body'], insets.left + referenceWidth + gap * 2, Math.max(1, w - referenceWidth - gap * 2));
-  } else group(design.layout === 'header' ? ['version', 'reference', 'body'] : ['body', 'reference', 'version'], insets.left, w);
+    group(['body', 'attribution'], insets.left + referenceWidth + gap * 2, Math.max(1, w - referenceWidth - gap * 2));
+  } else group(design.layout === 'header' ? ['version', 'reference', 'body', 'attribution'] : ['body', 'reference', 'version', 'attribution'], insets.left, w);
   return { blocks, insets };
 }
 

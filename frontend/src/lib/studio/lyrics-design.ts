@@ -8,7 +8,7 @@ export function lyricsStyle(layer: SceneLayer, element: LyricsElement): ElementT
   const factor = element === 'body' ? 1 : element === 'title' ? .58 : element === 'section' ? .62 : .4;
   return { fontFamily: layer.fontFamily, italic: layer.italic, underline: layer.underline,
     lineHeight: layer.lineHeight, letterSpacing: layer.letterSpacing, textTransform: layer.textTransform,
-    textStroke: layer.textStroke, textShadow: layer.textShadow, visible: element !== 'title',
+    textStroke: layer.textStroke, textShadow: layer.textShadow, visible: element === 'body' || element === 'credits',
     fontSize: Math.max(12, layer.fontSize * factor), fontWeight: element === 'body' ? layer.fontWeight : element === 'credits' ? 400 : 600,
     color: layer.color, align: layer.align, ...layer.lyrics?.[element] };
 }

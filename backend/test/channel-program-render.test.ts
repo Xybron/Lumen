@@ -14,12 +14,11 @@ const scripture: Item = {
 };
 const measure = (text: string, fontSize: number) => text.length * fontSize * .55;
 
-test('channel overlay lays out readable text, reference and attribution inside actual lower-third bounds', () => {
+test('channel overlay lays out readable text and reference, without the copyright line, inside actual lower-third bounds', () => {
   const copy = structuredClone(scripture);
   const layout = layoutChannelOverlay(scripture, 1728, 280, 54, 500, measure);
-  assert.equal(layout.blocks.length, 3);
+  assert.equal(layout.blocks.length, 2, 'The Bible’s copyright line waits for its switch in the design');
   assert.equal(layout.blocks[1].lines.join(' '), scripture.reference);
-  assert.equal(layout.blocks[2].lines.join(' '), scripture.subtitle);
   assert.ok(layout.blocks[0].fontSize >= 40, 'a lower third does not squeeze a full 16:9 slide into tiny type');
   for (const block of layout.blocks) {
     assert.ok(block.top >= layout.padding);
@@ -33,7 +32,7 @@ test('overlay fitting retains scripture metadata and long words in narrow or sha
   const item = { ...scripture, body: 'Supercalifragilisticexpialidocious'.repeat(5) };
   for (const [width, height] of [[200, 100], [1200, 80], [50, 30]]) {
     const layout = layoutChannelOverlay(item, width, height, 60, 600, measure);
-    assert.equal(layout.blocks.length, 3);
+    assert.equal(layout.blocks.length, 2);
     assert.equal(layout.blocks[0].lines.join(''), item.body);
     for (const block of layout.blocks) {
       assert.ok(block.top >= 0);
@@ -43,16 +42,17 @@ test('overlay fitting retains scripture metadata and long words in narrow or sha
   }
 });
 
-test('lyrics overlay preserves stanza breaks and only shows attribution for generated cues', () => {
+test('lyrics overlay preserves stanza breaks and shows credits, never a part’s name, for generated cues', () => {
   const item: Item = { id: 'cue_lyrics', type: 'lyrics', durationMs: 0, body: 'unused',
     stanzas: [{ id: 'verse', lines: 'Amazing grace\nHow sweet the sound' }, { id: 'chorus', lines: 'I once was lost' }],
-    subtitle: 'Public domain', reference: 'Amazing Grace · Verse 1',
+    subtitle: 'Public domain', reference: 'Verse 1',
   };
   assert.equal(channelText(item), 'Amazing grace\nHow sweet the sound\n\nI once was lost');
   const layout = layoutChannelOverlay(item, 1500, 400, 54, 500, measure);
   assert.deepEqual(layout.blocks[0].lines, ['Amazing grace', 'How sweet the sound', '', 'I once was lost']);
-  assert.equal(layout.blocks.length, 3);
-  assert.equal(layoutChannelOverlay({ ...item, id: 'announcement' }, 1500, 400, 54, 500, measure).blocks.length, 2);
+  assert.deepEqual(layout.blocks.slice(1).map(block => block.lines), [['Public domain']]);
+  assert.deepEqual(layoutChannelOverlay({ ...item, id: 'announcement' }, 1500, 400, 54, 500, measure).blocks.slice(1).map(block => block.lines), [['Verse 1']],
+    'a slide someone wrote keeps the reference they gave it');
 });
 
 test('channel inserts and return cannot restart the base scene entrance or replace its follow-audio weights', () => {

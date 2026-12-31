@@ -48,6 +48,7 @@ export const ScriptureLayerDesignSchema = z.object({
   referenceWidth: z.number().finite().min(10).max(60).optional(),
   gap: z.number().finite().min(0).max(100).optional(),
   body: LayerElementTextStyleSchema.optional(), reference: LayerElementTextStyleSchema.optional(), version: LayerElementTextStyleSchema.optional(),
+  attribution: LayerElementTextStyleSchema.optional(),
 }).strict();
 export const LyricsLayerDesignSchema = z.object({
   layout: z.enum(['stack', 'split', 'header']).optional(),

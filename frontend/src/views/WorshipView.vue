@@ -4,7 +4,7 @@ import EmptyStateIcon from '@/components/empty-state/EmptyStateIcon.vue';
 import EmptyStateArtwork from '@/components/empty-state/EmptyStateArtwork.vue';
 import ChannelGroupPicker from '@/components/channel/ChannelGroupPicker.vue';
 import { computed,ref,watch,onMounted,onBeforeUnmount,nextTick } from 'vue';
-import { BookOpen,Music2,Search,ArrowRight,Plus,Check,Pin,PinOff,Pencil,ArrowUp,ArrowDown,X,MoreHorizontal,Settings2,GripVertical } from 'lucide-vue-next';
+import { BookOpen,Music2,Search,ArrowRight,Plus,Check,Pin,PinOff,Pencil,Paintbrush,ArrowUp,ArrowDown,X,MoreHorizontal,Settings2,GripVertical } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 import { VueDraggable } from 'vue-draggable-plus';
 import { DropdownMenu,DropdownMenuTrigger,DropdownMenuContent,DropdownMenuItem,DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
@@ -18,6 +18,8 @@ import { worshipRequest } from '@/lib/worship/api';
 import { lyricsViews, lyricsViewGeneration } from '@/lib/worship/lyrics-view-cache';
 import { scriptureViews, scriptureViewGeneration } from '@/lib/worship/scripture-view-cache';
 import { newSongSectionId } from '@/lib/worship/song-paste';
+import { cleanSong } from '@/lib/worship/song-cleanup';
+import { partName } from '../../../shared/song-parts.js';
 import { sameScripture } from '@/lib/worship/scripture-matches';
 import { hasKeyboardPopup, interactiveKeyboardTarget, isPrimaryKey } from '@/lib/keyboard-scope';
 import { downSendsPrepared } from '@/lib/worship/live-step';
@@ -27,6 +29,7 @@ import CueRowState from '@/components/channel/CueRowState.vue';
 import ListeningStrip from '@/components/channel/ListeningStrip.vue';
 import BibleLibraryDialog from '@/components/channel/BibleLibraryDialog.vue';
 import SongEditorDialog from '@/components/channel/SongEditorDialog.vue';
+import SongPartRow from '@/components/channel/SongPartRow.vue';
 import SongDiscoveryDialog from '@/components/channel/SongDiscoveryDialog.vue';
 import LocalListeningPanel from '@/components/channel/LocalListeningPanel.vue';
 import LiveScriptureMatches from '@/components/channel/LiveScriptureMatches.vue';
@@ -93,7 +96,7 @@ const searchLabel=computed(()=>{
   if(info?.resolution.label)return info.resolution.label;
   return info?.keywordMode==='relaxed'?'Matching key words':'Matching words';
 });
-const books=ref<{book:number;name:string;chapters:number}[]>(savedScripture?.books??[]),book=ref(savedScripture?.book??43),chapter=ref(savedScripture?.chapter??3),libraryOpen=ref(false),songOpen=ref(false),editingSong=ref<Song|null>(null),legacySections=ref<SongSection[]>([]),selectedSongId=ref(savedLyrics?.selectedSongId??'');
+const books=ref<{book:number;name:string;chapters:number}[]>(savedScripture?.books??[]),book=ref(savedScripture?.book??43),chapter=ref(savedScripture?.chapter??3),libraryOpen=ref(false),songOpen=ref(false),editingSong=ref<Song|null>(null),cleaning=ref<string[]>(),legacySections=ref<SongSection[]>([]),selectedSongId=ref(savedLyrics?.selectedSongId??'');
 // A search hit may be outside the first 500 browse entries. Keep its canonical
 // song available as queries change, without treating the browse cap as a library
 // limit or losing the matched section while the operator is preparing it.
@@ -315,10 +318,14 @@ function excerptParts(match:LyricsSearchHit['match']){
   return parts;
 }
 function songMatchLabel(song:Song){
-  const index=song.sections.findIndex(section=>section.id===songMatches.value[song.id]?.sectionId);
-  return index>=0 ? song.sections[index].label || `Section ${index+1}` : 'Lyrics';
+  return partName(song.sections.find(section=>section.id===songMatches.value[song.id]?.sectionId)?.label??'');
 }
-function editSong(song:Song|null){editingSong.value=song;legacySections.value=[];songOpen.value=true;}
+const canClean=computed(()=>!!selectedSong.value&&!!cleanSong(selectedSong.value.sections));
+function editSong(song:Song|null){editingSong.value=song;cleaning.value=undefined;legacySections.value=[];songOpen.value=true;}
+function cleanUp(song:Song){
+  editSong(song);
+  cleaning.value=[liveSelection.value,draft.value?.selection].flatMap(used=>used?.kind==='lyrics'&&used.songId===song.id?[used.sectionId]:[]);
+}
 async function savedSong(song:Song){
   const added=!editingSong.value;
   rememberSong(song);
@@ -349,7 +356,7 @@ async function savedSong(song:Song){
 }
 function pin(song:Song){rememberSong(song);const ids=state.value.setlist;run(action({type:'setlist',songIds:ids.includes(song.id)?ids.filter(id=>id!==song.id):[...ids,song.id]}));}
 function reorder(i:number,d:number){const song=setlist.value[i];if(song)void moveSetlistSong(song.id,d);}
-function migrateLyrics(){editingSong.value=null;legacySections.value=legacyItems.value.flatMap(item=>item.stanzas?.length?item.stanzas.map(s=>({id:newSongSectionId(),label:s.label??item.title??'Verse',text:s.lines})):item.body?[{id:newSongSectionId(),label:item.title??'Verse',text:item.body}]:[]).filter(s=>s.text.trim());songOpen.value=true;}
+function migrateLyrics(){editingSong.value=null;cleaning.value=undefined;legacySections.value=legacyItems.value.flatMap(item=>item.stanzas?.length?item.stanzas.map(s=>({id:newSongSectionId(),label:s.label??item.title??'Verse',text:s.lines})):item.body?[{id:newSongSectionId(),label:item.title??'Verse',text:item.body}]:[]).filter(s=>s.text.trim());songOpen.value=true;}
 const isPrepared=(selection:CueSelection)=>sameScripture(draft.value?.selection,selection);
 const isLive=(selection:CueSelection)=>sameScripture(liveSelection.value,selection);
 /** A passage of several verses marks each of its rows. */
@@ -516,7 +523,7 @@ onBeforeUnmount(()=>{
             </div>
             <div v-else class="w-results w-lyrics-results">
               <div v-if="!songs.length&&!searchError" class="w-empty"><EmptyStateIcon v-if="query.trim()" subject="search" /><EmptyStateArtwork v-else subject="lyrics" /><h3>{{query.trim()?'No matching songs':'No songs yet'}}</h3><p>{{query.trim()?'Nothing in your library matches, even allowing for typos. Search online to add it.':'Add a song, split it into sections, then pin it to the service setlist.'}}</p><button v-if="query.trim()" type="button" class="w-button primary" :disabled="!canLibrary" @click="discoveryOpen=true"><Search :size="14" />Search online</button><button v-else type="button" class="w-button primary" :disabled="!canLibrary" @click="editSong(null)"><Plus :size="14" />Add your first song</button></div>
-              <div :id="searchResultsId" class="w-song-list" role="listbox" aria-label="Song search results" data-channel-search-results><div v-for="(song,i) in songs" :key="song.id" class="w-result-row w-song-result" :data-search-active="searchActive===i" :class="{selected:selectedSongId===song.id,'keyboard-active':searchActive===i}"><button :id="`${searchResultsId}-${i}`" class="w-song-select" role="option" :aria-selected="searchActive===i" :data-search-active="searchActive===i" data-channel-prepare title="Tap to preview · Double-tap to send live" @pointerdown="lyricsPointerDown" @pointerup="lyricsPointerUp($event,song,songMatches[song.id]?.sectionId??undefined,true)" @click="searchActive=i;selectSearchSong(song,$event)" @dblclick.prevent.stop="sendSong(song,songMatches[song.id]?.sectionId??undefined,$event,true)"><h3>{{song.title}}<small v-if="songMatches[song.id]?.partial" class="w-match-note">Close match</small><small v-else-if="songMatches[song.id]?.corrected" class="w-match-note">Similar spelling</small></h3><p>{{song.author||'Your library'}} · {{song.sections.length}} {{song.sections.length===1?'section':'sections'}}</p><p v-if="songMatches[song.id]?.kind==='lyrics'&&songMatches[song.id]?.excerpt" class="w-song-match"><b>{{songMatchLabel(song)}}</b><template v-for="(part,index) in excerptParts(songMatches[song.id])" :key="index"><mark v-if="part.marked">{{part.text}}</mark><template v-else>{{part.text}}</template></template></p></button><button class="w-icon" :class="{pinned:state?.setlist.includes(song.id)}" :disabled="!canOperate" :aria-label="state?.setlist.includes(song.id)?'Unpin song':'Pin song to setlist'" :title="state?.setlist.includes(song.id)?'In the setlist. Click to remove it':'Pin song to setlist'" @click="pin(song)"><Check v-if="state?.setlist.includes(song.id)" :size="15" /><Pin v-else :size="15" /></button><button class="w-icon" :disabled="!canLibrary" aria-label="Edit song" title="Edit song" @click="editSong(song)"><Pencil :size="14" /></button></div></div>
+              <div :id="searchResultsId" class="w-song-list" role="listbox" aria-label="Song search results" data-channel-search-results><div v-for="(song,i) in songs" :key="song.id" class="w-result-row w-song-result" :data-search-active="searchActive===i" :class="{selected:selectedSongId===song.id,'keyboard-active':searchActive===i}"><button :id="`${searchResultsId}-${i}`" class="w-song-select" role="option" :aria-selected="searchActive===i" :data-search-active="searchActive===i" data-channel-prepare title="Tap to preview · Double-tap to send live" @pointerdown="lyricsPointerDown" @pointerup="lyricsPointerUp($event,song,songMatches[song.id]?.sectionId??undefined,true)" @click="searchActive=i;selectSearchSong(song,$event)" @dblclick.prevent.stop="sendSong(song,songMatches[song.id]?.sectionId??undefined,$event,true)"><h3>{{song.title}}<small v-if="songMatches[song.id]?.partial" class="w-match-note">Close match</small><small v-else-if="songMatches[song.id]?.corrected" class="w-match-note">Similar spelling</small></h3><p>{{song.author||'Your library'}} · {{song.sections.length}} {{song.sections.length===1?'section':'sections'}}</p><p v-if="songMatches[song.id]?.kind==='lyrics'&&songMatches[song.id]?.excerpt" class="w-song-match"><b v-if="songMatchLabel(song)">{{songMatchLabel(song)}}</b><template v-for="(part,index) in excerptParts(songMatches[song.id])" :key="index"><mark v-if="part.marked">{{part.text}}</mark><template v-else>{{part.text}}</template></template></p></button><button class="w-icon" :class="{pinned:state?.setlist.includes(song.id)}" :disabled="!canOperate" :aria-label="state?.setlist.includes(song.id)?'Unpin song':'Pin song to setlist'" :title="state?.setlist.includes(song.id)?'In the setlist. Click to remove it':'Pin song to setlist'" @click="pin(song)"><Check v-if="state?.setlist.includes(song.id)" :size="15" /><Pin v-else :size="15" /></button><button class="w-icon" :disabled="!canLibrary" aria-label="Edit song" title="Edit song" @click="editSong(song)"><Pencil :size="14" /></button></div></div>
             </div>
           </template>
         </section>
@@ -525,14 +532,14 @@ onBeforeUnmount(()=>{
       <section v-if="!scripture" class="w-song-panel panel" aria-label="Selected song">
         <header class="w-panel-heading w-song-heading">
           <div><h2>{{selectedSong?.title||'Choose a song'}}</h2><p v-if="selectedSong">{{selectedSong.sections.length}} {{selectedSong.sections.length===1?'section':'sections'}}<template v-if="selectedSong.author"> · {{selectedSong.author}}</template></p></div>
-          <template v-if="selectedSong"><button class="w-icon" :class="{pinned:state?.setlist.includes(selectedSong.id)}" :disabled="!canOperate" :aria-label="state?.setlist.includes(selectedSong.id)?'Unpin selected song':'Pin selected song to setlist'" :title="state?.setlist.includes(selectedSong.id)?'In the setlist. Click to remove it':'Pin song to setlist'" @click="pin(selectedSong)"><Check v-if="state?.setlist.includes(selectedSong.id)" :size="15" /><Pin v-else :size="15" /></button><button class="w-icon" :disabled="!canLibrary" aria-label="Edit selected song" title="Edit song" @click="editSong(selectedSong)"><Pencil :size="14" /></button></template>
+          <template v-if="selectedSong"><button v-if="canLibrary&&canClean" type="button" class="cleanup-action" aria-label="Clean up selected song" title="Takes out what comes again and marks like “x2”. You see the result before you save it." @click="cleanUp(selectedSong)"><Paintbrush :size="13" />Clean up</button><button class="w-icon" :class="{pinned:state?.setlist.includes(selectedSong.id)}" :disabled="!canOperate" :aria-label="state?.setlist.includes(selectedSong.id)?'Unpin selected song':'Pin selected song to setlist'" :title="state?.setlist.includes(selectedSong.id)?'In the setlist. Click to remove it':'Pin song to setlist'" @click="pin(selectedSong)"><Check v-if="state?.setlist.includes(selectedSong.id)" :size="15" /><Pin v-else :size="15" /></button><button class="w-icon" :disabled="!canLibrary" aria-label="Edit selected song" title="Edit song" @click="editSong(selectedSong)"><Pencil :size="14" /></button></template>
         </header>
-        <div v-if="selectedSong" ref="songCues" class="w-song-cues" aria-label="Song sections"><button v-for="(section,i) in selectedSong.sections" :key="`${selectedSong.id}-${section.id}`" class="w-section-cue" data-channel-prepare title="Tap to preview · Double-tap to send live" :class="{selected:isSection(draft?.selection,selectedSong,section.id),'is-live':isSection(liveSelection,selectedSong,section.id)}" @pointerdown="lyricsPointerDown" @pointerup="lyricsPointerUp($event,selectedSong,section.id)" @click="selectSection(selectedSong,section.id,$event)" @dblclick.prevent.stop="sendSong(selectedSong,section.id,$event)"><span class="w-row-heading"><i>{{String(i+1).padStart(2,'0')}}</i><b>{{section.label || `Section ${i+1}`}}</b><CueRowState :live="isSection(liveSelection,selectedSong,section.id)" :prepared="isSection(draft?.selection,selectedSong,section.id)" /></span><p>{{section.text}}</p></button></div>
+        <div v-if="selectedSong" ref="songCues" class="w-song-cues" aria-label="Song sections"><SongPartRow v-for="(section,i) in selectedSong.sections" :key="`${selectedSong.id}-${section.id}`" :place="i+1" :label="section.label" :text="section.text" :live="isSection(liveSelection,selectedSong,section.id)" :prepared="isSection(draft?.selection,selectedSong,section.id)" @pointerdown="lyricsPointerDown" @pointerup="lyricsPointerUp($event,selectedSong,section.id)" @click="selectSection(selectedSong,section.id,$event)" @dblclick.prevent.stop="sendSong(selectedSong,section.id,$event)" /></div>
         <div v-else class="w-empty"><p>Select a song from the library or service setlist, then choose a section to prepare.</p></div>
       </section>
 
       <ChannelCuePanel :channel="channel" :can-operate="canOperate" :can-pin="!!canLibrary&&!store.pinsBusy" :pinned="draft?.selection.kind==='scripture'&&!!matchingPin(draft.selection)" @send="take" @prepare="prepare($event,store.holdsPrepared(channel.id))" @pin="toggleScripturePin" @command="command" />
     </div>
-    <SongDiscoveryDialog v-if="!scripture" v-model:open="discoveryOpen" :initial-query="query" :can-setlist="canOperate" :imported="importedSong" /><BibleLibraryDialog v-model:open="libraryOpen" /><SongEditorDialog :draft-key="channel.id" v-model:open="songOpen" :song="editingSong" :initial-sections="legacySections" @saved="savedSong" />
+    <SongDiscoveryDialog v-if="!scripture" v-model:open="discoveryOpen" :initial-query="query" :can-setlist="canOperate" :imported="importedSong" /><BibleLibraryDialog v-model:open="libraryOpen" /><SongEditorDialog :draft-key="channel.id" v-model:open="songOpen" :song="editingSong" :clean="cleaning" :initial-sections="legacySections" @saved="savedSong" />
   </div>
 </template>

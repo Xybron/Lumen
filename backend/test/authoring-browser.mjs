@@ -52,7 +52,7 @@ try{
  await body().evaluate(el=>{const start=el.value.indexOf('rough words');el.focus();el.setSelectionRange(start,start+11);el.dispatchEvent(new Event('select'));});
  await notes().getByRole('button',{name:'Clean up',exact:true}).click();await until(async()=>(await body().inputValue())==='Keep this. Clean words. Keep that.','selection cleanup');
  assert.equal(cleanupRequests.at(-1).text,'rough words');
- await notes().getByRole('button',{name:'Undo intelligent cleanup',exact:true}).click();assert.equal(await body().inputValue(),'Keep this. rough words. Keep that.');
+ await notes().getByRole('button',{name:'Undo cleanup',exact:true}).click();assert.equal(await body().inputValue(),'Keep this. rough words. Keep that.');
  await body().fill('Before rough words after');
  await body().evaluate(el=>{el.focus();el.setSelectionRange(6,19);});
  await notes().getByRole('button',{name:'Clean up',exact:true}).click();await until(async()=>(await body().inputValue())==='Before Clean words after','selected whitespace preserved');
@@ -69,7 +69,7 @@ try{
  await page.getByRole('navigation',{name:'Channel toolbar',exact:true}).getByRole('button',{name:/Lyrics/}).first().click();
  await page.getByRole('button',{name:'New song',exact:true}).click();const editor=()=>page.locator('.song-dialog');
  await editor().getByRole('textbox',{name:'Lyrics',exact:true}).fill(raw);await editor().getByRole('button',{name:'Clean up',exact:true}).click();await until(async()=>(await editor().getByRole('textbox',{name:'Lyrics',exact:true}).inputValue())===cleaned,'lyrics cleanup');
- await editor().getByRole('button',{name:'Undo intelligent cleanup',exact:true}).click();assert.equal(await editor().getByRole('textbox',{name:'Lyrics',exact:true}).inputValue(),raw);
+ await editor().getByRole('button',{name:'Undo cleanup',exact:true}).click();assert.equal(await editor().getByRole('textbox',{name:'Lyrics',exact:true}).inputValue(),raw);
  await editor().getByRole('button',{name:'Close',exact:true}).click();checks.push('Lyrics cleanup removes repeated lines, preserves unique verses and is undoable before saving');
  await page.getByRole('button',{name:'Find online',exact:true}).click();const discovery=()=>page.locator('.song-discovery-dialog'),search=()=>page.getByRole('combobox',{name:'Search online songs',exact:true});
  await search().pressSequentially('Morning',{delay:30});await until(()=>discovery().getByRole('option').count().then(x=>x===3),'top three');assert.deepEqual(searchRequests,['Morning']);

@@ -33,6 +33,14 @@ export function channelText(item: Item): string {
     : item.body || item.title || '';
 }
 
+/** The small lines below the words where nobody designed them: which verse this is, and who wrote a song.
+ * A Bible's copyright line and the name of a song part wait for their switch in a scene's design. */
+export function smallLines(item: Item): { reference: string; credit: string } {
+  const cue = item.id.startsWith('cue_');
+  return { reference: cue && item.type === 'lyrics' ? '' : item.reference?.trim() ?? '',
+    credit: cue && item.type !== 'scripture' ? item.subtitle?.trim() ?? '' : '' };
+}
+
 // Unlike the full-screen slide, a lower third has its own aspect ratio. Layout
 // is measured in the actual layer bounds, not a squeezed 1920 × 1080 slide.
 export function layoutChannelOverlay(item: Item, width: number, height: number, requestedSize: number,
@@ -42,8 +50,7 @@ export function layoutChannelOverlay(item: Item, width: number, height: number, 
   const contentWidth = Math.max(1, width - insets.left - insets.right), contentHeight = Math.max(1, height - insets.top - insets.bottom);
   const body = transformText(channelText(item).trim(), style);
   const title = transformText(item.type === 'notes' && item.body?.trim() ? item.title?.trim() ?? '' : '', style);
-  const reference = transformText(item.reference?.trim() ?? '', style);
-  const credit = transformText(item.id.startsWith('cue_') ? item.subtitle?.trim() ?? '' : '', style);
+  const lines = smallLines(item), reference = transformText(lines.reference, style), credit = transformText(lines.credit, style);
   const wrap = (value: string, size: number, weight: number) => {
     const lines: string[] = [];
     for (const paragraph of value.split('\n')) {

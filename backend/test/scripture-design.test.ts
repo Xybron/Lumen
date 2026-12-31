@@ -51,13 +51,12 @@ test('short book names fit the split reference column and numbered books stay on
 });
 
 test('all visibility combinations fit independently and leave shared Scripture content untouched', () => {
-  const copy = structuredClone(item);
-  for (let mask = 0; mask < 8; mask++) {
+  const copy = structuredClone(item), keys = ['body', 'reference', 'version', 'attribution'] as const;
+  for (let mask = 0; mask < 16; mask++) {
     const design = layer();
-    for (const [i, key] of (['body', 'reference', 'version'] as const).entries()) design.scripture![key]!.visible = !!(mask & 1 << i);
+    for (const [i, key] of keys.entries()) design.scripture![key] = { ...design.scripture![key], visible: !!(mask & 1 << i) };
     const layout = layoutScripture(item, design, 1920, 260, measure);
-    for (const [i, key] of (['body', 'reference', 'version'] as const).entries()) assert.equal(layout.blocks.some(block => block.key === key), !!(mask & 1 << i));
-    assert.equal(layout.blocks.some(block => block.key === 'attribution'), !!(mask & 1));
+    for (const [i, key] of keys.entries()) assert.equal(layout.blocks.some(block => block.key === key), !!(mask & 1 << i));
     for (const block of layout.blocks) {
       assert.ok(block.x >= 0 && block.x + block.width <= 1920);
       assert.ok(block.y >= 0 && block.y + block.lines.length * block.lineHeight <= 260 + .001);
@@ -65,6 +64,26 @@ test('all visibility combinations fit independently and leave shared Scripture c
     }
   }
   assert.deepEqual(item, copy);
+});
+
+test('a Bible’s copyright line stays off the screen until someone switches it on', () => {
+  const plainLayer = { ...initialProduction().scenes[0].layers[0], scripture: {} };
+  const designs = [plainLayer, ...(['broadcast', 'glass', 'minimal'] as const).map(preset => layer(scripturePreset(preset)))];
+  for (const design of designs) {
+    assert.equal(scriptureStyle(design, 'attribution').visible, false);
+    assert.deepEqual(layoutScripture(item, design, 1920, 400, measure).blocks.filter(block => block.key === 'attribution'), []);
+    // Switched on, it is the small line below the verse that it always was.
+    const shown = structuredClone(design); shown.scripture!.attribution = { visible: true };
+    const { blocks } = layoutScripture(item, shown, 1920, 400, measure), line = blocks.at(-1)!, body = scriptureStyle(shown, 'body');
+    assert.equal(line.key, 'attribution'); assert.equal(line.lines.join(' '), item.subtitle);
+    assert.equal(scriptureStyle(shown, 'attribution').fontSize, Math.max(12, body.fontSize * .3));
+    assert.equal(line.style.fontWeight, 400); assert.equal(line.style.color, body.color); assert.equal(line.style.italic, false);
+    assert.ok(blocks.filter(block => block.x === line.x).every(block => block === line || block.y < line.y), 'last in its column');
+    assert.deepEqual(LayerSchema.parse(shown), shown, 'the station keeps the switch');
+  }
+  const styled = layer(); styled.scripture!.attribution = { visible: true, fontSize: 20, color: '#ffcc88', align: 'right' };
+  const line = layoutScripture(item, styled, 1920, 400, measure).blocks.find(block => block.key === 'attribution')!;
+  assert.equal(line.style.color, '#ffcc88'); assert.equal(line.style.align, 'right');
 });
 
 test('long text and narrow frames fit while independent fonts, colors and alignment survive', () => {

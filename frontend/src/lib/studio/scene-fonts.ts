@@ -8,7 +8,7 @@ import { scriptureStyle } from './scripture-design';
 export function sceneFonts(state: Pick<ProductionState, 'scenes' | 'program' | 'outputs'>): FontUse[] {
   const scenes: (StudioScene | null)[] = [...state.scenes, state.program, ...state.outputs.map(output => output.scene)];
   return scenes.flatMap(scene => scene?.layers ?? []).filter(layer => layer.kind === 'text' || layer.kind === 'source').flatMap(layer => [layer,
-    ...(layer.scripture ? (['body', 'reference', 'version'] as const).map(element => scriptureStyle(layer, element)) : []),
+    ...(layer.scripture ? (['body', 'reference', 'version', 'attribution'] as const).map(element => scriptureStyle(layer, element)) : []),
     ...(layer.lyrics ? (['body', 'title', 'section', 'credits'] as const).map(element => lyricsStyle(layer, element)) : []),
   ]).map(style => ({ id: style.fontFamily, weight: style.fontWeight, italic: style.italic }));
 }

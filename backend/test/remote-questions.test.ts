@@ -125,6 +125,8 @@ test('songs come with the line that fits best, not as loose parts', async t => {
   const { songs: [found] } = await search('songs', 'mercy i see'); assert.deepEqual([found.id, found.title], [river.id, 'River']);
   assert.match(found.line, /mercy I see/); assert.doesNotMatch(found.line, /[<>\[\]]/, 'plain words, whatever marks the desktop draws');
   assert.deepEqual(await ask({ ask: 'song', channel: 'songs', song: river.id }), { id: river.id, title: 'River', sections: [{ id: 'p0', label: 'Verse 1', text: 'Peace like a river\nflows through the valley' }, { id: 'p1', label: 'Section 2', text: 'Morning by morning\nmercy I see' }] });
+  const counted = library.saveSong({ ...river, sections: river.sections.map(section => ({ ...section, label: 'Section 7' })) });
+  assert.deepEqual((await ask({ ask: 'song', channel: 'songs', song: river.id }) as { sections: { label: string }[] }).sections.map(({ label }) => label), counted.sections.map((_, i) => `Section ${i + 1}`), 'A part without a name goes by its place');
   await refuses(ask({ ask: 'song', channel: 'songs', song: 'gone' }), 404);
   for (let index = 0; index < 40; index++) save(`Harvest ${index}`, 'We bring the harvest'); const many = await search('songs', 'harvest');
   assert.deepEqual([many.songs.length, many.more], [30, true]);

@@ -41,6 +41,26 @@ test('scenes with fonts from the library stay readable for an older Lumen, and o
   } finally { await remove(); }
 });
 
+test('the copyright line of a Bible goes beside the scenes too', async () => {
+  const shown = { visible: true, fontFamily: 'lora', fontSize: 18 };
+  const { store, saved, file, side, read, reopen, remove } = await station(state => {
+    Object.assign(text(state), style({ scripture: { layout: 'split', attribution: shown } }));
+    Object.assign(text(state, 1), style({ scripture: { attribution: { visible: false } } }));
+  });
+  try {
+    const plain = await read(file);
+    assert.deepEqual([text(plain).scripture, text(plain, 1).scripture], [{ layout: 'split' }, {}], 'Lumen up to 1.1.36 refuses a design that names it');
+    assert.deepEqual((await reopen()).get(), saved);
+    const live = await store.command(saved.revision, { type: 'take', sceneId: saved.scenes[0].id });
+    assert.deepEqual(live.program!.layers[0].scripture!.attribution, shown); assert.deepEqual((await reopen()).get(), live, 'Program keeps it too');
+    // An older Lumen took the design off this layer, so there is nothing left to put the line on.
+    delete text(plain).scripture; await fs.writeFile(file, JSON.stringify(plain));
+    assert.equal(text((await reopen()).get()).scripture, undefined);
+    await fs.writeFile(side, JSON.stringify({ [`/scenes/${saved.scenes[1].id}/layers/${text(saved, 1).id}/scripture`]: { copyright: { visible: 'yes' } } }));
+    assert.deepEqual(text((await reopen()).get(), 1).scripture, {}, 'A damaged choice is left out');
+  } finally { await remove(); }
+});
+
 test('a station that uses no font from the library gets no second file', async () => {
   const { side, file, read, remove } = await station(state => { text(state).fontFamily = 'georgia'; });
   try {

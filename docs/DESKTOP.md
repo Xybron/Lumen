@@ -220,13 +220,14 @@ gradient. Scene thumbnails, Multiview and phone previews use the same design.
 ### Scripture layers and media fills
 
 In **Studio**, add a **Lumen channel → Scripture** source to a scene and select
-its layer. The **Design → Scripture** section controls verse body, reference and
-Bible version separately. Select an element row to change its font, size, color,
-alignment, case and spacing; use its eye button to hide or show it. Reference
-formats include the full reference, chapter/verse over the book, or numbers only.
-All elements follow the same live Scripture channel. Bible attribution stays
-with the verse text. Existing layers retain their previous rendering until a
-Scripture control or preset is applied.
+its layer. The **Design → Scripture** section controls verse body, reference,
+Bible version and copyright line separately. Select an element row to change its
+font, size, color, alignment, case and spacing; use its eye button to hide or show
+it. Reference formats include the full reference, chapter/verse over the book, or
+numbers only. All elements follow the same live Scripture channel. The **Copyright
+line** of a Bible is off until you switch on its eye. Apart from that line, existing
+layers retain their previous rendering until a Scripture control or preset is
+applied.
 
 **Explore design presets** offers Broadcast split, Glass ribbon and Minimal.
 Presets replace this layer's geometry, fill and Scripture typography. Composition
@@ -236,12 +237,14 @@ effects** controls the layer's outline and shadow; Layout includes padding.
 Lyrics sources have the same controls in **Design → Lyrics**. Choose **Lyric
 lines**, **Song title**, **Section label** or **Credits** to style and show/hide
 it independently. The title comes from the song; credits use its author and
-copyright fields. A song whose section labels are disabled continues to hide
-them. Line and stanza breaks are preserved. The **Worship clean**, **Glass
+copyright fields. The **Section label**, such as Verse 1 or Chorus, is off until
+you switch on its eye. A name that only counts, like “Section 3”, is never on
+screen. Line and stanza breaks are preserved. The **Worship clean**, **Glass
 ribbon** and **Full screen** presets provide starting layouts. Composition adds
-stacked, title-above and split-details layouts. Existing Lyrics layers keep their
-previous appearance until an element control or preset is applied. The same
-image/video fills and shared outline/shadow settings work with Lyrics.
+stacked, title-above and split-details layouts. Apart from the section label,
+existing Lyrics layers keep their previous appearance until an element control or
+preset is applied. The same image/video fills and shared outline/shadow settings
+work with Lyrics.
 
 **Fill** on text, shapes and styled channel layers opens Solid, Gradient, Image
 and Video settings. Choose existing media or upload artwork. **Crop** fills the

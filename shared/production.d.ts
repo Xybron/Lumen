@@ -124,7 +124,7 @@ export interface LayerMediaBackground {
   loop: boolean;
 }
 
-export type ScriptureElement = 'body' | 'reference' | 'version';
+export type ScriptureElement = 'body' | 'reference' | 'version' | 'attribution';
 export interface LayerElementTextStyle {
   visible?: boolean;
   fontFamily?: StudioFontFamily;
@@ -158,6 +158,7 @@ export interface ScriptureLayerDesign {
   body?: ScriptureTextStyle;
   reference?: ScriptureTextStyle;
   version?: ScriptureTextStyle;
+  attribution?: ScriptureTextStyle; // the Bible's copyright line; hidden until switched on
 }
 
 /** A font's id in shared/fonts.js. Text in a font this Lumen does not know is drawn with the system's. */

@@ -14,7 +14,7 @@ const elements: LyricsElement[] = ['body', 'title', 'section', 'credits'];
 test('lyrics content preserves line/stanza breaks and separates song metadata', () => {
   assert.deepEqual(lyricsContent(item), { body: item.body, title: item.title, section: item.reference, credits: item.subtitle });
   assert.equal(lyricsContent({ ...item, stanzas: [{ id: 'a', lines: 'One\nTwo' }, { id: 'b', lines: 'Three\nFour' }] }).body, 'One\nTwo\n\nThree\nFour');
-  assert.equal(lyricsContent({ ...item, reference: '' }).section, '', 'Song-wide hidden section labels stay hidden');
+  assert.equal(lyricsContent({ ...item, reference: '' }).section, '', 'A part without a name has none on screen');
   assert.equal(lyricsContent({ ...item, body: '' }).body, '', 'A title is never substituted for missing lyrics');
 });
 
@@ -55,10 +55,21 @@ test('each element keeps independent styling, bounded fitting and deliberate lin
 test('legacy layer typography is inherited until an element is customized', () => {
   const legacy = layer({ lyrics: undefined, fontFamily: 'georgia', color: '#ffeedd', fontSize: 60, italic: true });
   assert.equal(lyricsStyle(legacy,'body').fontFamily, 'georgia'); assert.equal(lyricsStyle(legacy,'body').fontSize, 60);
-  assert.equal(lyricsStyle(legacy,'title').visible, false); assert.equal(lyricsStyle(legacy,'section').visible, true);
+  assert.equal(lyricsStyle(legacy,'title').visible, false); assert.equal(lyricsStyle(legacy,'credits').visible, true);
   legacy.lyrics = { title: { visible: true, color: '#123456' } };
   assert.equal(lyricsStyle(legacy,'title').color, '#123456'); assert.equal(lyricsStyle(legacy,'body').color, '#ffeedd');
   assert.equal(lyricsStyle(legacy,'title').italic, true);
+});
+
+test('the name of a song part stays off the screen until a scene switches it on', () => {
+  const designs = [layer({ lyrics: undefined }), layer({ lyrics: { body: { fontSize: 60 } } }), ...LYRICS_PRESETS.map(preset => layer(lyricsPreset(preset.id)))];
+  for (const design of designs) {
+    assert.equal(lyricsStyle(design, 'section').visible, false);
+    assert.deepEqual(layoutLyrics(item, design, 1728, 400, measure).blocks.filter(block => block.key === 'section'), []);
+    const shown = structuredClone(design); shown.lyrics = { ...shown.lyrics, section: { ...shown.lyrics?.section, visible: true } };
+    const name = layoutLyrics(item, shown, 1728, 400, measure).blocks.find(block => block.key === 'section')!;
+    assert.equal(name.lines.join(' ').toLowerCase(), 'chorus');
+  }
 });
 
 test('layout caching invalidates for cue changes, stanza edits, geometry and individual styling', () => {

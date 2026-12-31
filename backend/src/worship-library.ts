@@ -9,6 +9,7 @@ import { rankScriptureSuggestions, type SuggestionContext } from './scripture-su
 import { searchLyrics, suggestSongQuery, invalidateLyricsSearch, ensureLyricsSearchIndex, updateLyricsSearchIndex } from './lyrics-search.js';
 import { decodeSong, SongSchema } from './worship-song.js';
 import { ProductionError } from './production-store.js';
+import { partName } from '../../shared/song-parts.js';
 import type { BibleVersion, Verse, Song, CueSelection, LiveCue, ListeningSuggestion, WorshipWorkspace, WorshipCommand, ScriptureSelection, ScriptureSearchResult, LyricsSearchHit, ScripturePin } from '../../shared/worship.js';
 
 const key = z.string().regex(/^[\w-]{1,80}$/);
@@ -226,7 +227,7 @@ export class WorshipLibrary {
     }
     const song = this.song(selection.songId), section = song.sections.find(s=>s.id===selection.sectionId);
     if (!section) throw new ProductionError(404,'Song section not found.');
-    return { selection,title:song.title,text:section.text,reference:song.showSectionLabels === false ? '' : section.label,attribution:[song.author,song.copyright].filter(Boolean).join(' · '),takenAt:new Date().toISOString() };
+    return { selection,title:song.title,text:section.text,reference:partName(section.label),attribution:[song.author,song.copyright].filter(Boolean).join(' · '),takenAt:new Date().toISOString() };
   }
   workspace(channelId: string): WorshipWorkspace {
     const row = this.db.prepare('SELECT state FROM worship_workspaces WHERE channelId=?').get(channelId) as { state:string } | undefined;
