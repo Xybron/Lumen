@@ -123,7 +123,8 @@ The desktop app opens assigned outputs fullscreen automatically, including after
 reopening Lumen. **Esc** exits fullscreen; **F** or the Fullscreen button toggles
 it. On macOS, fullscreen outputs stay above the menu bar and Dock across focus
 and desktop changes. The View menu's fullscreen shortcut uses the same output
-mode; the operator window keeps its usual window behaviour. **Manual window**
+mode; the operator window keeps its usual window behaviour. macOS's own fullscreen
+is off for output windows: the green button only makes them larger. **Manual window**
 opens windowed. Assignments stay on this computer; if an
 assigned display disconnects, its output closes rather than moving onto the
 operator's screen. Reconnect the screen and open the output again.

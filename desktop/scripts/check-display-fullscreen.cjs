@@ -1,6 +1,6 @@
-// macOS integration check: briefly exercises a connected output using disposable windows.
+// macOS integration check: covers a connected display for about 15 seconds with disposable windows.
 // Run with Electron, not Node; no backend or station data is opened.
-const { app, BrowserWindow, screen } = require('electron');
+const { app, BrowserWindow, Menu, screen } = require('electron');
 const { registerDisplayOutputs } = require('../app/display-outputs.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -12,16 +12,23 @@ const pause = ms => new Promise(r => setTimeout(r, ms));
 let server, manager;
 app.whenReady().then(async () => {
   assert.equal(process.platform, 'darwin', 'This integration check is for macOS');
-  server = http.createServer((_q, r) => r.end('<!doctype html><style>html{background:#14212b;color:white;font:30px system-ui}body{margin:5vw}</style><h1>Lumen output check</h1><p>Fullscreen stability test</p>'));
+  server = http.createServer((_q, r) => r.end('<!doctype html><style>html{background:#14212b;color:white;font:30px system-ui}body{margin:5vw}</style><h1>Lumen output check</h1><p>Fullscreen stability test. It ends by itself in a few seconds.</p>'));
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const operator = new BrowserWindow({ width: 650, height: 440, show:false, title:'Lumen output test controls' });
   const origin = `http://127.0.0.1:${server.address().port}`;
-  await operator.loadURL(origin); operator.show();
+  await operator.loadURL(origin); operator.show(); app.focus({ steal: true }); await pause(500);
   const handlers = new Map();
   const connected = screen.getAllDisplays();
   const display = connected.find(d => d.id !== screen.getDisplayMatching(operator.getBounds()).id) || connected[0];
   manager = registerDisplayOutputs({BrowserWindow, screen, ipcMain: {handle:(n,f)=>handlers.set(n,f),removeHandler:n=>handlers.delete(n)}, origin, trustedSender:()=>true, webPreferences:()=>({sandbox:true}),attachWindow:()=>{}});
+  const handled = name => handlers.get(`lumen:displays:${name}`)({ sender: output.webContents });
+  const operatorFullscreen = async value => {
+    const done = new Promise(r => operator.once(value ? 'enter-full-screen' : 'leave-full-screen', r));
+    operator.setFullScreen(value); await Promise.race([done, pause(4000)]); assert.equal(operator.isFullScreen(), value);
+  };
   const open = displayId => handlers.get('lumen:displays:open')({sender:operator.webContents},{outputId:'test',displayId});
+  // As before a service: the operator's window is in macOS's own fullscreen when the output opens.
+  await operatorFullscreen(true);
   await open(`desktop-${display.id}`);
   const output = BrowserWindow.getAllWindows().find(w => w !== operator);
   const checks = [];
@@ -32,13 +39,21 @@ app.whenReady().then(async () => {
     assert.equal(layer, 1000, 'Native audience window must be at the screen-saver level, above the menu bar');
   };
   const covered = name => {
+    assert.equal(output.isFullScreen(),false,'macOS put its own fullscreen on the output');
     assert.equal(output.isSimpleFullScreen(),true);
     assert.equal(output.isAlwaysOnTop(),true);
     assert.equal(output.isVisibleOnAllWorkspaces(),true);
     assert.deepEqual(output.getBounds(),display.bounds);
     checks.push(name);
   };
-  await pause(600); covered('Assigned display opens fullscreen at exact screen bounds');
+  await pause(1200); covered('Assigned display opens fullscreen at exact screen bounds beside a fullscreen operator window');
+  output.setBounds({ ...display.bounds, height: display.bounds.height - 40 }); screen.emit('display-added'); await pause(500);
+  covered('Output covers its display again after another one was connected');
+  handled('exit-fullscreen'); output.focus(); await pause(300);
+  Menu.sendActionToFirstResponder('toggleFullScreen:'); await pause(1200);
+  assert.equal(output.isFullScreen(), false, 'The green button put macOS fullscreen on the output'); checks.push('The green button cannot put the output in macOS fullscreen');
+  handled('toggle-fullscreen'); await pause(300); covered('Output returns to its own fullscreen');
+  await operatorFullscreen(false); await pause(300); covered('Leaving the fullscreen that the operator window had first does not disturb output');
   operator.focus(); await pause(600); covered('Output stays covered when focus returns to controls');
   assertNativeLevel(); checks.push('macOS confirms output layer 1000 above system menu chrome while controls have focus');
   operator.setFullScreen(true); await pause(1500); covered('Operator native fullscreen does not disturb output');

@@ -14,6 +14,8 @@ function registerDisplayOutputs({ BrowserWindow, screen, ipcMain, origin, truste
     // Keep only the audience window above system chrome, independently of focus.
     window.setAlwaysOnTop(value, 'screen-saver');
     window.setVisibleOnAllWorkspaces(value, { visibleOnFullScreen: value, skipTransformProcessType: true });
+    // The line above gives the window macOS's own fullscreen back when it ends ours.
+    window.setFullScreenable(false);
   }
   function list(sender) {
     const window = BrowserWindow.fromWebContents(sender);
@@ -40,9 +42,12 @@ function registerDisplayOutputs({ BrowserWindow, screen, ipcMain, origin, truste
     let entry = outputs.get(request.outputId);
     if (!entry || entry.window.isDestroyed()) {
       const area = (display || screen.getDisplayMatching(BrowserWindow.fromWebContents(sender).getBounds())).workArea;
+      // On a Mac only simple fullscreen may be on this window. While the operator's window is in macOS's own fullscreen,
+      // macOS opens every other window of the app in it as well, and with both on one window the whole app ends as soon
+      // as ours is taken off, for example because a display was connected.
       const window = new BrowserWindow({ title: 'Lumen output', x: area.x, y: area.y,
         width: Math.min(1280, area.width), height: Math.min(800, area.height), show: false,
-        backgroundColor: '#000000', autoHideMenuBar: true, fullscreenable: true, webPreferences: webPreferences() });
+        backgroundColor: '#000000', autoHideMenuBar: true, fullscreenable: platform !== 'darwin', webPreferences: webPreferences() });
       entry = { window, displayId: request.displayId }; outputs.set(request.outputId, entry);
       attachWindow(window);
       window.on('closed', () => { if (outputs.get(request.outputId) === entry) outputs.delete(request.outputId); });
