@@ -252,6 +252,7 @@ export interface PresenceEntry {
 // "__global__" topic so legacy clients keep working through the transition.
 export type BroadcastMsg =
   | { t: 'timer-state'; payload: import('../../shared/timers').TimerState }
+  | { t: 'workflow-state'; payload: import('../../shared/workflows').WorkflowNews }
   | { t: 'mobile-channel-state'; channel: string; payload: ProjectionState }
   | { t: 'worship-state'; channel: string; workspace: import('../../shared/worship').WorshipWorkspace }
   | { t: 'hello'; channel?: string }

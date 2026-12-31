@@ -27,6 +27,7 @@ export function createFake() {
     code(code) { note('code', code); const { stage } = client; busy(stage); setTimeout(() => { if (code === '123456') fake.enter(); else if (stage.at === 'code') client.stage = { ...stage, problem: 'code' }; }, fake.delay); },
     resend: () => note('resend'), askComputer() { note('askComputer'); client.stage = { at: 'approval', number: 42 }; },
     again() { note('again'); client.stage = { at: 'approval', number: 43 }; }, retry: () => note('retry'),
+    now: () => Date.now(),
     async act(action) {
       note('act', action);
       const forced = outcomes.shift();

@@ -66,4 +66,5 @@ test('taps compete only with taps for the same thing', () => {
   assert.equal(remoteTargetOf({ do: 'take', scene: 'x', how: 'cut', saw: '' }), remoteTargetOf({ do: 'program', channel: 'a', how: 'cut', saw: '' }));
   assert.notEqual(remoteTargetOf({ do: 'audio', source: 'mic', muted: true }), remoteTargetOf({ do: 'audio', source: 'mic', volume: 1 }), 'A late Mute still counts after a newer volume.');
   assert.equal(remoteTargetOf({ do: 'hold', area: 'lyrics', take: true }), 'hold:lyrics');
+  assert.equal(remoteTargetOf({ do: 'workflow', run: 'a', step: 1 }), 'workflow', 'Next in a workflow never waits for a Cut, nor the other way round.');
 });

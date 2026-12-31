@@ -28,10 +28,10 @@ export function useDockItems() {
     return dockItems(viewable, identity.can('*', 'author'));
   });
 }
-export const dockShortcutTitle = (title: string, number?: number) => number ? `${title} · ${keys(`alt+${number}`)}` : title;
-export const dockShortcutAria = (number?: number) => number ? ariaKeys(`alt+${number}`) : undefined;
+export const dockShortcutTitle = (title: string, number?: number) => number === undefined ? title : `${title} · ${keys(`alt+${number}`)}`;
+export const dockShortcutAria = (number?: number) => number === undefined ? undefined : ariaKeys(`alt+${number}`);
 
-/** Mounted with the dock: ⌥1–⌥9 work wherever the dock is showing and usable. */
+/** Mounted with the dock: ⌥1–⌥9 and ⌥0 work wherever the dock is showing and usable. */
 export function useDockShortcuts(collapsed: Ref<boolean>) {
   const items = useDockItems(), router = useRouter(), route = useRoute();
   const content = useContentStore(), engines = useEnginesStore(), identity = useIdentityStore(), ops = useChannelOperations(), multiview = useMultiview();
@@ -57,7 +57,7 @@ export function useDockShortcuts(collapsed: Ref<boolean>) {
     if (next) void ops.focus(next);
   }
   function open(item: DockItem) {
-    if (item.id === 'studio' || item.id === 'media') void navigateWorkspace(() => router.push(`/${item.id}`));
+    if (item.id === 'studio' || item.id === 'workflows' || item.id === 'media') void navigateWorkspace(() => router.push(`/${item.id}`));
     else if (item.id === 'multiview') multiview.toggle();
     else if (item.id === 'recordings') window.open('/recordings', '_blank', 'noopener');
     else openGroup(item.id);
@@ -75,7 +75,7 @@ export function useDockShortcuts(collapsed: Ref<boolean>) {
     clearTimeout(hold);
     if (event.defaultPrevented || typesWithOption(event.target) || !usable()) return;
     event.preventDefault();
-    const item = items.value[digit - 1];
+    const item = items.value.find(item => item.number === digit);
     if (item && !event.repeat) open(item);
   }
   function keyup(event: KeyboardEvent) {

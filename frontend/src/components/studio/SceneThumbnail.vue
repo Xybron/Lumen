@@ -7,9 +7,11 @@ import { useStudioStore } from '@/stores/studio';
 import { useSourceStillPosters } from '@/composables/useSourceStillPosters';
 import { subscribeTopics } from '@/lib/ws';
 import { ensureScenePosterMedia, scenePosterMedia } from '@/lib/studio/scene-poster-media';
+import type { Item } from '@/types';
 import type { StudioScene, StudioSource } from '../../../../shared/production';
 
-const props = defineProps<{ scene: StudioScene; sources: StudioSource[] }>();
+/** `items`: slides to show instead of the ones their channels are on, by channel. */
+const props = defineProps<{ scene: StudioScene; sources: StudioSource[]; items?: Record<string, Item> }>();
 const content = useContentStore(), engines = useEnginesStore(), studio = useStudioStore();
 const root = ref<HTMLElement>(), visible = ref(false);
 let observer: IntersectionObserver | undefined;
@@ -22,11 +24,11 @@ const channelIds = computed(() => sources.value.filter(source => source.kind ===
 // across navigation. Cards only read it; they never prepare, play, or take cues.
 // Content and Studio load in parallel. Wait until the receiving engine exists
 // before requesting the relay's initial snapshot for a channel.
-watch(() => channelIds.value.filter(id => !!engines.engineFor(id)), ids => subscribeTopics(ids), { immediate: true });
+watch(() => channelIds.value.filter(id => !props.items?.[id] && !!engines.engineFor(id)), ids => subscribeTopics(ids), { immediate: true });
 const channels = computed(() => Object.fromEntries(channelIds.value.map(id => {
   const engine = engines.engineFor(id);
   return [id, {
-    item: engine?.blanked.value ? undefined : engine?.current.value,
+    item: props.items?.[id] ?? (engine?.blanked.value ? undefined : engine?.current.value),
     notesChannel: content.channels.find(channel => channel.id === id)?.kind === 'notes',
     textChannel: ['scripture', 'lyrics'].includes(content.channels.find(channel => channel.id === id)?.kind ?? ''),
   }];

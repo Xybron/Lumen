@@ -1,54 +1,53 @@
+import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { readSession, requireSession, userCan } from './auth.js';
 import { ProductionError, type ProductionStore } from './production-store.js';
+import { hasSlides, sendSlide, showingAt } from './automation.js';
 import { TimerStore } from './timer-store.js';
 import { TimerCommandSchema } from './timer-schema.js';
 import { programChannelVisible, screensWithChannel } from '../../shared/program-channel.js';
 import type { Content, Channel } from './schema.js';
 import type { RelayHandle } from './ws.js';
 import type { TimerChange } from '../../shared/timers.js';
-import { FOLLOW_PROGRAM, timerScheduledStart } from '../../shared/timers.js';
+import { FOLLOW_PROGRAM, timerRunId, timerScheduledStart } from '../../shared/timers.js';
 
-export async function createTimers(options: { directory: string; content(): Promise<Content>; production: ProductionStore; relay: RelayHandle; prepareProgram?(req?: Request): Promise<void>; programReady?(): boolean }) {
+export async function createTimers(options: { directory: string; content(): Promise<Content>; production: ProductionStore; relay: RelayHandle; prepareProgram?(req?: Request): Promise<void>; programReady?(): boolean;
+  /** Missing when the workflows could not be opened. */
+  startWorkflow?(id: string, timer: string): Promise<void> }) {
   const { production, relay } = options;
-  /** What Program or one screen shows now, for noticing that someone else changed it. */
-  const place = (outputId: string | null) => {
-    const state = production.get();
-    if (!outputId) return { name: 'Program', token: `${state.programTransition?.id ?? ''}:${state.program?.id ?? ''}:${state.channelInsert?.id ?? ''}` };
-    const output = state.outputs.find(output => output.id === outputId);
-    return { name: output?.name ?? 'A screen', token: output ? `${output.mode}:${output.sceneRunId ?? ''}:${output.scene?.id ?? ''}` : 'removed' };
-  };
+  const place = (outputId: string | null) => showingAt(production.get(), outputId);
   function guard(expected: string, outputId: string | null = null) {
     const { name, token } = place(outputId);
     if (token !== expected) throw new ProductionError(409, `${name} changed, so the remaining actions were stopped.`);
   }
   // Timers use the same linked scene as the channel's Send to Program button,
   // with a Cut, so automation never makes a second scene for a channel.
-  async function present(channel: Channel, expected: string, authorize: () => void = () => guard(expected), byTimer = false) {
+  async function present(channel: Channel, expected: string, authorize: () => void = () => guard(expected), runId?: string) {
     guard(expected);
-    const state = await production.takeChannel(null, { channel, transition: 'cut', byTimer }, authorize);
+    const state = await production.takeChannel(null, { channel, transition: 'cut', runId }, authorize);
     return state.program?.id ?? '';
   }
-  async function execute(action: TimerChange, expected: string) {
+  async function execute(action: TimerChange, expected: string, timer: string) {
     const { outputId } = action, allow = () => guard(expected, outputId);
     allow();
-    if (action.type === 'scene') {
+    if (action.type === 'workflow') {
+      if (!options.startWorkflow) throw new ProductionError(503, 'Workflows could not be opened on this computer.');
+      await options.startWorkflow(action.workflowId, timer);
+    } else if (action.type === 'scene') {
       if (outputId) await production.automaticRoute(outputId, action.sceneId === FOLLOW_PROGRAM ? null : { sceneId: action.sceneId }, allow);
       else await production.automaticTake(action.sceneId, allow);
     } else {
       const content = await options.content(), channel = content.channels.find(channel => channel.id === action.channelId);
-      if (!channel || !['presentation', 'prayer', 'announcement', 'notes'].includes(channel.kind)) throw new ProductionError(404, 'The selected presentation is no longer available.');
+      if (!hasSlides(channel)) throw new ProductionError(404, 'The selected presentation is no longer available.');
       const items = content.playlists.find(playlist => playlist.id === channel.playlistId)?.items ?? [], index = items.findIndex(item => item.type !== 'section');
       if (index < 0) throw new ProductionError(409, `“${channel.name}” has no slides to show.`);
-      const payload = { channelId: channel.id, playlistId: channel.playlistId, index, itemId: items[index].id, mode: 'manual', playing: false,
-        blanked: false, startedAt: null, elapsedMs: 0, durationMs: items[index].durationMs, listeningManual: true };
       // A presentation has one position, wherever it shows. It starts from its first slide, but a change of one
       // screen never moves, or brings back, what people have on Program or on another screen.
       const state = production.get(), followed = !!outputId
         && (programChannelVisible(state, channel.id) || screensWithChannel(state, channel.id).some(output => output.id !== outputId));
-      if (!followed) for (const t of ['state', 'mobile-channel-state']) relay.injectRemote({ t, channel: channel.id, payload });
+      if (!followed) sendSlide(relay, channel, items, index);
       if (outputId) await production.automaticRoute(outputId, { channel }, allow);
-      else await present(channel, expected, allow, true);
+      else await present(channel, expected, allow, timerRunId(randomUUID()));
     }
     return place(outputId).token;
   }

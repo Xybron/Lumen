@@ -16,7 +16,7 @@ const directory = await testTempDir('lumen-dock-interaction-');
 const port = Number(process.env.LUMEN_DOCK_TEST_PORT ?? 3498), base = `http://127.0.0.1:${port}`;
 const executablePath = process.env.LUMEN_CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(LUMEN_|VPS_|MEDIA_ENGINE_|SUPABASE_|POWERSYNC_|VITE_|NODE_OPTIONS$|NODE_PATH$|ELECTRON_RUN_AS_NODE$)/i.test(key)));
-const names = ['Add channel', 'Open Production Studio', 'Open Multiview', 'Open Recordings and Clips', 'Open Media library'];
+const names = ['Add channel', 'Open Production Studio', 'Open Multiview', 'Open Workflows', 'Open Recordings and Clips', 'Open Media library'];
 let server, browser, page, logs = '';
 const errors = [], checks = [];
 async function until(operation, label, timeout = 20000) {
@@ -69,7 +69,8 @@ try {
   }) }));
   const studio = await json(await request.get(`${base}/api/studio`));
   page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
-  await page.goto(base);
+  // Studio is the start page of an administrator, and its button keeps its label there.
+  await page.goto(`${base}/#channels`);
   const channel = page.getByRole('button', { name: 'Open Presentation', exact: true });
   await channel.waitFor(); await idle();
   assert.equal(await page.locator('.dock-utility').count(), names.length);

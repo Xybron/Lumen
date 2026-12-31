@@ -76,6 +76,10 @@ test('every reason a tap can fail has its own words', () => {
   assert.equal(refusal(unknown, take, 'scenes', true), 'We don’t know if that went live. Check the picture.');
   assert.equal(refusal(unknown, take, 'scenes', false), 'We don’t know if that went live. Check the screen.');
   assert.equal(refusal(unknown, mute, 'audio', true), 'We don’t know if that worked. Check the picture.');
+  const next: RemoteAction = { do: 'workflow', run: 'a', step: 1 };
+  assert.equal(refusal({ ok: false, why: 'gone', message: '' }, next, 'scenes', true), 'That workflow has ended.'); assert.equal(settled(next, true), 'It went live.');
+  assert.deepEqual([[], ['Welcome'], ['Welcome', 'Stage follows Program'], ['Welcome', 'Stage follows Program', 'Music fades out']].map(words.workflow.paused),
+    ['Paused.', 'Paused. Next: Welcome', 'Paused. Next: Welcome and Stage follows Program', 'Paused. Next: Welcome and 2 more']);
   assert.deepEqual([settled(take, true), settled(take, false)], ['It went live.', 'That didn’t go live. Tap again if you still want it.']);
 });
 

@@ -32,7 +32,7 @@ const setting = (action: Extract<RemoteAction, { do: 'audio' }>) => `${'muted' i
 export async function perform(desk: ActionDesk, visitor: RemoteVisitor, action: RemoteAction, at: number): Promise<void> {
   const { holds, targets, options: { production } } = desk, target = remoteTargetOf(action), channel = 'channel' in action ? action.channel : null;
   const deck = () => { const found = desk.deck(channel!); if (!found) throw new Refused('gone'); return found; };
-  const area = (): RemoteArea => action.do === 'take' ? 'scenes' : action.do === 'audio' ? 'audio' : action.do === 'hold' ? action.area : deck().area;
+  const area = (): RemoteArea => action.do === 'take' || action.do === 'workflow' ? 'scenes' : action.do === 'audio' ? 'audio' : action.do === 'hold' ? action.area : deck().area;
 
   /** The whole decision, made twice: first, and again at the moment the change is saved. It changes nothing. */
   const check = (state?: Readonly<ProductionState>) => {
@@ -78,6 +78,13 @@ export async function perform(desk: ActionDesk, visitor: RemoteVisitor, action: 
     case 'audio':
       await production.audio({ sourceId: action.source, ...('muted' in action ? { muted: action.muted } : { volume: action.volume }) }, allow());
       targets.did(target, setting(action), visitor.phone); return;
+    case 'workflow': {
+      const { workflows } = desk.options, run = workflows?.run();
+      check();
+      if (!run || run.id !== action.run || run.state === 'done') throw new Refused('gone');
+      if (run.step !== action.step) throw new Refused('changed');
+      await workflows!.command({ type: 'next', run: action.run, step: action.step }); accept(); return;
+    }
     case 'hold': check(); if (!action.take) holds.release(visitor.phone, action.area); accept(action.take ? action.area : null); return;
     // From this check on nothing is awaited, so what was checked is what changes.
     default: check(); performOnChannel(desk, visitor, action, at, deck(), check); accept();

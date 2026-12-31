@@ -4,7 +4,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { RemoteAction, RemoteArea, RemoteChannel, RemoteSections } from '../../shared/remote-control.js';
 import type { ProductionState, StudioSource, StudioStatus } from '../../shared/production.js';
+import type { RemoteDeskOptions } from '../src/remote/desk.js';
 import type { RemoteVisitor } from '../src/remote/types.js';
+import type { WorkflowCommand, WorkflowRun } from '../../shared/workflows.js';
 import { REMOTE_AREAS } from '../../shared/remote-control.js';
 import { testTempDir } from '../../scripts/test-temp.mjs';
 
@@ -27,7 +29,7 @@ const makeContent = (changes: Record<string, unknown> = {}) => ContentSchema.par
   ...changes,
 });
 
-async function station(t: TestContext) {
+async function station(t: TestContext, workflows?: RemoteDeskOptions['workflows']) {
   const directory = await testTempDir('lumen-remote-desk-'); t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const first = initialProduction(), layer = { ...first.scenes[0].layers[0], id: 'slides', kind: 'source' as const, sourceId: 'source-news' };
   const saved: ProductionState = { ...first, sources: [...first.sources, microphone, slidesOf('news')], mainAudioSourceId: 'mic', previewSceneId: 'camera', programTransition: { id: 'before', kind: 'cut', durationMs: 0 },
@@ -47,6 +49,7 @@ async function station(t: TestContext) {
       take: store.remoteTake.bind(store), takeChannel: store.remoteTakeChannel.bind(store), audio: store.remoteAudio.bind(store) },
     worship: { library, mobile: { workspace: id => library.workspace(id), versions: () => library.versions(), search: () => { throw new Error('not asked'); }, command: () => { throw new Error('not asked'); } } },
     relay: { ...relay, onChannelState: heard(relay.onChannelState!) },
+    workflows,
     content: async () => { count.content++; await it.disk; if (it.missing) throw new Error('half written'); return it.content; },
     rest: () => it.rest, onrest: heard((listener: () => void) => { it.resting = listener; return () => {}; }),
     assertProduction: () => { if (!it.allowed) throw new ProductionError(402, 'For the operator.'); }, clock: () => it.now,
@@ -357,4 +360,32 @@ test('a change that can’t be saved leaves nothing behind', async t => {
   await fs.rename(dir, `${dir}-away`); const done = await refused(s, phone(), take('camera', 'before'), 'error'); await fs.rename(`${dir}-away`, dir);
   assert.equal(done.message, 'Something went wrong on the computer. Try again.'); assert.equal(errors.length, 1); assert.deepEqual(s.desk.holding('a'), []);
   await ok(s, phone(), take('camera', 'before'), s.now - 1); assert.equal(s.see('program').sceneId, 'camera');
+});
+
+test('phones with Scenes follow the workflow that runs, and press Next', async t => {
+  const flow: WorkflowRun['flow'] = { cards: [{ id: 'start', kind: 'start', x: 0, y: 0 }, { id: 'film', kind: 'show', shows: { type: 'scene', sceneId: 'camera' }, outputId: null, x: 300, y: 0 },
+    { id: 'after', kind: 'show', shows: { type: 'scene', sceneId: 'follow-program' }, outputId: 'gone', x: 600, y: 200 }, { id: 'welcome', kind: 'show', shows: { type: 'scene', sceneId: 'welcome' }, outputId: null, x: 600, y: 0 }],
+  lines: [{ id: 'a', from: 'start', to: 'film', when: 'now' }, { id: 'c', from: 'film', to: 'after', when: 60_000 }, { id: 'b', from: 'film', to: 'welcome', when: 60_000 }] };
+  const wall = Date.now(), begun: WorkflowRun = { id: 'run', workflowId: 'opening', name: 'Sunday opening', state: 'running', why: null, step: 2, startedAt: wall, endedAt: null, timer: null, flow, names: { start: 'Start', film: 'Church video', after: 'Follow Program', welcome: 'Welcome' }, still: {}, passed: null,
+    path: { waits: [{ card: 'film', line: 'c', kind: 'after', at: wall + 60_000, total: 60_000 }, { card: 'film', line: 'b', kind: 'after', at: wall + 60_000, total: 60_000 }], on: { program: 'film' }, seen: ['start', 'film'], used: ['a'] } };
+  let run: WorkflowRun | null = null, tell = () => {}, listening = 0; const heard: WorkflowCommand[] = [];
+  const s = await station(t, { run: () => run, subscribe(listener) { tell = listener; listening++; return () => { listening--; }; }, async command(command) { heard.push(command); run = { ...run!, step: 3 }; tell(); } });
+  await settle(); looks(s); await settle(); assert.equal(s.desk.sections().has('workflow'), false); assert.equal(listening, 1);
+  const next = (step: number, id = 'run'): RemoteAction => ({ do: 'workflow', run: id, step });
+  await refused(s, phone(), next(2), 'gone');
+
+  run = begun; tell(); await settle();
+  const { at, ...seen } = s.see('workflow')!; assert.equal(s.desk.sections().get('workflow')!.area, 'scenes', 'only for phones with Scenes');
+  assert.deepEqual(seen, { run: 'run', step: 2, name: 'Sunday opening', state: 'running', now: 'Church video', next: ['Welcome', 'A removed screen follows Program'] });
+  assert.ok(Math.abs(at! - (s.now + 60_000)) < 400, 'in the station’s own count of time');
+  const first = s.versions().get('workflow'); tell(); await settle(); assert.equal(s.versions().get('workflow'), first, 'the same moment is no news');
+
+  await refused(s, phone('a', ['scripture', 'audio']), next(2), 'area'); await refused(s, phone(), next(1), 'changed'); await refused(s, phone(), next(2, 'another'), 'gone'); assert.deepEqual(heard, []);
+  await ok(s, phone(), next(2)); assert.deepEqual(heard, [{ type: 'next', run: 'run', step: 2 }]); assert.deepEqual(s.see('hold:scenes'), { phone: 'a', name: 'Phone a' });
+  await refused(s, phone('b'), next(3), 'held'); s.now += 1; await refused(s, phone(), next(2), 'changed'); assert.equal(heard.length, 1);
+
+  run = { ...begun, step: 4, state: 'paused', why: { kind: 'changed', places: ['program'] } }; tell(); await settle(); assert.deepEqual([s.see('workflow')!.state, s.see('workflow')!.at], ['paused', null]);
+  run = { ...begun, step: 5, state: 'done', path: { waits: [], on: { program: 'welcome' }, seen: [], used: [] } }; tell(); await settle();
+  assert.deepEqual([s.see('workflow')!.state, s.see('workflow')!.now, s.see('workflow')!.next], ['done', 'Welcome', []]); await refused(s, phone(), next(5), 'gone');
+  run = null; tell(); await settle(); assert.equal(s.desk.sections().has('workflow'), false);
 });

@@ -4,6 +4,8 @@
    Panels keep their place; only what is inside them scrolls. */
 .w-workspace {
   --w-toolbar-clearance: calc(104px + env(safe-area-inset-bottom, 0px));
+  /* What is live keeps its place. Only lists end higher while a workflow runs. */
+  --w-list-end: calc(var(--w-toolbar-clearance) + var(--strip-room, 0px));
   height: 100%; box-sizing: border-box; padding: 12px; overflow: hidden auto;
   background: var(--bg-base); color: var(--text-primary); font-size: 12px;
 }
@@ -38,7 +40,7 @@
 .w-passage-tabs { padding: 1px; }
 
 /* Lists scroll under the floating dock, with room to bring their last row clear of it. */
-.w-sidebar-body, .w-results, .w-song-cues { flex: 1; min-height: 0; padding: 8px 8px var(--w-toolbar-clearance); overflow-y: auto; scroll-padding: 8px 0 var(--w-toolbar-clearance); }
+.w-sidebar-body, .w-results, .w-song-cues { flex: 1; min-height: 0; padding: 8px 8px var(--w-list-end); overflow-y: auto; scroll-padding: 8px 0 var(--w-list-end); }
 .w-list-note { margin: 0; padding: 8px; font-size: 11px; line-height: 1.6; color: var(--text-muted); }
 .w-search-panel > .w-list-note { padding: 10px 14px 0; }
 .w-search-panel > .w-error { margin: 10px 12px 0; }
@@ -198,7 +200,7 @@
 /* A phone-sized browser stacks everything and scrolls the page. */
 @container channel-workspace (max-width: 560px) {
   .w-workspace { --w-toolbar-clearance: calc(84px + env(safe-area-inset-bottom, 0px)); }
-  .w-layout, .w-lyrics-layout { display: flex; flex-direction: column; height: auto; padding-bottom: var(--w-toolbar-clearance); }
+  .w-layout, .w-lyrics-layout { display: flex; flex-direction: column; height: auto; padding-bottom: var(--w-list-end); }
   .w-layout > .w-lists { display: contents; }
   .w-layout .w-search-panel { order: 0; flex: none; height: 460px; }
   .w-layout .w-song-panel { order: 1; flex: none; height: 420px; }

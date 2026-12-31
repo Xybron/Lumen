@@ -22,6 +22,7 @@ import { configuredHosts, createRequestGuard } from './request-guard.js';
 import { startVpsBridge } from './vps-bridge.js';
 import { startMediaStatusPoller } from './media-engine.js';
 import { createProduction } from './production.js';
+import { createWorkflows } from './workflows.js';
 import { createTimers } from './timers.js';
 import { createWorship } from './worship.js';
 import { AuthoringAssist, createAuthoringRouter } from './authoring-assist.js';
@@ -192,8 +193,19 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
     }
     throw new Error('Station content changed while loading. Try again.');
   }
+  const program = { directory: DATA_DIR, content: stationContent, production: production.timerProduction, relay, prepareProgram: production.prepareTimerProgram, programReady: production.timerProgramReady };
+  let workflows: Awaited<ReturnType<typeof createWorkflows>> | undefined;
   try {
-    const timers = await createTimers({ directory: DATA_DIR, content: stationContent, production: production.timerProduction, relay, prepareProgram: production.prepareTimerProgram, programReady: production.timerProgramReady });
+    workflows = await createWorkflows({ ...program, videos: production.videos, onVideos: production.onVideos });
+    cleanup.push(() => workflows!.close());
+    app.use('/api', workflows.router);
+  } catch (error) {
+    // Like damaged timers below: the file stays as it is, and everything else opens.
+    console.error('[workflows] Unable to open the saved workflows:', error);
+    app.use('/api/workflows', (_req, res) => res.status(503).json({ error: 'The saved workflows could not be opened. Restart Lumen after restoring workflows.json from a working station backup.' }));
+  }
+  try {
+    const timers = await createTimers({ ...program, startWorkflow: workflows?.startByTimer });
     cleanup.push(() => timers.close());
     app.use('/api', timers.router);
   } catch (error) {
@@ -204,7 +216,7 @@ export async function startLumenServer(options: LumenServerOptions = {}) {
   }
   // Phones with a link. Whatever goes wrong in there ends one phone's connection, never the station.
   remote = await createRemoteStation({
-    access, workspace, production, worship, relay, content: stationContent, service: options.remote,
+    access, workspace, production, worship, relay, workflows, content: stationContent, service: options.remote,
     // What is known to be down needs no second look.
     online: async () => connectivity.snapshot().state !== 'offline' && (await connectivity.check()).state === 'online',
   });

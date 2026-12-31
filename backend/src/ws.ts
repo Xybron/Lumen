@@ -137,7 +137,7 @@ export function attachWebSocket(canProduce: () => boolean = () => true) {
       const m = meta.get(client);
       if (!m) continue;
       if (topic !== GLOBAL && m.explicitSubs && !m.topics.has(topic)) continue;
-      if ((msg.t === 'agents' || msg.t === 'remote-links') && !m.user) continue; // Capture agents and phones are for operators.
+      if (['agents', 'remote-links', 'workflow-state'].includes(String(msg.t)) && !m.user) continue; // Capture agents, phones and workflows are for operators.
       // It reconnects by itself and is sent the current state again.
       if (client.bufferedAmount > MAX_BUFFERED_BYTES) { client.terminate(); continue; }
       client.send(payload);
@@ -164,7 +164,7 @@ export function attachWebSocket(canProduce: () => boolean = () => true) {
   // VPS → local: deliver an inbound remote message to local clients + cache it.
   function injectRemote(msg: Json): boolean {
     const t = msg.t;
-    if (!canProduce() && ['state', 'tick', 'cmd', 'music', 'program', 'mobile-channel-state', 'timer-state'].includes(String(t))) return false;
+    if (!canProduce() && ['state', 'tick', 'cmd', 'music', 'program', 'mobile-channel-state', 'timer-state', 'workflow-state'].includes(String(t))) return false;
     if (t === 'state') stateByTopic.set(topicOf(msg), msg);
     else if (t === 'music') lastMusic = msg;
     else if (t === 'content-updated') lastContentUpdated = msg;

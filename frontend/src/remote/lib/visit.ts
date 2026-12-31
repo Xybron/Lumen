@@ -96,6 +96,7 @@ export class Visit {
   close() { this.stop(); this.door.close(); this.health.close(); this.taps.forget(); this.questions.forget(); }
 
   act(action: RemoteAction): Promise<RemoteOutcome> { return this.taps.act(action); }
+  now() { return this.time.now(); }
   readonly ask: Questions['ask'] = question => this.questions.ask(question);
   /** Over whichever connection works. */
   send(message: PhoneMessage) { const line = this.lanes.socket ?? this.lanes.open; line?.send(message); return !!line; }

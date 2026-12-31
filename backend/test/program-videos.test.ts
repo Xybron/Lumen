@@ -7,7 +7,7 @@ function player(currentTime = 0, ended = false) {
   const log: string[] = [];
   let time = currentTime;
   const element = {
-    ended, seeking: false, paused: false,
+    ended, seeking: false, paused: false, duration: 8, readyState: 4, loop: false,
     get currentTime() { return time; },
     set currentTime(value: number) { time = value; element.ended = false; element.seeking = true; log.push(`to ${value}`); },
   };
@@ -98,6 +98,33 @@ test('shown again by a timer, a film that has played out starts anew, and one th
   for (const patch of [{ loop: true }, { paused: true }]) {
     const other = player(8, true); videos.update([other.video(patch)], 400); videos.update([other.video({ ...patch, again: true })], 416); assert.deepEqual(other.log, [], JSON.stringify(patch));
   }
+});
+
+test('for a workflow a film plays from its beginning whatever its Loop and its sound say, once for each showing', () => {
+  const videos = new ProgramVideos(), film = player(5), first = { run: 'timer_once_0_a', fromMs: 0 };
+  videos.update([film.video({ loop: true })], 0); assert.deepEqual(film.log, [], 'on Loop it goes on where it is');
+  assert.equal(videos.update([film.video({ loop: true, underWay: true, once: first })], 100), false); assert.deepEqual(film.log, ['to 0', 'play']);
+  film.arrive(); film.runTo(8, true);
+  assert.equal(videos.update([film.video({ loop: true, once: first, again: true })], 8100), true); assert.equal(film.log.length, 2, 'it stays at its end');
+  videos.update([film.video({ loop: true, once: { run: 'timer_once_0_b', fromMs: 0 } })], 9000); assert.equal(film.log.length, 4, 'and the next showing starts it again');
+  const stopped = player(5); new ProgramVideos().update([stopped.video({ paused: true, once: first })], 0); assert.deepEqual(stopped.log, [], 'a pause stays the operator’s');
+});
+
+test('after a break in a workflow the film goes on where it was, never quite at its end', () => {
+  const film = player(), late = player(), beyond = player(), here = player(3.02);
+  new ProgramVideos().update([film.video({ once: { run: 'a', fromMs: 3000 } })], 0); assert.deepEqual(film.log, ['to 3', 'play']);
+  new ProgramVideos().update([late.video({ once: { run: 'a', fromMs: 8000 } })], 0); assert.deepEqual(late.log, ['to 7.7', 'play']);
+  beyond.element.duration = NaN; new ProgramVideos().update([beyond.video({ once: { run: 'a', fromMs: 8000 } })], 0); assert.deepEqual(beyond.log, ['to 8', 'play'], 'its length is not known yet');
+  assert.equal(new ProgramVideos().update([here.video({ once: { run: 'a', fromMs: 3000 } })], 0), true); assert.deepEqual(here.log, [], 'it is there already');
+});
+
+test('the picture before it stays until a workflow’s film has its first picture, two seconds at most', () => {
+  const videos = new ProgramVideos(), film = player(), once = { run: 'a', fromMs: 0 }; film.element.readyState = 0;
+  assert.equal(videos.update([film.video({ once })], 0), false); assert.deepEqual(film.log, ['play']);
+  assert.equal(videos.update([film.video({ once })], 1900), false); film.element.readyState = 2; assert.equal(videos.update([film.video({ once })], 1933), true);
+  const stuck = player(), other = new ProgramVideos(); stuck.element.readyState = 0; other.update([stuck.video({ once })], 0);
+  assert.equal(other.update([stuck.video({ once })], 2000), false); assert.equal(other.update([stuck.video({ once })], 2001), true);
+  const usual = player(); usual.element.readyState = 0; assert.equal(new ProgramVideos().update([usual.video()], 0), true, 'a Take by hand never waits for that');
 });
 
 /** Program, and the screens with a scene of their own. */

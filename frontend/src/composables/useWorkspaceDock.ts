@@ -6,6 +6,8 @@ const hosts = shallowRef<HTMLElement[]>([]);
 export const workspaceDockTarget = computed(() => hosts.value.at(-1) ?? 'body');
 export const workspaceDockVisible = ref(false);
 export const workspaceDockElement = shallowRef<HTMLElement | null>(null);
+/** The strip of a running workflow: above the dock, or in the top bar of a page without one. */
+export const workspaceStrip = shallowRef<{ top: number; bottom: number } | null>(null);
 export const workspaceNavigating = ref(false);
 // Exit animations can outlive the navigating flag, including switches between
 // channels on the same route. Old dialogs must not reclaim keyboard focus.

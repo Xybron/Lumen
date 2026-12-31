@@ -34,7 +34,7 @@ function wsUrl(): string {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const output = /^\/(live(?:\/|$)|out\/)/.test(location.pathname);
   // Signed out, an operator window has no user, and would pass for a projection.
-  const operator = /^\/(?:$|(?:studio|studio\/multiview|media|settings|team|switch)\/?$|recordings(?:\/|$))/.test(location.pathname);
+  const operator = /^\/(?:$|(?:studio|studio\/multiview|workflows|media|settings|team|switch)\/?$|recordings(?:\/|$))/.test(location.pathname);
   return `${proto}//${location.host}/ws${output ? '?surface=output' : operator ? '?surface=operator' : ''}`;
 }
 

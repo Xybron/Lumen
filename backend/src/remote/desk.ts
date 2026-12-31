@@ -1,9 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
 import { REMOTE_AREAS } from '../../../shared/remote-control.js';
-import type { RemoteAction, RemoteAnswers, RemoteEngine, RemoteQuestion } from '../../../shared/remote-control.js';
+import type { RemoteAction, RemoteAnswers, RemoteEngine, RemoteQuestion, RemoteWorkflow } from '../../../shared/remote-control.js';
 import type { createProduction } from '../production.js';
 import { ProductionError } from '../production-store.js';
 import type { Content } from '../schema.js';
+import type { createWorkflows } from '../workflows.js';
 import type { createWorship } from '../worship.js';
 import type { RelayHandle } from '../ws.js';
 import { perform, type ActionDesk } from './actions.js';
@@ -14,7 +15,7 @@ import { Holds } from './holds.js';
 import { programRun, shownCue, shownSlide } from './live.js';
 import { createAnswers } from './questions.js';
 import { Refused } from './refused.js';
-import { audioSection, channelSection, engineSection, programSection, scenesSection, Sections } from './sections.js';
+import { audioSection, channelSection, engineSection, programSection, scenesSection, Sections, workflowSection } from './sections.js';
 import { Targets } from './targets.js';
 import type { RemoteDesk, RemoteDone, RemoteVisitor } from './types.js';
 
@@ -22,6 +23,8 @@ export interface RemoteDeskOptions {
   production: Awaited<ReturnType<typeof createProduction>>['remote'];
   worship: Pick<Awaited<ReturnType<typeof createWorship>>, 'library' | 'mobile'>;
   relay: Pick<RelayHandle, 'getChannelSnapshot' | 'injectRemote' | 'onChannelState'>;
+  /** Missing while the saved workflows can't be opened. */
+  workflows?: Pick<Awaited<ReturnType<typeof createWorkflows>>, 'run' | 'command' | 'subscribe'>;
   /** The content file. The same object while it hasn't changed. */
   content(): Promise<Content>;
   /** Pictures that rest because the computer can't keep up, and a way to hear when that changes. */
@@ -55,6 +58,10 @@ export function createRemoteDesk(options: RemoteDeskOptions): RemoteDesk {
   const engine = () => { sections.put('engine', null, () => engineSection(production.status(), options.rest())); sections.put('audio', 'audio', () => audioSection(state, production.status())); };
   const scenes = () => sections.put('scenes', 'scenes', () => scenesSection(state, edited));
   const held = () => { for (const area of REMOTE_AREAS) sections.put(`hold:${area}`, area, () => holds.holder(area)); };
+  const workflow = () => {
+    const run = options.workflows?.run(), before = sections.all.get('workflow')?.d as RemoteWorkflow | undefined;
+    if (run) sections.put('workflow', 'scenes', () => workflowSection(run, state.outputs, clock() - Date.now(), before)); else sections.drop('workflow');
+  };
   const channel = (deck: Deck) => sections.put(`channel:${deck.id}`, deck.area, () => {
     const now = shown(deck);
     targets.shows(`channel:${deck.id}`, now.live?.key ?? ''); targets.shows(`hidden:${deck.id}`, `${now.hidden}`);
@@ -103,6 +110,7 @@ export function createRemoteDesk(options: RemoteDeskOptions): RemoteDesk {
         if (deck && awake) channel(deck);
       })),
       options.onrest(guard('resting pictures', engine)),
+      options.workflows?.subscribe(guard('the workflow', workflow)),
     ];
     const timer = setInterval(guard('the look at the station', () => {
       if (!holds.watched) return sleep();
@@ -111,7 +119,7 @@ export function createRemoteDesk(options: RemoteDeskOptions): RemoteDesk {
     }), LOOK_MS);
     timer.unref();
     awake = () => { clearInterval(timer); for (const stop of stops) stop?.(); };
-    state = production.get(); songList(); studio(state); held(); reread();
+    state = production.get(); songList(); studio(state); workflow(); held(); reread();
   }
   /** From here changes go unseen, so nothing counts as a phone's own last result any more. */
   function sleep() { awake?.(); awake = null; targets.forget(); edited.clear(); }

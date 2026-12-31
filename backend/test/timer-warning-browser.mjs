@@ -1,5 +1,5 @@
-// What an operator sees and does about timers that switch screens: a screen for each action, the card 10 seconds
-// before with Cancel and Undo, and the choice between always and only while the timer is on a screen.
+// What an operator sees and does about timers that switch screens: a scene chosen from pictures and a screen for each
+// action, the card 10 seconds before with Cancel and Undo, and the choice between always and only while the timer is on a screen.
 //   node backend/test/timer-warning-browser.mjs            after npm run build
 //   LUMEN_TEST_ROOT=<folder with backend/dist and frontend/dist>   to test another build
 //   LUMEN_SCREENSHOT_DIR=<folder>                          to keep a picture of every state
@@ -88,6 +88,8 @@ try {
   const shot = (name, of = page) => shots && of.screenshot({ path: path.join(shots, `${name}.png`) }), settings = page.locator('#timer-after-settings');
   const cards = (of = page) => of.locator('.timer-warning'), cancel = (of = page) => cards(of).getByRole('button', { name: 'Cancel' }), toasts = page.locator('[data-sonner-toast]');
   const open = name => page.locator('.channel-nav button', { hasText: name }).first().click(), cue = page.getByTestId('timer-end-cue');
+  const picker = page.getByRole('dialog', { name: 'Choose a scene' }), tiles = picker.getByRole('group', { name: 'Scenes' }).getByRole('button'), field = action => page.getByRole('button', { name: `Scene for action ${action}` });
+  const pick = async (action, name) => { await field(action).click(); await tiles.and(page.getByRole('button', { name, exact: true })).click(); await picker.waitFor({ state: 'detached' }); };
   const says = async text => { let now = ''; await until(async () => { now = (await cue.textContent()).trim(); return now === text; }, `the timer’s page says “${text}”`).catch(error => { throw Error(`${error.message}, not “${now}”`); }); };
   const settled = (of = page) => until(() => of.locator('.timer-warning button.settled').count(), 'Cancel can be pressed');
   const lines = (of = page) => cards(of).evaluateAll(all => all.map(card => [...card.querySelectorAll('strong > .sr-only, p')].map(line => line.textContent)));
@@ -100,7 +102,7 @@ try {
     const at = checks++; if (only && !name.includes(only) || half && at % 2 !== Number(half)) return;
     const from = Date.now();
     try { await work(); console.log(`ok    ${name} (${((Date.now() - from) / 1000).toFixed(1)} s)`); }
-    catch (error) { failed++; console.log(`FAIL  ${name}\n${error.stack}`); await shot(`failed-${failed}`)?.catch(() => {}); }
+    catch (error) { failed++; console.log(`FAIL  ${name}\n${error.stack}`); if (shots) await shot(`failed-${failed}`).catch(() => {}); }
     for (const at of browser.contexts()) if (at !== context) await at.close();
     for (const at of context.pages()) if (at !== page && at !== teller) await at.close();
     await page.evaluate(() => document.fullscreenElement && document.exitFullscreen()); await command('reset'); await command('reset', 'speaker'); await clear();
@@ -110,19 +112,19 @@ try {
     await open('Timers'); await says('When it ends, Program switches to Welcome.'); await shot('page');
     assert.deepEqual((await saved()).after, undefined, 'An older timer is left as it was saved');
     await page.getByRole('button', { name: 'Edit timer', exact: true }).click(); await page.getByRole('button', { name: /^After timer/ }).click();
-    const screen = page.getByLabel('Screen for action 1'), what = page.getByLabel('Scene for action 1');
+    const screen = page.getByLabel('Screen for action 1');
     assert.deepEqual(await screen.locator('option').allInnerTexts(), ['Program', 'Auditorium', 'Program (screen)', 'Stage screen']);
-    assert(!(await what.locator('option').allInnerTexts()).includes('Follow Program'), 'Program has nothing to follow');
-    await screen.selectOption({ label: 'Stage screen' }); await what.selectOption({ label: 'Time is up' }); await says('When it ends, Stage screen switches to Time is up.');
+    await field(1).click(); await picker.waitFor(); assert(!(await tiles.allInnerTexts()).includes('Follow Program'), 'Program has nothing to follow'); await page.keyboard.press('Escape'); await picker.waitFor({ state: 'detached' });
+    await screen.selectOption({ label: 'Stage screen' }); await pick(1, 'Time is up'); await says('When it ends, Stage screen switches to Time is up.');
     await until(async () => (await saved()).after?.outputs.next === 'stage', 'the screen is saved');
     assert.deepEqual([(await saved()).after, (await saved()).actionsEnabled], [{ enabled: true, when: 'always', outputs: { next: 'stage' } }, false], 'An older Lumen would show it on Program, so for that it is off');
     await shot('settings-screen', settings);
     assert.equal(await page.getByText('This screen follows Program now.').count(), 0); await screen.selectOption({ label: 'Auditorium' });
     await page.getByText('This screen follows Program now. After this it keeps its own scene until you set it back.').waitFor(); await shot('settings-follows', settings);
-    await what.selectOption({ label: 'Follow Program' }); await says('When it ends, Auditorium switches back to Program.'); assert.equal(await page.getByText('This screen follows Program now.').count(), 0);
+    await pick(1, 'Follow Program'); await says('When it ends, Auditorium switches back to Program.'); assert.equal(await page.getByText('This screen follows Program now.').count(), 0);
     await screen.selectOption({ label: 'Program (screen)' }); await says('When it ends, the “Program” screen switches back to Program.');
     await screen.selectOption({ label: 'Program' }); await says('When it ends, Program switches to Welcome.');
-    await page.getByRole('button', { name: 'Add after-timer action' }).click(); await page.getByLabel('Screen for action 2').selectOption({ label: 'Stage screen' }); await page.getByLabel('Scene for action 2').selectOption({ label: 'Time is up' });
+    await page.getByRole('button', { name: 'Add after-timer action' }).click(); await tiles.filter({ hasText: 'Time is up' }).click(); await page.getByLabel('Screen for action 2').selectOption({ label: 'Stage screen' });
     await says('When it ends, Program switches to Welcome and Stage screen switches to Time is up.');
     await page.getByRole('radio', { name: /Only when it’s on a screen/ }).check(); await says('When it ends on a screen, Program switches to Welcome and Stage screen switches to Time is up.');
     await until(async () => (await saved()).after.when === 'on-screen', 'the choice is saved'); await shot('settings-only-on-screen', settings);
@@ -131,9 +133,9 @@ try {
     await page.getByRole('checkbox', { name: 'Run when this timer ends', exact: true }).uncheck(); await says('After timer is off, so nothing will switch.Turn on'); assert.equal(await page.getByRole('radiogroup', { name: 'When to run them' }).count(), 0, 'Off, there is nothing to choose');
     await cue.getByRole('button', { name: 'Turn on' }).click(); await until(async () => { const { after } = await saved(); return after.enabled && after.when === 'on-screen' && Object.keys(after.outputs).length === 1; }, 'on again as it was');
     // On a slow station the answer to one change comes while the next ones are made.
-    await page.route('**/api/content', async route => { if (route.request().method() === 'PUT') await wait(250); await route.continue(); });
-    await page.getByLabel('Scene for action 1').selectOption({ label: 'Countdown' }); await wait(200); await page.getByLabel('Scene for action 2').selectOption({ label: 'Worship' }); await wait(100);
-    await page.getByRole('radio', { name: /Always/ }).check(); await wait(200); await page.getByLabel('Scene for action 1').selectOption({ label: 'Welcome' }); await wait(120); await page.getByLabel('Scene for action 2').selectOption({ label: 'Time is up' }); await page.getByRole('radio', { name: /Only when it’s on a screen/ }).check();
+    await page.route('**/api/content', async route => { if (route.request().method() === 'PUT') await wait(700); await route.continue(); });
+    await pick(1, 'Countdown'); await wait(200); await pick(2, 'Worship'); await wait(100);
+    await page.getByRole('radio', { name: /Always/ }).check(); await wait(200); await pick(1, 'Welcome'); await wait(120); await pick(2, 'Time is up'); await page.getByRole('radio', { name: /Only when it’s on a screen/ }).check();
     await page.getByText('Saving changes…').waitFor({ state: 'detached' }); await page.unroute('**/api/content'); await says('When it ends on a screen, Program switches to Welcome and Stage screen switches to Time is up.');
     assert.deepEqual([(await saved()).actions.map(action => action.sceneId), (await saved()).after.when], [['welcome', 'time-up'], 'on-screen'], 'Every change is kept');
     // A screen that is gone is never replaced by Program.
@@ -244,6 +246,44 @@ try {
     await says('When it ends, Program switches to Happy New Year fireworks with the children’s choir and Stage screen switches to Choristers, please leave the stage through the left door.');
     const dock = await page.getByRole('navigation', { name: 'Channel toolbar', exact: true }).boundingBox(), foot = await page.locator('.timer-channel-footer').boundingBox(), picture = await page.locator('.timer-preview').boundingBox(); await shot('page-long');
     assert(foot.y + foot.height <= dock.y, `The foot of the page ends at ${foot.y + foot.height}, the dock begins at ${dock.y}`); assert(Math.abs(picture.width / picture.height - 16 / 9) < .02 && picture.height >= 180, `The picture is ${picture.width} by ${picture.height}`);
+  });
+
+  await check('a scene is chosen from pictures, by its look or by its name', async () => {
+    await open('Timers'); await set('countdown', 60, ...both); await page.getByRole('button', { name: 'Edit timer', exact: true }).click(); await page.getByRole('button', { name: /^After timer/ }).click();
+    const search = picker.getByRole('textbox', { name: 'Find a scene' }), closed = () => picker.waitFor({ state: 'detached' }), names = async () => (await tiles.locator('.scene-tile-name').allInnerTexts()).map(name => name.trim()), focused = text => until(() => page.evaluate(() => { const at = document.activeElement; return (at.querySelector('.scene-tile-name') ?? at).textContent.trim() || at.getAttribute('aria-label'); }).then(now => now === text), `${text} has the focus`);
+    const drawn = pictures => until(async () => (await pictures.evaluateAll(all => all.map(picture => picture.querySelectorAll('.scene-thumbnail-content > *').length))).every(Boolean), 'every scene is a picture');
+    assert.equal(await field(1).getAttribute('aria-label'), 'Scene for action 1: Welcome'); await field(2).scrollIntoViewIfNeeded(); await drawn(page.locator('.scene-field-picture')); await shot('scene-field', settings);
+    // Every scene of the station, in its order, with the chosen one marked.
+    await field(1).click(); await picker.getByText('Program switches to it after this timer.').waitFor(); assert.deepEqual(await names(), (await studio()).scenes.map(item => item.name)); await drawn(picker.locator('.scene-tile-picture'));
+    assert.deepEqual((await tiles.evaluateAll(all => all.filter(tile => tile.getAttribute('aria-pressed') === 'true').map(tile => tile.querySelector('.scene-tile-name').textContent.trim()))), ['Welcome']); await focused('Find a scene'); await shot('scene-window');
+    // By name: words in any order and case. Enter takes the first, which is marked.
+    await search.fill('UP time'); assert.deepEqual(await names(), ['Time is up']); await shot('scene-search'); await search.press('Enter'); await closed(); await says('When it ends, Program switches to Time is up and Stage screen switches to Time is up.');
+    await until(async () => (await saved()).actions[0].sceneId === 'time-up', 'the choice is saved'); await focused('Time is up');
+    await field(1).click(); await search.fill('organ'); await picker.getByText('No scene matches “organ”.').waitFor(); await search.press('Enter'); assert(await picker.isVisible(), 'Nothing to take'); await picker.getByRole('button', { name: 'Clear search' }).click(); await focused('Find a scene');
+    // With the keys: down to the chosen scene, along the pictures, and back up to the search.
+    await page.keyboard.press('ArrowDown'); await focused('Time is up'); await page.keyboard.press('ArrowLeft'); await focused('Worship'); await page.keyboard.press('Home'); await focused('Welcome'); await page.keyboard.press('End'); await focused((await names()).at(-1));
+    await page.keyboard.press('Home'); await page.keyboard.press('ArrowUp'); await focused('Find a scene'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('w'); await until(async () => await search.inputValue() === 'w', 'a letter goes on with the search'); await page.keyboard.press('Escape'); await closed();
+    assert.equal((await saved()).actions[0].sceneId, 'time-up', 'Closing changes nothing'); await field(1).click(); assert.equal(await search.inputValue(), ''); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('Enter'); await closed(); await until(async () => (await saved()).actions[0].sceneId === 'worship', 'Enter takes the scene with the focus');
+    // A screen can also go back to following Program.
+    await field(2).click(); await picker.getByText('Stage screen switches to it after this timer.').waitFor(); assert.equal((await tiles.first().locator('.scene-tile-name').innerText()).trim(), 'Follow Program'); await drawn(picker.locator('.scene-tile-picture')); await shot('scene-window-screen'); await page.keyboard.press('Escape'); await closed();
+    // Add asks for the scene first. Closing adds nothing.
+    const add = page.getByRole('button', { name: 'Add after-timer action' }), count = () => page.locator('.timer-cue').count(); await add.click(); await picker.waitFor(); assert.equal(await tiles.and(page.locator('[aria-pressed="true"]')).count(), 0); await page.keyboard.press('Escape'); await closed(); assert.equal(await count(), 2);
+    await add.click(); await tiles.filter({ hasText: 'Countdown' }).click(); await closed(); assert.equal(await count(), 3); await until(async () => { const { actions, after } = await saved(); return actions[2]?.sceneId === 'counting' && !after.outputs[actions[2].id]; }, 'it is for Program');
+    // The second click of a double-click falls on the page below, where Send to Program may be.
+    await page.evaluate(() => { window.below = 0; document.querySelector('#app').addEventListener('click', () => { window.below++; }); });
+    const twice = async box => { await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); for (const clickCount of [1, 2]) { await page.mouse.down({ clickCount }); await page.mouse.up({ clickCount }); await wait(260); } };
+    await field(1).click(); await picker.waitFor(); await wait(700); await page.evaluate(() => { window.below = 0; }); await twice(await tiles.first().boundingBox()); await closed(); assert.equal(await page.evaluate(() => window.below), 0); await until(async () => (await saved()).actions[0].sceneId === 'welcome', 'the first click chose it');
+    // A scene that was deleted.
+    await save(state => { state.scenes = state.scenes.filter(item => item.id !== 'counting'); }); await until(async () => await field(3).getAttribute('aria-label') === 'Scene for action 3: Missing scene', 'it says so'); await shot('scene-missing', settings); await pick(3, 'Worship'); assert.equal(await field(3).getAttribute('aria-label'), 'Scene for action 3: Worship');
+    // In a very low window the pictures may need a scroll, but never the title and the way out.
+    await page.setViewportSize({ width: 1280, height: 420 }); await field(2).click(); await picker.waitFor(); await wait(400); await shot('scene-window-low');
+    assert(await picker.evaluate(panel => [panel.querySelector('h2'), panel.querySelector('input'), [...panel.querySelectorAll('button')].find(button => /^close$/i.test((button.getAttribute('aria-label') ?? button.textContent).trim()))].every(part => { const at = part.getBoundingClientRect(); return at.top >= 0 && at.bottom <= innerHeight; })), 'The title, the search and the close button are in view'); await page.keyboard.press('Escape'); await closed();
+    for (const [width, height] of [[1000, 660], [390, 780]]) {
+      await page.setViewportSize({ width, height }); await field(2).click(); await picker.waitFor(); await wait(400); await shot(`scene-window-${width}`);
+      assert(await page.locator('.scene-picker-dialog').evaluate(panel => { const box = panel.getBoundingClientRect(), title = panel.querySelector('h2').getBoundingClientRect(), chosen = panel.querySelector('[aria-pressed="true"]').getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight && title.top > box.top && chosen.bottom < box.bottom && !panel.scrollTop && panel.scrollWidth <= panel.clientWidth; }), `The window fits in ${width}, with its title and the chosen scene`);
+      await page.keyboard.press('Escape'); await closed();
+    }
+    await page.setViewportSize({ width: 1280, height: 800 }); await page.getByRole('button', { name: 'Close timer settings', exact: true }).click();
   });
 
   assert.deepEqual(errors, []);

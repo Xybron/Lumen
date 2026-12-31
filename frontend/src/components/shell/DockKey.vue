@@ -6,7 +6,7 @@ defineProps<{ number?: number }>();
 </script>
 
 <template>
-  <span v-if="number && dockNumbersShown" class="dock-key" aria-hidden="true">{{ number }}</span>
+  <span v-if="number !== undefined && dockNumbersShown" class="dock-key" aria-hidden="true">{{ number }}</span>
 </template>
 
 <style>

@@ -1,8 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { channelProgramScene } from '../../../shared/channel-scenes.js';
 import { programChannelVisible } from '../../../shared/program-channel.js';
+import { cardWords, pathNow } from '../../../shared/workflow-run.js';
+import type { WorkflowRun } from '../../../shared/workflows.js';
 import type { ProductionState, StudioStatus } from '../../../shared/production.js';
-import type { RemoteArea, RemoteAudio, RemoteChannel, RemoteEngine, RemoteProgram, RemoteScene } from '../../../shared/remote-control.js';
+import type { RemoteArea, RemoteAudio, RemoteChannel, RemoteEngine, RemoteProgram, RemoteScene, RemoteWorkflow } from '../../../shared/remote-control.js';
 import type { Deck } from './decks.js';
 import { guard } from './guard.js';
 import { programRun, type Shown } from './live.js';
@@ -55,3 +57,14 @@ export function audioSection({ sources, mainAudioSourceId, masterMuted }: Readon
 export const channelSection = ({ id, name, kind, area, order, list }: Deck, { live, hidden }: Shown, state: Readonly<ProductionState>,
   worship: Pick<RemoteChannel, 'list' | 'versionId' | 'setlist'> | null): RemoteChannel =>
   ({ id, name, kind, area, order, live, hidden, onProgram: programChannelVisible(state, id), hasScene: !!channelProgramScene(state, id), list, ...worship });
+
+/** Two clocks never agree to the millisecond. This much apart is still the same moment, and nothing new to send. */
+const SAME_MS = 400;
+/** `ahead` is how much further the station's clock is than the time of day. */
+export function workflowSection(run: WorkflowRun, outputs: ProductionState['outputs'], ahead: number, before?: RemoteWorkflow): RemoteWorkflow {
+  const { card, wait, next } = pathNow(run.path, run.flow), screen = (id: string) => outputs.find(output => output.id === id)?.name ?? 'a removed screen';
+  const words = (id: string) => cardWords(run.flow, run.names, id, screen), started = !!card && run.flow.cards.some(item => item.id === card && item.kind !== 'start');
+  const exact = run.state === 'running' && wait?.at != null ? Math.round(wait.at + ahead) : null, last = before?.run === run.id ? before.at : null;
+  return { run: run.id, step: run.step, name: run.name, state: run.state, now: started ? words(card) : run.name, next: run.state === 'done' ? [] : next.map(words),
+    at: exact !== null && last !== null && Math.abs(last - exact) < SAME_MS ? last : exact };
+}

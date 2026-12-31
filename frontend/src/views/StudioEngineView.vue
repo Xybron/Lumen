@@ -223,6 +223,7 @@ onMounted(async () => {
     await Promise.all([document.fonts.ready, fontsReady(sceneFonts(state), 3000)]);
     const prepared = await prepareProgramMedia(() => new StudioCompositor(state), { signal: startupController.signal });
     compositor = prepared.program;
+    compositor.onVideoEnd = () => heartbeat.beat();
     (window as unknown as { __lumenDiagnostics: () => Promise<unknown> }).__lumenDiagnostics = async () => ({
       renderedOutputs: compositor?.renderedOutputs,
       timing: compositor && { fps: compositor.timing.fps, pauses: compositor.timing.pauses,

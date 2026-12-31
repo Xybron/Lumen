@@ -328,7 +328,7 @@ test('timer imports remap action destinations and require explicit enabling on t
         { id: 'presentation', type: 'presentation', channelId: 'welcome' },
         { id: 'missing', type: 'scene', sceneId: 'not_exported' },
         { id: 'back', type: 'scene', sceneId: FOLLOW_PROGRAM },
-      ], after: { enabled: true, when: 'on-screen', outputs: { scene: 'stage_there', back: 'stage_there' } },
+      ], after: { enabled: true, when: 'on-screen', outputs: { scene: 'stage_there', back: 'stage_there' }, workflow: 'opening_there' },
     } }, { id: 'welcome', name: 'Welcome', kind: 'presentation', playlistId: 'welcome_pl', defaultMode: 'manual' });
     await fs.writeFile(path.join(source.root, 'content.json'), JSON.stringify(source.content));
     const sceneState = initialProduction(); sceneState.scenes = [{ ...sceneState.scenes[0], id: 'celebration', name: 'Celebration' }]; sceneState.previewSceneId = 'celebration';
@@ -351,5 +351,7 @@ test('timer imports remap action destinations and require explicit enabling on t
     // A screen of the other station is not replaced by Program: the page asks for one of this station's.
     assert.deepEqual({ ...timerAfter(timer), steps: timerAfter(timer).steps.map(step => step.type === 'wait' ? '' : step.outputId) }, { enabled: false, acts: false, when: 'on-screen', steps: ['stage_there', '', null, null, 'stage_there'] });
     assert.ok(timer.actions[4].type === 'scene' && timer.actions[4].sceneId === FOLLOW_PROGRAM);
+    // Workflows stay on their own station, so this timer must not look for one that is not here.
+    assert.equal(timer.after!.workflow, undefined); assert.ok(result.warnings.some(warning => warning.startsWith('Choose the workflow that “Timer” starts')));
   } finally { await source.close(); await target.close(); }
 });

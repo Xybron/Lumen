@@ -76,6 +76,7 @@ test('the list opens on the page you are on and search finds keys on any page', 
   assert.equal(shortcutSectionFor('dashboard', 'lyrics'), 'worship');
   assert.equal(shortcutSectionFor('dashboard', 'notes'), 'notes');
   assert.equal(shortcutSectionFor('dashboard', 'timer'), 'timer');
+  assert.equal(shortcutSectionFor('workflows', 'timer'), 'workflows');
   assert.equal(shortcutSectionFor('dashboard', 'lyrics', true), 'studio', 'Multiview is open over the page');
   assert.equal(shortcutSectionFor('studio', null), 'studio');
   assert.equal(shortcutSectionFor('clip-editor', null), 'clips');
@@ -94,23 +95,24 @@ test('the list opens on the page you are on and search finds keys on any page', 
 test('dock numbers follow the dock this station shows', () => {
   const ids = (viewable: Parameters<typeof dockItems>[0], author = true) => dockItems(viewable, author).map(item => `${item.number}:${item.id}`);
   assert.deepEqual(ids({ presentation: 2, scripture: 1, lyrics: 1, notes: 1, timer: 1 }),
-    ['1:presentation', '2:scripture', '3:lyrics', '4:notes', '5:timer', '6:studio', '7:multiview', '8:recordings', '9:media']);
+    ['1:presentation', '2:scripture', '3:lyrics', '4:notes', '5:timer', '6:studio', '7:multiview', '8:workflows', '9:recordings', '0:media'], 'the tenth has 0');
   // No Presentation, Lyrics or Timer yet: Scripture becomes 1 and everything moves up.
-  assert.deepEqual(ids({}), ['1:scripture', '2:notes', '3:studio', '4:multiview', '5:recordings', '6:media']);
-  assert.deepEqual(ids({ lyrics: 1 }), ['1:scripture', '2:lyrics', '3:notes', '4:studio', '5:multiview', '6:recordings', '7:media']);
-  // Without Studio access the dock has no Multiview or Media, and Scripture and Notes appear once they exist.
+  assert.deepEqual(ids({}), ['1:scripture', '2:notes', '3:studio', '4:multiview', '5:workflows', '6:recordings', '7:media']);
+  assert.deepEqual(ids({ lyrics: 1 }), ['1:scripture', '2:lyrics', '3:notes', '4:studio', '5:multiview', '6:workflows', '7:recordings', '8:media']);
+  // Without Studio access the dock has no Multiview, Workflows or Media, and Scripture and Notes appear once they exist.
   assert.deepEqual(ids({ presentation: 1, scripture: 1 }, false), ['1:presentation', '2:scripture', '3:studio', '4:recordings']);
   assert.equal(dockGroupVisible('scripture', 0, true), true);
   assert.equal(dockGroupVisible('lyrics', 0, true), false);
-  assert.ok(dockItems({ presentation: 1, scripture: 1, lyrics: 1, notes: 1, timer: 1 }, true).length <= 9);
+  assert.ok(dockItems({ presentation: 1, scripture: 1, lyrics: 1, notes: 1, timer: 1 }, true).length <= 10);
 });
 
-test('⌥1–⌥9 read the number row; Shift, Ctrl, ⌘, AltGr and the number pad do not', () => {
+test('⌥0–⌥9 read the number row; Shift, Ctrl, ⌘, AltGr and the number pad do not', () => {
   const key = (patch: Partial<DockKey> = {}): DockKey => ({ code: 'Digit3', altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, ...patch });
   assert.equal(dockKeyNumber(key()), 3);
   assert.equal(dockKeyNumber(key({ code: 'Digit9' })), 9);
-  for (const event of [key({ altKey: false }), key({ shiftKey: true }), key({ ctrlKey: true }), key({ metaKey: true }), key({ code: 'Digit0' }),
-    key({ code: 'Numpad3' }), key({ code: 'KeyA' }), key({ isComposing: true }), key({ getModifierState: name => name === 'AltGraph' })]) {
+  assert.equal(dockKeyNumber(key({ code: 'Digit0' })), 0);
+  for (const event of [key({ altKey: false }), key({ shiftKey: true }), key({ ctrlKey: true }), key({ metaKey: true }),
+    key({ code: 'Numpad3' }), key({ code: 'Numpad0' }), key({ code: 'KeyA' }), key({ isComposing: true }), key({ getModifierState: name => name === 'AltGraph' })]) {
     assert.equal(dockKeyNumber(event), null);
   }
 });

@@ -28,6 +28,7 @@ export interface RemoteStationSetup {
   production: Awaited<ReturnType<typeof createProduction>>;
   worship: RemoteDeskOptions['worship'];
   relay: RemoteDeskOptions['relay'] & Pick<RelayHandle, 'injectRemote'>;
+  workflows?: RemoteDeskOptions['workflows'];
   content: RemoteDeskOptions['content'];
   /** The station's own check of the internet. */
   online(): Promise<boolean>;
@@ -35,7 +36,7 @@ export interface RemoteStationSetup {
   service?: { origin: string; request: RemoteCloudRequest };
 }
 
-export async function createRemoteStation({ access, workspace, production, worship, relay, content, online, service }: RemoteStationSetup): Promise<RemoteStation & Pick<RemoteDirect, 'handleUpgrade'>> {
+export async function createRemoteStation({ access, workspace, production, worship, relay, workflows, content, online, service }: RemoteStationSetup): Promise<RemoteStation & Pick<RemoteDirect, 'handleUpgrade'>> {
   // An administrator's own address wins. Otherwise someone at an installed station can set one up in Share remote.
   const source = await remoteGatewayFromEnv() ?? (process.env.LUMEN_DATA_DIR ? stationRemoteAccess(DATA_DIR) : undefined);
   const settings = workspaceSettings(DATA_DIR, workspace), brand = new WorkspaceBranding(settings);
@@ -46,7 +47,7 @@ export async function createRemoteStation({ access, workspace, production, worsh
 
   const direct = createRemoteDirect({ isEngine: production.isEngine });
   const desk = createRemoteDesk({
-    production: production.remote, worship, relay, content, assertProduction: access.assertProduction,
+    production: production.remote, worship, relay, workflows, content, assertProduction: access.assertProduction,
     rest: () => direct.rest, onrest: listener => direct.subscribe(listener),
   });
   const cloud = createRemoteCloud({ request: service?.request ?? access.remoteRequest.bind(access) });

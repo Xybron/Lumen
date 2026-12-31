@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
-import { Plus, Clapperboard, GripVertical, ChevronsLeft, ChevronsRight, RotateCcw, Presentation, BookOpen, Music2, Grid2X2, Scissors, Images, NotebookPen, Timer } from 'lucide-vue-next';
+import { Plus, Clapperboard, GripVertical, ChevronsLeft, ChevronsRight, RotateCcw, Presentation, BookOpen, Music2, Grid2X2, Scissors, Images, NotebookPen, Timer, Workflow } from 'lucide-vue-next';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -36,7 +36,7 @@ const { element: dock, style: dockStyle, collapsed, dragging, begin, move, finis
   horizontalInsets: () => multiview.dockInsets.value,
 });
 watch([() => props.statusHeight, () => props.studio, multiview.dockInsets], fitDock, { flush: 'post' });
-// ⌥1–⌥9 open the items below in order; holding ⌥ shows their numbers.
+// ⌥1–⌥9 and ⌥0 open the items below in order; holding ⌥ shows their numbers.
 const { number: dockNumber } = useDockShortcuts(collapsed);
 watch(dock, element => { workspaceDockElement.value = element; }, { flush: 'post' });
 onUnmounted(() => { if (workspaceDockElement.value === dock.value) workspaceDockElement.value = null; });
@@ -52,8 +52,8 @@ const presence = usePresenceStore();
 const worship = useWorshipStore();
 const sharedListening = useSharedListeningStore();
 const focusedChannel = computed(() => content.channels.find(ch => ch.id === engines.focusedChannelId));
-const dockLabel = computed(() => route.name === 'media' ? 'Media' : props.studio ? 'Studio' : focusedChannel.value?.kind === 'scripture' ? 'Scripture' : focusedChannel.value?.kind === 'notes' ? 'Notes' : focusedChannel.value?.name ?? 'Present');
-const dockIcon = computed(() => route.name === 'media' ? Images : props.studio ? Clapperboard : focusedChannel.value?.kind === 'scripture' ? BookOpen : focusedChannel.value?.kind === 'lyrics' ? Music2 : focusedChannel.value?.kind === 'notes' ? NotebookPen : focusedChannel.value?.kind === 'timer' ? Timer : Presentation);
+const dockLabel = computed(() => route.name === 'media' ? 'Media' : route.name === 'workflows' ? 'Workflows' : props.studio ? 'Studio' : focusedChannel.value?.kind === 'scripture' ? 'Scripture' : focusedChannel.value?.kind === 'notes' ? 'Notes' : focusedChannel.value?.name ?? 'Present');
+const dockIcon = computed(() => route.name === 'media' ? Images : route.name === 'workflows' ? Workflow : props.studio ? Clapperboard : focusedChannel.value?.kind === 'scripture' ? BookOpen : focusedChannel.value?.kind === 'lyrics' ? Music2 : focusedChannel.value?.kind === 'notes' ? NotebookPen : focusedChannel.value?.kind === 'timer' ? Timer : Presentation);
 function toolbarKeys(event: KeyboardEvent) {
   // Dialogs host the dock inside their focus scope; Tab must reach that scope
   // so the last toolbar control wraps back into the dialog.
@@ -169,6 +169,12 @@ const channels = computed(() => {
     <button v-if="identity.can('*', 'author')" class="dock-tool dock-utility"
       aria-label="Open Multiview" :title="dockShortcutTitle('Multiview — Preview, Program & scenes', dockNumber('multiview'))" :aria-keyshortcuts="dockShortcutAria(dockNumber('multiview'))" data-multiview-trigger :aria-expanded="multiview.open.value"
       @click="multiview.toggle()"><Grid2X2 :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><DockKey :number="dockNumber('multiview')" /><span class="dock-tool-label" aria-hidden="true">Multiview</span></button>
+
+    <a v-if="identity.can('*', 'author')" href="/workflows" @click.prevent="navigate('/workflows')" class="dock-tool dock-utility"
+      :aria-current="route.name === 'workflows' ? 'page' : undefined"
+      aria-label="Open Workflows" :title="dockShortcutTitle('Workflows — let the service move on by itself', dockNumber('workflows'))" :aria-keyshortcuts="dockShortcutAria(dockNumber('workflows'))">
+      <Workflow :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><DockKey :number="dockNumber('workflows')" /><span class="dock-tool-label" aria-hidden="true">Workflows</span>
+    </a>
 
     <a href="/recordings" target="_blank" rel="noopener" class="dock-tool dock-utility" aria-label="Open Recordings and Clips" :title="dockShortcutTitle('Recordings & clips — opens in a new tab', dockNumber('recordings'))" :aria-keyshortcuts="dockShortcutAria(dockNumber('recordings'))"
       :aria-current="['recordings', 'clip-editor', 'shorts-studio', 'short-editor'].includes(String(route.name)) ? 'page' : undefined">

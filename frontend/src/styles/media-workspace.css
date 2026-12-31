@@ -2,9 +2,9 @@
 .media-app { height: var(--workspace-height, 100dvh); }
 /* Keep the scroll viewport itself above the floating dock. Scroll padding alone
    cannot reveal an action which is already inside the covered viewport. */
-.media-app.media-with-dock { padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px)); }
+.media-app.media-with-dock { padding-bottom: calc(112px + var(--strip-room, 0px) + env(safe-area-inset-bottom, 0px)); }
 @media (max-width: 767px) {
-  .media-app.media-with-dock { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+  .media-app.media-with-dock { padding-bottom: calc(88px + var(--strip-room, 0px) + env(safe-area-inset-bottom, 0px)); }
 }
 .media-app .media-page-scroll {
   display: flex;

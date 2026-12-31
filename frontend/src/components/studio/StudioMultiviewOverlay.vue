@@ -188,6 +188,8 @@ function isolateKeys(event: KeyboardEvent) {
 .floating-multiview :deep(.multiview-scenes-scroll) { flex: 1; }
 .multiview-window-header { display: flex; align-items: center; gap: 2px; min-height: 40px; flex-shrink: 0; padding: 0 7px; border-bottom: 1px solid #ffffff0d; background: #151619; container-type: inline-size; container-name: multiview-header; }
 .floating-multiview.is-docked .multiview-window-header { padding: 0 8px; }
+/* As tall as the top bar of Multiview’s own page: a running workflow has its buttons here. */
+.floating-multiview:fullscreen .multiview-window-header { min-height: 68px; padding: 0 16px; }
 .multiview-window-title { display: flex; align-items: center; gap: 7px; flex-shrink: 0; white-space: nowrap; color: #e8e9eb; font-size: 12px; font-weight: 600; touch-action: none; cursor: grab; padding: 9px 4px; }
 .floating-multiview.is-docked .multiview-window-title { gap: 5px; margin-right: auto; }
 .multiview-window-title > svg { flex-shrink: 0; }

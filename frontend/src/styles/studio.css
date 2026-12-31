@@ -221,7 +221,7 @@
   .studio-app .header-actions .engine-button { width: 36px; padding: 0; }
   .studio-app .header-actions .engine-button .button-label { display: none; }
 }
-.studio-app .studio-workspace { padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px)); scroll-padding-bottom: 120px; }
+.studio-app .studio-workspace { padding-bottom: calc(120px + var(--strip-room, 0px) + env(safe-area-inset-bottom, 0px)); scroll-padding-bottom: calc(120px + var(--strip-room, 0px)); }
 .workspace-heading-tools { display: flex; align-items: center; gap: 8px; margin-left: 12px; }
 .studio-app .inspector-toggle { width: 30px; height: 30px; border: 1px solid var(--border-hair); border-radius: var(--radius-control, 7px); color: var(--text-muted); }
 .studio-app .inspector-toggle[aria-expanded="true"] { color: var(--accent); background: #ddfb730a; }
@@ -484,7 +484,7 @@
   .studio-app .scene-list.is-compact .scene-card { width: 190px; min-width: 190px; }
   .studio-app .scene-list.is-compact .scene-card small { display: flex; }
   .studio-app .scene-label { font-size: 11px; }
-  .studio-app .studio-workspace { padding: 10px 12px calc(120px + env(safe-area-inset-bottom, 0px)); }
+  .studio-app .studio-workspace { padding: 10px 12px calc(120px + var(--strip-room, 0px) + env(safe-area-inset-bottom, 0px)); }
   .studio-app .monitor-bottom { font-size: 10px; }
   .studio-app .tool-panel { height: 270px; }
   .studio-app .production-tools { gap: 12px; }
@@ -503,7 +503,7 @@
 .program-connecting-skeleton { position: absolute; inset: 0; pointer-events: none; }
 
 /* Health and session timing remain visible while a narrow Studio scrolls. */
-@media(max-width:720px){.studio-app .production-statusbar{position:fixed;bottom:0;left:0;right:0;z-index:35;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))}.studio-app .studio-workspace{padding-bottom:calc(120px + var(--studio-footer-height,130px) + env(safe-area-inset-bottom,0px))}}
+@media(max-width:720px){.studio-app .production-statusbar{position:fixed;bottom:0;left:0;right:0;z-index:35;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))}.studio-app .studio-workspace{padding-bottom:calc(120px + var(--strip-room,0px) + var(--studio-footer-height,130px) + env(safe-area-inset-bottom,0px))}}
 
 /* Refract operator chrome: neutral surfaces, small accents, truthful tallies. */
 .studio-app .scene-card { transition: background-color 140ms, color 140ms; }

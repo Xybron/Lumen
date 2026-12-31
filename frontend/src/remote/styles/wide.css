@@ -40,6 +40,11 @@
 .side .bus-name { margin-bottom: 0; }
 .side .list-region { grid-area: 1 / 2 / 3 / 3; }
 .side .scenes .list-scroll { padding: 8px 12px calc(8px + var(--in-b)); }
+.side .flowing { grid-template-rows: minmax(0, 1fr) auto auto; }
+.side .flowing .buses { grid-area: 1 / 1 / 3 / 2; }
+.side .flowing .list-region { grid-area: 1 / 2; }
+.side .flow { grid-area: 2 / 2 / 4 / 3; align-self: end; margin-bottom: calc(8px + var(--in-b)); }
+.side .flowing .actions { grid-row: 3; }
 .side .actions { grid-column: 1; padding: 8px 0 calc(8px + var(--in-b)) 12px; }
 .side .actions .btn { min-height: 52px; padding: 6px 4px; }
 .side .actions.sends { grid-template-columns: minmax(min-content, 1fr) minmax(0, 1.8fr); }
@@ -86,6 +91,7 @@
 .tablet .no-tabs .actions { padding-bottom: calc(10px + var(--in-b)); }
 .tablet .buses, .wide .buses { grid-template-columns: repeat(2, minmax(0, 440px)); justify-content: center; padding: 10px 16px 6px; }
 .tablet .scenes .list-scroll, .wide .scenes .list-scroll { padding-inline: 16px; }
+.tablet .flow, .wide .flow { margin-inline: 16px; }
 .tablet .tiles, .wide .tiles { --across: 4; gap: 10px; }
 .tablet .tiles.small, .wide .tiles.small { --across: 6; }
 .tablet .tabs button, .wide .tabs button { max-width: 160px; }

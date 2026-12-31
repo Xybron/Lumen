@@ -57,8 +57,12 @@ export function createRendererHeartbeat(options: HeartbeatOptions) {
     previousTick = time;
     timing.longestTickGapMs = Math.max(timing.longestTickGapMs, Math.round(gap));
     if (gap >= 1000) { timing.delayedTicks++; timing.lastDelayedTickAt = Date.now(); }
-    if (active) return;
+    beat();
+  }
 
+  function beat() {
+    if (active || !started || stopped) return;
+    const time = now();
     const request: Request = { controller: new AbortController(), started: time };
     active = request;
     timing.requestPending = true;
@@ -104,6 +108,8 @@ export function createRendererHeartbeat(options: HeartbeatOptions) {
       timer = setInterval(tick, INTERVAL_MS);
     },
     stop,
+    /** For news that can't wait for the next one. */
+    beat,
     get timing(): Readonly<RendererHeartbeatTiming> { return { ...timing }; },
   };
 }

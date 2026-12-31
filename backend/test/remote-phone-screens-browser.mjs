@@ -29,7 +29,7 @@ const STATES = {
   'scenes-first': ['every', 'Scenes?'], scenes: ['every', 'Scenes?', 'Scripture, scene 3'], 'scenes-one': ['one'], 'scenes-two': ['two', 'Scenes?', 'Wide camera'], 'scenes-none': ['none', 'Scenes?'], 'scenes-sixty': ['sixty', 'Scenes?', 'Menu', 'Small', 'Close', 'Baptism pool'],
   'scenes-taps-live': ['every', 'Scenes?', 'Scripture, scene 3', 'Menu', 'Tap to go live'], 'scenes-held': ['held', 'Scenes?', 'Scripture, scene 3'], 'scenes-reconnecting': ['reconnecting', 'Scenes?', 'Scripture, scene 3'], 'scenes-lost': ['lost', 'Scenes?'], 'scenes-outage': ['outage', 'Scenes?'],
   'scenes-engine-off': ['engine-off', 'Scenes?'], 'scenes-no-pictures': ['no-pictures', 'Scenes?', 'Scripture, scene 3'], 'scenes-coming': ['coming', 'Scenes?', 'Scripture, scene 3'], 'scenes-rest': ['rest', 'Scenes?'], 'scenes-blocked': ['blocked', 'Scenes?'], 'scenes-nearby': ['nearby', 'Scenes?'],
-  'scenes-no-logo': ['no-logo', 'Scenes?'], menu: ['every', 'Scenes?', 'Menu'], leave: ['every', 'Menu', 'Leave this remote'],
+  'scenes-no-logo': ['no-logo', 'Scenes?'], 'scenes-workflow': ['workflow', 'Scenes?', 'Scripture, scene 3'], 'scenes-workflow-next': ['workflow-next', 'Scenes?'], 'scenes-workflow-paused': ['workflow-paused', 'Scenes?'], 'scenes-workflow-done': ['workflow-done', 'Scenes?', 'Scripture, scene 3'], menu: ['every', 'Scenes?', 'Menu'], leave: ['every', 'Menu', 'Leave this remote'],
   scripture: ['every', 'Scripture'], 'scripture-passage': ['every', 'Scripture', 'One more verse', 'One more verse'], 'scripture-search': ['every', 'Scripture', 'Reference or words=john 3:16-18', 'John 3:16–18'], 'scripture-books': ['every', 'Scripture', 'Reference or words=sam'], 'scripture-none': ['every', 'Scripture', 'Reference or words=zzz'],
   'scripture-recent': ['every', 'Scripture', 'Recent'], 'scripture-translations': ['every', 'Scripture', 'Translation'], 'scripture-arabic': ['every', 'Scripture', 'Translation', 'ARA'], 'scripture-long': ['every', 'Scripture', 'Translation', 'LONG'], 'scripture-hidden': ['hidden', 'Scripture'], 'scripture-held': ['held', 'Scripture'],
   'scripture-picture': ['every', 'Scripture', 'Enlarge the picture?'], 'scripture-no-pictures': ['no-pictures', 'Scripture'], 'scripture-two': ['two-channels', 'Scripture', 'Channel: Scripture'], 'scripture-taps-live': ['every', 'Scripture', 'Menu', 'Tap to go live · Scripture?', 'Tap to go live?'],
@@ -138,6 +138,22 @@ const CHECKS = {
     for (const [state, selector, rest] of [[STATES.scenes, cut, 500], [['every', 'Scenes', 'Menu', '1 s', 'Close', 'Band, scene 7'], fade, 1000], [STATES['scenes-taps-live'], '.tile', 500], [STATES.scripture, '.live-btn.main', 350], [STATES['scripture-taps-live'], '.cue:not(.live) .cue-main', 350], [STATES.audio, '.card-btn', 350]]) {
       const ms = await page.evaluate(async ([state, selector]) => { await window.go(state); return window.rested(selector); }, [state, selector]);
       assert.ok(ms > rest - 5 && ms < rest + 1200, `${state.join(' > ')} rests ${Math.round(ms)} ms`);
+    }
+  },
+  async 'The workflow that runs: Next goes on once, and nothing else on the page moves for it'(browser) {
+    for (const size of ['390x664', '750x340', '1180x820']) {
+      const page = await open(browser, size), next = '.flow .live-btn', places = () => page.evaluate(() => [...document.querySelectorAll('.tile, .actions .live-btn')].map(element => { const { x, y, width, height } = element.getBoundingClientRect(); return [x, y, width, height].map(Math.round).join(); }));
+      await fake(page, () => window.go(['every', 'Scenes?', 'Scripture, scene 3'])); const before = await places();
+      await fake(page, () => window.fake.put('workflow', { run: 'run-1', step: 2, name: 'Sunday opening', state: 'running', now: 'Church video', next: ['Welcome'], at: Date.now() + 144_000 }));
+      await page.locator('.flow').waitFor(); assert.deepEqual(await places(), before, size); assert.match(await text(page, '.flow'), /^2:2[34]\s+Church video\s+Next: Welcome\s+Next$/);
+      await until('the count', async () => /^2:22/.test(await text(page, '.flow')));
+      await fake(page, () => window.keep()); await tap(page, next); await tap(page, next); await fake(page, () => window.answer());
+      await until('Program', async () => (await buses(page)).endsWith('> Welcome')); assert.deepEqual(await sent(page), [{ do: 'workflow', run: 'run-1', step: 2 }]); assert.equal(await text(page, '[role=status]'), 'Welcome is live.');
+      assert.equal(await page.locator(next).count(), 0, 'Nothing comes after it'); assert.match(await text(page, '.flow'), /Welcome\s+The workflow is done\./);
+      await fake(page, () => window.fake.put('workflow', undefined)); await page.locator('.flow').waitFor({ state: 'detached' }); assert.deepEqual(await places(), before);
+      await fake(page, () => { window.fake.put('workflow', { run: 'run-2', step: 1, name: 'Sunday opening', state: 'running', now: 'Church video', next: ['Welcome'], at: null }); window.fake.hold('scenes', 'Daniel'); });
+      await until('the hold', () => page.locator(`${next}[aria-disabled=true]`).count()); await tap(page, next); assert.equal((await sent(page)).length, 1, 'Someone else has Scenes');
+      await page.context().close();
     }
   },
   async 'A press counts only for what was under the finger when it came down'(browser) {

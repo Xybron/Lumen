@@ -11,6 +11,7 @@ import TimerStartNotifications from '@/components/timer/TimerStartNotifications.
 import TimerEndNotifications from '@/components/timer/TimerEndNotifications.vue';
 import TimerWarnings from '@/components/timer/TimerWarnings.vue';
 import RemoteShare from '@/components/remote/RemoteShare.vue';
+import WorkflowBar from '@/components/workflow/WorkflowBar.vue';
 import StudioMultiviewOverlay from '@/components/studio/StudioMultiviewOverlay.vue';
 import ConfirmationDialog from '@/components/shell/ConfirmationDialog.vue';
 import NewChannelDialog from '@/components/channel/NewChannelDialog.vue';
@@ -37,7 +38,7 @@ const connectivity = useConnectivityStore();
 const access = useAccessStore(), updateHeight = ref(0);
 useProTimeAlerts();
 const multiview = useMultiview();
-const operatorSurface = computed(() => !!launchWaitsFor.value || ['dashboard', 'studio', 'media', 'recordings', 'clip-editor', 'shorts-studio', 'short-editor', 'team', 'settings', 'switch', 'studio-multiview'].includes(String(route.name)));
+const operatorSurface = computed(() => !!launchWaitsFor.value || ['dashboard', 'studio', 'workflows', 'media', 'recordings', 'clip-editor', 'shorts-studio', 'short-editor', 'team', 'settings', 'switch', 'studio-multiview'].includes(String(route.name)));
 watch(operatorSurface, active => { if (active) access.start(); else access.stop(); }, { immediate: true });
 const accessBlocked = computed(() => operatorSurface.value && !access.admitted);
 watch(operatorSurface, active => { if (active) connectivity.start(); else connectivity.stop(); }, { immediate: true });
@@ -62,7 +63,8 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   event.preventDefault();
   void fullscreen.toggle().catch(() => toast.error('Fullscreen is unavailable in this window.'));
 });
-const channelOrStudio = computed(() => route.name === 'dashboard' || route.name === 'studio');
+/** The pages with the dock. */
+const docked = computed(() => ['dashboard', 'studio', 'workflows', 'media'].includes(String(route.name)));
 // Floating production tools belong to the operator session, not the current
 // editor. Use the shared operator scope so Media and utility pages cannot leave
 // the dock showing an open Multiview whose window has been unmounted.
@@ -70,11 +72,11 @@ const floatingMultiviewSurface = computed(() => operatorSurface.value && route.n
 const canDockMultiview = computed(() => route.name === 'dashboard' && identity.ready && identity.isAuthenticated && identity.can('*', 'author'));
 watch(canDockMultiview, eligible => multiview.setDockEligible(eligible), { immediate: true });
 watch(updateHeight, height => multiview.setUpdateBannerHeight(height), { immediate: true });
-const dockVisible = computed(() => !launchWaitsFor.value && identity.ready && identity.isAuthenticated && (channelOrStudio.value || route.name === 'media'));
+const dockVisible = computed(() => !launchWaitsFor.value && identity.ready && identity.isAuthenticated && docked.value);
 watch(dockVisible, visible => { workspaceDockVisible.value = visible; }, { immediate: true });
-const preserveStudio = computed(() => channelOrStudio.value || route.name === 'media' || route.name === 'settings' ||
+const preserveStudio = computed(() => docked.value || route.name === 'settings' ||
   (['switch', 'recordings', 'clip-editor', 'shorts-studio', 'short-editor'].includes(String(route.name)) && !!mediaReturnPath(route.query)));
-const exportSurface = computed(() => ['dashboard', 'studio', 'media', 'studio-multiview', 'switch', 'recordings', 'clip-editor', 'shorts-studio', 'short-editor'].includes(String(route.name)));
+const exportSurface = computed(() => ['dashboard', 'studio', 'workflows', 'media', 'studio-multiview', 'switch', 'recordings', 'clip-editor', 'shorts-studio', 'short-editor'].includes(String(route.name)));
 const broadcastSurface = computed(() => identity.ready && identity.isAuthenticated && identity.can('*', 'author') && (exportSurface.value || route.name === 'team'));
 </script>
 
@@ -97,7 +99,7 @@ const broadcastSurface = computed(() => identity.ready && identity.isAuthenticat
   <ChannelNav v-if="dockVisible" :studio="route.name === 'studio'" :status-height="studioStatusHeight" />
   <SceneShortcutListener v-if="identity.ready && identity.isAuthenticated && operatorSurface" />
   <template v-if="identity.ready && identity.isAuthenticated && operatorSurface"><TimerStartNotifications /><TimerEndNotifications /><TimerWarnings /></template>
-  <RemoteShare v-if="identity.ready && identity.isAuthenticated && identity.can('*', 'author') && operatorSurface" />
+  <template v-if="identity.ready && identity.isAuthenticated && identity.can('*', 'author') && operatorSurface"><RemoteShare /><WorkflowBar /></template>
   <KeyboardShortcutsDialog v-if="identity.ready && identity.isAuthenticated && operatorSurface" />
   <StudioMultiviewOverlay v-if="identity.ready && identity.isAuthenticated && identity.can('*', 'author') && floatingMultiviewSurface" />
   <ConfirmationDialog />

@@ -21,7 +21,7 @@ export const TimerActionSchema = z.discriminatedUnion('type', [
   z.object({ id: key, type: z.literal('wait'), seconds: z.number().int().min(1).max(3600) }).strict(),
 ]);
 export const TimerAfterSchema = z.object({
-  enabled: z.boolean(), when: z.enum(['always', 'on-screen']).default('always'), outputs: z.record(key, key).default({}),
+  enabled: z.boolean(), when: z.enum(['always', 'on-screen']).default('always'), outputs: z.record(key, key).default({}), workflow: key.optional(),
 });
 export const TimerConfigSchema = z.object({
   mode: z.enum(['countdown', 'date', 'elapsed', 'clock']).default('countdown'),

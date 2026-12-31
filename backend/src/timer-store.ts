@@ -25,7 +25,7 @@ export interface TimerDependencies {
   /** Program (null) or one screen. Its token changes whenever anyone changes what it shows. */
   place(outputId: string | null): { name: string; token: string };
   /** Makes the change if the place still has this token, and gives its new one. */
-  execute(change: TimerChange, expected: string): Promise<string>;
+  execute(change: TimerChange, expected: string, channelId: string): Promise<string>;
   presentTimer?(channelId: string, expectedProgram: string): Promise<void>;
   changed(state: TimerState): void;
   now?: () => number;
@@ -298,8 +298,9 @@ export class TimerStore {
       this.drop(run, outputId); return [name];
     });
   }
-  private drop(run: ActionRun, outputId: string | null) {
-    run.steps = run.steps.filter((step, index) => index < run.index || !isChange(step) || step.outputId !== outputId);
+  /** A workflow has nothing to do with what failed before it, but nor does it start over someone's own change. */
+  private drop(run: ActionRun, outputId: string | null, failed = false) {
+    run.steps = run.steps.filter((step, index) => index < run.index || !isChange(step) || step.outputId !== outputId || failed && step.type === 'workflow');
   }
   /** Does all that is due, up to the next Wait. Screens are independent of each other: what fails on one, or was
    * taken over there, never keeps a change from another. */
@@ -314,16 +315,16 @@ export class TimerStore {
       if (this.now() < run.dueAt) { if (others.length) await this.keep(); return; }
       const step = run.steps[run.index];
       runtime.actionIndex = run.index++;
-      if (runtime.actionStatus === 'running') runtime.actionMessage = step.type === 'wait' ? `Waiting ${step.seconds} seconds…` : step.type === 'scene' ? 'Showing scene…' : 'Showing presentation…';
+      if (runtime.actionStatus === 'running') runtime.actionMessage = step.type === 'wait' ? `Waiting ${step.seconds} seconds…` : step.type === 'scene' ? 'Showing scene…' : step.type === 'workflow' ? 'Starting workflow…' : 'Showing presentation…';
       if (step.type === 'wait') { run.dueAt = this.now() + step.seconds * 1000; await this.keep(); continue; }
       // Journal before the external effect: a crash cannot replay a committed cue.
       await this.keep();
       const key = tokenKey(step.outputId), expected = run.tokens[key];
-      try { run.tokens[key] = await this.deps.execute(step, expected); run.dueAt = this.now(); }
+      try { run.tokens[key] = await this.deps.execute(step, expected, runtime.channelId); run.dueAt = this.now(); }
       catch (error) {
         // Someone who changed it in this very moment took it over. That is no failure.
         if (this.deps.place(step.outputId).token !== expected) continue;
-        this.drop(run, step.outputId);
+        this.drop(run, step.outputId, true);
         if (runtime.actionStatus === 'running') { runtime.actionStatus = 'error'; runtime.actionFailed = step.id; runtime.actionMessage = this.reason(error); }
       }
       if (!changesLeft(run).length) {

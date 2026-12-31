@@ -465,11 +465,14 @@ export class DataTransfer {
         for (const channel of next.channels) {
           if (!importedChannels.has(channel.id) || !channel.timer) continue;
           channel.timer.actionsEnabled = false;
-          if (channel.timer.after) channel.timer.after.enabled = false;
+          // Workflows stay on their own station, so a timer can't start one here.
+          const workflow = !!channel.timer.after?.workflow;
+          if (channel.timer.after) { channel.timer.after.enabled = false; delete channel.timer.after.workflow; }
           channel.timer.actions = channel.timer.actions.map(action => action.type === 'scene'
             ? { ...action, sceneId: sceneRewrite[action.sceneId] ?? (action.sceneId === FOLLOW_PROGRAM ? action.sceneId : `missing_${randomUUID()}`) }
             : action.type === 'presentation' ? { ...action, channelId: channelRewrite.get(action.channelId) ?? `missing_${randomUUID()}` } : action);
           if (channel.timer.actions.length) warnings.push(`Review and enable the after-timer actions and their screens for “${channel.name}” on this station.`);
+          if (workflow) warnings.push(`Choose the workflow that “${channel.name}” starts on this station. Workflows are not part of a transfer.`);
         }
         const shouldWriteContent = presentations.length > 0 || selection.settings;
         if (shouldWriteContent) {

@@ -48,6 +48,7 @@ export function remoteTargetOf(action) {
     case 'take': case 'program': return 'scenes';
     case 'audio': return 'muted' in action ? 'audio:muted' : 'audio:volume';
     case 'hold': return `hold:${action.area}`;
+    case 'workflow': return 'workflow';
     default: return `channel:${action.channel}`;
   }
 }

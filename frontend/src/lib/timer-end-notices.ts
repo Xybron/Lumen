@@ -11,9 +11,9 @@ export const openTimer = ref<string | null>(null);
 function whatFailed({ config, runtime }: TimerSnapshot, names: TimerNames) {
   const changes = timerAfter(config).steps.filter(step => step.type !== 'wait');
   const change = changes.find(step => step.id === runtime.actionFailed) ?? (changes.length === 1 ? changes[0] : undefined);
-  if (!change) return 'anything';
-  const { where, to } = changeWords(change, names);
-  return where ? `${where} ${to}`.trim() : 'a screen';
+  if (!change) return 'switch anything';
+  const { where, to, workflow } = changeWords(change, names);
+  return workflow ? `start ${where || 'its workflow'}` : where ? `switch ${where} ${to}`.trim() : 'switch a screen';
 }
 
 /** Tells an operator on any page when a timer ended and its actions could not run. What happened
@@ -29,7 +29,7 @@ export function createTimerEndNotices(names: () => TimerNames) {
       const old = before.timers.find(item => item.channelId === timer.channelId)?.runtime, { runtime } = timer;
       if (!old || !['skipped', 'error'].includes(runtime.actionStatus)) return [];
       if (openTimer.value === timer.channelId || old.generation === runtime.generation && old.actionStatus === runtime.actionStatus) return [];
-      return [{ id: `timer-end-${timer.channelId}`, title: `${timer.name} did not switch ${whatFailed(timer, names())}`, description: runtime.actionMessage }];
+      return [{ id: `timer-end-${timer.channelId}`, title: `${timer.name} did not ${whatFailed(timer, names())}`, description: runtime.actionMessage }];
     });
   };
 }

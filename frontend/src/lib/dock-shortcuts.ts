@@ -1,9 +1,10 @@
 import { CHANNEL_GROUPS, type ChannelGroup } from './channel-groups';
 import { appleKeys } from './platform-keys';
 
-/** ⌥1–⌥9 (Alt on Windows) open the dock's items. The numbers follow what this
+/** ⌥1–⌥9 and then ⌥0 (Alt on Windows) open the dock's items. The numbers follow what this
  * station's dock shows, left to right, so they always match the dock. */
-export type DockItemId = ChannelGroup | 'studio' | 'multiview' | 'recordings' | 'media';
+export type DockItemId = ChannelGroup | 'studio' | 'multiview' | 'workflows' | 'recordings' | 'media';
+/** `number`: the key, so the tenth item has 0. */
 export interface DockItem { id: DockItemId; label: string; number: number }
 export interface DockKey {
   code: string;
@@ -26,17 +27,17 @@ export function dockItems(viewable: Partial<Record<ChannelGroup, number>>, autho
     .filter(group => dockGroupVisible(group.kind, viewable[group.kind] ?? 0, author))
     .map(group => ({ id: group.kind, label: group.label }));
   shown.push({ id: 'studio', label: 'Studio' });
-  if (author) shown.push({ id: 'multiview', label: 'Multiview' });
+  if (author) shown.push({ id: 'multiview', label: 'Multiview' }, { id: 'workflows', label: 'Workflows' });
   shown.push({ id: 'recordings', label: 'Recordings & Clips' });
   if (author) shown.push({ id: 'media', label: 'Media' });
-  return shown.slice(0, 9).map((item, index) => ({ ...item, number: index + 1 }));
+  return shown.slice(0, 10).map((item, index) => ({ ...item, number: (index + 1) % 10 }));
 }
 
-/** The dock number for ⌥1–⌥9, read from the physical number row: a Mac types
+/** The dock number for ⌥0–⌥9, read from the physical number row: a Mac types
  * ¡ ™ £ with ⌥, and Windows uses Alt with the number pad for characters. */
 export function dockKeyNumber(key: DockKey): number | null {
   if (!key.altKey || key.ctrlKey || key.metaKey || key.shiftKey || key.isComposing || key.getModifierState?.('AltGraph')) return null;
-  const digit = /^Digit([1-9])$/.exec(key.code);
+  const digit = /^Digit([0-9])$/.exec(key.code);
   return digit ? Number(digit[1]) : null;
 }
 
@@ -50,7 +51,7 @@ export function nextDockChannel(ids: string[], focusedId: string | null, lastId:
 
 const textField = 'textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"], input:not([type]), input[type="text"], input[type="email"], input[type="url"], input[type="tel"], input[type="password"]';
 const searchField = 'input[type="search"], [role="combobox"], [role="searchbox"], input[aria-label^="search" i], input[aria-label^="find" i], input[aria-label^="filter" i]';
-/** On a Mac, ⌥ with a number types ¡ ™ £ ¢ ∞ § ¶ • ª, so the dock keys leave
+/** On a Mac, ⌥ with a number types ¡ ™ £ ¢ ∞ § ¶ • ª º, so the dock keys leave
  * text fields to typing; a search box has no use for those characters. Alt
  * with a number types nothing on Windows, so the keys work in any field. */
 export function typesWithOption(target: EventTarget | null, apple = appleKeys): boolean {

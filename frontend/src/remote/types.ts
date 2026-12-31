@@ -86,6 +86,8 @@ export interface RemoteClient {
   again(): void;
   /** Try to connect now. */
   retry(): void;
+  /** The station's clock now, as `sections.workflow.at` counts. Null until it is known. Not reactive. */
+  now(): number | null;
   /** Settles within about 5 seconds and never rejects. */
   act(action: RemoteAction): Promise<RemoteOutcome>;
   /** Rejects with an Error whose message can be shown. */

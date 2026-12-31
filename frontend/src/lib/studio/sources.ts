@@ -72,6 +72,8 @@ export class SourceBank {
   readonly inputs = new Map<string, MediaInput>();
   /** Supplied by the renderer that owns speaker tracking. */
   liveMediaFrame?: SceneSourceBank['liveMediaFrame'];
+  /** Also supplied by the renderer: videos that must not go round now, whatever their Loop says. */
+  playsOnce: (element: HTMLMediaElement) => boolean = () => false;
   private slideshows = new Map<string, SlideshowPlayer>();
   private heldLevels = new Map<string, number>();
   private content: Content | null = null;
@@ -167,7 +169,7 @@ export class SourceBank {
       if (input.element instanceof HTMLMediaElement) {
         const element = input.element;
         // A presentation's video has its slide's Loop, set in channelItem.
-        if (source.kind !== 'channel') element.loop = source.loop;
+        if (source.kind !== 'channel') element.loop = source.loop && !this.playsOnce(element);
         if (['audio', 'video'].includes(source.kind)) {
           const restarted = (previous.playback?.restart ?? 0) !== (source.playback?.restart ?? 0);
           if (restarted) element.currentTime = 0;
@@ -406,7 +408,7 @@ export class SourceBank {
         this.clearElement(input);
       }
     }
-    if (input.element instanceof HTMLVideoElement) input.element.loop = background?.loop ?? true;
+    if (input.element instanceof HTMLVideoElement) input.element.loop = (background?.loop ?? true) && !this.playsOnce(input.element);
     return shown;
   }
   /** The video a source has on Program. Like the painter, only a layer that is drawn gives a new slide its player. */
@@ -419,7 +421,7 @@ export class SourceBank {
     // A layer that is never drawn can still hold the video of an earlier slide.
     if (!(element instanceof HTMLVideoElement) || channelId && entered && input.channelItemKey !== slideVideoKey(item)) return;
     const heard = (input.audioTarget ?? 0) > 0 && (mainAudio || source.audio.mode === 'always');
-    return { element, entered, paused: !!source.playback?.paused,
+    return { element, entered, paused: !!source.playback?.paused, failed: !!input.error && !(input.preparingVideo && element.readyState < 2),
       loop: channelId ? item?.background?.loop ?? true : source.loop, underWay: heard || !!channelId && this.keepsPace(channelId, element),
       play: () => { if (!input.source.playback?.paused) this.play(input, false); }, pause: () => input.playback.pause() };
   }

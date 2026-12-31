@@ -29,6 +29,7 @@ import { ENGINE_CONTEXT, engineArguments } from './engine-browser.js';
 import { RendererHealthDiagnostics } from './renderer-health.js';
 import type { ProductionState, StudioStatus } from '../../shared/production.js';
 import type { BroadcastSnapshot } from '../../shared/broadcast.js';
+import type { VideoShowings } from '../../shared/workflows.js';
 import { broadcastRequiresInternet } from './connectivity.js';
 
 const ENGINE_COOKIE = 'lumen_renderer';
@@ -80,6 +81,9 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
   let recoveryRequests = 0;
   let startup: { startedAt: string; phase: string; origin?: string; attempts: RendererAttempt[]; error?: string } | null = null;
   let lastHeartbeat = 0;
+  /** What the engine last said about videos that a workflow waits for. */
+  let videos: VideoShowings = {};
+  const videoListeners = new Set<() => void>();
   let status: StudioStatus = { state: 'offline', fps: 0, levels: {}, sources: {}, sourceErrors: {}, recording: null };
   let broadcast: Awaited<ReturnType<typeof createBroadcast>> | null = null;
   let broadcastChanging = false;
@@ -423,10 +427,12 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
   }));
 
   function receiveHeartbeat(input: unknown) {
-    const { mediaSettledRevision, ...data } = rendererHeartbeatSchema.parse(input); lastHeartbeat = Date.now();
+    const { mediaSettledRevision, videos: heard = {}, ...data } = rendererHeartbeatSchema.parse(input); lastHeartbeat = Date.now();
     rendererHealth.heartbeat(data.fps);
     if (mediaSettledRevision != null) store.releaseMediaTransitions(mediaSettledRevision);
     status = { ...status, ...data }; publishStatus();
+    videos = heard;
+    if (Object.keys(heard).length) for (const listener of videoListeners) listener();
   }
   hub.onEngineHeartbeat = receiveHeartbeat;
   router.post('/studio/engine/heartbeat', requireEngine, asyncRoute(async (req, res) => {
@@ -490,6 +496,8 @@ export async function createProduction(rendererOptions: Pick<RendererOriginOptio
       take: store.remoteTake.bind(store), takeChannel: store.remoteTakeChannel.bind(store), audio: store.remoteAudio.bind(store),
     },
     timerProduction: store, prepareTimerProgram: start, timerProgramReady: () => status.state === 'running' && hub.hasEngine(),
+    videos: () => status.state === 'running' && Date.now() - lastHeartbeat < 3000 ? { at: lastHeartbeat, showings: videos } : null,
+    onVideos(listener: () => void) { videoListeners.add(listener); return () => { videoListeners.delete(listener); }; },
     busy: () => productionBusy() || broadcasting() || broadcastChanging,
     transfer: new ProductionDataTransfer(store, recordings, 'transfer' in clips ? clips.transfer : undefined, productionBusy),
     async close() {

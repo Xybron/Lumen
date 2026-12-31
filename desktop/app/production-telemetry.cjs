@@ -30,7 +30,7 @@ function registerProductionTelemetry({ app, ipcMain, session, origin, trustedSen
   let closed = false, sample = null;
   function allowedFrame(event) {
     if (!trustedSender(event)) return false;
-    try { return ['/', '/studio', '/media'].includes(new URL(event.senderFrame.url).pathname); }
+    try { return ['/', '/studio', '/workflows', '/media'].includes(new URL(event.senderFrame.url).pathname); }
     catch { return false; }
   }
   ipcMain.handle(channel, async event => {

@@ -32,6 +32,7 @@ export function createRemoteClient(options: { times?: Partial<Times> } = {}): Re
     wake() { client.asleep = false; awake?.here(); look(); },
     join: name => visit?.answer({ t: 'name', name }), email: (name, address) => visit?.answer({ t: 'email', name, address }), code: code => visit?.answer({ t: 'code', code }),
     resend: () => visit?.answer({ t: 'resend' }), askComputer: () => visit?.answer({ t: 'desk' }), again: () => visit?.answer({ t: 'again' }), retry: () => visit?.retry(),
+    now: () => visit?.now() ?? null,
     act: action => visit?.act(action) ?? Promise.resolve({ ok: false, why: 'offline', message: OFFLINE }),
     ask: question => visit?.ask(question) ?? Promise.reject(new Error(OFFLINE)),
     takeOver: area => client.act({ do: 'hold', area, take: true }), look: view => visit?.look(view), leave: () => { void visit?.leave(); },

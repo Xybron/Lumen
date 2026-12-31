@@ -5,6 +5,7 @@ import BusPicture from '../components/BusPicture.vue';
 import ListRegion from '../components/ListRegion.vue';
 import SceneActions from '../components/SceneActions.vue';
 import SceneTile from '../components/SceneTile.vue';
+import WorkflowCard from '../components/WorkflowCard.vue';
 import { PAINTER } from '../state/painter';
 import { createPress } from '../state/press';
 import { useScenes } from '../state/scenes';
@@ -28,7 +29,7 @@ const slow = (id: string) => { const waiting = locks.waiting('scenes'); return w
 </script>
 
 <template>
-  <section class="scenes" :class="{ low }" :aria-label="words.scenes.list">
+  <section class="scenes" :class="{ low, flowing: client.sections.workflow }" :aria-label="words.scenes.list">
     <div class="buses">
       <BusPicture v-if="!low" bus="preview" :scene="preview" :name="preview?.name ?? ''" />
       <BusPicture bus="program" :scene="onProgram" :name="program.name" />
@@ -39,6 +40,7 @@ const slow = (id: string) => { const waiting = locks.waiting('scenes'); return w
       </ul>
       <p v-else class="list-empty"><b>{{ words.scenes.none.title }}</b>{{ words.scenes.none.text }}</p>
     </ListRegion>
+    <WorkflowCard v-if="client.sections.workflow" :flow="client.sections.workflow" />
     <SceneActions :preview="preview" :off="off" :aim="aim" :fading="fading" @take="how => preview && take(how, preview)" />
   </section>
 </template>

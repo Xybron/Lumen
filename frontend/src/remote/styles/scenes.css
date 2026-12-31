@@ -1,5 +1,15 @@
 /* Preview on the left, Program on the right, and every scene below, like Lumen's Multiview. */
 .scenes { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); min-height: 0; }
+.scenes.flowing { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+/* The workflow that runs. It takes its room from the list, so that no button moves. */
+.flow { display: flex; align-items: center; gap: 12px; margin: 0 12px; padding: 6px 6px 6px 12px; border: 1px solid var(--border-hair); border-radius: var(--radius-control); background: var(--surface-2); }
+.flow-sign { flex: none; min-width: 2.6em; color: var(--accent); font-size: var(--name); font-weight: 600; font-variant-numeric: tabular-nums; }
+.flow-sign.waits { color: var(--status-pending); }
+.flow-sign svg { display: block; }
+.flow-words { flex: 1; min-width: 0; font-size: var(--small); line-height: 1.35; color: var(--text-muted); }
+.flow-words :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit; }
+.flow-words b { color: var(--text-primary); font-size: var(--tile); font-weight: 600; }
+.flow .btn { flex: none; min-height: 48px; padding: 6px 18px; }
 .buses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 8px 12px 7px; }
 .scenes .list-scroll { padding-top: 7px; }
 .bus-name { display: flex; align-items: baseline; gap: 8px; min-height: 18px; margin-bottom: 4px; font-size: var(--tiny); line-height: 18px; }

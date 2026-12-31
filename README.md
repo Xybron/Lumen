@@ -854,6 +854,14 @@ video connections or changing Program, recording or audio routing.
   thumbnail stream, allocated only while viewers are connected. Main audio,
   recording, channel cues and independently pinned output routes are unchanged.
 
+### Workflows
+
+**Workflows** in the dock lets the service move on by itself: the countdown ends,
+the church video plays, and then the Welcome scene stays. Cards on a canvas are what
+people see, and the lines between them say when it moves on. A timer can start a
+workflow, and **Next**, **Pause** and **Stop** are above the dock while it runs. See
+[Workflows](docs/WORKFLOWS.md) and [Timer channels](docs/TIMERS.md).
+
 ### Layers and canvas
 
 - Drag a layer's grip up or down in **Layers** to change its stacking order;
@@ -1192,6 +1200,7 @@ data/
 ├── content.json           # the deck manifest — source of truth for content
 ├── lumen.db               # SQLite: accounts, sessions, roles, channel ownership
 ├── production.json        # Studio drafts, committed Program, and output snapshots
+├── workflows.json         # workflows; workflow-run.json has the one that runs
 ├── recordings/            # durable chunks, recovery metadata, finalized WebM files
 ├── clips/                 # private drafts, imported editing media, export snapshots and video/audio files
 ├── media/

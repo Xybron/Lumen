@@ -49,7 +49,8 @@ held sideways both are in the menu.
 
 - **Scenes** works like Multiview: Preview and Program on top, every scene below them,
   then Cut or Fade. Tapping a scene shows it in Preview on that phone only. Studio's
-  own Preview never changes.
+  own Preview never changes. While a [workflow](WORKFLOWS.md) runs, it says what is on
+  and what comes next, with **Next**.
 - **Scripture, Lyrics, Notes and Slides** show the words first. Nothing goes live until
   someone taps **Send live**, which goes on to the next one by itself, or **Previous**.
   **Tap to go live** in the menu sends with one tap. A small live Program picture stays
@@ -70,8 +71,8 @@ is free again soon after its phone shows something else or is gone. The computer
 locked and never has to ask.
 
 A phone can only put a channel on Program when a scene already shows it. Show a new
-channel once from the computer first. Phones can't edit scenes, start or stop a stream
-or recording, see stream keys or files, or control timers.
+channel once from the computer first. Phones can't edit scenes or workflows, start or
+stop a stream or recording, see stream keys or files, or control timers.
 
 ## Without internet
 

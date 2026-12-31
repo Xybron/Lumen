@@ -70,9 +70,19 @@ export interface RemoteChannel {
   versionId?: string;
   setlist?: { id: string; title: string }[];
 }
+/** The workflow that is running on the computer, for phones with Scenes. Stations before 1.1.33 don't send it. */
+export interface RemoteWorkflow {
+  /** Which step the person sees, for Next. */
+  run: string; step: number;
+  name: string; state: 'running' | 'paused' | 'done';
+  /** In words: what people see of it now, and what comes next, Program's first. */
+  now: string; next: string[];
+  /** The station's clock when it goes on by itself. Null while it waits for a person, or for a video to begin. */
+  at: number | null;
+}
 export interface RemoteSections extends RemoteHoldSections {
   link: RemoteLinkInfo; ready: RemoteReady; engine: RemoteEngine; program: RemoteProgram;
-  scenes: RemoteScene[]; audio: RemoteAudio | null;
+  scenes: RemoteScene[]; audio: RemoteAudio | null; workflow?: RemoteWorkflow;
   [channel: `channel:${string}`]: RemoteChannel;
 }
 export type RemoteSectionName = keyof RemoteSections;
@@ -90,6 +100,8 @@ export type RemoteAction =
   /** One thing at a time, so a late Mute never waits behind a newer volume. */
   | { do: 'audio'; source: string; muted: boolean }
   | { do: 'audio'; source: string; volume: number }
+  /** Next, in the workflow that is running. `run` and `step` are the ones on the phone when the person tapped. Needs Scenes. */
+  | { do: 'workflow'; run: string; step: number }
   /** Take an area over from whoever has it, or give it up. Sends nothing live. */
   | { do: 'hold'; area: RemoteArea; take: boolean };
 /** What an action changes. For each phone and target only the newest tap counts: the page doesn't send an

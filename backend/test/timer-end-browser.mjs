@@ -96,7 +96,7 @@ try {
   await saveStudio(state => { state.scenes = state.scenes.filter(scene => scene.id !== 'welcome'); });
   await says('The scene chosen for Program was deleted, so it won’t switch.');
   await cue.getByRole('button', { name: 'Choose again', exact: true }).click();
-  await page.getByLabel('Scene for action 1').selectOption({ label: 'Worship' }); await says('When it ends on a screen, Program switches to Worship.');
+  await page.getByRole('button', { name: 'Scene for action 1: Missing scene' }).click(); await page.getByRole('dialog', { name: 'Choose a scene' }).getByRole('button', { name: 'Worship', exact: true }).click(); await says('When it ends on a screen, Program switches to Worship.');
   await page.screenshot({ path: path.join(artifacts, 'after-timer-settings.png') });
 
   // Added to the scene that is on Program already: Program has the copy from before, so it is not on Program yet.

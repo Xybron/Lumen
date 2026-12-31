@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTimerEndNotices, openTimer } from '../../frontend/src/lib/timer-end-notices';
-import { changeLine, changeWords, list, noChange, screenLabel } from '../../frontend/src/lib/timer-actions';
+import { changeLine, changeWords, list, missingLine, noChange, screenLabel } from '../../frontend/src/lib/timer-actions';
 import { defaultTimerConfig, FOLLOW_PROGRAM, nextChanges } from '../../shared/timers.js';
 import type { TimerChange, TimerConfig, TimerRuntime, TimerState } from '../../shared/timers';
 
@@ -66,4 +66,21 @@ test('what happens first is everything up to the next Wait, however long that ta
   const change = (id: string): TimerChange => ({ id, type: 'scene', sceneId: 'welcome', outputId: null }), wait = (seconds: number) => ({ id: `w${seconds}`, type: 'wait' as const, seconds });
   assert.deepEqual(nextChanges([wait(5), wait(2), change('a'), change('b'), wait(9), change('c')], 1000), { at: 8000, changes: [change('a'), change('b')] });
   assert.deepEqual(nextChanges([change('a')]), { at: 0, changes: [change('a')] }); assert.equal(nextChanges([]), null); assert.equal(nextChanges([wait(5)], 1000), null);
+});
+
+test('a workflow starts, and switches nothing in words', () => {
+  const opening = { id: 'workflow', type: 'workflow', workflowId: 'opening', outputId: null } as const, known = { ...names, workflows: [{ id: 'opening', name: 'Sunday opening' }] };
+  const words = changeWords(opening, known), scene = changeWords({ id: 'x', type: 'scene', sceneId: 'welcome', outputId: null }, known);
+  assert.equal(changeLine(words), 'Sunday opening starts'); assert.equal(noChange([words]), 'Sunday opening won’t start');
+  assert.equal(noChange([scene]), 'Program won’t switch to Welcome'); assert.equal(noChange([scene, words]), 'nothing will happen'); assert.equal(noChange([scene, scene]), 'nothing will switch');
+  assert.equal(changeLine(changeWords(opening, names)), 'its workflow starts', 'its name is not known here');
+  const gone = changeWords({ ...opening, workflowId: 'gone' }, known);
+  assert.equal(changeLine(gone), 'The workflow chosen for it was deleted'); assert.equal(missingLine(gone), 'The workflow chosen for it was deleted, so it won’t start.');
+  assert.equal(missingLine(changeWords({ id: 'x', type: 'scene', sceneId: 'gone', outputId: null }, known)), 'The scene chosen for Program was deleted, so it won’t switch.');
+  const title = (list: TimerConfig['actions'], runtime: Partial<TimerRuntime>, workflow = 'opening') => {
+    const observe = createTimerEndNotices(() => known), patch = { actions: list, after: { enabled: true, when: 'always' as const, outputs: {}, workflow } };
+    observe(state(1, {}, patch)); return observe(state(2, { ...skipped, ...runtime }, patch))[0].title;
+  };
+  assert.equal(title([], {}), 'Countdown did not start Sunday opening'); assert.equal(title([], {}, 'gone'), 'Countdown did not start its workflow');
+  assert.equal(title([{ id: 'main', type: 'scene', sceneId: 'welcome' }], { actionStatus: 'error', actionFailed: 'workflow' }), 'Countdown did not start Sunday opening');
 });

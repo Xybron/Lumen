@@ -20,12 +20,14 @@ import { drawTimer } from '../timer-render';
 import { drawPreparedText, measureStyledText, prepareTextLine, textFont, textMetricsKey, transformText, type PreparedTextLine, type TextOptions } from './text-style';
 import { resolveTextPadding, type TextPaddingInsets } from './text-padding';
 import { blendProgramPictures, programPictureSources, withProgramInsert, type ProgramPicture } from './program-picture';
-import { ProgramVideos, type ProgramVideo } from './program-videos';
+import { ProgramVideos, type Player, type ProgramVideo } from './program-videos';
+import { VideoShowings, leadingVideos, type OncePicture } from './video-showings';
 import { outputAudioEnabled, sourceAudioWeight } from './audio-routing';
 import { BroadcastVideoSource, StreamCadence, captureCanvasFrames } from './broadcast-capture';
 import { ProgramFrameTiming } from './program-frame-timing';
 import { SpeakerTracking } from './speaker-tracking';
 import type { BroadcastProfile } from '../../../../shared/broadcast';
+import { onceRun } from '../../../../shared/workflows.js';
 import { PROGRAM_MONITOR_OUTPUT_ID, PROGRAM_MONITOR_WIDTH, PROGRAM_MONITOR_HEIGHT, PROGRAM_MONITOR_FRAME_RATE } from '../../../../shared/program-monitor.js';
 import { MULTIVIEW_OUTPUT_ID, MULTIVIEW_COLUMNS, MULTIVIEW_TILE_WIDTH, MULTIVIEW_TILE_HEIGHT,
   multiviewCanvasSize, multiviewSlots } from '../../../../shared/multiview-layout';
@@ -532,6 +534,12 @@ export class StudioCompositor {
   private cueWaitAt: number | null = null;
   private readonly programVideos = new ProgramVideos();
   private readonly screenVideos = new ProgramVideos(this.programVideos);
+  /** Showings whose end a workflow waits for, as this frame has them. */
+  private readonly showings = new VideoShowings();
+  private readonly oncePictures = new Map<string, OncePicture>();
+  private programPlayers = { onProgram: new Set<Player>(), leaving: new Set<Player>() };
+  /** One of them has ended, or can't be played: the next heartbeat would be late. */
+  onVideoEnd: () => void = () => {};
   /** The layers whose background video is on Program or on a screen now, by 'program' and the screens' ids. */
   private backgroundLayers = new Map<string, readonly SceneLayer[]>();
   private readonly screenSeenAt = new Map<string, number>();
@@ -552,6 +560,7 @@ export class StudioCompositor {
     this.bank.sync(state.sources);
     keepBackgrounds(sceneBackgrounds(state));
     this.bank.liveMediaFrame = this.liveFrame;
+    this.bank.playsOnce = element => this.showings.has(element as HTMLVideoElement);
     this.tracking.sync(state);
     if (!this.bank.programCueReady(state.programCueGate) || !this.bank.programCuesReady(state.programCueGates)) {
       // A restarted renderer has only shown black until authoritative replay.
@@ -941,7 +950,8 @@ export class StudioCompositor {
     this.backgroundLayers = new Map([['program', [...active]]]);
     if (this.buses.has('preview')) retain(this.state.scenes.find(scene => scene.id === this.state.previewSceneId)?.layers ?? []);
     for (const output of this.state.outputs) {
-      if (!this.buses.has(output.id) || output.mode !== 'scene' || output.blanked) continue;
+      // A workflow waits for its video, also while nobody sees it.
+      if (output.mode !== 'scene' || !onceRun(output.sceneRunId) && (!this.buses.has(output.id) || output.blanked)) continue;
       const run = this.animationRuns.output(output.id), before = active.length;
       retain(output.scene?.layers ?? [], run ? now - run.startedAt : null);
       this.backgroundLayers.set(output.id, active.slice(before));
@@ -958,27 +968,46 @@ export class StudioCompositor {
         { drawn: !blanked && layer.opacity * opacity > 0.001, entered: opacity > 0 || entranceOver(layer.animation, elapsedMs) }, input.source.id === this.state.mainAudioSourceId)];
     }).filter(video => video !== undefined).map(video => ({ ...video, again }));
   }
+  /** In a showing whose end a workflow waits for, the videos it is about are told to play once. */
+  private playOnce(place: string, run: string | undefined, found: ProgramVideo[]): ProgramVideo[] {
+    const from = onceRun(run);
+    if (!run || !from) return found;
+    const videos = leadingVideos(found);
+    this.oncePictures.set(place, { run, videos });
+    return found.map(video => videos.includes(video) ? { ...video, once: { run, fromMs: from.fromMs } } : video);
+  }
   /** Starts the videos that have come to Program. False until each shows its beginning. */
   private programVideosReady(now: number) {
     const { byTimer, program: run } = this.animationRuns, pictures = this.programPictures(now);
     // What fades out plays on.
     const incoming = pictures.find(picture => picture.scene === this.state.program || run && picture.runId === run.id);
-    const videos = pictures.flatMap(picture => [
-      ...this.layerVideos('program', picture.scene?.layers ?? [], picture.animationStartedAt === undefined ? null : now - picture.animationStartedAt, { again: picture === incoming && byTimer.has('program') }),
-      ...this.layerVideos('program', picture.inserts.map(insert => insert.layer), null)]);
+    const current: ProgramVideo[] = [], others: ProgramVideo[] = [];
+    for (const picture of pictures) {
+      const found = [
+        ...this.layerVideos('program', picture.scene?.layers ?? [], picture.animationStartedAt === undefined ? null : now - picture.animationStartedAt, { again: picture === incoming && byTimer.has('program') }),
+        ...this.layerVideos('program', picture.inserts.map(insert => insert.layer), null)];
+      if (picture === incoming) current.push(...this.playOnce('program', this.state.programTransition?.id, found));
+      else others.push(...found);
+    }
     if (incoming) byTimer.delete('program');
-    return this.programVideos.update(videos, now);
+    const shown = new Set(current.map(video => video.element));
+    this.programPlayers = { onProgram: new Set([...current.filter(video => !video.once), ...others].map(video => video.element)),
+      leaving: new Set(others.map(video => video.element).filter(element => !shown.has(element))) };
+    return this.programVideos.update([...others, ...current], now);
   }
   /** The same for the screens with a scene of their own. Returns those that keep their picture until a video shows its beginning. */
   private screensWaiting(now: number) {
     const { byTimer } = this.animationRuns, videos = new Map<string, ProgramVideo[]>();
     for (const output of this.state.outputs) {
       if (output.mode !== 'scene') continue;
+      // A workflow goes on, whether anyone sees this screen or not.
+      const once = !!onceRun(output.sceneRunId);
       // A display that is back within a moment finds its video where it would be.
       if (this.buses.has(output.id)) this.screenSeenAt.set(output.id, now);
-      else if (now - (this.screenSeenAt.get(output.id) ?? -Infinity) > SCREEN_BACK_MS) continue;
-      const { blanked } = output, run = this.animationRuns.output(output.id);
-      const found = this.layerVideos(output.id, output.scene?.layers ?? [], run ? now - run.startedAt : null, { blanked, again: !blanked && byTimer.has(output.id) });
+      else if (!once && now - (this.screenSeenAt.get(output.id) ?? -Infinity) > SCREEN_BACK_MS) continue;
+      const blanked = output.blanked && !once, run = this.animationRuns.output(output.id);
+      const found = this.playOnce(output.id, output.sceneRunId,
+        this.layerVideos(output.id, output.scene?.layers ?? [], run ? now - run.startedAt : null, { blanked, again: !blanked && byTimer.has(output.id) }));
       // What comes to a blanked screen starts when it can be seen. What was there plays on.
       videos.set(output.id, blanked ? found.filter(video => this.screenVideos.has(video.element)) : found);
       if (!blanked) byTimer.delete(output.id);
@@ -1033,10 +1062,14 @@ export class StudioCompositor {
     // cue revision has arrived; never paint (or activate) a stale channel item.
     // Audio, Preview, pinned screens and peer streams continue normally while
     // this usually millisecond-long handoff waits. On restart it starts black.
+    this.oncePictures.clear();
+    // Until its cue is here, Program still has the picture before it.
+    if (this.state.program && onceRun(this.state.programTransition?.id)) this.oncePictures.set('program', { run: this.state.programTransition!.id, videos: null });
     if (cueReady && this.programVideosReady(now)) this.paintProgram(now);
     // A video on its way back to its beginning delays an entrance or a Fade the same way.
     else this.cueWaitAt = now;
     const waiting = this.screensWaiting(now);
+    if (this.showings.update(this.oncePictures, now, this.programPlayers)) this.onVideoEnd();
     const ids = ['program', 'preview', ...this.state.outputs.map(o => o.id)];
     for (const id of this.buses.keys()) {
       if (!ids.includes(id)) this.releaseOutput(id);
@@ -1158,7 +1191,8 @@ export class StudioCompositor {
     // the renderer has actually finished using the previous picture.
     const mediaSettledRevision = !this.fade && !this.morph && !this.heldProgram && this.cueWaitAt === null
       ? this.state.revision : null;
-    return { fps: this.timing.fps, ...data, tracking: this.tracking.status(), mediaSettledRevision };
+    const videos = this.showings.status();
+    return { fps: this.timing.fps, ...data, tracking: this.tracking.status(), mediaSettledRevision, ...(videos && { videos }) };
   }
   private dispose(bus: Bus) {
     for (const route of bus.routes.values()) { try { route.input.disconnect(route.gain); } catch { /* removed input */ } route.gain.disconnect(); }

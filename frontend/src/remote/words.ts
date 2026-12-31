@@ -8,6 +8,8 @@ import type { RemoteOutcome, RemoteStage } from './types';
 /** Keeps a name written from right to left from turning the sentence around. */
 const own = (name: string) => /[\u0590-\u08ff\ufb1d-\ufefc]/.test(name) ? `\u2068${name}\u2069` : name;
 const list = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+/** What comes next in a workflow: at most two of them by name. */
+const following = (names: string[]) => names.length > 2 ? `${own(names[0])} and ${names.length - 1} more` : list(names.map(own));
 const areas = (items: RemoteArea[]) => list(items.map(area => AREA[area]));
 const SPOKEN: Record<number, string> = { 300: '0.3 seconds', 500: 'half a second', 1000: 'one second', 2000: 'two seconds' };
 
@@ -57,6 +59,11 @@ export const words = {
     tile: (name: string, number: number, marks: { live: boolean; preview: boolean; taps: boolean }) =>
       `${marks.taps && !marks.live ? 'Send live: ' : ''}${own(name)}, scene ${number}${marks.live ? ', live' : ''}${marks.preview ? ', in Preview' : ''}`,
     cutTo: (name: string) => `Cut to ${own(name)}`, fadeTo: (name: string, ms: number) => `Fade to ${own(name)}, ${SPOKEN[ms]}`,
+  },
+
+  workflow: {
+    on: (name: string) => `Workflow ${own(name)}`, next: 'Next', nextTo: (names: string[]) => `Next: ${following(names)}`, paused: (names: string[]) => names.length ? `Paused. Next: ${following(names)}` : 'Paused.',
+    stays: 'The workflow is done.', wentOn: (names: string[]) => names.length ? `${following(names)} is live.` : 'It went on.',
   },
 
   content: {
@@ -127,14 +134,14 @@ export function pageFor(stage: RemoteStage, link: string, name: string, now: num
 }
 
 /** Did it put something on screen, or change something else? */
-const showing = (action: RemoteAction) => action.do === 'take' || action.do === 'show' || action.do === 'step' || action.do === 'program';
+const showing = (action: RemoteAction) => action.do === 'take' || action.do === 'workflow' || action.do === 'show' || action.do === 'step' || action.do === 'program';
 /** Why a tap didn't work. */
 export function refusal(outcome: Extract<RemoteOutcome, { ok: false }>, action: RemoteAction, area: RemoteArea, pictures: boolean): string {
   switch (outcome.why) {
     case 'held': return words.isOn(outcome.by ?? '', outcome.area ?? area);
     case 'changed': return 'That changed just now. Tap again if you still want it.';
     case 'late': return 'That took too long to arrive. Tap again if you still want it.';
-    case 'gone': return action.do === 'step' ? 'There’s nothing before this.' : 'That isn’t there any more. Choose another.';
+    case 'gone': return action.do === 'workflow' ? 'That workflow has ended.' : action.do === 'step' ? 'There’s nothing before this.' : 'That isn’t there any more. Choose another.';
     case 'area': return words.turnedOff([outcome.area ?? area]);
     case 'engine': return words.pictures.off;
     case 'paused': return `${words.paused.title} ${words.paused.text}`;

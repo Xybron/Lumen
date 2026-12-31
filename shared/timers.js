@@ -18,17 +18,21 @@ export const TIMER_WARNING_MS = 10000;
 export const FOLLOW_PROGRAM = 'follow-program';
 /** What follows a timer. Everything asks here, because it is saved in two places. A Lumen up to 1.1.30 knows
  * only `actionsEnabled` and sends every action to Program, and it refuses the whole file over a field it does
- * not know inside an action. So each action's screen is kept beside them, in `after`, by the action's id. */
+ * not know inside an action. So each action's screen is kept beside them, in `after`, by the action's id, and
+ * so is the workflow it starts. That one takes the screens over, so it always comes last. */
 export function timerAfter(config) {
-  const { enabled = config.actionsEnabled, when = 'always', outputs = {} } = config.after ?? {};
+  const { enabled = config.actionsEnabled, when = 'always', outputs = {}, workflow } = config.after ?? {};
   const steps = config.actions.map(action => action.type === 'wait' ? { ...action } : { ...action, outputId: outputs[action.id] ?? null });
+  if (workflow) steps.push({ id: 'workflow', type: 'workflow', workflowId: workflow, outputId: null });
   return { enabled, when, steps, acts: enabled && steps.some(step => step.type !== 'wait') };
 }
-/** The way back: `timerAfter`, changed, as it is saved. With a screen in it, it stays off for a Lumen that
- * would show the stage's message on Program. */
+/** The way back: `timerAfter`, changed, as it is saved. With a screen or a workflow in it, it stays off for a
+ * Lumen that would show the stage's message on Program, or only half of what was meant. */
 export function withTimerAfter(config, { enabled, when, steps }) {
-  const outputs = Object.fromEntries(steps.filter(step => step.outputId).map(step => [step.id, step.outputId]));
-  return { ...config, actions: steps.map(({ outputId, ...action }) => action), actionsEnabled: enabled && !Object.keys(outputs).length, after: { enabled, when, outputs } };
+  const workflow = steps.find(step => step.type === 'workflow')?.workflowId, actions = steps.filter(step => step.type !== 'workflow');
+  const outputs = Object.fromEntries(actions.filter(step => step.outputId).map(step => [step.id, step.outputId]));
+  return { ...config, actions: actions.map(({ outputId, ...action }) => action), actionsEnabled: enabled && !workflow && !Object.keys(outputs).length,
+    after: { enabled, when, outputs, ...(workflow && { workflow }) } };
 }
 /** The first change among these steps, with everything up to the Wait after it: that all happens at once. */
 export function nextChanges(steps, at = 0) {

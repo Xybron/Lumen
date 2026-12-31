@@ -55,12 +55,15 @@ import { soundName } from '@/lib/studio/input-sound';
 import { audioMeterPercent } from '@/lib/studio/audio-meter';
 import { canOpenPrivacySettings, openMicrophoneSettings, privacySettingsLabel } from '@/lib/studio/media-access';
 import { mediaReturnPath } from '@/lib/media-navigation';
+import { useWorkflows } from '@/lib/workflow-client';
+import { sceneNeeded } from '@/lib/workflow-words';
 import type { StudioSource, StudioScene } from '../../../shared/production';
 import '@/styles/studio.css';
 import '@/styles/workspaces.css';
 import { Notice } from '@/components/ui/notice';
 
 const studio = useStudioStore(), identity = useIdentityStore(), content = useContentStore(), router = useRouter();
+const { workflows } = useWorkflows();
 const platform = navigator.platform;
 const programLinks = computed(() => sceneProgramLinks(studio.state, content.channels));
 const pinnedScreens = computed(() => sceneScreens(studio.state, !!studio.saving));
@@ -382,7 +385,7 @@ async function deleteScene(scene = selected.value) {
   if (!await confirmAction({
     title: 'Delete scene?',
     items: [{ name, description: 'Studio scene', kind: 'scene' }],
-    description: 'This scene will be removed from Studio.',
+    description: `This scene will be removed from Studio. ${sceneNeeded(id, workflows.value, content.channels)}`.trim(),
     note: 'Committed live outputs will keep their current picture.',
     confirmLabel: 'Delete scene',
     tone: 'danger',

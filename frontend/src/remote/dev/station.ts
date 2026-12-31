@@ -52,7 +52,7 @@ export function createStation(sections: () => Sections, put: <N extends keyof Re
     },
     /** Someone else who has what this needs. Putting a channel on Program needs Scenes besides its own area. */
     held(action: RemoteAction): { by: string; area: RemoteArea } | null {
-      const needs: RemoteArea[] = [...('channel' in action ? [channel(action.channel)!.area] : []), ...(action.do === 'audio' ? ['audio' as const] : action.do === 'take' || action.do === 'program' ? ['scenes' as const] : [])];
+      const needs: RemoteArea[] = [...('channel' in action ? [channel(action.channel)!.area] : []), ...(action.do === 'audio' ? ['audio' as const] : action.do === 'take' || action.do === 'program' || action.do === 'workflow' ? ['scenes' as const] : [])];
       for (const area of needs) { const hold = sections()[`hold:${area}`]; if (hold && hold.phone !== 'me') return { by: hold.name, area }; }
       return null;
     },
@@ -72,6 +72,12 @@ export function createStation(sections: () => Sections, put: <N extends keyof Re
         }
         case 'hide': change(action.channel, { hidden: action.hidden }); return null;
         case 'audio': put('audio', { ...sections().audio!, ...('muted' in action ? { muted: action.muted } : { volume: action.volume }) }); return null;
+        case 'workflow': {
+          const flow = sections().workflow;
+          if (flow?.run !== action.run || flow.state === 'done') return 'gone';
+          if (flow.step !== action.step) return 'changed';
+          program('welcome'); put('workflow', { ...flow, step: flow.step + 1, state: 'done', now: 'Welcome', next: [], at: null }); return null;
+        }
         case 'hold': return null;
       }
     },

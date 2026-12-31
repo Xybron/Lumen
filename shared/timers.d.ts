@@ -16,8 +16,8 @@ export interface TimerScheduleRuntime {
   message: string;
 }
 export type TimerAction = { id: string; type: 'scene'; sceneId: string } | { id: string; type: 'presentation'; channelId: string } | { id: string; type: 'wait'; seconds: number };
-/** An automatic change of Program (`outputId` null) or of one screen. */
-export type TimerChange = Exclude<TimerAction, { type: 'wait' }> & { outputId: string | null };
+/** An automatic change of Program (`outputId` null) or of one screen, or a workflow that begins. */
+export type TimerChange = Exclude<TimerAction, { type: 'wait' }> & { outputId: string | null } | { id: string; type: 'workflow'; workflowId: string; outputId: null };
 export type TimerStep = TimerChange | Extract<TimerAction, { type: 'wait' }>;
 /** What belongs to a timer's actions without being inside them: see `timerAfter`, which reads it. */
 export interface TimerAfter {
@@ -26,6 +26,8 @@ export interface TimerAfter {
   when: 'always' | 'on-screen';
   /** The screen an action changes, by the action's id. An action that is not here changes Program. */
   outputs: Record<string, string>;
+  /** The workflow that starts after them. */
+  workflow?: string;
 }
 export interface TimerConfig {
   mode: TimerMode;

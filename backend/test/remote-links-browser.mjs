@@ -203,6 +203,15 @@ try {
   assert.equal(await program(), 'green'); await daniel.sees(PROGRAM, 'green', 'her cut too'); await ruth.sees(PREVIEW, 'red', 'the scene that was on Program');
   await ruth.tap('Band, scene 3'); await ruth.live('Fade to Band, half a second'); await daniel.sees(PROGRAM, 'blue', 'the fade'); assert.equal(await program(), 'blue');
 
+  // A workflow that runs on the computer: both see what is on and what comes next, and Next on a phone goes on with it.
+  {
+    const show = (id, sceneId) => ({ id, kind: 'show', shows: { type: 'scene', sceneId }, outputId: null, x: 300, y: 0 }), strip = (phone, words) => phone.page.locator('.flow', { hasText: words }).waitFor();
+    const { workflow } = await api('/workflows', 'POST', { name: 'Opening', cards: [{ id: 'start', kind: 'start', x: 0, y: 0 }, show('first', 'red'), show('second', 'blue')], lines: [{ id: 'one', from: 'start', to: 'first', when: 'now' }, { id: 'two', from: 'first', to: 'second', when: 'next' }] });
+    await api(`/workflows/${workflow.id}/start`, 'POST', {}); await ruth.sees(PROGRAM, 'red', 'how it begins'); for (const phone of [ruth, daniel]) await strip(phone, /Wide camera\s*Next: Band/); await ruth.picture('workflow');
+    at = performance.now(); await ruth.live('Next: Band'); await daniel.sees(PROGRAM, 'blue', 'what comes next'); for (const phone of [ruth, daniel]) await strip(phone, /Band\s*The workflow is done\./);
+    assert.equal(await program(), 'blue'); step('a workflow runs on the computer, and Next on a phone goes on with it', performance.now() - at);
+  }
+
   // Two people, two areas, at the same time. Neither is in the other's way.
   await daniel.reads('Ruth is on Scenes.');
   await Promise.all([(async () => {

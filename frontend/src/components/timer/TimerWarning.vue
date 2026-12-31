@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { ArrowRight } from 'lucide-vue-next';
+import { ArrowRight, Workflow } from 'lucide-vue-next';
 import { toast } from 'vue-sonner';
 import { useSettled } from '@/components/remote/useSettled';
 import { changeLine, list, sentence, type ChangeWords } from '@/lib/timer-actions';
@@ -23,14 +23,15 @@ async function send(channelId: string, type: 'cancel-actions' | 'restore-actions
 }
 async function cancel() {
   if (!settled.value || busy.value) return;
-  const { channelId, runtime, next } = props.timer, places = [...new Set(props.changes.map(change => change.where).filter(Boolean))];
-  const stays = !places.length ? 'Nothing was switched.' : `${sentence(list(places))} ${places.length === 1 ? 'stays as it is' : 'stay as they are'}.`;
+  const { channelId, runtime, next } = props.timer, workflow = props.changes.find(change => change.workflow)?.where;
+  const places = [...new Set(props.changes.filter(change => !change.workflow).map(change => change.where).filter(Boolean))];
+  const stays = [places.length && `${sentence(list(places))} ${places.length === 1 ? 'stays as it is' : 'stay as they are'}.`, workflow && `${sentence(workflow)} won’t start.`].filter(Boolean).join(' ') || 'Nothing was switched.';
   busy.value = true;
   const done = await send(channelId, 'cancel-actions');
   busy.value = false;
   if (!done) return;
   // A toast keeps what the one before it with this id had, so everything is said. Until the timer ends, it can be taken back.
-  if (timerSnapshot(channelId)?.runtime.actionsCancelled) toast.success('Switch cancelled', { id: told, description: `${stays} The timer keeps running.`, duration: Math.max(4000, next!.at - timerNow()),
+  if (timerSnapshot(channelId)?.runtime.actionsCancelled) toast.success(places.length || !workflow ? 'Switch cancelled' : 'Start cancelled', { id: told, description: `${stays} The timer keeps running.`, duration: Math.max(4000, next!.at - timerNow()),
     action: { label: 'Undo', onClick: () => { void send(channelId, 'restore-actions'); } } });
   // The timer may have ended between the press and the station.
   else toast.success('The rest was cancelled', { id: told, description: runtime.fired ? stays : 'The first switch had already happened.', duration: 6000, action: undefined });
@@ -44,7 +45,8 @@ async function cancel() {
       <strong v-for="(change, index) in changes" :key="index">
         <template v-if="change.missing">{{ change.missing }}</template>
         <template v-else>
-          <span aria-hidden="true">{{ sentence(change.where) }} <ArrowRight :size="12" /> {{ change.what }}</span>
+          <span v-if="change.workflow" aria-hidden="true"><Workflow :size="13" /> {{ sentence(changeLine(change)) }}</span>
+          <span v-else aria-hidden="true">{{ sentence(change.where) }} <ArrowRight :size="12" /> {{ change.what }}</span>
           <span class="sr-only">{{ sentence(changeLine(change)) }}</span>
         </template>
       </strong>

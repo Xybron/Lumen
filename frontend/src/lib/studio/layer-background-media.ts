@@ -62,7 +62,7 @@ export class LayerBackgroundMedia {
   /** The same player as Program sees it: silent, and there only while its layer shows. */
   programVideo(layer: BackgroundLayer): ProgramVideo | undefined {
     const key = videoKey(layer), entry = key ? this.videos.get(key) : undefined;
-    return entry && { element: entry.element, loop: !!layer.mediaBackground?.loop, entered: true, paused: false, underWay: false,
+    return entry && { element: entry.element, loop: !!layer.mediaBackground?.loop, entered: true, paused: false, underWay: false, backdrop: true, failed: !!entry.error && !entry.preparing,
       play: () => this.play(entry), pause: () => entry.playback.pause() };
   }
 

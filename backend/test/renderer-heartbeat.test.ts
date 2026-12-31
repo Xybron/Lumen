@@ -78,3 +78,15 @@ test('cancellation before mount and synchronous request failures remain bounded'
   assert.equal(heartbeat.timing.requestPending, false); assert.equal(heartbeat.timing.failedRequests, 1);
   t.mock.timers.tick(250); assert.equal(calls, 2);
 });
+
+test('news that can’t wait goes out at once, but never beside an open request, before the start or after the end', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: 1000 });
+  const requests: Array<() => void> = [];
+  const heartbeat = createRendererHeartbeat({ now: Date.now, send: () => new Promise<void>(done => requests.push(done)) });
+  t.after(heartbeat.stop);
+  heartbeat.beat(); assert.equal(requests.length, 0); heartbeat.start(); t.mock.timers.tick(100);
+  heartbeat.beat(); heartbeat.beat(); assert.equal(requests.length, 1); requests[0](); await flush();
+  t.mock.timers.tick(150); assert.equal(requests.length, 2, 'the usual one still comes in its turn');
+  assert.equal(heartbeat.timing.longestTickGapMs, 250, 'and it is not counted as an early or a late tick');
+  requests[1](); await flush(); heartbeat.stop(); heartbeat.beat(); assert.equal(requests.length, 2);
+});

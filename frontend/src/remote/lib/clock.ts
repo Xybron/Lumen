@@ -26,6 +26,8 @@ export class StationTime {
     if (trip <= this.shortest) { this.shortest = trip; this.offset = clock + trip / 2 - now; }
     this.known = true;
   }
+  /** The station's time now, to count down with. Null until it is known. */
+  now() { return this.offset === null ? null : Date.now() + this.offset; }
   /** The time of a tap made now. It rises with every tap, whatever the phone's own clock does. */
   tap() { return this.last = Math.max(this.last + 1, Math.round(Date.now() + this.offset!)); }
 }

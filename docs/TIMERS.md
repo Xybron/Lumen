@@ -37,14 +37,20 @@ Timer only can use the channel color or a layer color override.
 ## After-timer actions
 
 Expand **After timer** in Timing and add an ordered list of **Scene**, **Wait** and
-**Presentation** actions. Choose for each one where to **Show on**: **Program**, or
-one of your screens. Then turn on **Run when this timer ends**. **Rehearse** walks
-through the list without switching anything.
+**Presentation** actions. **Scene** opens a window with a picture of every scene, so
+you choose by what it looks like; type part of a name to find one faster. Choose for
+each action where to **Show on**: **Program**, or one of your screens. Then turn on
+**Run when this timer ends**. **Rehearse** walks through the list without switching
+anything.
 
 On a screen, only that screen changes: Program and the other screens stay as they
 are. A countdown for the speaker can show “Time is up” on the stage, and the hall
 never sees it. The screen keeps what it was given, also one that followed Program
 before. End with the scene **Follow Program** to bring it back.
+
+**Run workflow** starts one of your [workflows](WORKFLOWS.md) when the timer ends: a
+video, for example, and after it the scene that stays. It comes after the timer's other
+actions, because it takes the screens over. The arrow next to it opens its canvas.
 
 A Presentation action shows that channel's first saved slide. If the presentation is
 already on Program or on another screen, a change of one screen leaves it at the
@@ -64,13 +70,14 @@ has already played.
 
 ### Ten seconds before
 
-Ten seconds before a change every operator sees a card with what switches to what, on
-every page, over an open window and in full screen. It is never on Program, a screen or
-a phone. **Cancel** stops the change; the timer keeps running. Until the timer ends,
-**Undo** in the message or under the timer's preview brings the change back. What
-follows a **Wait** is announced in the same way, and cancelling it stops the rest. If
-less than ten seconds are left, the card comes at once. The next run has its actions
-again. People who may not operate the timer see the card without **Cancel**.
+Ten seconds before a change every operator sees a card with what switches to what, or
+which workflow starts, on every page, over an open window and in full screen. It is
+never on Program, a screen or a phone. **Cancel** stops the change; the timer keeps
+running. Until the timer ends, **Undo** in the message or under the timer's preview
+brings the change back. What follows a **Wait** is announced in the same way, and
+cancelling it stops the rest. If less than ten seconds are left, the card comes at once.
+The next run has its actions again. People who may not operate the timer see the card
+without **Cancel**.
 
 ### What stops them
 
@@ -95,14 +102,15 @@ replay expired or interrupted actions. A computer that slept through the end, or
 more than five seconds late, switches nothing either. This prevents unexpected Takes.
 Lumen 1.1.30 and earlier know Program only: if you go back to one of them, a timer with
 a screen in its actions is switched off there instead of showing that on Program.
+Lumen 1.1.32 and earlier start no workflows.
 Only users with Studio author access can enable automatic actions or send a
 timer to Program; channel authors can operate their timers.
 
 Timers export under Presentations in Data settings. Include the destination
 scenes and presentations in the same export to keep action links. Imports start
 with automatic actions disabled: review the destinations and enable them on the
-new station. Screens belong to a station, so choose them again there. Runtime clocks
-are station-specific and are not transferred.
+new station. Screens and workflows belong to a station, so choose them again there.
+Runtime clocks are station-specific and are not transferred.
 
 ## Checks
 

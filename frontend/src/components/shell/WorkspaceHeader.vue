@@ -18,14 +18,14 @@ const route = useRoute(), identity = useIdentityStore(), content = useContentSto
 const active = ref(true);
 onActivated(() => { active.value = true; });
 onDeactivated(() => { active.value = false; });
-const productionWorkspace = computed(() => ['dashboard', 'studio', 'media'].includes(String(route.name)));
+const productionWorkspace = computed(() => ['dashboard', 'studio', 'workflows', 'media'].includes(String(route.name)));
 const programControls = computed(() => active.value && identity.ready && identity.isAuthenticated && identity.can('*', 'author') && productionWorkspace.value);
 const workspace = computed(() => {
   if (route.name === 'dashboard') {
     const channel = content.channels.find(item => item.id === useEnginesStore().focusedChannelId);
     return channel?.kind === 'scripture' ? 'Scripture' : channel?.kind === 'lyrics' ? 'Lyrics' : channel?.kind === 'notes' ? 'Notes' : channel?.kind === 'timer' ? 'Timer' : 'Presentation';
   }
-  return ({ studio: 'Studio', media: 'Media', recordings: 'Recordings', team: 'Shared preparation', settings: 'Settings', 'clip-editor': 'Editor', 'shorts-studio': 'Shorts', 'short-editor': 'Shorts', switch: 'Switcher' } as Record<string, string>)[String(route.name)] || '';
+  return ({ studio: 'Studio', workflows: 'Workflows', media: 'Media', recordings: 'Recordings', team: 'Shared preparation', settings: 'Settings', 'clip-editor': 'Editor', 'shorts-studio': 'Shorts', 'short-editor': 'Shorts', switch: 'Switcher' } as Record<string, string>)[String(route.name)] || '';
 });
 const { isFullscreen, isSupported, toggle } = useAppFullscreen();
 async function toggleFullscreen() {

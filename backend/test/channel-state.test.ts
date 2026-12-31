@@ -51,12 +51,12 @@ test('the station hears every change of what is live, whoever made it', async t 
   assert.deepEqual(shown, ['desktop', 'phone', 'speech', 'verse', 'last', 'after'], 'a failing listener never keeps anything off the screens');
   assert.equal(heard.length, 5); assert.equal(errors.length, 5);
 
-  // Phones and links are the operators' business. A screen without a sign-in doesn't even hear that something changed.
+  // Phones, links and workflows are the operators' business. A screen without a sign-in doesn't even hear that something changed.
   const told: [string, string][] = [];
-  for (const [who, socket] of [['desktop', desktop], ['screen', screen]] as const) socket.on('message', bytes => { const { t: type } = JSON.parse(bytes.toString()); if (['remote-links', 'library-updated'].includes(type)) told.push([who, type]); });
-  screen.send(JSON.stringify({ t: 'remote-links' })); desktop.send(JSON.stringify({ t: 'remote-links' }));
-  relay.injectRemote({ t: 'remote-links' }); relay.injectRemote({ t: 'library-updated' });
-  for (let i = 0; i < 400 && told.length < 3; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  for (const [who, socket] of [['desktop', desktop], ['screen', screen]] as const) socket.on('message', bytes => { const { t: type } = JSON.parse(bytes.toString()); if (['remote-links', 'workflow-state', 'library-updated'].includes(type)) told.push([who, type]); });
+  screen.send(JSON.stringify({ t: 'remote-links' })); desktop.send(JSON.stringify({ t: 'remote-links' })); desktop.send(JSON.stringify({ t: 'workflow-state', payload: {} }));
+  relay.injectRemote({ t: 'remote-links' }); relay.injectRemote({ t: 'workflow-state', payload: {} }); relay.injectRemote({ t: 'library-updated' });
+  for (let i = 0; i < 400 && told.length < 4; i++) await new Promise(resolve => setTimeout(resolve, 5));
   await new Promise(resolve => setTimeout(resolve, 20));
-  assert.deepEqual(told.sort(), [['desktop', 'library-updated'], ['desktop', 'remote-links'], ['screen', 'library-updated']]);
+  assert.deepEqual(told.sort(), [['desktop', 'library-updated'], ['desktop', 'remote-links'], ['desktop', 'workflow-state'], ['screen', 'library-updated']]);
 });

@@ -48,6 +48,7 @@ const action = z.union([
   z.object({ do: z.literal('program'), channel: id, ...taken }),
   z.object({ do: z.literal('audio'), source: id, muted: z.boolean() }),
   z.object({ do: z.literal('audio'), source: id, volume: z.number().min(0).max(1) }),
+  z.object({ do: z.literal('workflow'), run: id, step: count }),
   z.object({ do: z.literal('hold'), area, take: z.boolean() }),
 ]);
 const channel = id, book = z.number().int().min(1).max(66), chapter = z.number().int().min(1).max(150);

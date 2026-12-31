@@ -12,6 +12,7 @@ export const router = createRouter({
     { path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue') },
     { path: '/team', name: 'team', redirect: '/settings' },
     { path: '/media', name: 'media', component: () => import('@/views/MediaLibraryView.vue') },
+    { path: '/workflows', name: 'workflows', component: () => import('@/views/WorkflowsView.vue') },
     {
       path: '/recordings',
       name: 'recordings',

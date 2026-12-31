@@ -3,7 +3,7 @@ import { keyName, keyPlatform, keys, type KeyPlatform } from './platform-keys';
 /** Every key Lumen answers to, by page. Keys are platform-neutral combinations
  * (see platform-keys.ts), so one list reads right on a Mac and on Windows.
  * Only list keys that work today; the dock and scene rows are added live. */
-export type ShortcutSectionId = 'dock' | 'presentation' | 'worship' | 'notes' | 'timer' | 'studio' | 'clips' | 'shorts' | 'library';
+export type ShortcutSectionId = 'dock' | 'presentation' | 'worship' | 'notes' | 'timer' | 'studio' | 'workflows' | 'clips' | 'shorts' | 'library';
 export interface ShortcutRow { label: string; keys: string[]; join?: 'or' | 'to' | '/'; detail?: string; /** Works once this station setting is on. */ setting?: 'arrowKeysLive' }
 export interface ShortcutGroup { title: string; note?: string; rows: ShortcutRow[]; dock?: boolean; scenes?: boolean }
 export interface ShortcutSection { id: ShortcutSectionId; label: string; groups: ShortcutGroup[] }
@@ -53,6 +53,10 @@ export function shortcutSections(platform: KeyPlatform = keyPlatform): ShortcutS
         row('Move a scene or layer up or down', ['alt+up', 'alt+down'], '/'), row('Deselect the layer, or finish cropping', 'esc')] },
       { title: 'While rehearsing an animation', rows: [row('Pause or play', 'space'), row('Stop rehearsing', 'esc')] },
     ] },
+    { id: 'workflows', label: 'Workflows', groups: [
+      { title: 'The chosen card', rows: [row('Choose another picture, or what starts it', 'enter'), row('Nudge it, or 50 pixels with Shift', ['up', 'down', 'left', 'right']), row('Remove it', 'delete'), row('Let go of it', 'esc')] },
+      { title: 'Canvas', rows: [row('Undo', 'mod+z'), redo] },
+    ] },
     { id: 'clips', label: 'Clip editor', groups: [
       { title: 'Playback', rows: [row('Play or pause', 'space'), row('Pause', 'k'), row('Back or forward 1 second', ['j', 'l'], '/'),
         row('Step one frame', ['left', 'right'], '/'), row('Jump 1 second', ['shift+left', 'shift+right'], '/'), row('Go to the start or end', ['home', 'end'], '/')] },
@@ -74,6 +78,7 @@ export function shortcutSections(platform: KeyPlatform = keyPlatform): ShortcutS
 /** The list opens on the page you are on. */
 export function shortcutSectionFor(route: string, channelKind: string | null | undefined, multiviewOpen = false): ShortcutSectionId {
   if (route === 'studio' || route === 'studio-multiview' || multiviewOpen) return 'studio';
+  if (route === 'workflows') return 'workflows';
   if (route === 'clip-editor') return 'clips';
   if (route === 'short-editor') return 'shorts';
   if (route === 'media' || route === 'recordings' || route === 'shorts-studio') return 'library';
