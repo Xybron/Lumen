@@ -167,6 +167,12 @@ export const useContentStore = defineStore('content', () => {
   // A channel is a presentation lane backed by its own playlist. Creating one
   // adds the playlist, the channel, and its routing-matrix source together.
   async function addChannel(name: string, kind: ChannelKind = 'presentation') {
+    // The dock is there a moment before the contents are. Until then this window has an empty copy:
+    // Notes and Scripture seem to be missing in it, and the station refuses whatever is added to it.
+    while (!loaded.value) {
+      await load();
+      if (loadError.value) throw new Error(loadError.value);
+    }
     if (kind === 'scripture' || kind === 'notes') {
       const existing = channels.value.find(channel => channel.kind === kind);
       if (existing) return { channelId: existing.id, playlistId: existing.playlistId };

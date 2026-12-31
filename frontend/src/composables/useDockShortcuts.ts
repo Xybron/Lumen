@@ -57,6 +57,12 @@ export function useDockShortcuts(collapsed: Ref<boolean>) {
       route.path === '/' ? engines.focusedChannelId : null, single ? null : engines.lastChannelByGroup[kind] ?? null);
     if (next) void ops.focus(next);
   }
+  async function openNumber(digit: number) {
+    // The numbers follow the channels. Until those have arrived the dock is shorter, and a number would open something else.
+    if (!content.loaded && !content.loadError) { await content.ensureLoaded(); if (!content.loaded || !usable()) return; }
+    const item = items.value.find(item => item.number === digit);
+    if (item) open(item);
+  }
   function open(item: DockItem) {
     if (item.id === 'studio' || item.id === 'media') void navigateWorkspace(() => router.push(`/${item.id}`));
     else if (item.id === 'workflows') void openWorkflow();
@@ -77,8 +83,7 @@ export function useDockShortcuts(collapsed: Ref<boolean>) {
     clearTimeout(hold);
     if (event.defaultPrevented || typesWithOption(event.target) || !usable()) return;
     event.preventDefault();
-    const item = items.value.find(item => item.number === digit);
-    if (item && !event.repeat) open(item);
+    if (!event.repeat) void openNumber(digit);
   }
   function keyup(event: KeyboardEvent) {
     if (event.key !== 'Alt') return;
