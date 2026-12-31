@@ -5,7 +5,7 @@ import os from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { z } from 'zod';
-import { BibleImportSchema, SongSchema, WorshipLibrary } from './worship-library.js';
+import { BibleImportSchema, BY_TITLE, SongSchema, WorshipLibrary } from './worship-library.js';
 import { decodeSong, SongSectionSchema } from './worship-song.js';
 import { BackgroundSchema, ChannelSchema, ContentSchema, ItemSchema, PlaylistSchema, validatePlaylistGroups, SettingsSchema, type Content } from './schema.js';
 import { ensureChannels } from './migrate-content.js';
@@ -185,7 +185,7 @@ export class DataTransfer {
     return current;
   }
   private allSongs() {
-    return this.library.db.prepare('SELECT * FROM songs ORDER BY title COLLATE NOCASE,id').all().map(row => {
+    return this.library.db.prepare(`SELECT * FROM songs ORDER BY ${BY_TITLE},id`).all().map(row => {
       const { id, title, author, copyright, sections, showSectionLabels } = decodeSong(row);
       return { id, title, author, copyright, sections, ...(showSectionLabels === false ? { showSectionLabels } : {}) };
     });

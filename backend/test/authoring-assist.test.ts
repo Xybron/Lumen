@@ -32,6 +32,32 @@ test('dedupes repeated sections and lines, preserving unique verses and negation
 test('removes timing and page cues; Unicode and sung repetitions within a line survive', () => {
   assert.equal(cleanLyrics('[ar:Test]\n[00:01.20]Holy, holy, holy\n[00:05.00]Éveille mon cœur\nÉVEILLE MON CŒUR!\nYou might also like\n12 Embed').text, 'Holy, holy, holy\nÉveille mon cœur');
 });
+test('lyrics from the web come without echoes, shouts and marks, and with ɔ and ɛ', () => {
+  const web = '[Intro]\nOoh, ooh, ooh\n\n[Verse 1: Ama]\nWe walk in light (we walk in light)\nLeader: We sing together, yeah\nCome on, everybody!\n\n[Chorus]\n[Choir]\nMorning has come (x2)\nMorning has come\nWe will not sleep (never again)\n\nBridge: Open every window\n\n[Coro]\nMorning is here\n\n[Outro]\nOh, oh yeah';
+  assert.deepEqual(cleanLyrics(web), { text: '[Verse 1]\nWe walk in light\nWe sing together\n\n[Chorus]\nMorning has come\nWe will not sleep (never again)\n\n[Bridge]\nOpen every window\n\n[Coro]\nMorning is here', removed: 1, adLibs: 5, words: 0 });
+  assert.deepEqual(cleanLyrics('Wo y3 me d)fo\nMe da wo ase\n\nWo yɛ me dɔfo'), { text: 'Wo yɛ me dɔfo\nMe da wo ase', removed: 1, adLibs: 0, words: 2 }, 'The same words, typed in two ways');
+  const melody = cleanLyrics('We walk in light\n\nWhoa oh oh oh\n\nMorning has come\n\nWhoa oh oh oh').text;
+  assert.equal(melody, 'We walk in light\n\n[Hook]\nWhoa oh oh oh\n\nMorning has come', 'A melody that the song comes back to');
+  assert.equal(cleanLyrics(melody).text, melody);
+  assert.equal(cleanLyrics('Oh oh oh\nYeah').text, 'Oh oh oh\nYeah', 'Never empty');
+  assert.equal(cleanLyrics('We walk in light x2, oh yeah\nWe sing (x2) (oh)\nWe walk in light').text, 'We walk in light\nWe sing', 'A mark before an ad-lib');
+});
+test('a preview from the web and the AI say what was taken out', async () => {
+  const text = 'Wo y3 me d)fo (me d)fo)\nWo y3 me d)fo\nMe da wo ase, yeah yeah';
+  const web = await new AuthoringAssist({ fetch: async () => response(track(1, 'Morning light', text)), assertAI: () => { throw new Error('Pro required'); } }).preview(1);
+  assert.deepEqual([web.original, web.cleaned, web.removed, web.adLibs, web.words], [text, 'Wo yɛ me dɔfo\nMe da wo ase', 1, 2, 5]);
+  const ai = await new AuthoringAssist({ key, fetch: async () => completion({ sections: [{ label: 'Verse 1', lines: [0, 1] }] }) }).cleanup('lyrics', text, 'clean');
+  assert.deepEqual(ai, { text: '[Verse 1]\nWo yɛ me dɔfo\nMe da wo ase', removed: 1, adLibs: 2, words: 5 });
+});
+test('a web song keeps the line that it is called after, and its title gets its letters', async () => {
+  const text = 'One more time\nWe walk in light\nCome on', song = track(1, 'One More Time (Live)', text);
+  assert.equal(cleanLyrics(text).text, 'We walk in light');
+  assert.equal((await new AuthoringAssist({ fetch: async () => response(song) }).preview(1)).cleaned, 'One more time\nWe walk in light');
+  const ai = new AuthoringAssist({ key, fetch: async url => String(url).includes('lrclib') ? response(song) : completion({ sections: [{ label: 'Verse 1', lines: [0, 1, 2] }] }) });
+  assert.equal((await ai.preview(1)).cleaned, '[Verse 1]\nOne more time\nWe walk in light');
+  const twi = await new AuthoringAssist({ fetch: async () => response(track(2, 'Y3 me d)fo', 'Wo y3 me d)fo\nMe da wo ase')) }).preview(2);
+  assert.deepEqual([twi.title, twi.cleaned, twi.words], ['Yɛ me dɔfo', 'Wo yɛ me dɔfo\nMe da wo ase', 4]);
+});
 test('notes cleanup is bounded, uses explicit content as data and never writes anything', async () => {
   let sent: any;
   const service = new AuthoringAssist({ key, fetch: async (_url, init) => { sent = JSON.parse(String(init?.body)); return completion({ text: 'Listen first. Help each other.' }); } });

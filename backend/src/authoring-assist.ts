@@ -1,4 +1,6 @@
 import { AUTHORING_MODEL, LYRICS_PROMPT, notesPrompt, openAIChatSettings, type CloudAuthoring } from '../../shared/authoring-cloud.js';
+import { headingOf, withoutAdLibs, withoutMarks } from '../../shared/lyric-lines.js';
+import { writeTwiLetters } from '../../shared/twi-letters.js';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { z } from 'zod';
 import fs from 'node:fs/promises';
@@ -20,23 +22,29 @@ const junk = /^(?:\[?(?:repeat|chorus|bridge|verse)\s*(?:x\s*\d+|\d+\s*x|again)\
 export function lyricLines(text: string): string[] {
   return text.replace(/^\uFEFF/, '').split(/\r?\n/).map(line => line.replace(/^(?:\[\d{1,3}:\d{2}(?:[.:]\d+)?\])+\s*/, '').trim());
 }
-/** Exact line identities only: never fuzzy-dedupe a different verse or negation. */
-export function cleanLyrics(text: string): CleanupResult {
-  const seen = new Set<string>(), blocks: string[] = [];
+/** What is sung, each line once. Exact line identities only: never fuzzy-dedupe a different verse or negation. */
+export function cleanLyrics(text: string, title = ''): CleanupResult {
+  const { texts: [name, written], words } = writeTwiLetters([title, text]), blocks: { label: string; lines: string[] }[] = [];
   let label = '', lines: string[] = [], removed = 0;
-  function finish() { if (lines.length) blocks.push([label ? `[${label}]` : '', ...lines].filter(Boolean).join('\n')); lines = []; label = ''; }
-  for (const line of lyricLines(text)) {
+  function finish() { if (lines.length) blocks.push({ label, lines }); lines = []; label = ''; }
+  for (const line of lyricLines(written)) {
     if (!line) { finish(); continue; }
     if (junk.test(line)) continue;
-    const match = line.match(heading);
-    if (match) { finish(); label = match[1] ?? match[2]; continue; }
-    const identity = normalize(line);
-    if (!identity) continue;
-    if (seen.has(identity)) { removed++; continue; }
-    seen.add(identity); lines.push(line);
+    // "[Chorus]" and "[Coro]" are names, "[Choir]" only says who sings.
+    const named = headingOf(line), other = line.match(/^\[([^\]]{1,80})\]$/)?.[1];
+    if (named || (other && withoutMarks(line))) { finish(); label = named?.name ?? other!; }
+    const words = withoutMarks(named ? named.rest : other ? '' : line);
+    if (normalize(words)) lines.push(words);
   }
   finish();
-  return { text: blocks.join('\n\n'), removed };
+  const seen = new Set<string>(), sung = withoutAdLibs(blocks.map(block => block.lines), { names: blocks.map(block => block.label), title: name });
+  const parts = sung.parts.map((own, i) => {
+    // Without its "yeah", a line can end with a mark.
+    const once = own.map(withoutMarks).filter(line => { const identity = normalize(line), known = seen.has(identity); if (known && identity) removed++; seen.add(identity); return !known && identity; });
+    const called = sung.hooks.includes(i) ? 'Hook' : blocks[i].label;
+    return once.length ? [...(called ? [`[${called}]`] : []), ...once].join('\n') : '';
+  });
+  return { text: parts.filter(Boolean).join('\n\n'), removed, adLibs: sung.adLibs, words };
 }
 
 const Track = z.object({ id: z.number().int().positive(), trackName: z.string().max(500), artistName: z.string().max(500), albumName: z.string().max(500).nullish(), instrumental: z.boolean().optional(), plainLyrics: z.string().max(60000).nullish(), syncedLyrics: z.string().max(80000).nullish() });
@@ -110,7 +118,7 @@ export class AuthoringAssist {
     try { return JSON.parse(choice.message.content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')); }
     catch { throw new ProductionError(502, 'Lumen could not prepare a usable edit. Your original text is unchanged.'); }
   }
-  async cleanup(kind: 'notes' | 'lyrics', text: string, action: CleanupAction, signal?: AbortSignal): Promise<CleanupResult> {
+  async cleanup(kind: 'notes' | 'lyrics', text: string, action: CleanupAction, signal?: AbortSignal, title = ''): Promise<CleanupResult> {
     this.assertAI();
     // A managed installation needs no station credential. Explicit local keys
     // keep their established behaviour for development and configured stations.
@@ -125,9 +133,9 @@ export class AuthoringAssist {
       const starts = new Map<number, string>();
       for (const section of parsed.data.sections) starts.set(Math.min(...section.lines), section.label.replace(/[\[\]\r\n]/g, ''));
       const formatted = lines.map((line, index) => starts.has(index) && line && !heading.test(line) ? `\n${starts.get(index) ? `[${starts.get(index)}]\n` : ''}${line}` : line).join('\n');
-      const result = cleanLyrics(formatted);
+      const result = cleanLyrics(formatted, title);
       if (!result.text) throw new ProductionError(422, 'No song lyrics were found in this text.');
-      return { ...result, removed: cleanLyrics(text).removed };
+      return { ...cleanLyrics(text, title), text: result.text };
     }
     const raw = remote ? (await remote('notes-cleanup',{text,action},signal)).result : await this.complete(notesPrompt(action), { text }, 10000, signal);
     const parsed = z.object({ text: z.string().trim().min(1).max(20000) }).safeParse(raw);
@@ -280,9 +288,9 @@ export class AuthoringAssist {
     return this.preparePreview(song, original, signal);
   }
   private async preparePreview(song: OnlineSong, original: string, signal?: AbortSignal): Promise<OnlineSongPreview> {
-    let cleaned = cleanLyrics(original);
+    let cleaned = cleanLyrics(original, song.title);
     if (original.length <= 20000 && (this.remote || await this.openAIKey() || await this.key())) {
-      try { cleaned = await this.cleanup('lyrics', original, 'clean', signal); }
+      try { cleaned = await this.cleanup('lyrics', original, 'clean', signal, song.title); }
       catch { if (signal?.aborted) throw signal.reason; /* Exact cleanup still works during a text-service outage. */ }
     }
     if (!cleaned.text) throw new ProductionError(404, 'Lyrics are not available for this recording. Choose another result.');
@@ -291,7 +299,7 @@ export class AuthoringAssist {
       const rows = block.split('\n'), label = heading.test(rows[0]) ? rows.shift()! : '';
       return Array.from({ length: Math.ceil(rows.length / 6) }, (_, index) => [index === 0 ? label : '', ...rows.slice(index * 6, index * 6 + 6)].filter(Boolean).join('\n'));
     }).join('\n\n');
-    const value = { ...song, original, cleaned: formatted, removed: cleaned.removed };
+    const { removed, adLibs, words } = cleaned, title = writeTwiLetters([song.title, original]).texts[0], value = { ...song, title, original, cleaned: formatted, removed, adLibs, words };
     if (this.previews.size >= 30) this.previews.delete(this.previews.keys().next().value!);
     this.previews.set(song.id, { until: Date.now() + 10 * 60_000, value }); return value;
   }
@@ -317,9 +325,9 @@ export function createAuthoringRouter(service = new AuthoringAssist()) {
     };
   }
   router.post('/worship/cleanup', requireSession, author, operation(15, (req, signal) => {
-    const input = z.object({ kind: z.enum(['notes', 'lyrics']), action: z.enum(['clean', 'points', 'concise']).default('clean'), text: z.string().trim().min(1).max(20000), channelId: z.string().max(100).optional() }).strict().parse(req.body);
+    const input = z.object({ kind: z.enum(['notes', 'lyrics']), action: z.enum(['clean', 'points', 'concise']).default('clean'), text: z.string().trim().min(1).max(20000), title: z.string().max(160).optional(), channelId: z.string().max(100).optional() }).strict().parse(req.body);
     if (input.kind === 'notes' && (!input.channelId || !userCan(readSession(req)!, input.channelId, 'author'))) throw new ProductionError(403, 'You need author access to this Notes channel.');
-    return service.cleanup(input.kind, input.text, input.action, signal);
+    return service.cleanup(input.kind, input.text, input.action, signal, input.title);
   }));
   router.get('/worship/online-songs', requireSession, author, operation(60, (req, signal) => service.search(z.string().trim().min(3).max(200).parse(req.query.q), signal)));
   router.get('/worship/web-songs', requireSession, author, operation(30, (req, signal) => service.searchWeb(z.string().trim().min(3).max(200).parse(req.query.q), signal)));

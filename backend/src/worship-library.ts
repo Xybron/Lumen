@@ -37,6 +37,9 @@ export const WorshipCommandSchema = z.discriminatedUnion('type', [
 ]);
 const CATALOG = [ ['NKJV','New King James Version'], ['KJV','King James Version'], ['NIV','New International Version'], ['NLT','New Living Translation'], ['AMP','Amplified Bible'], ['GNT','Good News Translation'], ['TPT','The Passion Translation'] ];
 
+/** SQLite puts every other letter behind Z. "Ɔkronkron" is looked for at O, and "Ɛyɛ" at E. */
+export const BY_TITLE = "replace(replace(replace(replace(title,'Ɔ','O'),'ɔ','o'),'Ɛ','E'),'ɛ','e') COLLATE NOCASE";
+
 function coversVerses(rows: { verse: number; endVerse?: number | null }[], start: number, end: number) {
   let next = start;
   for (const row of rows) {
@@ -188,7 +191,7 @@ export class WorshipLibrary {
   }
   songs(query = ''): Song[] {
     const q = ftsQuery(query);
-    const rows = q ? this.db.prepare('SELECT s.* FROM songs_fts f JOIN songs s ON s.id=f.id WHERE songs_fts MATCH ? ORDER BY rank LIMIT 100').all(q) : this.db.prepare('SELECT * FROM songs ORDER BY title COLLATE NOCASE LIMIT 500').all();
+    const rows = q ? this.db.prepare('SELECT s.* FROM songs_fts f JOIN songs s ON s.id=f.id WHERE songs_fts MATCH ? ORDER BY rank LIMIT 100').all(q) : this.db.prepare(`SELECT * FROM songs ORDER BY ${BY_TITLE} LIMIT 500`).all();
     return rows.map(decodeSong);
   }
   searchSongs(query=''): LyricsSearchHit[] {

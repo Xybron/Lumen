@@ -12,8 +12,10 @@ import type { CleanupAction, CleanupResult } from '../../../../shared/authoring'
 import { Notice } from '@/components/ui/notice';
 
 const props = defineProps<{ kind: 'notes' | 'lyrics'; label: string; target: HTMLTextAreaElement | null; active: boolean; scopeKey: string; channelId?: string; disabled?: boolean;
+  /** Of the song: a line with its name is no shout. */ title?: string;
   /** The words were cleaned up before this field opened. Undo and the note about it are the same as after a click here. */
   cleaned?: { before: string; after: string; notice: string } }>();
+const emit = defineEmits<{ /** Undo brought these words back. */ undone: [text: string] }>();
 const connectivity = useConnectivityStore();
 const access = useAccessStore();
 const proTimeNote = computed(() => access.plan !== 'pro' && access.status?.proTime ? ` Uses ${access.status.proTime.aiQuickMinutes} min of Pro time.` : '');
@@ -27,7 +29,7 @@ const { zIndex, covered } = useOverlayLayer(() => contextOpen.value);
 let controller: AbortController | undefined, generation = 0;
 const hasSelection = computed(() => selection.value.end > selection.value.start);
 const cleanupHelp = computed(() => props.kind === 'lyrics'
-  ? 'Lumen intelligently organizes your lyrics and removes repetitions. Uses selected text, or the whole song.'
+  ? 'Lumen intelligently organizes your lyrics and removes repetitions and ad-libs. Uses selected text, or the whole song.'
   : 'Lumen intelligently refines your notes while preserving their meaning. Uses selected text, or the whole draft.');
 function capture() { const el = props.target; selection.value = { start: el?.selectionStart ?? 0, end: el?.selectionEnd ?? 0 }; }
 function cancel() { generation++; controller?.abort(); controller = undefined; busy.value = false; }
@@ -43,7 +45,7 @@ async function write(value: string, start = value.length, end = start) {
 }
 function apply(before: string, result: string) {
   undo.value = { before, after: result }; pending.value = null;
-  void write(result); notice.value = props.kind === 'lyrics' ? 'Lyrics cleaned · repetitions removed' : 'Draft cleaned';
+  void write(result); notice.value = props.kind === 'lyrics' ? 'Lyrics cleaned' : 'Draft cleaned';
 }
 async function cleanup(action: CleanupAction = 'clean') {
   if (busy.value || props.disabled || !props.active) return;
@@ -55,7 +57,7 @@ async function cleanup(action: CleanupAction = 'clean') {
   if (source.length > 20000) { error.value = 'Select a smaller portion to clean up (up to 20,000 characters).'; return; }
   const current = ++generation; controller?.abort(); controller = new AbortController(); busy.value = true; error.value = ''; notice.value = ''; pending.value = null;
   try {
-    const result = await worshipRequest<CleanupResult>('/cleanup', { method: 'POST', signal: controller.signal, body: JSON.stringify({ kind: props.kind, action, text: source, ...(props.channelId ? { channelId: props.channelId } : {}) }) });
+    const result = await worshipRequest<CleanupResult>('/cleanup', { method: 'POST', signal: controller.signal, body: JSON.stringify({ kind: props.kind, action, text: source, ...(props.channelId ? { channelId: props.channelId } : {}), ...(props.title ? { title: props.title } : {}) }) });
     if (current !== generation || !props.active) return;
     // Selected spaces/newlines separate this edit from surrounding words.
     const edited = selected ? (source.match(/^\s*/)?.[0] ?? '') + result.text.trim() + (source.match(/\s*$/)?.[0] ?? '') : result.text;
@@ -67,7 +69,12 @@ async function cleanup(action: CleanupAction = 'clean') {
   } catch (cause) { if (current === generation) error.value = cause instanceof Error ? cause.message : 'Cleanup failed. Your draft is unchanged.'; }
   finally { if (current === generation) busy.value = false; }
 }
-function undoEdit() { if (undo.value && text.value === undo.value.after) { void write(undo.value.before); undo.value = null; notice.value = 'Original restored'; } }
+function undoEdit() {
+  if (!undo.value || text.value !== undo.value.after) return;
+  const { before } = undo.value;
+  void write(before); undo.value = null; notice.value = 'Original restored';
+  emit('undone', before);
+}
 async function clipboard(action: 'copy' | 'cut' | 'paste') {
   capture(); const { start, end } = selection.value;
   try {

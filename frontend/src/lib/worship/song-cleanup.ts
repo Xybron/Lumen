@@ -1,50 +1,19 @@
 import type { SongSection } from '../../../../shared/worship';
 import { partName } from '../../../../shared/song-parts.js';
+import { headingOf, withoutAdLibs, withoutMarks, wordsOf } from '../../../../shared/lyric-lines.js';
+import { writeTwiLetters } from '../../../../shared/twi-letters.js';
 import { joinSongLines } from './song-paste';
 
-// Cleans a song without the internet and without guessing: what comes again is there once, and marks for
-// the band such as "x2" or "(repeat)" go. Words that are there only once always stay.
+// Cleans a song without the internet and without guessing: what comes again is there once, and marks for the band,
+// echoes and ad-libs go. Words that are there only once always stay.
 
 interface Line { text: string; key: string }
 interface Part { id: string; label: string; lines: Line[] }
-interface Taken { repeats: number; marks: number }
-export interface CleanSong extends Taken { verses: SongSection[] }
+/** `words` are the ones that were typed with ")" or "3" and have their ɔ or ɛ now. */
+interface Taken { repeats: number; adLibs: number; marks: number; words: number }
+export interface CleanSong extends Taken { title: string; verses: SongSection[] }
 
-/** Lines with the same words are the same line, however they are written. */
-const words = (line: string) => line.normalize('NFKC').toLocaleLowerCase().replace(/×/g, 'x').replace(/['’‘`´]/g, '').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
-
-const PART = '(?:verses?|chorus|pre ?chorus|refrain|bridge|intro|outro|interlude|ending|tag|coda|vamp|hook|stanzas?)';
-const TIMES = '(?:x ?\\d{1,2}|\\d{1,2} ?x|\\d{1,2} times|twice|thrice|bis)';
-const markWords = new RegExp(`^(?:${TIMES}|(?:repeat|rpt)(?: (?:${TIMES}|${PART}|all|above|again|once|the|top|from|to|end|and|then|last|first|lines?|song|section|\\d{1,2}))*)$`);
-const isMark = (text: string) => markWords.test(words(text));
-/** A line that tells the band what to do, or that came along from a web page. */
-const isMarkLine = (row: string) => !words(row) || isMark(row) || /^\[\s*repeat\b.*\]$/i.test(row) || /^repeat\s*[([]/i.test(row) ||
-  new RegExp(`^repeat (?:the )?${PART}\\b`).test(words(row)) || /^(?:https?:\/\/|www\.)\S+$|^you might also like$|^\d*\s*embed$/i.test(row);
-
-const headingWords = new RegExp(`^(${PART})( \\d{1,2})?(?: (?:${PART}|${TIMES}|again|all|both|everyone|choir|leader|lead|men|women|ladies|solo))*$`);
-/** "Chorus", "(chorus)", "# Verse 2:" or "Chorus: with words": here another part begins. */
-function headingOf(row: string): { name: string; rest: string } | undefined {
-  const [, before, rest] = row.match(/^([^:]{1,30}):\s*(\S.*)$/) ?? [], alone = words(row).match(headingWords);
-  const found = alone ?? (before ? words(before).match(headingWords) : undefined);
-  if (!found) return;
-  const name = `${found[1].replace(/^pre ?/, 'pre-')}${found[2] ?? ''}`;
-  // "[Verse 1: Ama]" says who sings, "Chorus: We are home" is the first line.
-  return { name: name[0].toUpperCase() + name.slice(1), rest: alone || /^[([{].*[)\]}]$/.test(row) ? '' : rest };
-}
-
-/** The words of a line without the marks around them. */
-function sung(row: string): string {
-  let text = row, before = '';
-  while (text !== before) {
-    before = text;
-    text = text.replace(/\s*[([{]([^()[\]{}]+)[)\]}][\s.,;:!]*$/, (all, inside: string) => isMark(inside) ? '' : all)
-      .replace(/^[([{]([^()[\]{}]+)[)\]}]\s*/, (all, inside: string) => isMark(inside) ? '' : all)
-      .replace(/(\p{L}.*?)[\s,;–—-]+(?:[x×] ?\d{1,2}|\d{1,2} ?[x×])(?=[\s.,;:!]*[)\]}]?[\s.,;:!]*$)/iu, '$1')
-      .replace(/^\s*(?:\|{1,2}:|\/{2,3})\s*|\s*(?::\|{1,2}|\/{2,3})\s*$/g, '');
-  }
-  return text;
-}
-
+const asLine = (text: string): Line => ({ text, key: wordsOf(text) });
 const numbered = /^\(?\d{1,2}\s*[.)]\s*(?=[^\d\s])|^\(?\d{1,2}\s*[.):]?$/, bullet = /^[-–—•*·]+\s*(?=\S)/;
 /** A stored part as what is sung in it. A heading or the number of a verse inside it begins a new part. */
 function readPart({ id, label, text }: SongSection, taken: Taken): Part[] {
@@ -56,11 +25,11 @@ function readPart({ id, label, text }: SongSection, taken: Taken): Part[] {
     const list = counts[at - 1] || counts[at + 1], heading = headingOf(row);
     let line = heading ? heading.rest : listed ? row.replace(bullet, '') : row;
     if (counts[at] && (!list || /\p{L}/u.test(row))) line = row.replace(numbered, '');
-    line = isMarkLine(line) ? '' : sung(line);
+    line = withoutMarks(line);
     if (line !== row) taken.marks++;
     if (heading) parts.push({ id: '', label: heading.name, lines: [] });
     else if (at && counts[at] && !list) parts.push({ id: '', label: '', lines: [] });
-    if (line) parts[parts.length - 1].lines.push({ text: line, key: words(line) });
+    if (line) parts[parts.length - 1].lines.push(asLine(line));
   });
   const kept = parts.filter(part => part.lines.length);
   if (kept[0]) kept[0].id = id;
@@ -132,18 +101,28 @@ function dropRepeats(all: readonly Part[], taken: Taken, inUse: readonly string[
 
 /** The song as it should be, or nothing when it is clean already. The first of two equal parts stays.
  * `inUse` names the parts that are live or prepared, the most important one first. */
-export function cleanSong(sections: readonly SongSection[], inUse: readonly string[] = []): CleanSong | undefined {
-  const taken: Taken = { repeats: 0, marks: 0 };
-  const parts = (joinSongLines(sections)?.map(({ verse }) => verse) ?? sections).flatMap(section => readPart(section, taken));
+export function cleanSong(sections: readonly SongSection[], inUse: readonly string[] = [], title = ''): CleanSong | undefined {
+  const stored = joinSongLines(sections)?.map(({ verse }) => verse) ?? sections;
+  const { texts: [name, ...texts], words } = writeTwiLetters([title, ...stored.map(({ text }) => text)]);
+  const taken: Taken = { repeats: 0, adLibs: 0, marks: 0, words };
+  const parts = stored.flatMap((section, i) => readPart({ ...section, text: texts[i] }, taken));
+  const sung = withoutAdLibs(parts.map(({ lines }) => lines.map(({ text }) => text)), { names: parts.map(({ label }) => label), title: name, keep: i => inUse.includes(parts[i].id) });
+  taken.adLibs = sung.adLibs;
+  parts.forEach((part, i) => { part.lines = sung.parts[i].map(asLine); if (sung.hooks.includes(i)) part.label = 'Hook'; });
   for (const part of parts) taken.repeats += dropEchoes(part.lines);
-  const kept = dropRepeats(cutLongParts(parts), taken, inUse);
-  if (!kept.length || (!taken.repeats && !taken.marks)) return;
+  const kept = dropRepeats(cutLongParts(parts.filter(({ lines }) => lines.length)), taken, inUse);
+  if (!kept.length || !Object.values(taken).some(Boolean)) return;
   const verses = kept.map(({ id, label, lines }) => ({ id, label, text: lines.map(line => line.text).join('\n') }));
   // What went can bring two equal parts together, so look again.
-  const more = cleanSong(verses, inUse);
-  return { verses: more?.verses ?? verses, repeats: taken.repeats + (more?.repeats ?? 0), marks: taken.marks + (more?.marks ?? 0) };
+  const more = cleanSong(verses, inUse, name);
+  return more ? { title: more.title, verses: more.verses, repeats: taken.repeats + more.repeats, adLibs: taken.adLibs + more.adLibs, marks: taken.marks + more.marks, words: words + more.words }
+    : { title: name, verses, ...taken };
 }
 
-const some = (count: number, one: string, many: string) => count ? [`${count} ${count === 1 ? one : many}`] : [];
-export const cleanSummary = ({ repeats, marks }: Taken) =>
-  `${[...some(repeats, 'repeat', 'repeats'), ...some(marks, 'mark like “x2”', 'marks like “x2”')].join(' and ')} taken out`;
+/** What a clean-up did, in a few words. */
+export function cleanSummary({ repeats, adLibs, marks, words }: Taken): string {
+  const some = (count: number, one: string, many: string) => count ? [`${count} ${count === 1 ? one : many}`] : [];
+  const out = [...some(repeats, 'repeat', 'repeats'), ...some(adLibs, 'ad-lib', 'ad-libs'), ...some(marks, 'mark like “x2”', 'marks like “x2”')];
+  const last = out.pop(), went = last && `${out.length ? `${out.join(', ')} and ` : ''}${last} taken out`;
+  return [went, ...some(words, 'word now with ɔ or ɛ', 'words now with ɔ and ɛ')].filter(Boolean).join(' · ');
+}

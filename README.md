@@ -200,7 +200,8 @@ title matches come first, and lyric results show the original matching line and
 section. Similar-spelling suggestions are labelled rather than rewriting your
 query. Use **↑ / ↓** to highlight a song and **Enter** to prepare: a lyric hit
 prepares its matching section, while a title hit prepares the first section.
-Search covers the whole library, not just the first browse page. Typing,
+Search covers the whole library, not just the first browse page, and finds ɔ and ɛ
+with o and e as well. Typing,
 highlighting, clicking, or double-clicking a song never publishes it. **Send
 live** and **Cmd/Ctrl+Enter** remain separate actions; Studio scene switching
 stays manual. Manual typo matching never changes automatic listening rules.
@@ -214,13 +215,21 @@ song. **New section at: Every line** shows a song one line at a time; **Blank
 line** brings its verses back, also after saving. Editing a song does not silently
 rewrite an already-live cue. Only use lyrics you are authorised to display.
 
-**Clean up** appears beside a chosen song that repeats itself or carries marks for
-the band. It opens the editor with each verse and chorus there once, without marks
-like “x2” or “(repeat)”, verse numbers and headings between the words. A line sung
-again right away stands there once as well. The editor says how much was taken
-out, **Undo** brings it back, and nothing changes before **Save song**. It works
-without internet. The intelligent clean-up inside the editor is still there for
-text that needs more than that.
+**Clean up** appears beside a chosen song that carries more than a congregation
+sings. It opens the editor with the words that are left:
+
+- Each verse, each chorus and each line that is sung again right away stands there once.
+- Marks like “x2” or “(repeat)”, verse numbers, headings between the words and
+  names like “Leader:” go.
+- So do echoes in brackets, “oh, yeah”, lines like “ooh ooh” and calls like “come
+  on, sing it”. New words in brackets stay, and so do “la la la” and “Oh, how …”.
+- “)” and “3” typed for ɔ and ɛ become the real letters, in the title too.
+
+A melody without words stays when the song comes back to it. It gets the name
+“Hook”, and a part without words that is called Chorus, Bridge or Hook always
+stays. The editor says how much was taken out, **Undo** brings it back, and nothing
+changes before **Save song**. It works without internet. Songs found online and the
+intelligent clean-up inside the editor follow the same rules.
 
 Each channel has its own live cue and content clearing. Design belongs to its
 Studio layers; dedicated channel outputs are neutral text proofs. These cues

@@ -16,7 +16,7 @@ import { Notice } from '@/components/ui/notice';
 
 type SongSplitMode = 'blank' | 'line';
 const props = defineProps<{ song: Song | null; initialSections?: SongSection[]; draftKey?: string;
-  /** Opens with repeats and marks taken out. Names the parts that are live or prepared. */ clean?: string[] }>();
+  /** Opens cleaned up. Names the parts that are live or prepared. */ clean?: string[] }>();
 const open = defineModel<boolean>('open');
 const emit = defineEmits<{ saved: [song: Song] }>();
 const title = ref(''), author = ref(''), copyright = ref('');
@@ -26,7 +26,7 @@ const sections = ref<SongSection[]>([]), index = ref(0);
 const lastSplit = new Map<SongSplitMode, SongSection[]>();
 // How the song is stored. Text that is back to it, by Undo or by hand, gets the same parts back.
 let stored = { text: '', splits: new Map<SongSplitMode, SongSection[]>() };
-const cleaned = ref<{ before: string; after: string; notice: string }>();
+const cleaned = ref<{ before: string; after: string; notice: string; title: { before: string; after: string } }>();
 const busy = ref(false), error = ref('');
 const names = ref(new Map<string, { heading: string; name: string }>());
 interface SongDraft {
@@ -59,11 +59,16 @@ const previewItem = computed<Item | undefined>(() => {
 
 /** Nothing of this is stored before Save song. */
 function cleanUp() {
-  const before = lyrics.value, result = cleanSong(splitSongLyrics(before, lastSplit.get('blank')), props.clean);
+  const before = lyrics.value, name = title.value, result = cleanSong(splitSongLyrics(before, lastSplit.get('blank')), props.clean, name);
   if (!result) return;
   lastSplit.set('blank', result.verses);
   lyrics.value = formatSongLyrics(result.verses);
-  cleaned.value = { before, after: lyrics.value, notice: cleanSummary(result) };
+  title.value = result.title;
+  cleaned.value = { before, after: lyrics.value, notice: cleanSummary(result), title: { before: name, after: result.title } };
+}
+/** Undo brings the title back with the words, unless it was changed by hand since. */
+function undone(text: string) {
+  if (text === cleaned.value?.before && title.value === cleaned.value.title.after) title.value = cleaned.value.title.before;
 }
 
 watch(open, async visible => {
@@ -187,7 +192,7 @@ async function save() {
         <div class="song-grid">
           <div class="song-entry">
             <label>Song title<input v-model="title" required maxlength="160" placeholder="Song title" :disabled="busy" /></label>
-            <TextCleanupField v-model="lyrics" kind="lyrics" label="Lyrics" :target="lyricsElement" :active="!!open" :scope-key="draftCacheKey" :cleaned="cleaned" :disabled="busy"><textarea ref="lyricsElement" v-model="lyrics" aria-label="Lyrics" rows="10" placeholder="Paste the whole song here…" :disabled="busy" /></TextCleanupField>
+            <TextCleanupField v-model="lyrics" kind="lyrics" label="Lyrics" :target="lyricsElement" :active="!!open" :scope-key="draftCacheKey" :title="title" :cleaned="cleaned" :disabled="busy" @undone="undone"><textarea ref="lyricsElement" v-model="lyrics" aria-label="Lyrics" rows="10" placeholder="Paste the whole song here…" :disabled="busy" /></TextCleanupField>
             <label class="song-split">New section at
               <select v-model="splitMode" aria-label="New section at" :disabled="busy"><option value="blank">Blank line</option><option value="line">Every line</option></select>
             </label>

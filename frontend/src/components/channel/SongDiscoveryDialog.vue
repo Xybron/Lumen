@@ -5,7 +5,8 @@ import { Search, ArrowDownToLine, Check, LoaderCircle, X, Globe, Sparkles, Arrow
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { worshipRequest, WorshipRequestError } from '@/lib/worship/api';
 import { useConnectivityStore } from '@/stores/connectivity';
-import { splitSongLyrics } from '@/lib/worship/song-paste';
+import { cleanSong, cleanSummary } from '@/lib/worship/song-cleanup';
+import { formatSongLyrics, splitSongLyrics } from '@/lib/worship/song-paste';
 import { useWorkspaceNavigationGuard } from '@/composables/useWorkspaceDock';
 import type { OnlineSong, OnlineSongPreview } from '../../../../shared/authoring';
 import type { Song } from '../../../../shared/worship';
@@ -21,7 +22,16 @@ const busy = computed(() => searching.value || webSearching.value);
 const selectedSong = computed(() => matches.value.find(song => song.id === selected.value));
 const searchInput = ref<HTMLInputElement | null>(null), completed = ref('');
 let timer: ReturnType<typeof setTimeout> | undefined, webTimer: ReturnType<typeof setTimeout> | undefined, searchAbort: AbortController | undefined, webAbort: AbortController | undefined, previewAbort: AbortController | undefined, searchSequence = 0, previewSequence = 0;
-const sections = computed(() => splitSongLyrics(preview.value?.cleaned ?? ''));
+// The station cleaned these lines. As the parts of a song they are looked at once more, for the numbers of a hymn's verses.
+const cleaned = computed(() => {
+  const verses = splitSongLyrics(preview.value?.cleaned ?? ''), title = preview.value?.title ?? '';
+  return cleanSong(verses, [], title) ?? { title, verses, repeats: 0, adLibs: 0, marks: 0, words: 0 };
+});
+const sections = computed(() => cleaned.value.verses);
+const summary = computed(() => {
+  const { removed = 0, adLibs = 0, words = 0 } = preview.value ?? {}, more = cleaned.value;
+  return cleanSummary({ repeats: removed + more.repeats, adLibs: adLibs + more.adLibs, marks: more.marks, words: words + more.words }) || 'Ready to import';
+});
 const missingTitle = computed(() => !!preview.value && !preview.value.title.trim());
 const importProblem = computed(() => sections.value.length > 100 || sections.value.some(section => section.text.length > 4000) ? 'These lyrics need shorter sections. Copy them into Add a song to edit first.' : '');
 function cancel() { clearTimeout(timer); clearTimeout(webTimer); searchAbort?.abort(); webAbort?.abort(); previewAbort?.abort(); searchSequence++; previewSequence++; searching.value = false; webSearching.value = false; loading.value = false; }
@@ -123,7 +133,7 @@ async function importSong() {
     try { song = await worshipRequest<Song>(`/songs/${id}`); }
     catch (cause) {
       if (!(cause instanceof WorshipRequestError) || cause.status !== 404) throw cause;
-      try { song = await worshipRequest<Song>('/songs', { method: 'POST', body: JSON.stringify({ id, revision: 0, title: source.title.trim().slice(0, 160), author: source.artist.trim().slice(0, 300), copyright: `Lyrics source: ${source.sourceName || 'LRCLIB'} · ${source.source}`.slice(0, 1500), showSectionLabels: false, sections: sections.value }) }); }
+      try { song = await worshipRequest<Song>('/songs', { method: 'POST', body: JSON.stringify({ id, revision: 0, title: cleaned.value.title.trim().slice(0, 160), author: source.artist.trim().slice(0, 300), copyright: `Lyrics source: ${source.sourceName || 'LRCLIB'} · ${source.source}`.slice(0, 1500), showSectionLabels: false, sections: sections.value }) }); }
       catch (cause) { if (!(cause instanceof WorshipRequestError) || cause.status !== 409) throw cause; song = await worshipRequest<Song>(`/songs/${id}`); }
     }
     await props.imported(song, addToSetlist.value && props.canSetlist);
@@ -152,7 +162,7 @@ async function importSong() {
           <div v-if="method === 'link' && preview" class="discovery-song-details"><label for="linked-song-title">Song title</label><input id="linked-song-title" v-model="preview.title" maxlength="160" :disabled="saving" /><label for="linked-song-artist">Artist <span>Optional</span></label><input id="linked-song-artist" v-model="preview.artist" maxlength="300" :disabled="saving" /></div>
         </section>
         <section class="song-discovery-preview" tabindex="-1" aria-label="Song lyrics preview">
-          <template v-if="preview"><div class="discovery-preview-heading"><div><h3>{{ preview.title }}</h3><p>{{ preview.artist }}</p></div><div class="discovery-tabs" role="group" aria-label="Lyrics preview format"><button :aria-pressed="!original" @click="original = false">Cleaned</button><button :aria-pressed="original" @click="original = true">Original</button></div></div><div class="discovery-clean-summary"><Sparkles :size="13" />{{ original ? 'As provided by the source' : `${sections.length} ${sections.length === 1 ? 'section' : 'sections'} · ${preview.removed ? `${preview.removed} repeated ${preview.removed === 1 ? 'line' : 'lines'} removed` : 'Ready to import'}` }}</div><pre class="discovery-lyrics">{{ original ? preview.original : preview.cleaned }}</pre></template>
+          <template v-if="preview"><div class="discovery-preview-heading"><div><h3>{{ cleaned.title }}</h3><p>{{ preview.artist }}</p></div><div class="discovery-tabs" role="group" aria-label="Lyrics preview format"><button :aria-pressed="!original" @click="original = false">Cleaned</button><button :aria-pressed="original" @click="original = true">Original</button></div></div><div class="discovery-clean-summary"><Sparkles :size="13" />{{ original ? 'As provided by the source' : `${sections.length} ${sections.length === 1 ? 'section' : 'sections'} · ${summary}` }}</div><pre class="discovery-lyrics">{{ original ? preview.original : formatSongLyrics(sections) }}</pre></template>
           <div v-else class="discovery-preview-empty"><LoaderCircle v-if="loading" :size="22" class="cleanup-spinner" /><EmptyStateIcon v-else subject="lyrics" /><p>{{ loading ? 'Preparing lyrics…' : 'Your lyrics preview appears here' }}</p></div>
           <a v-if="selectedSong && !connectivity.internetUnavailable" class="discovery-source" :href="selectedSong.source" target="_blank" rel="noopener noreferrer">Open source · {{ selectedSong.sourceName || 'LRCLIB' }}<ArrowUpRight :size="13" /></a>
           <Notice v-if="previewError || importProblem" class="discovery-error" :message="previewError || importProblem" />

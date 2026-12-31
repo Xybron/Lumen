@@ -54,6 +54,22 @@ test('Twi typed with plain letters matches ɛ/ɔ and the ASCII stand-ins importe
   } finally { db.close(); }
 });
 
+test('a song is found the same way before and after its letters are written out', () => {
+  const db = new WorshipLibrary(':memory:');
+  const typed = { id: 'song', title: ')kronkron hene', sections: [{ id: 'v', label: '', text: 'Wo y3 me d)fo\nW) ho y3 f3' }] };
+  const written = { id: 'song', title: 'Ɔkronkron hene', sections: [{ id: 'v', label: '', text: 'Wo yɛ me dɔfo\nWɔ ho yɛ fɛ' }] };
+  try {
+    db.saveSong({ id: 'other', title: 'Morning', sections: [{ id: 'v', label: '', text: 'Nothing here' }] });
+    for (const song of [typed, written]) {
+      db.saveSong({ ...db.db.prepare('SELECT revision FROM songs WHERE id=?').get('song') as object, ...song });
+      for (const query of ['okronkron', 'kronkron', ')kronkron', 'ɔkronkron', 'kronkron hene', 'me dofo', 'me d)fo', 'me dɔfo', 'wo ho ye fe', 'w) ho y3 f3']) {
+        assert.equal(first(db, query)?.song.id, 'song', `${query} in ${song.title}`);
+        assert.equal(first(db, query).match.corrected, false, query);
+      }
+    }
+  } finally { db.close(); }
+});
+
 test('apostrophes, contractions, hymn elisions and O/Oh are spelled either way', () => {
   const db = library();
   try {

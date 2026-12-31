@@ -32,6 +32,9 @@ const verse = 'Morning comes over the river\nBoats go out on the tide\nSomebody 
 const chorus = 'Sing with the whole of the city\nSing till the evening is near\nHands that were empty are open\nLook who is with us here';
 const second = 'Evening comes over the river\nBoats come home on the tide\nSomebody lights a candle\nNobody stays outside';
 const messy = [['Section 1', `1. ${verse}`], ['Section 2', `${chorus} (x2)`], ['Section 3', `2. ${second}`], ['Section 4', chorus], ['Chorus (continued 1)', `${chorus}\n[repeat]`]];
+// Typed on a keyboard without ɔ and ɛ, with an echo, a call and "ooh" from a web page. Everyday words, no song.
+const typed = [['', 'Wo y3 me d)fo (me d)fo)\nMe da wo ase, yeah'], ['', 'Come on, everybody\nW) ho y3 f3'], ['', 'Ooh ooh']];
+const written = 'Wo yɛ me dɔfo\nMe da wo ase\n\nWɔ ho yɛ fɛ';
 const parts = (rows, prefix = 'part') => rows.map(([label, text], i) => ({ id: `${prefix}${i + 1}`, label, text }));
 
 try {
@@ -117,10 +120,46 @@ try {
   const lines = (await read(cut.id)).sections;
   assert.deepEqual(lines.map(({ text }) => text), [...verse.split('\n'), ...chorus.split('\n')]);
   assert.deepEqual(lines.slice(0, 7), cut.sections.slice(0, 7));
+  // Twi gets its letters, in the title too, and nobody reads echoes and calls.
+  const twi = await add('Y3 d)', parts(typed)), search = page.getByRole('combobox', { name: 'Search songs' }), name = dialog.getByLabel('Song title', { exact: true });
+  await page.reload();
+  await pick('Y3 d)');
+  await tidy.click();
+  await says('4 ad-libs taken out · 8 words now with ɔ and ɛ').waitFor();
+  assert.deepEqual([await name.inputValue(), await words.inputValue()], ['Yɛ dɔ', written]);
+  await page.screenshot({ path: path.join(artifacts, 'letters.png') });
+  await dialog.getByRole('button', { name: 'Undo cleanup', exact: true }).click();
+  await says('Original restored').waitFor();
+  assert.deepEqual([await name.inputValue(), await words.inputValue()], ['Y3 d)', typed.map(([, text]) => text).join('\n\n')]);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  assert.deepEqual(await read(twi.id), twi);
+  // A title changed by hand is the operator's, whatever Undo does with the words.
+  await tidy.click();
+  await name.fill('Yɛ dɔ wo');
+  await dialog.getByRole('button', { name: 'Undo cleanup', exact: true }).click();
+  assert.equal(await name.inputValue(), 'Yɛ dɔ wo');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  await tidy.click();
+  await says('taken out').waitFor();
+  await dialog.getByRole('button', { name: 'Save song', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  const saved = await read(twi.id);
+  assert.deepEqual([saved.title, saved.sections.map(({ text }) => text).join('\n\n')], ['Yɛ dɔ', written]);
+  await panel.getByRole('heading', { name: 'Yɛ dɔ', exact: true }).waitFor();
+  await until(async () => await tidy.count() === 0, 'nothing left to clean');
+  // Found as people type it, and in its place in the list.
+  for (const query of ['ye do', 'y3 d)', 'wo ho ye fe']) {
+    await search.fill(query);
+    await until(async () => (await page.getByRole('option').allInnerTexts())[0]?.includes('Yɛ dɔ'), `"${query}" finds it`);
+  }
+  await search.fill('');
+  await page.screenshot({ path: path.join(artifacts, 'letters-saved.png') });
   assert.deepEqual(await read(clean.id), clean, 'No other song changes');
   assert.deepEqual(commands, [], 'Cleaning up sends nothing');
   assert.deepEqual(errors, []);
-  console.log('Passed: cleaning up a song of the library, what is taken out, Undo, cancel, save, songs line by line, and nothing sent.\nScreenshots:', artifacts);
+  console.log('Passed: cleaning up a song of the library, what is taken out, Undo, cancel, save, songs line by line, ɔ and ɛ, ad-libs, the title, and nothing sent.\nScreenshots:', artifacts);
   passed = true;
 } catch (error) {
   console.error(error, logs, 'Station fixture:', directory, artifacts);

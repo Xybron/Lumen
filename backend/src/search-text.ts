@@ -119,6 +119,8 @@ function scan(text: string, parts: boolean, questions = parts): Span[] {
       break;
     }
     let variants = substituted ? [a, b] : [a];
+    // Many leave out the first letter of "Ɔkronkron", as they can with ")kronkron".
+    if ((code === 0x254 || code === 0x186) && /^.\p{L}{3}/u.test(a[0])) variants.push([a[0].slice(1), ...a.slice(1)]);
     // "3" typed for ɛ inside a word (y3, b3nya), never in ordinals or numbers.
     const joined = a.join('');
     if (joined.includes('3') && /\p{L}/u.test(joined) && !/[0-24-9]/.test(joined) && !ORDINAL.test(joined)) {

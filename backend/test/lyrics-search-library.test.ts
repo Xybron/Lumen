@@ -31,6 +31,15 @@ test('manual Lyrics search remains read-only and preserves the original song API
   }finally{db.close();}
 });
 
+test('a title with ɔ or ɛ stands where people look for it, and not behind Z',()=>{
+  const db=new WorshipLibrary(':memory:');try{
+    for(const title of ['Zion','Ɔdɔ','open door','Ɛyɛ','Evening','Over the river','ɔhene','Fire'])db.saveSong({title,sections:[{id:'v',label:'',text:'Words'}]});
+    const order=['Evening','Ɛyɛ','Fire','Ɔdɔ','ɔhene','open door','Over the river','Zion'];
+    assert.deepEqual(db.songs().map(song=>song.title),order);
+    assert.deepEqual(db.searchSongs().map(hit=>hit.song.title),order);
+  }finally{db.close();}
+});
+
 test('editing a song atomically refreshes manual title, typo and section search',()=>{
   const {library:db,song}=library();try{
     assert.equal(db.searchSongs('folows watres')[0].match.sectionId,'chorus');
