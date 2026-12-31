@@ -6,13 +6,14 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import ContentLayer from '@/components/live/ContentLayer.vue';
 import TextCleanupField from './TextCleanupField.vue';
 import { worshipRequest } from '@/lib/worship/api';
-import { formatSongLyrics, splitSongLyrics, type SongSplitMode } from '@/lib/worship/song-paste';
+import { cutSongLines, formatSongLyrics, joinSongLines, splitSongLyrics } from '@/lib/worship/song-paste';
 import { useWorkspaceNavigationGuard, workspaceNavigating } from '@/composables/useWorkspaceDock';
 import { useWorkspaceDraftCache } from '@/composables/useWorkspaceDraftCache';
 import type { Item } from '@/types';
 import type { Song, SongSection } from '../../../../shared/worship';
 import { Notice } from '@/components/ui/notice';
 
+type SongSplitMode = 'blank' | 'line';
 const props = defineProps<{ song: Song | null; initialSections?: SongSection[]; draftKey?: string }>();
 const open = defineModel<boolean>('open');
 const emit = defineEmits<{ saved: [song: Song] }>();
@@ -71,12 +72,16 @@ watch(open, async visible => {
   title.value = song?.title ?? '';
   author.value = song?.author ?? '';
   copyright.value = song?.copyright ?? '';
-  splitMode.value = 'blank';
-  names.value.clear();
-  lastSplit.clear();
   sections.value = (song?.sections ?? props.initialSections ?? []).map(section => ({ ...section }));
-  lastSplit.set('blank', sections.value);
-  lyrics.value = formatSongLyrics(sections.value);
+  // A song that was saved line by line opens as its verses, so Blank line can bring them back.
+  const joined = song ? joinSongLines(sections.value) : undefined, verses = joined?.map(({ verse }) => verse) ?? sections.value;
+  splitMode.value = joined ? 'line' : 'blank';
+  names.value = new Map(joined?.flatMap(({ verse, lines }) => lines.filter(line => line.label !== verse.label)
+    .map((line): [string, { heading: string; name: string }] => [line.id, { heading: verse.label, name: line.label }])));
+  lastSplit.clear();
+  lastSplit.set('blank', verses);
+  if (joined) lastSplit.set('line', sections.value);
+  lyrics.value = formatSongLyrics(verses);
   showSectionLabels.value = song ? song.showSectionLabels !== false : !!props.initialSections?.length;
   index.value = 0;
   error.value = '';
@@ -86,8 +91,11 @@ watch([lyrics, splitMode], ([text, mode]) => {
   if (!open.value || restoring) return;
   const previousId = active.value?.id;
   // Switching back to a split restores the names attached to its sections.
-  const parsed = splitSongLyrics(text, mode, lastSplit.get(mode) ?? sections.value);
-  lastSplit.set(mode, parsed);
+  const verses = splitSongLyrics(text, lastSplit.get('blank'));
+  // Lines carry the name their verse was given in the preview, so it is there after saving as well.
+  const named = verses.map(verse => ({ ...verse, label: sectionName(verse) }));
+  const parsed = mode === 'line' ? cutSongLines(named, lastSplit.get('line') ?? verses) : verses;
+  lastSplit.set('blank', verses).set(mode, parsed);
   const retainedIndex = parsed.findIndex(section => section.id === previousId);
   sections.value = parsed;
   index.value = retainedIndex >= 0 ? retainedIndex : Math.max(0, Math.min(index.value, parsed.length - 1));

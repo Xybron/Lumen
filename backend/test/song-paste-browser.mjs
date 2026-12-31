@@ -343,9 +343,11 @@ try {
   await prepared.getByText(revisedFirstLine, { exact: true }).waitFor();
   await checkEditPrivate();
 
-  // Saved split boundaries are loaded as blocks, so simply reopening and saving
-  // cannot merge two adjacent sections that happen to have the same label.
+  // A song saved line by line opens as it was written. Every line is still its own
+  // section with its own name, so simply reopening and saving changes nothing.
   await edit();
+  assert.equal(await split.inputValue(), 'line');
+  assert.equal(await field('Lyrics').inputValue(), '[Verse 1]\n' + revisedFirstLine + '\nWe gather with our song\n\n[Response]\n' + chorus + '\n\nOne last line');
   await screenIs(preview, revisedFirstLine, 'Opening');
   await next.click();
   await screenIs(preview, 'We gather with our song', 'Verse 1');
@@ -363,9 +365,76 @@ try {
   await screenIs(audience, 'Evening voices carry', 'Response');
   assert.equal(commands.length, 2);
   assert.deepEqual((await workspace()).setlist, [old.id, saved.id]);
+
+  // The way back: Blank line brings the verses as they were, also what already points to them.
+  const count = async text => until(async () => (await dialog.locator('.song-navigation').innerText()).includes(text), text);
+  await edit();
+  await count('Section 1 of 5');
+  await split.selectOption({ label: 'Blank line' });
+  await count('Section 1 of 3');
+  await screenIs(preview, revisedFirstLine + '\nWe gather with our song', 'Verse 1');
+  await button('Save song').click();
+  await dialog.waitFor({ state: 'hidden' });
+  const whole = await readSong(saved.id);
+  assert.deepEqual(whole.sections.map((s) => [s.id, s.label, s.text]), [
+    [saved.sections[0].id, 'Verse 1', revisedFirstLine + '\nWe gather with our song'],
+    [saved.sections[1].id, 'Response', chorus],
+    [saved.sections[2].id, '', 'One last line'],
+  ]);
+  await screenIs(audience, 'Evening voices carry', 'Response');
+  assert.equal(commands.length, 2, 'Going back sends nothing to the screen');
+
+  // A song that Lumen 1.1.35 saved line by line, with only the names on its lines.
+  const parts = [4, 4, 4, 4, 3].map((length, part) => ({ label: part === 1 || part === 3 ? 'Chorus' : `Verse ${part / 2 + 1}`,
+    lines: Array.from({ length }, (_, line) => `Part ${part + 1} goes on in line ${line + 1}`) }));
+  const earlier = await json(await api.post(songsUrl, { data: { title: 'Cut by an older Lumen',
+    sections: parts.flatMap(({ label, lines }, part) => lines.map((text, line) => ({ id: `old-${part}-${line}`, label, text }))) } }));
+  // And one written here: two verses without a name, and one that gets its name in the preview.
+  await page.reload();
+  await open();
+  const plain = ['First words here\nSecond words here', 'Third words here\nFourth words here\nFifth words here', 'Sixth words here\nSeventh words here'];
+  await field('Song title').fill('Named in the preview');
+  await field('Lyrics').fill(plain.join('\n\n'));
+  await count('Section 1 of 3');
+  await next.click();
+  await next.click();
+  await field('Section name').fill('Refrain');
+  await split.selectOption({ label: 'Every line' });
+  await count('of 7');
+  await button('Add to library').click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.reload();
+  const pick = async name => {
+    await page.getByRole('option').filter({ hasText: name }).click();
+    await page.getByRole('region', { name: 'Selected song' }).getByRole('heading', { name, exact: true }).waitFor();
+  };
+  await pick('Named in the preview');
+  await edit();
+  assert.equal(await split.inputValue(), 'line');
+  assert.equal(await field('Lyrics').inputValue(), [plain[0], plain[1], '[Refrain]\n' + plain[2]].join('\n\n'));
+  await page.screenshot({ path: path.join(artifacts, 'reopened-every-line.png') });
+  await split.selectOption({ label: 'Blank line' });
+  await count('Section 1 of 3');
+  await button('Save song').click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.deepEqual((await list()).find(song => song.title === 'Named in the preview').sections.map(s => [s.label, s.text]), [['', plain[0]], ['', plain[1]], ['Refrain', plain[2]]]);
+
+  await pick('Cut by an older Lumen');
+  await edit();
+  await count('Section 1 of 19');
+  assert.equal(await split.inputValue(), 'line');
+  await button('Save song').click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.deepEqual((await readSong(earlier.id)).sections, earlier.sections, 'Opening and saving leaves an older song as it is');
+  await edit();
+  await split.selectOption({ label: 'Blank line' });
+  await count('Section 1 of 5');
+  await button('Save song').click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.deepEqual((await readSong(earlier.id)).sections.map(s => [s.label, s.text]), parts.map(({ label, lines }) => [label, lines.join('\n')]));
   assert.deepEqual(errors, []);
   console.log(
-    'Passed: whole-song paste and edit, split modes, stepping, labels, credits, cancel, stable IDs, setlist and live isolation, reload and explicit live projection.',
+    'Passed: whole-song paste and edit, split modes and back, stepping, labels, credits, cancel, stable IDs, setlist and live isolation, reload and explicit live projection.',
   );
   console.log('Preview screenshots:', artifacts);
   passed = true;

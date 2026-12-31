@@ -21,7 +21,7 @@ const busy = computed(() => searching.value || webSearching.value);
 const selectedSong = computed(() => matches.value.find(song => song.id === selected.value));
 const searchInput = ref<HTMLInputElement | null>(null), completed = ref('');
 let timer: ReturnType<typeof setTimeout> | undefined, webTimer: ReturnType<typeof setTimeout> | undefined, searchAbort: AbortController | undefined, webAbort: AbortController | undefined, previewAbort: AbortController | undefined, searchSequence = 0, previewSequence = 0;
-const sections = computed(() => splitSongLyrics(preview.value?.cleaned ?? '', 'blank'));
+const sections = computed(() => splitSongLyrics(preview.value?.cleaned ?? ''));
 const missingTitle = computed(() => !!preview.value && !preview.value.title.trim());
 const importProblem = computed(() => sections.value.length > 100 || sections.value.some(section => section.text.length > 4000) ? 'These lyrics need shorter sections. Copy them into Add a song to edit first.' : '');
 function cancel() { clearTimeout(timer); clearTimeout(webTimer); searchAbort?.abort(); webAbort?.abort(); previewAbort?.abort(); searchSequence++; previewSequence++; searching.value = false; webSearching.value = false; loading.value = false; }

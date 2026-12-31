@@ -206,8 +206,10 @@ stays manual. Manual typo matching never changes automatic listening rules.
 Add a song with named verse/chorus/bridge sections and the applicable writer /
 copyright credit. Search by title or lyric words. Pin and reorder songs in the
 channel's service setlist. Select a section to prepare, send it live, then use
-Previous/Next within that song. Editing a song does not silently rewrite an
-already-live cue. Only use lyrics you are authorised to display.
+Previous/Next within that song. **New section at: Every line** shows a song one
+line at a time; **Blank line** brings its verses back, also after saving. Editing
+a song does not silently rewrite an already-live cue. Only use lyrics you are
+authorised to display.
 
 Each channel has its own live cue and content clearing. Design belongs to its
 Studio layers; dedicated channel outputs are neutral text proofs. These cues
