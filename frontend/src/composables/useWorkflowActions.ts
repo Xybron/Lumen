@@ -11,7 +11,7 @@ import { useConfirmation } from './useConfirmation';
 import type { WorkflowPage } from './useWorkflowPage';
 
 /** Everything people do to the workflows on this page. */
-export function useWorkflowActions({ client, shows, starters, editor, rehearsal, draft, locked, view, picked, choice, spoken, nameOf }: WorkflowPage) {
+export function useWorkflowActions({ client, shows, starters, editor, rehearsal, draft, locked, view, picked, choice, spoken, ending, nameOf }: WorkflowPage) {
   const { confirmAction } = useConfirmation(), { edit } = editor;
   const cardNow = (id: string) => draft.value?.cards.find(card => card.id === id);
 
@@ -26,7 +26,7 @@ export function useWorkflowActions({ client, shows, starters, editor, rehearsal,
 
   function moment(from: WorkflowCard, when: WorkflowWhen) {
     if (when === 'end') return `when ${nameOf(from)} ends`;
-    if (typeof when === 'number') return `${timeWords(when)} after ${nameOf(from)}`;
+    if (typeof when === 'number') return `${timeWords(when)} after ${nameOf(from)}${ending.value.has(from.id) ? ' ends' : ''}`;
     const timer = from.kind === 'start' ? starters.of(draft.value!.id)[0] : undefined;
     return timer ? `when ${timer.name} ends` : from.kind === 'start' ? 'as soon as it starts' : 'at the same moment';
   }

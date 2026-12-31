@@ -66,7 +66,7 @@ export async function workflowStation(name, run) {
         return (await call('POST', '/api/workflows', { name, cards: [{ id: 'start', kind: 'start', x: 0, y: 50 }, ...Object.entries(cards).map(place)],
           lines: lines.map(line => { const [from, to, when] = line.split(' '); return { id: `${from}-${to}`, from, to, when: /^\d+$/.test(when) ? Number(when) : when }; }) })).workflow.id;
       },
-      async open(where, context = desk) { const page = await context.newPage(); page.on('pageerror', error => errors.push(error.message)); await page.goto(base + where); return Object.assign(page, { strip: page.locator('.workflow-strip') }); },
+      async open(where, context = desk) { const page = await context.newPage(); page.on('pageerror', error => errors.push(error.message)); await page.goto(base + where); return Object.assign(page, { strip: page.locator('.workflow-strip'), tab: page.locator('.dock-utility[aria-label="Open Workflows"]') }); },
       async test(name, check) {
         if (wanted.length && !wanted.some(word => name.includes(word))) return;
         const begun = Date.now(); cases++;

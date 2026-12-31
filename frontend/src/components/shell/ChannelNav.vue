@@ -22,10 +22,15 @@ import AccountMenu from './AccountMenu.vue';
 import ConnectionStatus from './ConnectionStatus.vue';
 import { useFloatingDock } from '@/composables/useFloatingDock';
 import { useMultiview } from '@/composables/useMultiview';
+import { useOpenWorkflow } from '@/composables/useOpenWorkflow';
+import { useWorkflowShows } from '@/composables/useWorkflowShows';
 import { dockShortcutAria, dockShortcutTitle, useDockShortcuts } from '@/composables/useDockShortcuts';
 import DockKey from './DockKey.vue';
+import DockRunSign from './DockRunSign.vue';
 import { navigateWorkspace, workspaceDockTarget, workspaceDockElement } from '@/composables/useWorkspaceDock';
+import { dockRun } from '@/lib/dock-workflow';
 import { sceneShortcutProblem } from '@/lib/studio/scene-shortcuts';
+import { useWorkflows } from '@/lib/workflow-client';
 const newChannelIcons = { presentation: Presentation, lyrics: Music2, timer: Timer };
 
 const props = defineProps<{ studio?: boolean; statusHeight?: number }>();
@@ -51,6 +56,9 @@ const identity = useIdentityStore();
 const presence = usePresenceStore();
 const worship = useWorshipStore();
 const sharedListening = useSharedListeningStore();
+/** While a workflow runs, its tab says when the next change comes, or that it waits for someone. Its buttons are on its page. */
+const { run, now } = useWorkflows(), { screenName } = useWorkflowShows(), openWorkflow = useOpenWorkflow();
+const running = computed(() => dockRun(run.value, now.value, screenName));
 const focusedChannel = computed(() => content.channels.find(ch => ch.id === engines.focusedChannelId));
 const dockLabel = computed(() => route.name === 'media' ? 'Media' : route.name === 'workflows' ? 'Workflows' : props.studio ? 'Studio' : focusedChannel.value?.kind === 'scripture' ? 'Scripture' : focusedChannel.value?.kind === 'notes' ? 'Notes' : focusedChannel.value?.name ?? 'Present');
 const dockIcon = computed(() => route.name === 'media' ? Images : route.name === 'workflows' ? Workflow : props.studio ? Clapperboard : focusedChannel.value?.kind === 'scripture' ? BookOpen : focusedChannel.value?.kind === 'lyrics' ? Music2 : focusedChannel.value?.kind === 'notes' ? NotebookPen : focusedChannel.value?.kind === 'timer' ? Timer : Presentation);
@@ -73,8 +81,10 @@ function revealUtility(target: HTMLElement | null) {
   const items = dock.value?.querySelector<HTMLElement>('.dock-items');
   if (!items || !target || collapsed.value) return;
   const viewport = items.getBoundingClientRect(), button = target.getBoundingClientRect();
-  if (button.left < viewport.left) items.scrollLeft += button.left - viewport.left;
-  else if (button.right > viewport.right) items.scrollLeft += button.right - viewport.right;
+  // The tab of a running workflow stays in view at either end, over whatever scrolls past it.
+  const room = running.value && !target.matches('.is-running') ? 110 : 0;
+  if (button.left < viewport.left + room) items.scrollLeft += button.left - viewport.left - room;
+  else if (button.right > viewport.right - room) items.scrollLeft += button.right - viewport.right + room;
 }
 function revealCurrentUtility() {
   revealUtility(dock.value?.querySelector<HTMLElement>('.dock-utility[aria-current="page"], .channel-group-main[aria-pressed="true"]') ?? null);
@@ -88,7 +98,7 @@ function revealFocusedUtility(event: TransitionEvent) {
 }
 onMounted(() => { revealCurrentUtility(); window.addEventListener('resize', revealCurrentUtility); });
 onUnmounted(() => window.removeEventListener('resize', revealCurrentUtility));
-watch([() => route.name, collapsed, () => content.channels.length], revealCurrentUtility, { flush: 'post' });
+watch([() => route.name, () => engines.focusedChannelId, collapsed, () => content.channels.length, () => !!running.value], revealCurrentUtility, { flush: 'post' });
 
 const channels = computed(() => {
   const byId = new Map(engines.allEngines.map((e) => [e.channelId, e]));
@@ -133,6 +143,7 @@ const channels = computed(() => {
     <div v-if="collapsed" class="dock-summary">
       <component :is="dockIcon" :size="15" /><span :title="dockLabel">{{ dockLabel }}</span>
       <span v-if="channels.some(ch => ch.listening)" class="dock-listening" title="AI listening active" aria-label="AI listening active" />
+      <button v-if="running" class="dock-summary-run" aria-label="Open the running workflow" :title="running.title" @click="openWorkflow()"><DockRunSign :running="running" /></button>
     </div>
     <div v-show="!collapsed" id="channel-toolbar-items" class="dock-items no-scrollbar" @transitionend="revealFocusedUtility">
     <ChannelGroupPicker v-for="group in CHANNEL_GROUPS" :key="group.kind" :kind="group.kind" :shortcut="dockNumber(group.kind)" />
@@ -170,10 +181,10 @@ const channels = computed(() => {
       aria-label="Open Multiview" :title="dockShortcutTitle('Multiview — Preview, Program & scenes', dockNumber('multiview'))" :aria-keyshortcuts="dockShortcutAria(dockNumber('multiview'))" data-multiview-trigger :aria-expanded="multiview.open.value"
       @click="multiview.toggle()"><Grid2X2 :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><DockKey :number="dockNumber('multiview')" /><span class="dock-tool-label" aria-hidden="true">Multiview</span></button>
 
-    <a v-if="identity.can('*', 'author')" href="/workflows" @click.prevent="navigate('/workflows')" class="dock-tool dock-utility"
+    <a v-if="identity.can('*', 'author')" href="/workflows" @click.prevent="openWorkflow()" class="dock-tool dock-utility" :class="{ 'is-running': running }"
       :aria-current="route.name === 'workflows' ? 'page' : undefined"
-      aria-label="Open Workflows" :title="dockShortcutTitle('Workflows — let the service move on by itself', dockNumber('workflows'))" :aria-keyshortcuts="dockShortcutAria(dockNumber('workflows'))">
-      <Workflow :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><DockKey :number="dockNumber('workflows')" /><span class="dock-tool-label" aria-hidden="true">Workflows</span>
+      aria-label="Open Workflows" :title="dockShortcutTitle(running?.title ?? 'Workflows — let the service move on by itself', dockNumber('workflows'))" :aria-keyshortcuts="dockShortcutAria(dockNumber('workflows'))">
+      <Workflow :size="17" :stroke-width="1.7" class="dock-tool-icon" aria-hidden="true" /><DockKey :number="dockNumber('workflows')" /><span class="dock-tool-label" aria-hidden="true">Workflows<DockRunSign v-if="running" :running="running" /></span>
     </a>
 
     <a href="/recordings" target="_blank" rel="noopener" class="dock-tool dock-utility" aria-label="Open Recordings and Clips" :title="dockShortcutTitle('Recordings & clips — opens in a new tab', dockNumber('recordings'))" :aria-keyshortcuts="dockShortcutAria(dockNumber('recordings'))"
@@ -219,6 +230,7 @@ const channels = computed(() => {
 .dock-tool-label { display: block; min-width: 0; max-width: 0; margin-inline-start: 0; overflow: hidden; white-space: nowrap; opacity: 0; transform: translateX(-3px); pointer-events: none; transition: max-width 200ms cubic-bezier(.2,.7,.2,1), margin-inline-start 200ms cubic-bezier(.2,.7,.2,1), opacity 140ms ease, transform 180ms cubic-bezier(.2,.7,.2,1); }
 .dock-utility:is(:focus-visible, [aria-current="page"], [aria-expanded="true"], [data-state="open"]) .dock-tool-label { max-width: 140px; margin-inline-start: 7px; opacity: 1; transform: translateX(0); }
 .dock-utility:focus-visible .dock-tool-icon { transform: translateY(-1px) scale(1.06); }
+.dock-utility.is-running .dock-tool-label { display: flex; flex-direction: column; gap: 1px; max-width: 140px; margin-inline-start: 7px; opacity: 1; transform: none; font-weight: 500; line-height: 1.2; text-align: left; }
 @media (hover: hover) and (pointer: fine) {
   .dock-utility:hover:not(:disabled) .dock-tool-label { max-width: 140px; margin-inline-start: 7px; opacity: 1; transform: translateX(0); }
   .dock-utility:hover:not(:disabled) .dock-tool-icon { transform: translateY(-1px) scale(1.06); }
@@ -230,10 +242,17 @@ const channels = computed(() => {
 .floating-dock :deep(.connection-status) { border-color: transparent; border-radius: 7px; }
 .floating-dock .dock-grip { width: 24px; cursor: grab; touch-action: none; user-select: none; }
 .floating-dock.dock-dragging, .floating-dock.dock-dragging .dock-grip { cursor: grabbing; user-select: none; }
+/* Of a running workflow. Where the dock scrolls, it stays in view at the end that it would leave by. */
+.dock-utility.is-running { position: sticky; inset-inline: 0; z-index: 1; background: linear-gradient(var(--tint, transparent) 0 0) var(--overlay-surface); }
+.dock-utility.is-running:hover { --tint: #ffffff0a; }
+.dock-utility.is-running[aria-current="page"] { --tint: var(--accent-soft); }
 .dock-divider { height: 22px; width: 1px; background: var(--border-hair); flex-shrink: 0; }
 .dock-summary { display: flex; align-items: center; gap: 8px; padding: 0 7px; color: var(--text-primary); font-size: 12px; }
 .dock-summary > svg { color: var(--accent); }
 .dock-summary > span:not(.dock-listening) { max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dock-summary-run { display: flex; align-items: center; justify-content: center; min-width: 66px; height: 28px; padding: 0 6px; border-radius: 7px; background: #ffffff0a; }
+.dock-summary-run:hover { background: #ffffff14; }
+.dock-summary-run:focus-visible { outline: none; box-shadow: inset 0 -2px 0 var(--accent); }
 .dock-listening { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .dock-collapsed .dock-reset { display: none; }
 @media (pointer: coarse) {

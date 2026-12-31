@@ -6,7 +6,7 @@ import { WORKFLOW_LIMITS } from '../../../../shared/workflows.js';
 
 /** Any other time than the usual ones, in minutes and seconds. */
 const open = defineModel<boolean>('open', { required: true });
-const props = defineProps<{ value: number }>();
+const props = defineProps<{ title: string; value: number }>();
 const emit = defineEmits<{ choose: [ms: number] }>();
 const minutes = ref<number | ''>(0), seconds = ref<number | ''>(0);
 watch(open, is => { if (is) { const all = Math.round(props.value / 1000); minutes.value = Math.floor(all / 60); seconds.value = all % 60; } });
@@ -17,7 +17,7 @@ const all = (event: FocusEvent) => (event.target as HTMLInputElement).select();
 </script>
 
 <template>
-  <Dialog v-model:open="open"><DialogContent class="sm:max-w-xs"><DialogHeader><DialogTitle>After a time</DialogTitle><DialogDescription>From 1 second to 4 hours.</DialogDescription></DialogHeader>
+  <Dialog v-model:open="open"><DialogContent class="sm:max-w-xs"><DialogHeader><DialogTitle>{{ title }}</DialogTitle><DialogDescription>From 1 second to 4 hours.</DialogDescription></DialogHeader>
     <form class="grid gap-4" @submit.prevent="save">
       <div class="workflow-time"><label><input v-model="minutes" type="number" min="0" max="240" inputmode="numeric" aria-label="Minutes" @focus="all" />min</label><label><input v-model="seconds" type="number" min="0" max="59" inputmode="numeric" aria-label="Seconds" autofocus @focus="all" />s</label></div>
       <DialogFooter><Button type="button" variant="ghost" @click="open = false">Cancel</Button><Button type="submit" variant="accent" :disabled="!fits">Save time</Button></DialogFooter>

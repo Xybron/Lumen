@@ -1,19 +1,14 @@
 import type { VideoShowings as Report } from '../../../../shared/workflows';
 import type { Player, ProgramVideo } from './program-videos';
 
+export { leadingVideos } from '../../../../shared/workflow-videos.js';
+
 /** While its content is on the way, a picture has no video yet. */
 const EMPTY_MS = 3000;
 /** Some players stumble once as they begin. */
 const FAILED_MS = 700;
 /** A video that stands still this long, and that nobody stopped, is loading. */
 const STUCK_MS = 1500;
-
-/** The videos that the end of a picture is about: its own before one behind a layer, and among them what plays once
- * before what goes round. A film over moving clouds is over when the film is. */
-export function leadingVideos(videos: readonly ProgramVideo[]): ProgramVideo[] {
-  const own = videos.filter(video => !video.backdrop), found = own.length ? own : [...videos], once = found.filter(video => !video.loop);
-  return once.length ? once : found;
-}
 
 /** A picture whose end a workflow waits for. `videos` is null until it is there. */
 export interface OncePicture { run: string; videos: readonly ProgramVideo[] | null }

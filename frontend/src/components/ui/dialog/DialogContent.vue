@@ -40,7 +40,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
 const context = injectDialogRootContext()
 const multiview = useMultiview()
 const { zIndex, covered } = useOverlayLayer(() => context.open.value, 'dialog')
-const viewport = useDialogViewport(() => context.open.value, () => props.avoidDock && props.position !== 'fullscreen' && props.workspaceControls)
+const viewport = useDialogViewport(() => context.open.value, () => props.avoidDock && props.position !== 'fullscreen' && props.workspaceControls && workspaceDockVisible.value)
 const panelStyle = computed(() => {
   const { availableHeight, top, bottom, height, width } = viewport.value
   if (props.position === 'fullscreen') return { maxHeight: `${height}px` }

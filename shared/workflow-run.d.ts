@@ -10,6 +10,8 @@ export interface WorkflowWait {
   total: number | null;
   /** What was left when it began to stand still. For a video, what is left now. */
   left?: number;
+  /** For the end of a video: how much longer it waits after that. It is part of `at`, `total` and `left`. */
+  then?: number;
 }
 export interface WorkflowPath {
   waits: WorkflowWait[];
@@ -22,6 +24,10 @@ export interface WorkflowPath {
 export type WorkflowStep = ShowCard | MusicCard;
 export function beginPath(flow: WorkflowFlow, card: string, now: number): { path: WorkflowPath; cards: WorkflowStep[] };
 export function takeLines(path: WorkflowPath, flow: WorkflowFlow, lines: string[], now: number, byHand?: boolean): WorkflowStep[];
+/** `ends`: the card has a video that ends by itself (workflow-videos.js). */
+export function timesFromEnd(flow: WorkflowFlow, card: string, ends: boolean): boolean;
+export function waitForEnd(path: WorkflowPath, card: string): void;
+export function beginTimes(path: WorkflowPath, card: string, now: number): void;
 /** The lines to take now, because this card can't be shown. */
 export function passOver(path: WorkflowPath, flow: WorkflowFlow, card: string): string[];
 export function leadingWait(path: WorkflowPath, flow: WorkflowFlow): WorkflowWait | null;

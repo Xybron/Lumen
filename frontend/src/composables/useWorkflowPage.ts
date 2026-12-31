@@ -1,6 +1,7 @@
 import { computed, inject, nextTick, provide, ref, shallowRef, watch, type InjectionKey } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { toast } from 'vue-sonner';
+import { timesFromEnd } from '../../../shared/workflow-run.js';
 import { canStart, cardOf, clashes, looseCards } from '../../../shared/workflows.js';
 import type { WorkflowCard, WorkflowFlow, WorkflowShows } from '../../../shared/workflows';
 import { useWorkflows } from '@/lib/workflow-client';
@@ -19,7 +20,7 @@ export interface Choice { description: string; value?: WorkflowShows; follow: bo
 function createWorkflowPage() {
   const route = useRoute(), router = useRouter();
   const client = useWorkflows(), shows = useWorkflowShows(), starters = useWorkflowStarters();
-  const editor = useWorkflowEditor(client), rehearsal = useWorkflowRehearsal(shows.videoMs), { draft } = editor;
+  const editor = useWorkflowEditor(client), rehearsal = useWorkflowRehearsal(shows), { draft } = editor;
 
   /** The open workflow as it runs, for real or in a rehearsal. A run goes on with the cards it began with, so nothing can be changed then. */
   const live = computed(() => { const run = client.run.value; return run && run.workflowId === draft.value?.id ? run : null; });
@@ -33,6 +34,9 @@ function createWorkflowPage() {
   function pick(id: string) { picked.value = id; }
   /** Nothing is asked about a workflow that is running. */
   function ask(about: Question['about'], id: string, anchor: HTMLElement) { if (!locked.value) question.value = { about, id, anchor }; }
+
+  /** The cards with a video that ends. The times on their lines begin there. */
+  const ending = computed(() => new Set(flow.value?.cards.filter(card => card.kind === 'show' && timesFromEnd(flow.value!, card.id, shows.ends(card.shows))).map(({ id }) => id)));
 
   const nameOf = (card: WorkflowCard) => card.kind === 'start' ? 'Start' : card.kind === 'music' ? 'Music fades out' : shows.shown(card.shows).name;
   const names = () => Object.fromEntries(draft.value!.cards.map(card => [card.id, nameOf(card)]));
@@ -89,7 +93,7 @@ function createWorkflowPage() {
   }, { immediate: true });
 
   return { client, shows, starters, editor, rehearsal, draft, live, run, now, locked, flow, view, picked, chosen, pick, question, ask, choice, spoken,
-    nameOf, remarks, starting, startable, start, rehearse };
+    ending, nameOf, remarks, starting, startable, start, rehearse };
 }
 export type WorkflowPage = ReturnType<typeof createWorkflowPage>;
 const key: InjectionKey<WorkflowPage> = Symbol('workflow page');

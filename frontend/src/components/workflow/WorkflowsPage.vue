@@ -6,6 +6,7 @@ import ScenePickerDialog from '@/components/studio/ScenePickerDialog.vue';
 import { useWorkflowActions } from '@/composables/useWorkflowActions';
 import { provideWorkflowPage, type Choice } from '@/composables/useWorkflowPage';
 import type { WorkflowInput, WorkflowShows } from '../../../../shared/workflows';
+import WorkflowBar from './WorkflowBar.vue';
 import WorkflowCanvas from './WorkflowCanvas.vue';
 import WorkflowCardBar from './WorkflowCardBar.vue';
 import WorkflowMenus from './WorkflowMenus.vue';
@@ -51,6 +52,7 @@ const slideId = computed(() => { const value = last.value?.value; return value?.
     <WorkflowMenus :actions="actions" />
     <ScenePickerDialog :open="!!choice" :value="slideId" :description="last?.description ?? ''" :follow="last?.follow" slides @update:open="is => { if (!is) choice = null; }"
       @choose="sceneId => act({ type: 'scene', sceneId })" @slide="(channelId, itemId) => act({ type: 'slide', channelId, itemId })" @closed="closed" />
+    <WorkflowBar />
     <WorkflowStrip v-if="rehearsal.run.value" :run="rehearsal.run.value" :now="rehearsal.now.value" rehearsal @command="rehearsal.command" />
     <p class="sr-only" aria-live="polite">{{ spoken }}</p>
   </section>

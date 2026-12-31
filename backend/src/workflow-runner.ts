@@ -4,8 +4,9 @@ import { atomicWriteJson } from './atomic.js';
 import { ProductionError } from './production-store.js';
 import { WorkflowFlowSchema } from './workflow-schema.js';
 import { cardOf, placeOf, startOf } from '../../shared/workflows.js';
-import { beginPath, holdPath, nextLines, passOver, pathNow, placesAhead, releasePath, takeLines } from '../../shared/workflow-run.js';
+import { beginPath, beginTimes, holdPath, nextLines, passOver, pathNow, placesAhead, releasePath, takeLines, timesFromEnd, waitForEnd } from '../../shared/workflow-run.js';
 import type { WorkflowStep } from '../../shared/workflow-run.js';
+import type { CardVideo } from '../../shared/workflow-videos.js';
 import type { ShowCard, VideoShowings, Workflow, WorkflowCommand, WorkflowPause, WorkflowRun } from '../../shared/workflows.js';
 
 /** An automatic change that is later than this, because the computer slept, would only take people by surprise. */
@@ -24,6 +25,8 @@ export interface RunnerDependencies {
   place(place: string): { token: string; run: string | null };
   /** Shows a card, if its screen still has this token, and gives the new one. With `fromMs` its video plays once, from there. */
   show(card: ShowCard, expected: string, fromMs: number | null): Promise<string>;
+  /** Whether what it shows has a video that ends by itself, and one of its own or only one behind words. */
+  ending(card: ShowCard): Promise<CardVideo>;
   fadeMusic(): void;
   /** What the engine last said, and when. Null while there is no engine to ask. */
   videos(): { at: number; showings: VideoShowings } | null;
@@ -38,10 +41,12 @@ interface Held {
   todo: string[];
   /** How far the video on each screen is, and since when it is loading. */
   reached: Record<string, number>; loading: Record<string, number>;
+  /** Cards with words in front of their video. Those stay when it can't be played. */
+  words: string[];
   /** Cards that were passed over since something could be shown. */
   failed: string[];
 }
-const nothing = (): Held => ({ tokens: {}, todo: [], reached: {}, loading: {}, failed: [] });
+const nothing = (): Held => ({ tokens: {}, todo: [], reached: {}, loading: {}, words: [], failed: [] });
 
 /** Runs one workflow at a time. The rules for moving on are in shared/workflow-run.js; here they meet the clock, the
  * screens and the people. Whoever changes a screen that the run still needs has the word: it waits for them then.
@@ -128,33 +133,43 @@ export class WorkflowRunner {
     this.forgive(run);
     return waits.filter(wait => wait.kind === 'after' && wait.card === first.card && wait.at === first.at).map(wait => wait.line);
   }
-  /** Follows the videos that are waited for. Gives the lines that one of them brings now: it ended, or it can't be played. */
+  /** Follows the videos that are waited for. Gives the lines that one of them brings now: it ended, or it can't be played.
+   * A line with a time waits on from there, by the clock. */
   private listen(run: WorkflowRun): string[] {
     const { held } = this, now = this.now(), news = this.deps.videos(), lines: string[] = [];
     run.still = {};
     for (const id of new Set(run.path.waits.filter(wait => wait.kind === 'end').map(wait => wait.card))) {
       const card = cardOf(run.flow, id) as ShowCard, place = placeOf(card)!, waits = run.path.waits.filter(wait => wait.card === id && wait.kind === 'end');
       const said = news?.showings[place], video = said && said.run === this.deps.place(place).run ? said : null, state = video?.state ?? (news ? 'loading' : 'engine');
-      const left = video?.leftMs ?? null, at = state === 'playing' && left !== null ? news!.at + left : null;
       for (const wait of waits) {
+        const left = video && video.leftMs !== null ? video.leftMs + (wait.then ?? 0) : null, at = state === 'playing' && left !== null ? news!.at + left : null;
         if (left !== null) wait.total = video!.atMs + left;
         if (run.state !== 'running') { if (left !== null) wait.left = left; }
-        // Reports come a little early or late. A countdown that jumps with each of them would only look broken.
-        else if (at === null || wait.at === null || Math.abs(at - wait.at) > 250) wait.at = at;
+        // Reports come a little early or late. A countdown that jumps with each of them, or with the end itself, would only look broken.
+        else if (state !== 'ended' && (at === null || wait.at === null || Math.abs(at - wait.at) > 250)) wait.at = at;
       }
       if (video) held.reached[place] = video.atMs;
       if (!video || state !== 'loading') delete held.loading[place];
       // While it stands still, the video goes on. What it brings waits until someone continues.
       if (run.state !== 'running') continue;
       if (state === 'loading' || state === 'paused' || state === 'engine') run.still[place] = state;
-      if (state === 'ended') { this.forgive(run); lines.push(...waits.map(wait => wait.line)); }
-      else if (state === 'error') lines.push(...this.fail(run, card, 'Its video could not be played.'));
+      if (state === 'ended') { this.forgive(run); beginTimes(run.path, id, now); lines.push(...waits.filter(wait => wait.kind === 'end').map(wait => wait.line)); }
+      else if (state === 'error') lines.push(...this.broken(run, card, 'Its video could not be played.'));
       else if (state === 'none') {
-        for (const wait of waits) Object.assign(wait, { kind: 'after', at: now + NO_VIDEO_MS, total: NO_VIDEO_MS });
-        run.passed = { card: id, message: 'It has no video, so it moves on after 10 seconds.' };
-      } else if (video && state === 'loading' && now - (held.loading[place] ??= now) > BEGIN_MS) lines.push(...this.fail(run, card, 'Its video did not start.'));
+        beginTimes(run.path, id, now);
+        for (const wait of waits) if (wait.kind === 'end') {
+          Object.assign(wait, { kind: 'after', at: now + NO_VIDEO_MS, total: NO_VIDEO_MS });
+          run.passed = { card: id, message: 'It has no video, so it moves on after 10 seconds.' };
+        }
+      } else if (video && state === 'loading' && now - (held.loading[place] ??= now) > BEGIN_MS) lines.push(...this.broken(run, card, 'Its video did not start.'));
     }
     return lines;
+  }
+  /** Its video can't be played. Words stay as long as they were to, and without any the card is passed over. */
+  private broken(run: WorkflowRun, card: ShowCard, message: string): string[] {
+    if (!this.held.words.includes(card.id) || run.path.waits.some(wait => wait.card === card.id && wait.kind === 'end' && wait.then === undefined)) return this.fail(run, card, message);
+    beginTimes(run.path, card.id, this.now()); run.passed = { card: card.id, message };
+    return [];
   }
   /** Screens that someone else changed, and that this run still changes or waits for. */
   private others(run: WorkflowRun) {
@@ -185,7 +200,10 @@ export class WorkflowRunner {
   /** Shows the cards that a line led to, and what follows those that can't be shown. `again`: they go on where they were. */
   private async show(run: WorkflowRun, cards: WorkflowStep[], again: WorkflowStep[] = []): Promise<void> {
     const { held } = this, passed: string[] = [];
-    for (const card of cards) { const place = placeOf(card); if (place) { delete held.reached[place]; delete held.loading[place]; } }
+    for (const card of cards) if (card.kind === 'show') {
+      const place = placeOf(card)!; delete held.reached[place]; delete held.loading[place];
+      await this.awaitEnd(run, card);
+    }
     run.step++; held.todo = [...again, ...cards].map(card => card.id);
     // Written down before anything changes: after a crash nobody has to guess what was meant to be there.
     await this.keep();
@@ -198,9 +216,20 @@ export class WorkflowRunner {
     if (passed.length) await this.show(run, takeLines(run.path, run.flow, passed, this.now()));
     else if (!run.path.waits.length) Object.assign(run, { state: 'done', endedAt: this.now(), step: run.step + 1, still: {} });
   }
+  /** The times on this card's lines begin when its video has ended, if it has one that ends. What is saved by now says that. */
+  private async awaitEnd({ path, flow }: WorkflowRun, card: ShowCard) {
+    const { held } = this, { id } = card;
+    held.words = held.words.filter(other => other !== id);
+    if (!path.waits.some(wait => wait.card === id && wait.kind === 'after')) return;
+    const video = await this.deps.ending(card).catch(error => { console.error('[workflows] Nobody can say whether a video ends:', (error as Error).message); return null; });
+    if (!timesFromEnd(flow, id, !!video)) return;
+    waitForEnd(path, id);
+    if (video === 'behind') held.words.push(id);
+  }
   private async carryOut(run: WorkflowRun, card: ShowCard): Promise<string[]> {
     const { held } = this, place = placeOf(card)!, expected = held.tokens[place] ??= this.deps.place(place).token;
-    const once = run.path.waits.some(wait => wait.card === card.id && wait.kind === 'end');
+    // Shown again after its video has ended, it is its last picture, not the video from the beginning.
+    const once = held.reached[place] !== undefined || run.path.waits.some(wait => wait.card === card.id && wait.kind === 'end');
     try { held.tokens[place] = await this.deps.show(card, expected, once ? held.reached[place] ?? 0 : null); return []; }
     catch (error) {
       if (this.deps.place(place).token === expected) return this.fail(run, card, this.reason(error));

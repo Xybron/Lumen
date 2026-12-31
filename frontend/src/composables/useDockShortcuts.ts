@@ -9,6 +9,7 @@ import { hasOpenMenu } from '@/lib/keyboard-scope';
 import { ariaKeys, keys } from '@/lib/platform-keys';
 import { useChannelOperations } from './useChannelOperations';
 import { useMultiview } from './useMultiview';
+import { useOpenWorkflow } from './useOpenWorkflow';
 import { navigateWorkspace, workspaceDockElement } from './useWorkspaceDock';
 
 /** True while ⌥ (Alt) is held: the dock shows each item's number. */
@@ -34,7 +35,7 @@ export const dockShortcutAria = (number?: number) => number === undefined ? unde
 /** Mounted with the dock: ⌥1–⌥9 and ⌥0 work wherever the dock is showing and usable. */
 export function useDockShortcuts(collapsed: Ref<boolean>) {
   const items = useDockItems(), router = useRouter(), route = useRoute();
-  const content = useContentStore(), engines = useEnginesStore(), identity = useIdentityStore(), ops = useChannelOperations(), multiview = useMultiview();
+  const content = useContentStore(), engines = useEnginesStore(), identity = useIdentityStore(), ops = useChannelOperations(), multiview = useMultiview(), openWorkflow = useOpenWorkflow();
   const number = (id: DockItemId) => items.value.find(item => item.id === id)?.number;
   let hold: ReturnType<typeof setTimeout> | undefined, pointerDown = false;
 
@@ -57,7 +58,8 @@ export function useDockShortcuts(collapsed: Ref<boolean>) {
     if (next) void ops.focus(next);
   }
   function open(item: DockItem) {
-    if (item.id === 'studio' || item.id === 'workflows' || item.id === 'media') void navigateWorkspace(() => router.push(`/${item.id}`));
+    if (item.id === 'studio' || item.id === 'media') void navigateWorkspace(() => router.push(`/${item.id}`));
+    else if (item.id === 'workflows') void openWorkflow();
     else if (item.id === 'multiview') multiview.toggle();
     else if (item.id === 'recordings') window.open('/recordings', '_blank', 'noopener');
     else openGroup(item.id);

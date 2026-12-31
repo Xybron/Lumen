@@ -859,8 +859,9 @@ video connections or changing Program, recording or audio routing.
 **Workflows** in the dock lets the service move on by itself: the countdown ends,
 the church video plays, and then the Welcome scene stays. Cards on a canvas are what
 people see, and the lines between them say when it moves on. A timer can start a
-workflow, and **Next**, **Pause** and **Stop** are above the dock while it runs. See
-[Workflows](docs/WORKFLOWS.md) and [Timer channels](docs/TIMERS.md).
+workflow. While it runs, its tab on the dock shows the time until the next change, and
+leads to **Next**, **Pause** and **Stop**. See [Workflows](docs/WORKFLOWS.md) and
+[Timer channels](docs/TIMERS.md).
 
 ### Layers and canvas
 

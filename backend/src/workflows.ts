@@ -12,6 +12,7 @@ import { WorkflowRunner, type RunnerDependencies } from './workflow-runner.js';
 import { WorkflowCommandSchema, WorkflowInputSchema } from './workflow-schema.js';
 import type { RelayHandle } from './ws.js';
 import { FOLLOW_PROGRAM, timerRunId } from '../../shared/timers.js';
+import { endingVideo, sceneVideos, slideVideos } from '../../shared/workflow-videos.js';
 import { canStart, onceRunId, PROGRAM } from '../../shared/workflows.js';
 import type { ShowCard, WorkflowCard, WorkflowCommand, WorkflowFlow, WorkflowNews } from '../../shared/workflows.js';
 
@@ -30,6 +31,18 @@ export async function createWorkflows(options: WorkflowOptions) {
     const { channels, playlists } = await options.content(), channel = channels.find(channel => channel.id === channelId);
     const items = playlists.find(playlist => playlist.id === channel?.playlistId)?.items ?? [];
     return { channel, items, index: items.findIndex(item => item.id === itemId && item.type !== 'section') };
+  }
+  /** A presentation in a scene counts with the slide it is on, as long as it stays there until someone moves it. */
+  async function ending({ shows }: ShowCard) {
+    if (shows.type === 'slide') { const { items, index } = await slideOf(shows); return endingVideo(slideVideos(items[index])); }
+    const { channels, playlists } = await options.content();
+    const slideOn = (channelId: string | undefined) => {
+      const channel = channels.find(({ id }) => id === channelId), now = channel && relay.getChannelSnapshot?.(channel.id);
+      if (!hasSlides(channel) || now && (now.blanked || 'cue' in now || now.mode === 'auto' && now.playing)) return undefined;
+      const items = playlists.find(({ id }) => id === channel.playlistId)?.items ?? [];
+      return now?.itemId ? items.find(({ id }) => id === now.itemId) : items[Number(now?.index ?? 0)];
+    };
+    return endingVideo(sceneVideos(state.scenes.find(({ id }) => id === shows.sceneId)?.layers ?? [], id => state.sources.find(source => source.id === id), slideOn));
   }
   async function show({ outputId, shows }: ShowCard, expected: string, fromMs: number | null) {
     const allow = () => { if (at(outputId ?? PROGRAM).token !== expected) throw new ProductionError(409, 'Someone else changed this screen.'); };
@@ -67,7 +80,7 @@ export async function createWorkflows(options: WorkflowOptions) {
   const changed = () => { revision++; relay.injectRemote({ t: 'workflow-state', payload: news() }); for (const tell of listeners) tell(); };
   const library = new WorkflowLibrary(path.join(options.directory, 'workflows.json'), changed);
   const runner = new WorkflowRunner(path.join(options.directory, 'workflow-run.json'), {
-    place: at, show, videos: options.videos, changed, fadeMusic: () => { music = Date.now(); },
+    place: at, show, ending, videos: options.videos, changed, fadeMusic: () => { music = Date.now(); },
   });
   await library.init(); await runner.init();
 

@@ -119,7 +119,7 @@ function duration(ms: number) { return fmt(ms).replace(/^in /, ''); }
 .cue-next-heading { display: flex; align-items: center; gap: 6px; color: var(--text-muted); padding: 13px 13px 8px; border-top: 1px solid var(--border-hair); flex-shrink: 0; }
 .cue-next-heading h3 { color: var(--text-primary); font-size: 11px; font-weight: 500; }
 .cue-next-heading>span { margin-left: auto; font-size: 9px; }
-.cue-queue { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px calc(100px + var(--strip-room, 0px)); }
+.cue-queue { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px 100px; }
 .cue-queue-item { border-bottom: 1px solid #ffffff05; }
 .cue-jump { display: flex; align-items: center; width: 100%; gap: 9px; text-align: left; padding: 8px 6px; border-radius: var(--radius-control, 7px); transition: background .12s; }
 .cue-jump:hover:not(:disabled) { background: #ffffff06; }

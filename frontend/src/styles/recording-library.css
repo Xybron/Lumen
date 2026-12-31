@@ -56,7 +56,7 @@
 .library-view-options { display: flex; align-items: center; padding: 2px; border: 1px solid #ffffff0d; border-radius: 5px; }
 .library-view-options > button { width: 28px; height: 26px; display: grid; place-items: center; background: none; border: 0; color: #69747e; border-radius: 3px; }
 .library-view-options > button.active { background: #ffffff0c; color: #c2ccd5; }
-.library-scroll-area { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; padding: 24px clamp(20px, 3vw, 48px) calc(24px + var(--strip-room, 0px)); }
+.library-scroll-area { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; padding: 24px clamp(20px, 3vw, 48px); }
 .library-error { margin-bottom: 18px; }
 .library-empty { height: 100%; min-height: 280px; padding-bottom: 90px; }
 .library-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 255px), 1fr)); gap: 27px 22px; align-items: start; }

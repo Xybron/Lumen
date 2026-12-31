@@ -1,7 +1,9 @@
 import { computed, reactive } from 'vue';
 import { fullScreenChannelScene } from '../../../shared/channel-scenes.js';
 import { FOLLOW_PROGRAM } from '../../../shared/timers.js';
+import { endingVideo, leadingVideos, sceneVideos, slideVideos } from '../../../shared/workflow-videos.js';
 import type { StudioScene, StudioSource } from '../../../shared/production';
+import type { CardVideo } from '../../../shared/workflow-videos';
 import type { WorkflowCard, WorkflowShows } from '../../../shared/workflows';
 import type { Channel, Item } from '@/types';
 import { mediaUrl } from '@/lib/api';
@@ -66,25 +68,18 @@ export function useWorkflowShows() {
     return item ? { name: slideName(items, item.id)!, ...slidePicture(channel, item), missing: '' } : { name: 'Deleted slide', scene: null, sources: all, missing: 'Its slide was deleted.' };
   }
 
-  /** The videos in it, as the engine counts them (lib/studio/video-showings.ts). A scene that shows a presentation may come to one. */
-  function videosOf(shows: WorkflowShows) {
-    const found: { url: string; own: boolean; loop: boolean }[] = [];
-    const slide = (item?: Item) => { const { kind, src, loop } = item?.background ?? {}; if (kind === 'video' && src) found.push({ url: src, own: item!.type === 'video', loop: loop ?? true }); };
-    if (shows.type === 'slide') { slide(slideOf(shows).item); return { found, may: false }; }
-    let may = false;
-    for (const layer of scenes.value.get(shows.sceneId)?.layers ?? []) {
-      if (!layer.visible) continue;
-      const source = layer.sourceId ? sources.value.get(layer.sourceId) : undefined;
-      if (source?.kind === 'video' && source.url) found.push({ url: source.url, own: true, loop: source.loop });
-      if (source?.kind === 'channel') may ||= !!content.playlistForChannel(source.channelId ?? '')?.items.some(item => item.background?.kind === 'video');
-      if (layer.mediaBackground?.kind === 'video') found.push({ url: layer.mediaBackground.url, own: false, loop: true });
-    }
-    return { found, may };
-  }
-  const video = (shows: WorkflowShows) => { const { found, may } = videosOf(shows); return found.some(({ own }) => own) ? 'own' : found.length || may ? 'behind' : null; };
+  const videosOf = (shows: WorkflowShows) => shows.type === 'slide' ? slideVideos(slideOf(shows).item) : sceneVideos(scenes.value.get(shows.sceneId)?.layers ?? [], id => sources.value.get(id));
+  /** A scene that shows a presentation may come to a video. Which slide it is on then, nobody knows yet. */
+  const may = (shows: WorkflowShows) => shows.type === 'scene' && !!scenes.value.get(shows.sceneId)?.layers.some(({ visible, sourceId }) => {
+    const source = visible && sourceId ? sources.value.get(sourceId) : undefined;
+    return source?.kind === 'channel' && !!content.playlistForChannel(source.channelId ?? '')?.items.some(item => item.background?.kind === 'video');
+  });
+  const video = (shows: WorkflowShows): CardVideo => { const found = videosOf(shows); return found.some(({ own }) => own) ? 'own' : found.length || may(shows) ? 'behind' : null; };
+  /** Whether it has a video that ends by itself. */
+  const ends = (shows: WorkflowShows) => !!endingVideo(videosOf(shows));
   /** How long it is until the last of its videos has ended. Undefined while that isn't known, null when one can't be opened. */
   function videoMs(shows: WorkflowShows): number | null | undefined {
-    const { found } = videosOf(shows), own = found.filter(({ own }) => own), once = own.filter(({ loop }) => !loop), times = (once.length ? once : own).map(({ url }) => lengthOf(url));
+    const times = leadingVideos(videosOf(shows)).filter(({ own, loop }) => own || !loop).map(({ url }) => lengthOf(url));
     return !times.length || times.includes(undefined) ? undefined : times.includes(null) ? null : Math.max(...times as number[]);
   }
 
@@ -100,6 +95,6 @@ export function useWorkflowShows() {
     return scenes.value.get(sceneId)?.layers.filter(({ visible }) => visible).map(({ sourceId }) => sourceId ? errors[sourceId] : undefined).find(Boolean) ?? '';
   }
   const screenName = (id: string | null) => !id ? 'Program' : screens.value.find(screen => screen.id === id)?.name ?? (studio.state ? 'Removed screen' : 'Another screen');
-  return { ready, scenes, screens, decks, shown, video, videoMs, problem, screenName, slidePicture };
+  return { ready, scenes, screens, decks, shown, video, ends, videoMs, problem, screenName, slidePicture };
 }
 export type WorkflowShown = ReturnType<typeof useWorkflowShows>;

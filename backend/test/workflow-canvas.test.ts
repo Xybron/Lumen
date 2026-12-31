@@ -4,6 +4,7 @@ import { defaultTimerConfig, FOLLOW_PROGRAM, withTimerAfter } from '../../shared
 import { cardOf, hasInstantLoop } from '../../shared/workflows.js';
 import { beginPath, cardWords, holdPath, takeLines } from '../../shared/workflow-run.js';
 import type { ShowCard, WorkflowCard, WorkflowFlow, WorkflowInput, WorkflowRun, WorkflowShows, WorkflowWhen } from '../../shared/workflows.js';
+import { dockRun } from '../../frontend/src/lib/dock-workflow.js';
 import { addAfter, canJoin, freeName, join, newWorkflow, removeCards, sharedSlides, showInstead, showOn, usualScreen, usualWhen, whensOf } from '../../frontend/src/lib/workflow-edit.js';
 import { besideOthers, boundsOf, CARD_WIDTH, fitView, freeSpot, heightOf, intoView, route, tidy, zoomAt } from '../../frontend/src/lib/workflow-geometry.js';
 import { cardMark, takenLines } from '../../frontend/src/lib/workflow-marks.js';
@@ -117,7 +118,10 @@ test('names, times and conditions in words', () => {
   assert.equal(freeName([], 'New workflow'), 'New workflow'); assert.equal(freeName(['new workflow', 'New workflow 2'], 'New workflow'), 'New workflow 3');
   assert.deepEqual([5000, 60_000, 90_000, 3_600_000, 0].map(timeWords), ['5 s', '1 min', '1 min 30 s', '1 h', '0 s']);
   assert.deepEqual([0, 9_100, 151_000, 3_661_000, -5].map(clockWords), ['0:00', '0:10', '2:31', '1:01:01', '0:00']);
-  assert.deepEqual((['now', 'end', 'next', 30_000] as const).map(whenWords), ['At once', 'When it ends', 'When I press Next', 'After 30 s']);
+  assert.deepEqual((['now', 'end', 'next', 30_000] as const).map(when => whenWords(when)), ['At once', 'When it ends', 'When I press Next', 'After 30 s']);
+  // A time begins where the video of its card ends. Minutes with seconds are too long between two cards then.
+  assert.deepEqual((['now', 'end', 'next', 30_000, 60_000, 90_000, 5_400_000] as const).map(when => whenWords(when, true)),
+    ['At once', 'When it ends', 'When I press Next', '30 s after it ends', '1 min after it ends', '1:30 after it ends', '1:30:00 after it ends']);
   const items = [{ id: 'h', title: 'News', type: 'section' }, { id: 'a', title: '', type: 'announcement' }, { id: 'b', title: 'Youth', type: 'announcement' }] as const;
   assert.deepEqual(['a', 'b', 'h', 'x'].map(id => slideName(items, id)), ['Slide 1', 'Youth', null, null]);
 });
@@ -160,6 +164,21 @@ test('it says why it waits', () => {
   run.why = { kind: 'late' }; assert.equal(say(run)[2], 'This computer was asleep');
   run.why = { kind: 'stuck' }; run.passed = { card: 'c', message: 'Its scene was deleted.' };
   assert.deepEqual(say(run).slice(2), ['What comes next can’t be shown', 'Welcome: Its scene was deleted.']);
+});
+
+test('its tab on the dock says when the next change comes, or that it waits for someone', () => {
+  const run = running(), film = run.path.waits.find(({ kind }) => kind === 'end')!, tab = (now = 0) => { const says = dockRun(run, now, screen); return says && [says.sign, says.text, says.warning]; };
+  assert.equal(dockRun(null, 0, screen), null);
+  run.still = { program: 'loading' }; assert.deepEqual(tab(), ['dot', '…', false]);
+  run.still = { program: 'engine' }; assert.deepEqual(tab(), ['dot', 'Engine off', true]);
+  run.still = {}; Object.assign(film, { at: 151_000, total: 151_000 }); assert.deepEqual(tab(1000), ['dot', '2:30', false]);
+  assert.equal(dockRun(run, 1000, screen)!.title, 'Sunday opening: Church video. Next: Welcome');
+  run.passed = { card: 'c', message: 'Its scene was deleted.' }; assert.deepEqual(tab(1000), ['dot', '2:30', true], 'something was skipped'); run.passed = null;
+  run.still = { program: 'paused' }; film.at = null; assert.deepEqual(tab(), ['pause', 'Paused', true], 'someone paused its video');
+  run.still = {}; film.at = 151_000; holdPath(run.path, 5000); run.state = 'paused'; assert.deepEqual(tab(), ['pause', 'Paused', true]);
+  run.why = { kind: 'changed', places: ['program'] }; assert.deepEqual(tab(), ['pause', 'Paused', true]); assert.equal(dockRun(run, 0, screen)!.title, 'Program was changed. Sunday opening waits for you.');
+  run.state = 'done'; assert.equal(tab(), null, 'only a tab again');
+  const by = running(round()); by.flow.lines[1]!.when = 'next'; by.path = beginPath(by.flow, 'start', 0).path; assert.equal(dockRun(by, 0, screen)!.text, 'Your turn');
 });
 
 test('what is on another screen says where', () => {

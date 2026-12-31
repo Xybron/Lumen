@@ -5,6 +5,8 @@ import { atOnce, cardOf, linesFrom, placeOf, PROGRAM } from './workflows.js';
 
 const lineOf = (flow, id) => flow.lines.find(line => line.id === id);
 const add = (list, id) => { if (!list.includes(id)) list.push(id); };
+/** A time, whether it has begun or still waits for the end of a video. */
+const timed = wait => wait.kind === 'after' || wait.then !== undefined;
 
 /** Begins at one card. `cards` are the ones to carry out now, in order. */
 export function beginPath(flow, card, now) {
@@ -34,8 +36,11 @@ function arrive(path, flow, steps, now, byHand) {
     // What was there is gone, and with it the end of its video and its Next. Its times go on only if this is what
     // it led to: "after 10 s the next slide, after a minute the stage message" are both meant, but slides that
     // go round end when something else takes their screen. Someone who pressed Next skipped the time to it as well.
-    if (before && before !== id) path.waits = path.waits.filter(wait => wait.card !== before || wait.kind === 'after' && reached.get(id) === before
-      && !(byHand && placeOf(cardOf(flow, lineOf(flow, wait.line).to)) === place));
+    if (before && before !== id) {
+      path.waits = path.waits.filter(wait => wait.card !== before || timed(wait) && reached.get(id) === before
+        && !(byHand && placeOf(cardOf(flow, lineOf(flow, wait.line).to)) === place));
+      beginTimes(path, before, now);
+    }
     path.on[place] = id;
   }
   const come = [...reached.keys()].filter(id => { const place = placeOf(cardOf(flow, id)); return !place || winner.get(place) === id; });
@@ -44,11 +49,27 @@ function arrive(path, flow, steps, now, byHand) {
     path.waits = path.waits.filter(wait => wait.card !== id);
     for (const { id: line, when } of linesFrom(flow, id)) {
       if (when === 'now') continue;
-      const timed = typeof when === 'number';
-      path.waits.push({ card: id, line, kind: timed ? 'after' : when, at: timed ? now + when : null, total: timed ? when : null });
+      const ms = typeof when === 'number' ? when : null;
+      path.waits.push({ card: id, line, kind: ms === null ? when : 'after', at: ms === null ? null : now + ms, total: ms });
     }
   }
   return come.map(id => cardOf(flow, id)).filter(card => card.kind !== 'start');
+}
+
+/** The times on a card's lines begin when its video has ended, if it ends: by itself, which only its picture says, or
+ * because something waits for that. Of any other card they begin with the card. */
+export const timesFromEnd = (flow, id, ends) => ends || linesFrom(flow, id).some(({ when }) => when === 'end');
+/** So until then they wait for the video. */
+export function waitForEnd(path, id) {
+  for (const wait of path.waits) if (wait.card === id && wait.kind === 'after') Object.assign(wait, { kind: 'end', at: null, total: null, then: wait.total });
+}
+/** The video is over, or nobody sees it any more. If it was known when that would be, the countdown doesn't jump. */
+export function beginTimes(path, id, now) {
+  for (const wait of path.waits) if (wait.card === id && wait.then !== undefined) {
+    const { then } = wait;
+    delete wait.then; delete wait.left;
+    Object.assign(wait, { kind: 'after', at: Math.min(wait.at ?? Infinity, now + then), total: then });
+  }
 }
 
 /** A card that can't be shown is passed over: what was to follow it by itself comes now. */

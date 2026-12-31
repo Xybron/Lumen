@@ -44,7 +44,8 @@ function keep(saved: number, change: (list: Workflow[]) => Workflow[]) {
 function start() {
   if (started) return; started = true; startWs();
   subscribeWs(message => {
-    if (message.t !== 'workflow-state') return;
+    // Everyone who is signed in is told. For people without Studio access nothing of it is on any page.
+    if (message.t !== 'workflow-state' || !useIdentityStore().can('*', 'author')) return;
     accept(message.payload);
     // The answer to this window's own save is on its way too, and has all that is new.
     if (outdated()) setTimeout(() => { if (outdated()) void refreshWorkflows(); }, 150);

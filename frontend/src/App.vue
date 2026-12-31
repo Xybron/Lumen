@@ -11,7 +11,7 @@ import TimerStartNotifications from '@/components/timer/TimerStartNotifications.
 import TimerEndNotifications from '@/components/timer/TimerEndNotifications.vue';
 import TimerWarnings from '@/components/timer/TimerWarnings.vue';
 import RemoteShare from '@/components/remote/RemoteShare.vue';
-import WorkflowBar from '@/components/workflow/WorkflowBar.vue';
+import WorkflowBackstage from '@/components/workflow/WorkflowBackstage.vue';
 import StudioMultiviewOverlay from '@/components/studio/StudioMultiviewOverlay.vue';
 import ConfirmationDialog from '@/components/shell/ConfirmationDialog.vue';
 import NewChannelDialog from '@/components/channel/NewChannelDialog.vue';
@@ -99,7 +99,7 @@ const broadcastSurface = computed(() => identity.ready && identity.isAuthenticat
   <ChannelNav v-if="dockVisible" :studio="route.name === 'studio'" :status-height="studioStatusHeight" />
   <SceneShortcutListener v-if="identity.ready && identity.isAuthenticated && operatorSurface" />
   <template v-if="identity.ready && identity.isAuthenticated && operatorSurface"><TimerStartNotifications /><TimerEndNotifications /><TimerWarnings /></template>
-  <template v-if="identity.ready && identity.isAuthenticated && identity.can('*', 'author') && operatorSurface"><RemoteShare /><WorkflowBar /></template>
+  <template v-if="identity.ready && identity.isAuthenticated && identity.can('*', 'author') && operatorSurface"><RemoteShare /><WorkflowBackstage /></template>
   <KeyboardShortcutsDialog v-if="identity.ready && identity.isAuthenticated && operatorSurface" />
   <StudioMultiviewOverlay v-if="identity.ready && identity.isAuthenticated && identity.can('*', 'author') && floatingMultiviewSurface" />
   <ConfirmationDialog />

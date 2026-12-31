@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canStart, clashes, closesInstantLoop, hasInstantLoop, looseCards, onceRun, onceRunId } from '../../shared/workflows.js';
-import { beginPath, holdPath, leadingWait, nextLines, passOver, pathNow, placesAhead, releasePath, takeLines } from '../../shared/workflow-run.js';
+import { beginPath, beginTimes, holdPath, leadingWait, nextLines, passOver, pathNow, placesAhead, releasePath, takeLines, timesFromEnd, waitForEnd } from '../../shared/workflow-run.js';
+import { endingVideo, sceneVideos, slideVideos } from '../../shared/workflow-videos.js';
+import type { SceneLayer, StudioSource } from '../../shared/production.js';
 import { isTimerRun, timerAfter, withTimerAfter } from '../../shared/timers.js';
 import type { TimerStep } from '../../shared/timers.js';
 import type { WorkflowCard, WorkflowFlow, WorkflowWhen } from '../../shared/workflows.js';
@@ -54,6 +56,32 @@ test('a card’s other times go on when it led to what replaced it, and end when
   // Whoever presses Next has also skipped the time to the same screen.
   const skip = flow([show('one'), show('two'), show('three'), show('stage', 'stage')], 'start > one @ now', 'one > two @ next', 'one > three @ 30', 'one > stage @ 40'), by = beginPath(skip, 'start', 0).path;
   takeLines(by, skip, nextLines(by, skip), 2000, true); assert.deepEqual(by.waits.map(wait => wait.line), ['one-stage']);
+});
+
+test('the times of a card begin when its video has ended', () => {
+  const service = flow([show('film'), show('welcome'), show('stage', 'stage')], 'start > film @ now', 'film > welcome @ 30', 'film > stage @ 5'), { path } = beginPath(service, 'start', 0);
+  assert.equal(timesFromEnd(service, 'film', true), true); assert.equal(timesFromEnd(service, 'film', false), false); assert.equal(timesFromEnd(flow([show('a'), show('b'), show('c')], 'a > b @ end', 'a > c @ 5'), 'a', false), true, 'something else waits for its end, so it ends');
+  waitForEnd(path, 'film'); assert.deepEqual(path.waits, [{ card: 'film', line: 'film-welcome', kind: 'end', at: null, total: null, then: 30000 }, { card: 'film', line: 'film-stage', kind: 'end', at: null, total: null, then: 5000 }]);
+  assert.deepEqual(nextLines(path, service), ['film-welcome'], 'Program leads'); assert.deepEqual(passOver(path, service, 'film'), ['film-welcome', 'film-stage']); path.on.program = 'film';
+  // Next to the welcome takes the video away. The stage gets its five seconds from there.
+  takeLines(path, service, ['film-welcome'], 8000, true); assert.deepEqual(path.waits, [{ card: 'film', line: 'film-stage', kind: 'after', at: 13000, total: 5000 }]);
+  // Known in advance, the end is where it was said to be, unless it comes sooner.
+  for (const [said, now, at] of [[48000, 18100, 48000], [48000, 9000, 39000], [null, 9000, 39000]] as const) {
+    const { path } = beginPath(flow([show('film'), show('welcome')], 'start > film @ now', 'film > welcome @ 30'), 'start', 0); waitForEnd(path, 'film'); path.waits[0].at = said; beginTimes(path, 'film', now); assert.equal(path.waits[0].at, at);
+  }
+});
+
+test('what a picture ends with, by what is saved', () => {
+  const slide = (type: string, background?: object) => endingVideo(slideVideos({ type, background })), video = (patch: object = {}) => ({ kind: 'video', src: 'media/a.mp4', ...patch });
+  assert.deepEqual([slide('video', video({ loop: false })), slide('text', video({ loop: false })), slide('video', video()), slide('video', video({ loop: true })), slide('image', { kind: 'image', src: 'a.png' }), slide('text')], ['own', 'behind', null, null, null, null]);
+  assert.equal(endingVideo(slideVideos(undefined)), null);
+  const sources: Record<string, unknown> = { film: { kind: 'video', url: 'a.mp4', loop: false }, clouds: { kind: 'video', url: 'b.mp4', loop: true }, stopped: { kind: 'video', url: 'a.mp4', loop: false, playback: { paused: true, restart: 0 } }, camera: { kind: 'camera', loop: false }, slides: { kind: 'channel', channelId: 'deck' } };
+  const layer = (sourceId?: string, patch: object = {}) => ({ sourceId, visible: true, ...patch }) as SceneLayer, moving = (loop: boolean) => layer(undefined, { mediaBackground: { kind: 'video', url: 'c.mp4', loop } });
+  const scene = (layers: SceneLayer[], item?: Parameters<typeof slideVideos>[0]) => endingVideo(sceneVideos(layers, id => sources[id] as StudioSource | undefined, () => item));
+  assert.equal(scene([layer('camera'), layer('film')]), 'own'); assert.equal(scene([layer('film', { visible: false })]), null); assert.equal(scene([layer('gone')]), null);
+  assert.equal(scene([layer('clouds'), layer('film')]), 'own', 'over moving clouds the film counts'); assert.equal(scene([layer('clouds'), moving(false)]), null, 'and a film on Loop is still the film');
+  assert.equal(scene([moving(false)]), 'behind'); assert.equal(scene([moving(true)]), null); assert.equal(scene([layer('stopped')]), null, 'nobody knows when someone lets it go on');
+  assert.equal(scene([layer('slides')], { type: 'video', background: video({ loop: false }) }), 'own'); assert.equal(scene([layer('slides')]), null);
 });
 
 test('Next takes what waits for it, or else what would come first on Program', () => {

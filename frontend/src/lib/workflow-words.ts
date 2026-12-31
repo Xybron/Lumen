@@ -17,7 +17,12 @@ export function clockWords(ms: number) {
   const seconds = Math.max(0, Math.ceil(ms / 1000)), hours = Math.floor(seconds / 3600), two = (value: number) => String(value).padStart(2, '0');
   return hours ? `${hours}:${two(Math.floor(seconds % 3600 / 60))}:${two(seconds % 60)}` : `${Math.floor(seconds / 60)}:${two(seconds % 60)}`;
 }
-export const whenWords = (when: WorkflowWhen) => when === 'now' ? 'At once' : when === 'end' ? 'When it ends' : when === 'next' ? 'When I press Next' : `After ${timeWords(when)}`;
+/** `ends`: its card has a video that ends, so a time begins there. The words have to fit between two cards. */
+export function whenWords(when: WorkflowWhen, ends = false) {
+  if (typeof when !== 'number') return when === 'now' ? 'At once' : when === 'end' ? 'When it ends' : 'When I press Next';
+  const time = timeWords(when);
+  return ends ? `${time.split(' ').length > 2 ? clockWords(when) : time} after it ends` : `After ${time}`;
+}
 
 /** A slide by the name the station uses as well (backend/src/remote/decks.ts). Headings between slides don't count. */
 export function slideName(items: readonly Pick<Item, 'id' | 'title' | 'type'>[], id: string): string | null {

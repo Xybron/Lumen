@@ -19,6 +19,10 @@ click it, or drag from it to an empty spot or to another card.
   again. **Music** fades the background music out.
 - Click the words on a line to choose **when** it moves on: **When the video ends**,
   **After a time**, **When I press Next**, or **At once**.
+- **A time begins when the card's video has ended**, and the line says so: “30 s after it
+  ends”. The video plays through, its last picture stays for 30 seconds, and then the next
+  card comes. For a card without a video, or with one on **Loop**, the time begins when the
+  card appears: “After 30 s”.
 - Several lines from one card go side by side. At the same moment Program can show the
   film, the stage screen “Time is up”, and the music can fade.
 - A line back to an earlier card repeats that part until you stop it. It needs a time or a
@@ -58,27 +62,32 @@ keep what they show.
 
 ## While it runs
 
-A strip says what is on, how long that takes and what comes next, with **Next**, **Pause**
-and **Stop**. It is right above the dock on every page, and in the top bar of a page
-without the dock or of a Multiview that fills the screen. It never lies over a button that
-changes a screen; open windows and long lists leave it room. **Next** does now what would
-come next, and a double click counts once. On a phone, **Scenes** shows the same with
-**Next**, but nothing can be edited there ([Remote links](REMOTE-LINKS.md)).
+**Its tab on the dock shows how it goes**, like the time of a timer: how long until the next
+change, **Your turn** when it waits for Next, or **Paused**. **Engine off** means that a
+video waits for the engine. A collapsed dock shows the same, and nothing else is in your way
+on any page.
+
+**A click on the tab opens the workflow**, with **Next**, **Pause** and **Stop** right above
+the dock. **Next** does now what would come next, also in the middle of a video, and a double
+click counts once. On a phone, **Scenes** shows what is on with **Next**, but nothing can be
+edited there ([Remote links](REMOTE-LINKS.md)).
 
 - **If you change a screen yourself, you have the word.** The workflow pauses.
   **Continue** brings its own picture back, a video where it was; **Next** goes on with
   what comes next; **Stop** leaves everything as it is. Only the screens that the workflow
   still changes or waits for count.
 - **Videos.** With several videos in a scene, the line waits until the last one is over. One
-  with **Loop** counts only if there is no other, and then plays once: a film over moving
-  clouds is over when the film is. A video that can't be played, or has not begun after 20
-  seconds, is skipped, so nobody looks at a black screen. A scene without a video moves
-  on after 10 seconds.
-- **What was deleted meanwhile is skipped**, and the strip says so. If you were to press
-  Next after it, it still waits for you.
-- **After a restart nothing switches by itself.** The strip says where the workflow
-  stopped, and **Continue** goes on from there. After an hour it is over. A computer that
-  slept through a change waits for you as well.
+  with **Loop** counts only if there is no other and a line waits for its end, and then plays
+  once: a film over moving clouds is over when the film is. Only **Next** cuts off a video
+  that is waited for. One that can't be played, or has not begun after 20 seconds, is
+  skipped, so nobody looks at a black screen; words in front of it stay for the time on
+  their line. If a line waits for the end of a video and there is none, it moves on after 10
+  seconds.
+- **What was deleted meanwhile is skipped**, and the workflow's page says so. If you were to
+  press Next after it, it still waits for you.
+- **After a restart nothing switches by itself.** The tab says **Paused**, the page says
+  where the workflow stopped, and **Continue** goes on from there. After an hour it is over.
+  A computer that slept through a change waits for you as well.
 
 At the end the last picture stays, and the screens are yours.
 
@@ -100,6 +109,6 @@ day, use a timer with a start time and let it run the workflow when it ends.
 ## Checks
 
 `npm run test:workflows` builds Lumen and tests the rules of the lines, the station's runs
-(changes by hand, failing videos and saves, restarts, sleep), real videos in the engine,
-the canvas with mouse, keyboard and fingers from a phone to a large screen, and the strip
-on every page, using disposable station data.
+(changes by hand, failing videos and saves, restarts, sleep), real videos in the engine and
+the picture they leave on Program, the canvas with mouse, keyboard and fingers from a phone
+to a large screen, and the tab on the dock of every page, using disposable station data.

@@ -47,8 +47,15 @@ await workflowStation('canvas', async station => {
   await test('a line waits for the video, some time, Next or nothing', async () => {
     const id = await make('When', { a: 'film', b: 'worship' }, 'start a now', 'a b 10000'), page = await open(id), when = async () => (await lineOf(id, 'a-b'))?.when;
     const choose = async name => { await page.label('a-b').click(); await page.item(name).click(); };
-    await choose('When the video ends'); await until(async () => await when() === 'end', 'the end'); await choose('When I press Next'); await until(async () => await when() === 'next', 'Next'); await choose('After 30 s'); await until(async () => await when() === 30_000, 'half a minute');
-    await choose('Another time'); await page.getByLabel('Minutes').fill('1'); await page.getByLabel('Seconds').fill('15'); await page.keyboard.press('Enter'); await until(async () => await when() === 75_000, 'a time of its own'); assert.match(await page.label('a-b').innerText(), /1:15|75 s|1 min 15/);
+    await choose('When the video ends'); await until(async () => await when() === 'end', 'the end'); await choose('When I press Next'); await until(async () => await when() === 'next', 'Next');
+    // The film ends, so a time begins there, and the line says so.
+    await page.label('a-b').click(); await page.getByRole('menu').getByText('After the video ends', { exact: true }).waitFor(); await page.item('30 s after it ends').click(); await until(async () => await when() === 30_000, 'half a minute'); assert.equal((await page.label('a-b').innerText()).trim(), '30 s after it ends');
+    await choose('Another time'); await page.getByLabel('Minutes').fill('1'); await page.getByLabel('Seconds').fill('15'); await page.keyboard.press('Enter'); await until(async () => await when() === 75_000, 'a time of its own'); assert.equal((await page.label('a-b').innerText()).trim(), '1:15 after it ends');
+    // Between two cards at the distance that new ones get it touches neither of them, nor the + of the first.
+    await page.getByRole('button', { name: 'Tidy up' }).click(); await sleep(500); const [left, label, right] = await Promise.all([page.out('a'), page.label('a-b'), page.card('b')].map(item => item.boundingBox())); assert.ok(left.x + left.width < label.x && label.x + label.width < right.x, `it fits: ${JSON.stringify([left, label, right])}`);
+    // Of a card without a video it is a time after it came.
+    await page.card('a').click({ position: { x: 60, y: 60 } }); await page.keyboard.press('Enter'); await page.tile('Welcome').click(); await until(async () => (await page.label('a-b').innerText()).trim() === 'After 1 min 15 s', 'without a video'); await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await page.label('a-b').click(); await page.getByRole('menu').getByText('After a time', { exact: true }).waitFor(); assert.equal(await page.item('When the video ends').count(), 0); await page.keyboard.press('Escape'); await page.getByRole('button', { name: 'Undo', exact: true }).click(); await until(async () => (await cardOf(id, 'a')).shows.sceneId === 'film', 'the film again');
     await choose('At once'); await until(async () => await when() === 'now', 'at once');
     // The line itself answers as well, and is easier to hit than its label.
     const a = await page.out('a').boundingBox(), b = await page.card('b').boundingBox(), begin = a.x + a.width; await page.mouse.click(begin + (b.x - begin) * .3, a.y + a.height / 2); await page.item('Remove line').click(); await until(async () => !await lineOf(id, 'a-b'), 'no line');

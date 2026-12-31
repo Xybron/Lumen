@@ -1,34 +1,30 @@
 import { computed, ref, watch } from 'vue';
-import { workspaceDockElement, workspaceDockVisible, workspaceStrip } from './useWorkspaceDock';
+import { workspaceDockElement, workspaceStrip } from './useWorkspaceDock';
 
 /** Measure in CSS pixels so browser/Electron zoom and live window resizing use
  * the same bounds. Reserve the dock's normal bottom lane, not its draggable
  * position: moving a utility must never resize or flip an open editor. The strip
- * of a running workflow is above the dock, or in the top bar of a page without
- * one. A panel that made room for it keeps it until it closes: it moves once. */
+ * of a running workflow is above the dock. A panel that made room for it keeps
+ * it until it closes: it moves only once. */
 export function useDialogViewport(active: () => boolean, avoidDock: () => boolean) {
   const viewport = ref({ width: window.innerWidth, height: window.innerHeight, top: 12, bottom: window.innerHeight - 12 });
-  let above = 0, below = 0;
-  watch([active, avoidDock, workspaceDockVisible, workspaceDockElement, workspaceStrip], ([open, reserve, dockVisible, dock, strip], [was], cleanup) => {
+  let kept = 0;
+  watch([active, avoidDock, workspaceDockElement, workspaceStrip], ([open, reserveDock, dock, strip], [was], cleanup) => {
     if (!open) return;
-    if (!was) above = below = 0;
+    if (!was) kept = 0;
+    if (strip) kept = Math.max(kept, strip.bottom - strip.top + 8);
     let frame = 0;
     const measure = () => {
       const width = window.innerWidth, height = window.innerHeight;
+      const top = 12;
       let bottom = height - 12;
-      const rect = reserve && dockVisible ? dock?.getBoundingClientRect() : null;
+      const rect = reserveDock ? dock?.getBoundingClientRect() : null;
       if (dock && rect && rect.width > 0 && rect.height > 0) {
         const inset = dock.classList.contains('dock-above-status')
           ? (parseFloat(getComputedStyle(dock).getPropertyValue('--studio-footer-height')) || 44) + 12
           : width < 768 ? 20 : 44;
-        bottom = height - inset - rect.height - 12;
-        if (strip) below = Math.max(below, strip.bottom - strip.top + 8);
-      } else if (reserve && strip) {
-        if (strip.top < height / 2) above = Math.max(above, strip.bottom - 4);
-        else below = Math.max(below, height - strip.top - 4);
+        bottom = Math.max(top + 80, height - inset - rect.height - 12 - kept);
       }
-      const top = 12 + above;
-      bottom = Math.max(top + 80, bottom - below);
       const previous = viewport.value;
       if (previous.width !== width || previous.height !== height || previous.top !== top || previous.bottom !== bottom)
         viewport.value = { width, height, top, bottom };

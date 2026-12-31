@@ -48,8 +48,8 @@ async function station(t: { after(fn: () => Promise<void>): void }, engine: { re
   const production = new ProductionStore(directory); await production.init();
   const content = { channels: [{ id: 'clock', name: 'Countdown', kind: 'timer', playlistId: 'clock', timer: { ...defaultTimerConfig(), durationMs: 300 } }, { id: 'slides', name: 'Slides', kind: 'presentation', playlistId: 'deck' }, { id: 'other', name: 'Scripture', kind: 'scripture', playlistId: 'deck' }],
     playlists: [{ id: 'deck', name: 'Slides', items: [['part', 'section', 'Part'], ['one', 'text', 'First'], ['two', 'text', '']].map(([id, type, title]) => ({ id, type, title, body: '', durationMs: 5000 })) }] } as unknown as Content;
-  const sent: string[] = [], news: WorkflowNews[] = [], film: Record<string, VideoShowing> = {}, listeners = new Set<() => void>();
-  const relay = { injectRemote: (message: { t: string; channel?: string; payload?: { itemId?: string } }) => {
+  const sent: string[] = [], news: WorkflowNews[] = [], film: Record<string, VideoShowing> = {}, listeners = new Set<() => void>(), slideNow: Record<string, Record<string, unknown>> = {};
+  const relay = { getChannelSnapshot: (channel: string) => slideNow[channel] ?? null, injectRemote: (message: { t: string; channel?: string; payload?: { itemId?: string } }) => {
     if (message.t === 'state') sent.push(`${message.channel}:${message.payload?.itemId}`); if (message.t === 'workflow-state') news.push(message.payload as WorkflowNews); return true;
   } } as unknown as RelayHandle;
   const workflows = await createWorkflows({ directory, content: async () => content, production, relay, programReady: () => engine.ready ?? true, prepareProgram: engine.prepare ?? (async () => {}),
@@ -64,10 +64,10 @@ async function station(t: { after(fn: () => Promise<void>): void }, engine: { re
     return { status: answer.status, body: await answer.json() };
   };
   const place = (id: string) => id === PROGRAM ? production.get().programTransition?.id : production.get().outputs.find(output => output.id === id)!.sceneRunId;
-  return { directory, production, workflows, timers, content, sent, news, call, run: workflows.run, place,
+  return { directory, production, workflows, timers, content, sent, news, slideNow, call, run: workflows.run, place,
     seen: () => [production.get().program?.id ?? null, ...['stage', 'foyer'].map(id => { const output = production.get().outputs.find(output => output.id === id)!; return output.mode === 'program' ? 'program' : output.scene!.id; })].join(' '),
     /** The engine says something about the video on a screen. */
-    says: (id: string, state: VideoShowing['state']) => { film[id] = { run: place(id)!, state, atMs: 0, leftMs: null }; for (const listener of listeners) listener(); },
+    says: (id: string, state: VideoShowing['state'], leftMs: number | null = null) => { film[id] = { run: place(id)!, state, atMs: 0, leftMs }; for (const listener of listeners) listener(); },
     take: (sceneId: string) => production.command(production.get().revision, { type: 'take', sceneId, transition: 'cut' }),
     keep: async (input: WorkflowInput) => (await workflows.library.create(input)).id,
     /** The timer counts down to nothing, with these actions after it. */
@@ -90,6 +90,29 @@ test('the countdown ends, the church video plays, and the welcome stays', async 
   const { id: run, step } = s.run()!; assert.equal((await s.call('POST', '/run', { type: 'next', run, step })).body.run.state, 'done');
   assert.equal(s.seen(), 'welcome program slides_scene'); assert.deepEqual(s.sent, ['slides:two']);
   assert.equal(s.production.get().previewSceneId, 'notice', 'Preview is the operator’s'); assert.equal(s.news.at(-1)!.run!.state, 'done');
+});
+
+test('a time begins when a video that ends has ended, by what is saved as its card comes', async t => {
+  const s = await station(t), deck = s.content.playlists[0].items as unknown as { id: string; type: string; title: string; body: string; durationMs: number; background?: object }[];
+  const video = (loop?: boolean) => ({ kind: 'video', src: 'media/a.mp4', ...(loop !== undefined && { loop }) }), slide = (id: string, type: string, loop?: boolean) => { deck.push({ id, type, title: id, body: '', durationMs: 5000, background: video(loop) }); };
+  slide('film', 'video', false); slide('round', 'video'); slide('verse', 'text', false);
+  /** Starts with this card, and says what its 30 seconds wait for. */
+  async function waits(shows: WorkflowShows | string, outputId: string | null = null) {
+    const id = await s.keep(flow([card('a', shows, outputId), card('b', 'welcome')], 'start > a @ now', 'a > b @ 30000')); await s.call('POST', `/${id}/start`);
+    const [wait] = s.run()!.path.waits; return [wait.kind, wait.then ?? null, !!onceRun(s.place(outputId ?? PROGRAM))];
+  }
+  const after = ['after', null, false], end = ['end', 30_000, true], onSlide = (itemId: string): WorkflowShows => ({ type: 'slide', channelId: 'slides', itemId });
+  assert.deepEqual(await waits(onSlide('one')), after); assert.deepEqual(await waits(onSlide('film')), end); assert.deepEqual(await waits(onSlide('film'), 'stage'), end);
+  assert.deepEqual(await waits(onSlide('round')), after, 'one that goes round never ends'); assert.deepEqual(await waits(onSlide('verse')), end, 'also one behind words');
+  deck.find(({ id }) => id === 'film')!.background = video(true); assert.deepEqual(await waits(onSlide('film')), after, 'someone switched Loop on');
+  assert.deepEqual(await waits('welcome'), after); assert.deepEqual(await waits(FOLLOW_PROGRAM, 'stage'), after);
+  // A presentation in a scene counts with the slide it is on, unless it is hidden or moves on by itself.
+  s.slideNow.slides = { itemId: 'verse', index: 5, mode: 'manual', playing: false }; assert.deepEqual(await waits('slides_scene'), end);
+  s.slideNow.slides = { index: 5 }; assert.deepEqual(await waits('slides_scene'), end); s.slideNow.slides = { itemId: 'verse', mode: 'auto', playing: true }; assert.deepEqual(await waits('slides_scene'), after);
+  s.slideNow.slides = { itemId: 'verse', blanked: true }; assert.deepEqual(await waits('slides_scene'), after); s.slideNow.slides = { itemId: 'one' }; assert.deepEqual(await waits('slides_scene'), after);
+  // For everyone who watches, the time is the video’s and the seconds after it.
+  await waits(onSlide('verse')); s.says(PROGRAM, 'playing', 18_000); await until(() => s.news.at(-1)!.run!.path.waits[0].at !== null, 'the countdown'); const { at } = s.news.at(-1)!.run!.path.waits[0]; assert.ok(Math.abs(at! - Date.now() - 48_000) < 500);
+  s.says(PROGRAM, 'ended', 0); await until(() => s.run()!.path.waits[0].kind === 'after', 'its end'); assert.ok(s.run()!.path.waits[0].at! - Date.now() <= 30_000); assert.equal(s.seen(), 'slides_scene program notice', 'its last picture stays');
 });
 
 test('what someone does in Studio comes first', async t => {
